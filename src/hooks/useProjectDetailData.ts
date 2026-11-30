@@ -104,12 +104,30 @@ export function useProjectDetailData() {
     enabled: !!id,
   });
 
+  const isPlatformUserDesignation = (des?: string | null) => {
+    if (!des) return false;
+    const lower = des.toLowerCase();
+    return lower.includes("ssa") || lower.includes("platform master") || lower.includes("super admin");
+  };
+
   const resourceMembers = useMemo(
-    () => (members || []).filter((m: any) => !["Client", "Client Member"].includes((m.users as any)?.designation)),
+    () =>
+      (members || []).filter((m: any) => {
+        const des = (m.users as any)?.designation;
+        if (["Client", "Client Member"].includes(des)) return false;
+        if (isPlatformUserDesignation(des)) return false;
+        return true;
+      }),
     [members]
   );
   const clientMembers = useMemo(
-    () => (members || []).filter((m: any) => ["Client", "Client Member"].includes((m.users as any)?.designation)),
+    () =>
+      (members || []).filter((m: any) => {
+        const des = (m.users as any)?.designation;
+        if (!["Client", "Client Member"].includes(des)) return false;
+        if (isPlatformUserDesignation(des)) return false;
+        return true;
+      }),
     [members]
   );
 
@@ -123,7 +141,7 @@ export function useProjectDetailData() {
         .eq("status", "active")
         .neq("role", "admin")
         .order("full_name");
-      return data || [];
+      return (data || []).filter((u: any) => !isPlatformUserDesignation(u.designation));
     },
     enabled: isAdmin,
   });

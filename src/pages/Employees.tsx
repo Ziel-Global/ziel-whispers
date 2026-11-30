@@ -195,13 +195,30 @@ export default function EmployeesPage() {
     },
   });
 
+  const isPlatformUserDesignation = (des?: string | null) => {
+    if (!des) return false;
+    const lower = des.toLowerCase();
+    return lower.includes("ssa") || lower.includes("platform master") || lower.includes("super admin");
+  };
+
   const staffUsers = useMemo(
-    () => employees.filter((e) => e.role !== "client member" && e.role !== "client"),
+    () =>
+      employees.filter(
+        (e) =>
+          e.role !== "client member" &&
+          e.role !== "client" &&
+          !isPlatformUserDesignation(e.designation)
+      ),
     [employees]
   );
 
   const clientMembers = useMemo(
-    () => employees.filter((e) => e.role === "client member" || e.role === "client"),
+    () =>
+      employees.filter(
+        (e) =>
+          (e.role === "client member" || e.role === "client") &&
+          !isPlatformUserDesignation(e.designation)
+      ),
     [employees]
   );
 

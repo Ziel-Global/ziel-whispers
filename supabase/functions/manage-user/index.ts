@@ -49,6 +49,14 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
+    // Admins may only manage users in their own workspace (tenant).
+    const { data: callerTenantId } = await callerClient.rpc("user_tenant_id");
+    const { data: target } = await adminClient
+      .from("users").select("tenant_id").eq("id", user_id).maybeSingle();
+    if (!callerTenantId || !target || target.tenant_id !== callerTenantId) {
+      return jsonResponse({ ok: false, error: "User not found in your workspace" });
+    }
+
     const callerId = (await callerClient.auth.getUser()).data.user?.id;
 
     if (action === "deactivate") {

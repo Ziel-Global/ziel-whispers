@@ -5,3 +5,5 @@ verify_jwt = false
 
 [functions.send-log-reminder]
 verify_jwt = false
+[functions.sso-send-code]
+verify_jwt = false

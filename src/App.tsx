@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
@@ -56,6 +57,15 @@ const queryClient = new QueryClient({
   },
 });
 
+function SignOutToLogin() {
+  const { signOut } = useAuth();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    signOut().finally(() => setDone(true));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return done ? <Navigate to="/login" replace /> : null;
+}
+
 function HomeRouter() {
   const { profile, isSSA, loading } = useAuth();
   if (loading) {
@@ -64,7 +74,9 @@ function HomeRouter() {
   if (isSSA) {
     const isOtpVerified = typeof window !== "undefined" && sessionStorage.getItem("ziel_ssa_otp_verified") === "true";
     if (!isOtpVerified) {
-      return <Navigate to="/super-admin/login" replace />;
+      // Leftover Super Admin session (no code entered in this tab): sign it out and show the
+      // normal login. The Super Admin login is reached only by typing /super-admin/login.
+      return <SignOutToLogin />;
     }
     return <Navigate to="/super-admin/dashboard" replace />;
   }

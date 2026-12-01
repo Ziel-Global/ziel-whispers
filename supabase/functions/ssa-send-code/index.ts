@@ -25,6 +25,18 @@ async function hashCode(userId: string, code: string): Promise<string> {
   return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// The token is validated by getUser below, so its payload can be read as-is.
+// The Super Admin code is only the second step after a password login (not an email-code login).
+function signedInWithPassword(token: string): boolean {
+  try {
+    const b64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const amr = JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, "="))).amr;
+    return Array.isArray(amr) && amr.some((a: any) => a?.method === "password");
+  } catch {
+    return false;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -43,7 +55,9 @@ Deno.serve(async (req) => {
     // Caller = the session created by the password step.
     const { data: userData } = await adminClient.auth.getUser(token);
     const user = userData?.user;
-    if (!user?.email) return jsonResponse({ ok: false, error: "Please sign in again." });
+    if (!user?.email || !signedInWithPassword(token)) {
+      return jsonResponse({ ok: false, error: "Please sign in again." });
+    }
 
     const { data: roleRow } = await adminClient
       .from("platform_roles").select("role").eq("user_id", user.id).maybeSingle();

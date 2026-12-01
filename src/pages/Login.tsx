@@ -140,6 +140,20 @@ export default function LoginPage() {
       return;
     }
 
+    // Super Admins sign in only at /super-admin/login. Here they get the same message as an
+    // unregistered email, so the page never reveals that a Super Admin account exists.
+    const { data: ssaRow } = await (supabase as any)
+      .from("platform_roles").select("role").eq("user_id", data.user.id).maybeSingle();
+    if (ssaRow?.role) {
+      await supabase.auth.signOut();
+      await supabase.functions.invoke("log-login-attempt", {
+        body: { action: "record", email, success: false },
+      });
+      toast.error("Invalid login credentials");
+      setLoading(false);
+      return;
+    }
+
     await supabase.functions.invoke("log-login-attempt", {
       body: { action: "record", email, success: true },
     });

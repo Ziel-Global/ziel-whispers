@@ -51,6 +51,13 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: false, error: NO_ACCESS });
     }
 
+    // Super Admins sign in only at /super-admin/login: same answer as an unregistered email.
+    const { data: ssaRow } = await adminClient
+      .from("platform_roles").select("role").eq("user_id", profile.id).maybeSingle();
+    if (ssaRow?.role) {
+      return jsonResponse({ ok: false, error: NO_ACCESS });
+    }
+
     // 2. The login account must exist with the same email; otherwise generateLink would create one.
     const { data: authData } = await adminClient.auth.admin.getUserById(profile.id);
     const authUser = authData?.user;

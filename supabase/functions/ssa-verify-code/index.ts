@@ -25,14 +25,18 @@ async function hashCode(userId: string, code: string): Promise<string> {
 }
 
 // The token was just validated by getUser, so its payload can be read as-is.
-function sessionIdOf(token: string): string | null {
+function payloadOf(token: string): any {
   try {
     const b64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, "="))).session_id ?? null;
+    return JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, "=")));
   } catch {
-    return null;
+    return {};
   }
 }
+
+// The Super Admin code is only the second step after a password login (not an email-code login).
+const signedInWithPassword = (payload: any) =>
+  Array.isArray(payload.amr) && payload.amr.some((a: any) => a?.method === "password");
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -51,8 +55,11 @@ Deno.serve(async (req) => {
 
     const { data: userData } = await adminClient.auth.getUser(token);
     const user = userData?.user;
-    const sessionId = sessionIdOf(token);
-    if (!user || !sessionId) return jsonResponse({ ok: false, error: "Please sign in again.", restart: true });
+    const payload = payloadOf(token);
+    const sessionId = payload.session_id ?? null;
+    if (!user || !sessionId || !signedInWithPassword(payload)) {
+      return jsonResponse({ ok: false, error: "Please sign in again.", restart: true });
+    }
 
     const body = await req.json().catch(() => ({}));
     const code = String(body?.code ?? "").trim();

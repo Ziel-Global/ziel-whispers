@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { useWorkSettings, getPKTDateString } from "@/hooks/useWorkSettings";
+import { useWorkSettings, getPKTDateString, formatPKTTime } from "@/hooks/useWorkSettings";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { getAvatarUrl, MISC_PROJECT_ID } from "@/lib/utils";
@@ -264,6 +264,21 @@ export function useEmployeeProfileData(id: string | undefined) {
     enabled: !!id && isAdmin,
   });
 
+  const { data: monthlyAttendance = [] } = useQuery({
+    queryKey: ["employee-monthly-attendance", id, monthStart, monthEnd],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("attendance")
+        .select("date, clock_in, clock_out")
+        .eq("user_id", id!)
+        .gte("date", monthStart)
+        .lte("date", monthEnd)
+        .order("clock_in", { ascending: true });
+      return data || [];
+    },
+    enabled: !!id && isAdmin,
+  });
+
   const todayPKT = getPKTDateString();
   const { data: todayLeave = [] } = useQuery({
     queryKey: ["employee-today-leave", id, todayPKT],
@@ -320,13 +335,27 @@ export function useEmployeeProfileData(id: string | undefined) {
       if (dateKey) hoursByDate[dateKey] = (hoursByDate[dateKey] || 0) + h;
     }
 
+    // First clock-in / last clock-out per day (rows ordered by clock_in asc)
+    const attByDate: Record<string, { clockIn: string | null; clockOut: string | null }> = {};
+    for (const a of monthlyAttendance) {
+      const prev = attByDate[a.date];
+      attByDate[a.date] = {
+        clockIn: prev?.clockIn ?? a.clock_in,
+        clockOut: a.clock_out ?? prev?.clockOut ?? null,
+      };
+    }
+
     const workingDates: string[] = [];
+    const weekdayDates: string[] = []; // working days incl. leave — every one gets a bar
     const cur = new Date(rangeStart);
     while (cur <= rangeEnd) {
       const day = cur.getDay();
       const isWeekend = day === 0 || (wd === 5 && day === 6);
       const dateKey = format(cur, "yyyy-MM-dd");
-      if (!isWeekend && !leaveDates.has(dateKey)) workingDates.push(dateKey);
+      if (!isWeekend) {
+        weekdayDates.push(dateKey);
+        if (!leaveDates.has(dateKey)) workingDates.push(dateKey);
+      }
       cur.setDate(cur.getDate() + 1);
     }
 
@@ -338,15 +367,28 @@ export function useEmployeeProfileData(id: string | undefined) {
     const peakDay = Math.max(expectedDailyHours, ...workingDates.map((d) => hoursByDate[d] || 0), 0);
     const scale = peakDay > 0 ? peakDay : expectedDailyHours || 8;
 
-    const dailyBars = workingDates.map((dateKey) => {
+    const dailyBars = weekdayDates.map((dateKey) => {
       const hours = hoursByDate[dateKey] || 0;
-      const heightPct = Math.max(2, Math.round((hours / scale) * 100));
+      const att = attByDate[dateKey];
+      const status: "present" | "absent" | "leave" | "upcoming" =
+        att?.clockIn ? "present"
+        : leaveDates.has(dateKey) ? "leave"
+        : dateKey < todayPKT ? "absent"
+        : "upcoming";
+      const tooltip =
+        status === "present" ? `${formatPKTTime(att!.clockIn)} – ${att!.clockOut ? formatPKTTime(att!.clockOut) : "Now"}`
+        : status === "leave" ? "On Leave"
+        : status === "absent" ? "Absent"
+        : "";
+      const fullBar = status === "absent" || status === "leave";
       return {
         date: dateKey,
         dayLabel: format(new Date(dateKey + "T00:00:00"), "d"),
         hours,
-        heightPct: hours === 0 ? 2 : heightPct,
+        heightPct: fullBar ? 100 : hours === 0 ? 2 : Math.max(2, Math.round((hours / scale) * 100)),
         isZero: hours === 0,
+        status,
+        tooltip,
       };
     });
 
@@ -362,7 +404,7 @@ export function useEmployeeProfileData(id: string | undefined) {
       expectedDailyHours,
       dailyBars,
     };
-  }, [monthStart, monthEnd, monthlyLogs, monthlyLeaves, employee, expectedDailyHours]);
+  }, [monthStart, monthEnd, monthlyLogs, monthlyLeaves, monthlyAttendance, todayPKT, employee, expectedDailyHours]);
 
   const form = useForm<z.infer<typeof adminSchema>>({
     resolver: zodResolver(adminSchema),

@@ -10,8 +10,8 @@ import { PasswordInput } from "@/components/ui/password-input";
 import zielLogoWhite from "@/assets/ziel-logo-black.png";
 import { ArrowLeft, RotateCw } from "lucide-react";
 
+// The code itself lives only on the server (ssa-send-code / ssa-verify-code).
 interface PendingOtp {
-  code: string;
   expiresAt: number;
   user: any;
   role: string;
@@ -74,46 +74,14 @@ export default function SuperAdminLoginPage() {
     }
   }, [resendCooldown]);
 
-  const sendOtpEmail = async (targetEmail: string, code: string): Promise<boolean> => {
-    try {
-      const html = `
-        <div style="font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:28px;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;">
-          <h2 style="font-size:20px;color:#1A1B1E;margin:0 0 12px 0;">Ziel Cloud Security</h2>
-          <p style="color:#4B5563;font-size:14px;line-height:1.6;margin:0 0 20px 0;">
-            A sign-in request was received for your <strong>Platform Super Admin</strong> account.
-            Please use the one-time verification code below to complete your sign-in:
-          </p>
-          <div style="text-align:center;margin:24px 0;padding:18px;background:#F9FAFB;border-radius:10px;border:1px dashed #D1D5DB;">
-            <span style="font-size:32px;letter-spacing:8px;font-weight:700;color:#EB5A1E;font-family:monospace;">${code}</span>
-          </div>
-          <p style="color:#6B7280;font-size:12.5px;line-height:1.5;margin:20px 0 0 0;">
-            This code will expire in <strong>10 minutes</strong>. If you did not initiate this login attempt, please secure your account immediately.
-          </p>
-        </div>
-      `;
-
-      if (import.meta.env.DEV) {
-        console.log(`[Platform Super Admin OTP]: ${code}`);
-      }
-
-      const { data, error } = await supabase.functions.invoke("send-email", {
-        body: {
-          to: targetEmail,
-          subject: `${code} is your Platform Super Admin verification code`,
-          html,
-          fromName: "Ziel Cloud Security",
-          fromEmail: "noreply@zielglobal.com",
-        },
-      });
-
-      if (error || (data && data.ok === false)) {
-        console.warn("send-email notice:", error || data?.error);
-      }
-      return true;
-    } catch (err) {
-      console.error("Failed to dispatch OTP email:", err);
+  // The server makes the code and emails it (same email as before). Returns false on failure.
+  const sendOtpEmail = async (): Promise<boolean> => {
+    const { data, error } = await supabase.functions.invoke("ssa-send-code", { body: {} });
+    if (error || !data?.ok) {
+      toast.error(data?.error || "Could not send the verification code. Please try again.");
       return false;
     }
+    return true;
   };
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
@@ -179,12 +147,14 @@ export default function SuperAdminLoginPage() {
         return;
       }
 
-      // 4. Generate 6-digit OTP
-      const code = Math.floor(100000 + Math.random() * 900000).toString();
-      await sendOtpEmail(email.trim(), code);
+      // 4. Server generates and emails the 6-digit code
+      if (!(await sendOtpEmail())) {
+        await supabase.auth.signOut();
+        setLoading(false);
+        return;
+      }
 
       setPendingOtp({
-        code,
         expiresAt: Date.now() + 10 * 60 * 1000,
         user: data.user,
         role: ssaData.role,
@@ -223,19 +193,23 @@ export default function SuperAdminLoginPage() {
       return;
     }
 
-    if (pendingOtp.attempts >= 5) {
-      toast.error("Too many incorrect attempts. Please sign in again.");
-      await supabase.auth.signOut();
-      setPendingOtp(null);
-      setStep("credentials");
-      return;
-    }
-
     setLoading(true);
 
-    if (otp.trim() !== pendingOtp.code) {
-      setPendingOtp((prev) => (prev ? { ...prev, attempts: prev.attempts + 1 } : null));
-      setOtpError("Invalid verification code. Please check your email and try again.");
+    // The server checks the code (and counts attempts).
+    const { data: verifyData, error: verifyError } = await supabase.functions.invoke("ssa-verify-code", {
+      body: { code: otp.trim() },
+    });
+    if (verifyError || !verifyData?.ok) {
+      const message = verifyData?.error || "Could not verify the code. Please try again.";
+      if (verifyData?.restart) {
+        toast.error(message);
+        await supabase.auth.signOut();
+        setPendingOtp(null);
+        setOtp("");
+        setStep("credentials");
+      } else {
+        setOtpError(message);
+      }
       setLoading(false);
       return;
     }
@@ -271,14 +245,15 @@ export default function SuperAdminLoginPage() {
     if (resendCooldown > 0 || !pendingOtp) return;
 
     setLoading(true);
-    const newCode = Math.floor(100000 + Math.random() * 900000).toString();
-    await sendOtpEmail(email.trim(), newCode);
+    if (!(await sendOtpEmail())) {
+      setLoading(false);
+      return;
+    }
 
     setPendingOtp((prev) =>
       prev
         ? {
             ...prev,
-            code: newCode,
             expiresAt: Date.now() + 10 * 60 * 1000,
             attempts: 0,
           }

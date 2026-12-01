@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { createClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import {
   Dialog,
@@ -105,31 +104,20 @@ export function ProvisionTenantModal({
         throw new Error(`Tenant with slug "${cleanSlug}" already exists.`);
       }
 
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-
-      // 1. Create Supabase Auth user using ephemeral client so SSA session remains active
-      const ephemeralClient = createClient(supabaseUrl, anonKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-
-      const { data: authData, error: authError } = await ephemeralClient.auth.signUp({
-        email: adminEmail.trim().toLowerCase(),
-        password: adminPassword,
-        options: {
-          data: {
-            full_name: adminFullName.trim(),
-            role: "admin",
-            user_type: "tenant_admin",
-          },
+      // 1. Create the admin's login account on the server, already email-confirmed
+      const { data: created, error: createError } = await supabase.functions.invoke("create-tenant-admin", {
+        body: {
+          email: adminEmail.trim().toLowerCase(),
+          password: adminPassword,
+          full_name: adminFullName.trim(),
         },
       });
 
-      if (authError || !authData.user?.id) {
-        throw new Error(authError?.message || "Failed to create administrator account");
+      if (createError || !created?.ok || !created.user_id) {
+        throw new Error(created?.error || createError?.message || "Failed to create administrator account");
       }
 
-      const adminUserId = authData.user.id;
+      const adminUserId: string = created.user_id;
 
       // 2. Call the Atomic Provisioning RPC
       const { data: newTenantId, error: rpcError } = await (supabase as any).rpc(

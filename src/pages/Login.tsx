@@ -278,7 +278,7 @@ export default function LoginPage() {
                     setSsoCode(e.target.value.replace(/\D/g, ""));
                     setSsoError("");
                   }}
-                  className={`text-center tracking-[0.5em] ${ssoError ? "!border-red-500" : ""}`}
+                  className={`tracking-[0.5em] ${ssoError ? "!border-red-500" : ""}`}
                 />
                 {ssoError && <p className="text-sm text-red-500 font-medium">{ssoError}</p>}
               </div>

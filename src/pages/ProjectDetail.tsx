@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
@@ -17,6 +17,9 @@ import { PROJECT_STATUS_OPTIONS as STATUS_OPTIONS, PROJECT_STATUS_COLORS as STAT
 import { BlockerAlertModal, BlockerDetail } from "@/components/BlockerAlertModal";
 import { useProjectDetailData } from "@/hooks/useProjectDetailData";
 import { AdminProjectDetailChrome } from "@/components/project/AdminProjectDetailChrome";
+import { ProjectTimelineTab } from "@/components/project/timeline/ProjectTimelineTab";
+import { taskDateRangeProblem, toIso } from "@/lib/projectTimeline";
+import { useProjectSchedule, useScheduleEvents } from "@/hooks/useProjectSchedule";
 import {
   DEFAULT_ADMIN_WORK_FILTERS,
   filterAdminWorkTasks,
@@ -112,6 +115,17 @@ export default function ProjectDetailPage() {
   } = useProjectDetailData();
 
   const navigate = useNavigate();
+  const [urlParams] = useSearchParams();
+  // One schedule model for header, Overview and Timeline (spec 1.3).
+  const schedule = useProjectSchedule({
+    projectId: id,
+    tasks: tasks || [],
+    sprints: sprints || [],
+    phases: phases || [],
+    workflowStatuses: workflowStatuses || [],
+    doneStatusIds,
+  });
+  const { data: scheduleEvents = [] } = useScheduleEvents(isClient ? null : id);
 
   // Local UI Modal/Form states
   const [addMemberOpen, setAddMemberOpen] = useState(false);
@@ -127,6 +141,7 @@ export default function ProjectDetailPage() {
   const [taskPriority, setTaskPriority] = useState("medium");
   const [taskEstimatedHours, setTaskEstimatedHours] = useState("");
   const [taskDueDate, setTaskDueDate] = useState("");
+  const [taskStartDate, setTaskStartDate] = useState("");
   const [taskClientVisible, setTaskClientVisible] = useState(true);
   const [taskAssignedTo, setTaskAssignedTo] = useState("");
   const [taskSprintId, setTaskSprintId] = useState("");
@@ -138,6 +153,7 @@ export default function ProjectDetailPage() {
   const [editTaskPriority, setEditTaskPriority] = useState("medium");
   const [editTaskEstimatedHours, setEditTaskEstimatedHours] = useState("");
   const [editTaskDueDate, setEditTaskDueDate] = useState("");
+  const [editTaskStartDate, setEditTaskStartDate] = useState("");
   const [editTaskClientVisible, setEditTaskClientVisible] = useState(true);
   const [editTaskAssignedTo, setEditTaskAssignedTo] = useState("");
   const [editTaskSprintId, setEditTaskSprintId] = useState("");
@@ -342,6 +358,11 @@ export default function ProjectDetailPage() {
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskTitle.trim() || !id) return;
+    const dateProblem = taskDateRangeProblem(taskStartDate, taskDueDate);
+    if (dateProblem) {
+      toast.error(dateProblem);
+      return;
+    }
     try {
       const { error } = await supabase.from("tasks").insert({
         project_id: id,
@@ -350,6 +371,7 @@ export default function ProjectDetailPage() {
         priority: taskPriority,
         estimated_hours: taskEstimatedHours ? parseFloat(taskEstimatedHours) : null,
         due_date: taskDueDate || null,
+        start_date: taskStartDate || null,
         client_visible: taskClientVisible,
         assigned_to: taskAssignedTo || null,
         sprint_id: taskSprintId || null,
@@ -370,6 +392,7 @@ export default function ProjectDetailPage() {
       setTaskPriority("medium");
       setTaskEstimatedHours("");
       setTaskDueDate("");
+      setTaskStartDate("");
       setTaskClientVisible(true);
       setTaskAssignedTo("");
       queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
@@ -427,6 +450,7 @@ export default function ProjectDetailPage() {
           : ""
     );
     setEditTaskDueDate(task.due_date || "");
+    setEditTaskStartDate(task.start_date || "");
     setEditTaskClientVisible(task.client_visible !== false);
     setEditTaskAssignedTo(isContainer ? "" : task.assigned_to || "");
     setEditTaskSprintId(isContainer ? "" : task.sprint_id || "");
@@ -438,6 +462,11 @@ export default function ProjectDetailPage() {
   const handleEditTaskSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTaskTitle.trim() || !editTaskId || !id) return;
+    const dateProblem = taskDateRangeProblem(editTaskStartDate, editTaskDueDate);
+    if (dateProblem) {
+      toast.error(dateProblem);
+      return;
+    }
     try {
       const { data: oldTask } = await supabase
         .from("tasks")
@@ -450,6 +479,7 @@ export default function ProjectDetailPage() {
         description: hasRichContent(editTaskDescription) ? editTaskDescription.trim() : null,
         priority: editTaskPriority,
         due_date: editTaskDueDate || null,
+        start_date: editTaskStartDate || null,
         client_visible: editTaskClientVisible,
       };
 
@@ -553,6 +583,7 @@ export default function ProjectDetailPage() {
       setEditTaskOpen(false);
       setEditTaskId(null);
       setEditTaskDueDate("");
+      setEditTaskStartDate("");
       setEditTaskClientVisible(true);
       setEditTaskAssignedTo("");
       setEditTaskSprintId("");
@@ -1025,7 +1056,8 @@ export default function ProjectDetailPage() {
     if (window.history.length > 1) navigate(-1);
     else navigate("/projects");
   };
-  const setTab = (tab: string) => setSearchParams({ tab });
+  const setTab = (tab: string, params?: Record<string, string>) => setSearchParams({ tab, ...params });
+  const openInTimeline = (taskId: string) => setTab("timeline", { task: taskId });
   const ownerMember =
     resourceMembers.find((m: any) => m.users?.role === "admin" || m.users?.role === "project_manager") ||
     resourceMembers[0];
@@ -1044,6 +1076,8 @@ export default function ProjectDetailPage() {
           isAdmin={isAdmin}
           project={project}
           latestHealth={latestHealth}
+          liveHealth={schedule.health}
+          scheduleRange={schedule.range ? { first: toIso(schedule.range.first), last: toIso(schedule.range.last) } : null}
           ownerName={ownerName}
           activeTab={activeTab}
           onTabChange={setTab}
@@ -1182,6 +1216,12 @@ export default function ProjectDetailPage() {
             resourceMembers={resourceMembers}
             actionItems={actionItems}
             onNavigateTab={setTab}
+            schedule={{
+              overdue: schedule.model.overdue,
+              conflicts: schedule.model.conflicts,
+              health: schedule.health,
+              lastDue: schedule.range ? toIso(schedule.range.last) : null,
+            }}
             progressPct={
               phases.length > 0
                 ? Math.round(
@@ -1381,6 +1421,27 @@ export default function ProjectDetailPage() {
           )}
         </TabsContent>
 
+        {!isClient && (
+          <TabsContent value="timeline" className={tabBodyClass}>
+            {activeTab === "timeline" && (
+              <ProjectTimelineTab
+                projectId={id}
+                rawTasks={tasks || []}
+                schedule={schedule}
+                sprints={sprints || []}
+                phases={phases || []}
+                members={resourceMembers || []}
+                canEdit={isAdmin}
+                actorId={profile?.id}
+                onAddTask={() => setAddTaskOpen(true)}
+                onEditTask={openEditTask}
+                initialSelection={urlParams.get("task")}
+                initialFilter={urlParams.get("filter") || "all"}
+              />
+            )}
+          </TabsContent>
+        )}
+
         <TabsContent value="tasks" className={`${tabBodyClass} space-y-4`}>
           <ProjectTasksTab
             tasks={tasks}
@@ -1403,6 +1464,7 @@ export default function ProjectDetailPage() {
             criticalTaskIds={criticalTaskIds}
             openEditTask={openEditTask}
             setDeleteTaskConfirmId={setDeleteTaskConfirmId}
+            openInTimeline={isClient ? undefined : openInTimeline}
             isClient={isClient}
             doneStatusIds={doneStatusIds}
             statusColor={statusColor}
@@ -1459,6 +1521,7 @@ export default function ProjectDetailPage() {
               statusUpdates={statusUpdates || []}
               sprints={sprints || []}
               resourceMembers={resourceMembers || []}
+              scheduleEvents={scheduleEvents}
             />
           ) : (
             <ProjectStatusUpdatesTab
@@ -1668,6 +1731,8 @@ export default function ProjectDetailPage() {
         setTaskEstimatedHours={setTaskEstimatedHours}
         taskDueDate={taskDueDate}
         setTaskDueDate={setTaskDueDate}
+        taskStartDate={taskStartDate}
+        setTaskStartDate={setTaskStartDate}
         taskClientVisible={taskClientVisible}
         setTaskClientVisible={setTaskClientVisible}
         editTaskTitle={editTaskTitle}
@@ -1684,6 +1749,8 @@ export default function ProjectDetailPage() {
         setEditTaskEstimatedHours={setEditTaskEstimatedHours}
         editTaskDueDate={editTaskDueDate}
         setEditTaskDueDate={setEditTaskDueDate}
+        editTaskStartDate={editTaskStartDate}
+        setEditTaskStartDate={setEditTaskStartDate}
         editTaskClientVisible={editTaskClientVisible}
         setEditTaskClientVisible={setEditTaskClientVisible}
         editTaskIsContainer={editTaskIsContainer}

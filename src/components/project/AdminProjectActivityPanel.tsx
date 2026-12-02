@@ -7,6 +7,7 @@ type Props = {
   statusUpdates: any[];
   sprints: any[];
   resourceMembers: any[];
+  scheduleEvents?: { id: string; text: string; at: string }[];
 };
 
 export function AdminProjectActivityPanel({
@@ -16,6 +17,7 @@ export function AdminProjectActivityPanel({
   statusUpdates,
   sprints,
   resourceMembers,
+  scheduleEvents = [],
 }: Props) {
   const feed = buildProjectActivityFeed({
     tasks,
@@ -24,6 +26,7 @@ export function AdminProjectActivityPanel({
     statusUpdates,
     sprints,
     resourceMembers,
+    scheduleEvents,
   });
 
   return (

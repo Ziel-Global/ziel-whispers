@@ -61,7 +61,7 @@ export function LeaveReport() {
     queryFn: async () => {
       const { data } = await supabase
         .from("leave_requests")
-        .select("id, start_date, end_date, days_count, status, reason, leave_type_id, user_id, users(full_name, department), leave_types(name)")
+        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, reason, leave_type_id, user_id, users(full_name, department), leave_types(name)")
         .lte("start_date", endDate)
         .gte("end_date", startDate)
         .order("start_date", { ascending: false });

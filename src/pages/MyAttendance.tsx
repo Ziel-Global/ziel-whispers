@@ -3,6 +3,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, formatShiftTime, formatShiftTimeLocal, formatLateness, getPKTDateString, getPKTISOString, formatPKTTime, getLatenessInfo, isAttendanceLate, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { useServerClock } from "@/hooks/useServerClock";
+import {
+  addDaysToDateStr,
+  formatHourlyLeaveWindow,
+  getActiveHourlyLeave,
+  getFullDayLeaveForDate,
+  isFullDayLeave,
+  isTimedHourlyLeave,
+  calculateAttendanceLatenessWithLeaves,
+} from "@/lib/hourlyLeave";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -101,24 +111,40 @@ export default function MyAttendancePage() {
     enabled: !!user?.id,
   });
 
-  // Today's approved leave check (independent of calendar month navigation)
-  const { data: todayApprovedLeave, isLoading: isLoadingTodayLeave } = useQuery({
+  // Today's approved leaves check (includes +/-1 day for overnight hourly leave windows)
+  const { data: todayApprovedLeaves = [], isLoading: isLoadingTodayLeave } = useQuery({
     queryKey: ["my-approved-leave-today", user?.id, today],
     queryFn: async () => {
+      const minD = addDaysToDateStr(today, -1);
+      const maxD = addDaysToDateStr(today, 1);
       const { data } = await supabase
         .from("leave_requests")
-        .select("id, start_date, end_date, leave_types(name)")
+        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)")
         .eq("user_id", user!.id)
         .eq("status", "approved")
-        .lte("start_date", today)
-        .gte("end_date", today)
-        .limit(1)
-        .maybeSingle();
-      return data;
+        .lte("start_date", maxD)
+        .gte("end_date", minD);
+      return (data || []) as any[];
     },
     enabled: !!user?.id,
     staleTime: 30000,
+    refetchInterval: 30000,
   });
+
+  const { serverNowMs } = useServerClock(todayApprovedLeaves);
+  const activeFullDayLeave = useMemo(
+    () => getFullDayLeaveForDate(todayApprovedLeaves, today),
+    [todayApprovedLeaves, today]
+  );
+  const activeHourlyLeave = useMemo(
+    () => getActiveHourlyLeave(todayApprovedLeaves, serverNowMs),
+    [todayApprovedLeaves, serverNowMs]
+  );
+  const todayApprovedLeave = activeFullDayLeave || activeHourlyLeave;
+  const hasTimedHourlyLeaveToday = useMemo(
+    () => todayApprovedLeaves.some((l) => isTimedHourlyLeave(l) && l.start_date === today),
+    [todayApprovedLeaves, today]
+  );
 
   // Monthly approved leave requests
   const { data: monthLeaves = [] } = useQuery({
@@ -427,8 +453,12 @@ export default function MyAttendancePage() {
   };
 
   const handleClockIn = async () => {
-    if (isOnApprovedLeaveToday) {
-      toast.error("You cannot clock in on an approved leave day.");
+    if (activeFullDayLeave) {
+      toast.error("You cannot clock in on an approved full-day leave.");
+      return;
+    }
+    if (activeHourlyLeave) {
+      toast.error(`Clock-in is paused during your approved hourly leave (${formatHourlyLeaveWindow(activeHourlyLeave)}).`);
       return;
     }
     if (!workMode) { toast.error("Select work mode first"); return; }
@@ -459,7 +489,16 @@ export default function MyAttendancePage() {
       setLoading(false);
     }
 
-    const { isLate } = getLatenessInfo(shiftStart);
+    const { isLate } = calculateAttendanceLatenessWithLeaves({
+      clockInIso: new Date(serverNowMs).toISOString(),
+      attendanceDate: today,
+      shiftStart,
+      shiftEnd,
+      graceMinutes,
+      workingDays,
+      approvedLeaves: todayApprovedLeaves,
+      isFirstSessionOfDay: !todayRecord,
+    });
     if (isLate) {
       setLateConfirmOpen(true);
       return;
@@ -536,8 +575,11 @@ export default function MyAttendancePage() {
 
   const hasOpenSession = !!openSession?.clock_in && !openSession?.clock_out;
   const isOpenSessionFromDifferentDay = hasOpenSession && openSession?.date !== today;
-  const isOnApprovedLeaveToday = !!todayApprovedLeave;
-  const canClockIn = !hasOpenSession && !todayRecord && !isOnApprovedLeaveToday;
+  const isOnApprovedLeaveToday = !!activeFullDayLeave || !!activeHourlyLeave;
+  const canClockIn =
+    !hasOpenSession &&
+    !isOnApprovedLeaveToday &&
+    (!todayRecord || hasTimedHourlyLeaveToday || (todayRecord as any)?.clockout_reason === "hourly_leave");
 
   // Calendar
   const days = eachDayOfInterval({ start: startOfMonth(calMonth), end: endOfMonth(calMonth) });
@@ -554,13 +596,14 @@ export default function MyAttendancePage() {
     const recs = getRecordsForDay(d);
 
     if (leave) {
-      if (leave.hours) {
-        if (recs.length > 0) {
-          return "bg-blue-100 text-blue-700";
-        }
+      if (isFullDayLeave(leave)) {
         return "bg-purple-100 text-purple-700";
       }
-      return "bg-purple-100 text-purple-700";
+      // Hourly leave must not mark the whole day as full-day leave
+      if (recs.length > 0) {
+        if (recs.some((r) => r.is_late)) return "bg-yellow-100 text-yellow-700";
+        return "bg-blue-100 text-blue-700";
+      }
     }
 
     if (recs.length === 0) {
@@ -701,31 +744,43 @@ export default function MyAttendancePage() {
                 </div>
               )}
 
-              {!hasOpenSession && !todayRecord && isOnApprovedLeaveToday && (
+              {!hasOpenSession && isOnApprovedLeaveToday && (
                 <div className="w-full max-w-md text-center space-y-3 py-2">
                   <div className="mx-auto w-12 h-12 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center">
                     <CalendarOff className="h-6 w-6" />
                   </div>
                   <Badge className="bg-purple-100 text-purple-800 hover:bg-purple-100 border-none">
-                    {(todayApprovedLeave as any)?.leave_types?.name || "Approved Leave"}
+                    {activeHourlyLeave
+                      ? `Hourly Leave · ${formatHourlyLeaveWindow(activeHourlyLeave)}`
+                      : (todayApprovedLeave as any)?.leave_types?.name || "Approved Leave"}
                   </Badge>
                   <p className="text-sm font-medium text-foreground">
-                    Clock-in is disabled on approved leave days
+                    {activeHourlyLeave
+                      ? "Clock-in is paused during your approved hourly leave window"
+                      : "Clock-in is disabled on approved leave days"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    You have an approved leave from{" "}
-                    <strong>{format(new Date(todayApprovedLeave.start_date + "T00:00:00"), "MMM d, yyyy")}</strong>
-                    {todayApprovedLeave.start_date !== todayApprovedLeave.end_date && (
+                    {activeHourlyLeave ? (
                       <>
-                        {" "}to{" "}
-                        <strong>{format(new Date(todayApprovedLeave.end_date + "T00:00:00"), "MMM d, yyyy")}</strong>
+                        Your approved hourly leave runs <strong>{formatHourlyLeaveWindow(activeHourlyLeave)}</strong>. Clock-in will re-enable automatically when it ends.
+                      </>
+                    ) : (
+                      <>
+                        You have an approved leave from{" "}
+                        <strong>{format(new Date(todayApprovedLeave.start_date + "T00:00:00"), "MMM d, yyyy")}</strong>
+                        {todayApprovedLeave.start_date !== todayApprovedLeave.end_date && (
+                          <>
+                            {" "}to{" "}
+                            <strong>{format(new Date(todayApprovedLeave.end_date + "T00:00:00"), "MMM d, yyyy")}</strong>
+                          </>
+                        )}
+                        .
                       </>
                     )}
-                    .
                   </p>
                   <Button disabled size="lg" className="w-full max-w-xs rounded-button">
                     <LogIn className="h-5 w-5 mr-2" />
-                    Clock In Disabled (On Leave)
+                    {activeHourlyLeave ? "Clock In Paused (Hourly Leave)" : "Clock In Disabled (On Leave)"}
                   </Button>
                 </div>
               )}

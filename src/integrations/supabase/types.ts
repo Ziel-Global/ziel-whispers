@@ -694,6 +694,7 @@ export type Database = {
           created_at: string
           days_count: number
           end_date: string
+          end_time: string | null
           hours: number | null
           id: string
           leave_type_id: string | null
@@ -701,6 +702,7 @@ export type Database = {
           reviewed_at: string | null
           reviewed_by: string | null
           start_date: string
+          start_time: string | null
           status: string
           user_id: string | null
         }
@@ -709,6 +711,7 @@ export type Database = {
           created_at?: string
           days_count: number
           end_date: string
+          end_time?: string | null
           hours?: number | null
           id?: string
           leave_type_id?: string | null
@@ -716,6 +719,7 @@ export type Database = {
           reviewed_at?: string | null
           reviewed_by?: string | null
           start_date: string
+          start_time?: string | null
           status?: string
           user_id?: string | null
         }
@@ -724,6 +728,7 @@ export type Database = {
           created_at?: string
           days_count?: number
           end_date?: string
+          end_time?: string | null
           hours?: number | null
           id?: string
           leave_type_id?: string | null
@@ -731,6 +736,7 @@ export type Database = {
           reviewed_at?: string | null
           reviewed_by?: string | null
           start_date?: string
+          start_time?: string | null
           status?: string
           user_id?: string | null
         }

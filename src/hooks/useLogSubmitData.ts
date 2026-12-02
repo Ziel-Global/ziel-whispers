@@ -2,6 +2,15 @@ import { useState, useMemo, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkSettings, getPKTDateString, getPKTISOString, isPastLogGrace } from "@/hooks/useWorkSettings";
+import { useServerClock } from "@/hooks/useServerClock";
+import {
+  addDaysToDateStr,
+  formatHourlyLeaveWindow,
+  getActiveHourlyLeave,
+  getDailyRegularLogCap,
+  getFullDayLeaveForDate,
+  getHourlyLeaveAdjustedLogDeadlineMs,
+} from "@/lib/hourlyLeave";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -17,7 +26,7 @@ export function useLogSubmitData() {
   const navigate = useNavigate();
   const { user, profile } = useAuth();
   const queryClient = useQueryClient();
-  const { shiftStart, shiftEnd: resolvedShiftEnd, workingDays, expectedDailyHours } = useWorkSettings();
+  const { shiftStart, shiftEnd: resolvedShiftEnd, workingDays, expectedDailyHours, breakMinutes } = useWorkSettings();
   const overtimeEnabled = profile?.overtime_enabled ?? false;
 
   const [submitting, setSubmitting] = useState(false);
@@ -79,25 +88,37 @@ export function useLogSubmitData() {
   const effectiveLogEditDays = perEmployeeLogEditDays ?? 1;
   const minDate = getMinDateStr(10);
 
-  // 3b. Approved leave requests overlapping the editable date range
+  // 3b. Approved leave requests overlapping the editable date range (+1 day for overnight)
   const { data: approvedLeaves = [] } = useQuery({
     queryKey: ["my-approved-leaves-range", user?.id, minDate, today],
     queryFn: async () => {
+      const maxD = addDaysToDateStr(today, 1);
       const { data } = await supabase
         .from("leave_requests")
-        .select("id, start_date, end_date, leave_types(name)")
+        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)")
         .eq("user_id", user!.id)
         .eq("status", "approved")
         .gte("end_date", minDate)
-        .lte("start_date", today);
-      return data || [];
+        .lte("start_date", maxD);
+      return (data || []) as any[];
     },
     enabled: !!user?.id,
     staleTime: 30000,
+    refetchInterval: 30000,
   });
 
-  const getApprovedLeaveForDate = (dateStr: string) =>
-    approvedLeaves.find((l: any) => dateStr >= l.start_date && dateStr <= l.end_date) || null;
+  const { serverNowMs } = useServerClock(approvedLeaves);
+
+  const activeHourlyLeaveNow = useMemo(
+    () => getActiveHourlyLeave(approvedLeaves, serverNowMs),
+    [approvedLeaves, serverNowMs]
+  );
+
+  const getApprovedFullDayLeaveForDate = (dateStr: string) =>
+    getFullDayLeaveForDate(approvedLeaves, dateStr);
+
+  const getDailyCapForDate = (dateStr: string) =>
+    getDailyRegularLogCap(approvedLeaves, dateStr, shiftStart, resolvedShiftEnd, breakMinutes);
 
   // 4. Log totals for recent range
   const { data: logsTotals = {}, isFetched: logsTotalsFetched } = useQuery({
@@ -520,19 +541,48 @@ export function useLogSubmitData() {
       : submittedHours >= 8
   );
 
-  const selectedDateApprovedLeave = getApprovedLeaveForDate(selectedDate);
-  const isOnApprovedLeaveForSelectedDate = !!selectedDateApprovedLeave && profile?.role !== "admin";
+  const selectedDateFullDayLeave = getApprovedFullDayLeaveForDate(selectedDate);
+  const selectedDateApprovedLeave = activeHourlyLeaveNow || selectedDateFullDayLeave;
+  const isOnApprovedLeaveForSelectedDate =
+    !!activeHourlyLeaveNow || (!!selectedDateFullDayLeave && profile?.role !== "admin");
+  const selectedDateCap = getDailyCapForDate(selectedDate);
 
   const onAddLog = async (data: any) => {
-    if (profile?.role !== "admin" && getApprovedLeaveForDate(data.log_date)) {
-      toast.error("You cannot add work logs on an approved leave day.");
+    if (activeHourlyLeaveNow) {
+      toast.error(`Work log actions are paused during your approved hourly leave (${formatHourlyLeaveWindow(activeHourlyLeaveNow)}).`);
+      return;
+    }
+    if (profile?.role !== "admin" && getApprovedFullDayLeaveForDate(data.log_date)) {
+      toast.error("You cannot add work logs on an approved full-day leave.");
       return;
     }
     const currentHours = Number(data.hours);
     const maxDaily = 24;
-    if (submittedHours + pendingHoursForSelectedDate + currentHours > maxDaily + 0.01 && profile?.role !== "admin") {
-      toast.error(`You can only log up to ${maxDaily} hours per day. You have already logged ${formatDecimal(submittedHours)}h and have ${formatDecimal(pendingHoursForSelectedDate)}h pending.`);
+    const editingLog = editId ? pendingLogs.find((l: any) => l.id === editId) : null;
+    const prevEditHours = editingLog && editingLog.log_date === data.log_date ? Number(editingLog.hours) : 0;
+    const effectivePending = Math.max(0, pendingHoursForSelectedDate - prevEditHours);
+
+    if (submittedHours + effectivePending + currentHours > maxDaily + 0.01 && profile?.role !== "admin") {
+      toast.error(`You can only log up to ${maxDaily} hours per day. You have already logged ${formatDecimal(submittedHours)}h and have ${formatDecimal(effectivePending)}h pending.`);
       return;
+    }
+
+    // Enforce daily regular hours cap when approved timed hourly leave exists on data.log_date
+    const dateCap = getDailyCapForDate(data.log_date);
+    let markAsOvertime = false;
+    if (dateCap) {
+      const projectedTotal = submittedHours + effectivePending + currentHours;
+      const isReducingDraft = !!editingLog && currentHours < prevEditHours;
+      if (projectedTotal > dateCap.maxRegularHours + 0.001 && !isReducingDraft) {
+        if (overtimeEnabled) {
+          markAsOvertime = true;
+        } else {
+          toast.error(
+            `Regular work logs (${formatDecimal(projectedTotal)}h) exceed the ${formatDecimal(dateCap.maxRegularHours)}h cap for ${data.log_date} (${formatDecimal(dateCap.workHours)}h work hours minus ${formatDecimal(dateCap.leaveHoursInShift)}h approved hourly leave).`
+          );
+          return;
+        }
+      }
     }
     if (declareOutcome && allowedTransitions.length > 1 && !selectedOutcomeStatusId) {
       toast.error("Select the stage that actually happened before adding the log.");
@@ -587,7 +637,7 @@ export function useLogSubmitData() {
           log_date: data.log_date,
           status: "draft",
           is_late: false,
-          is_overtime: false,
+          is_overtime: markAsOvertime,
           task_id: finalTaskId,
           hours_status_id: hoursStatusId,
           declared_transition_to: declaredTarget || null,
@@ -629,6 +679,10 @@ export function useLogSubmitData() {
   };
 
   const removePendingLog = async (logId: string) => {
+    if (activeHourlyLeaveNow) {
+      toast.error(`Cannot delete drafts during your approved hourly leave (${formatHourlyLeaveWindow(activeHourlyLeaveNow)}).`);
+      return;
+    }
     try {
       const { error } = await supabase.from("daily_logs").delete().eq("id", logId).eq("status", "draft");
       if (error) throw error;
@@ -640,6 +694,10 @@ export function useLogSubmitData() {
   };
 
   const handleBulkDeleteDrafts = async () => {
+    if (activeHourlyLeaveNow) {
+      toast.error(`Cannot delete drafts during your approved hourly leave (${formatHourlyLeaveWindow(activeHourlyLeaveNow)}).`);
+      return;
+    }
     const ids = Array.from(selectedDraftIds);
     if (!ids.length) return;
     const { error } = await supabase.from("daily_logs").delete().in("id", ids).eq("status", "draft");
@@ -652,13 +710,27 @@ export function useLogSubmitData() {
 
   const handleSubmitAll = async () => {
     if (pendingLogs.length === 0) return;
+    if (activeHourlyLeaveNow) {
+      toast.error(`Cannot submit work logs during your approved hourly leave (${formatHourlyLeaveWindow(activeHourlyLeaveNow)}).`);
+      return;
+    }
     setSubmitting(true);
     try {
-      const nowPKTStr = getPKTISOString();
-      const nowPKT = new Date(nowPKTStr);
-      const todayStr = getPKTDateString();
+      const nowPKTStr = getPKTISOString(new Date(serverNowMs));
+      const nowPKT = new Date(serverNowMs);
+      const todayStr = getPKTDateString(new Date(serverNowMs));
 
       const isLateForDate = (logDate: string): boolean => {
+        // If approved hourly leave affects this date's log deadline, use max(shift end + 30m, leave end + 30m)
+        const adjustedDeadlineMs = getHourlyLeaveAdjustedLogDeadlineMs(
+          logDate,
+          shiftStart,
+          resolvedShiftEnd,
+          approvedLeaves
+        );
+        if (adjustedDeadlineMs !== null) {
+          return serverNowMs > adjustedDeadlineMs;
+        }
         if (logDate < todayStr) return true;
         if (resolvedShiftEnd && resolvedShiftEnd.includes(":")) {
           const shiftEndTrimmed = resolvedShiftEnd.substring(0, 5);
@@ -672,20 +744,32 @@ export function useLogSubmitData() {
       };
 
       const overtimeFlags: Record<string, boolean> = {};
-      if (overtimeEnabled) {
-        const logsByDate: Record<string, any[]> = {};
-        pendingLogs.forEach((log: any) => {
-          if (!logsByDate[log.log_date]) logsByDate[log.log_date] = [];
-          logsByDate[log.log_date].push(log);
-        });
-        for (const [date, dLogs] of Object.entries(logsByDate)) {
-          const existingTotal = logsTotals[date] || 0;
-          let runningTotal = existingTotal;
-          for (const log of dLogs) {
-            const logHours = Number(log.hours);
-            overtimeFlags[log.id] = runningTotal >= 8 || runningTotal + logHours > 8;
-            runningTotal += logHours;
+      const logsByDate: Record<string, any[]> = {};
+      pendingLogs.forEach((log: any) => {
+        if (!logsByDate[log.log_date]) logsByDate[log.log_date] = [];
+        logsByDate[log.log_date].push(log);
+      });
+
+      for (const [date, dLogs] of Object.entries(logsByDate)) {
+        const dateCap = getDailyCapForDate(date);
+        const regularThreshold = dateCap ? dateCap.maxRegularHours : 8;
+        const existingTotal = logsTotals[date] || 0;
+        let runningTotal = existingTotal;
+
+        for (const log of dLogs) {
+          const logHours = Number(log.hours);
+          const exceedsCap = runningTotal >= regularThreshold || runningTotal + logHours > regularThreshold + 0.001;
+          if (dateCap && exceedsCap && !overtimeEnabled) {
+            toast.error(
+              `Cannot submit: regular logs for ${date} exceed the ${formatDecimal(dateCap.maxRegularHours)}h cap after approved hourly leave. Please reduce regular hours.`
+            );
+            setSubmitting(false);
+            return;
           }
+          if (overtimeEnabled) {
+            overtimeFlags[log.id] = log.is_overtime || exceedsCap;
+          }
+          runningTotal += logHours;
         }
       }
 
@@ -875,8 +959,12 @@ export function useLogSubmitData() {
     }
   };
 
-  const progressPercentage = Math.min((totalHoursForSelectedDate / expectedDailyHours) * 100, 100);
-  const remainingHoursForTarget = Math.max(expectedDailyHours - totalHoursForSelectedDate, 0);
+  const effectiveExpectedDailyHours = selectedDateCap ? selectedDateCap.maxRegularHours : expectedDailyHours;
+  const progressPercentage =
+    effectiveExpectedDailyHours > 0
+      ? Math.min((totalHoursForSelectedDate / effectiveExpectedDailyHours) * 100, 100)
+      : 100;
+  const remainingHoursForTarget = Math.max(effectiveExpectedDailyHours - totalHoursForSelectedDate, 0);
 
   return {
     navigate,
@@ -886,6 +974,7 @@ export function useLogSubmitData() {
     resolvedShiftEnd,
     workingDays,
     expectedDailyHours,
+    effectiveExpectedDailyHours,
     overtimeEnabled,
     submitting,
     deleteConfirmId,
@@ -929,7 +1018,9 @@ export function useLogSubmitData() {
     isLocked,
     selectedDateApprovedLeave,
     isOnApprovedLeaveForSelectedDate,
-    isApprovedLeaveDate: (dateStr: string) => profile?.role !== "admin" && !!getApprovedLeaveForDate(dateStr),
+    isApprovedLeaveDate: (dateStr: string) => profile?.role !== "admin" && !!getApprovedFullDayLeaveForDate(dateStr),
+    activeHourlyLeaveNow,
+    selectedDateCap,
     onAddLog,
     startEdit,
     cancelEdit,

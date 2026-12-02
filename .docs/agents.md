@@ -8,14 +8,15 @@
 
 ## 1. High-Level Project Overview & Mission
 
-Ziel Log System is an enterprise engineering intelligence, attendance management, and project execution platform. It replaces manual work reporting, informal time tracking, and rigid project management tools with a single, highly auditable operating system.
+Ziel Log System is an enterprise engineering intelligence, workforce analytics, attendance management, and project execution platform. It replaces manual work reporting, informal time tracking, and rigid project management tools with a single, highly auditable operating system.
 
 ### Core Value Propositions:
 1. **Hour-Attributed Progress Tracking**: Work status advancement is tied to validated, hour-attributed daily work logs.
-2. **Read-Only Kanban Invariant**: Workflow status cannot be updated arbitrarily via drag-and-drop on boards; status moves require accountable log submissions or auditable system automations.
-3. **Generalized Project Engine**: Projects act as the universal container. Structural layers (Phases, Sprints, Milestones) are completely modular and toggled via configuration, with no hardcoded methodology enums.
-4. **Timezone Standardization**: All shifts, lateness math, missed log calculations, and cron schedules strictly align to **Pakistan Standard Time (PKT, Asia/Karachi, UTC+5)**.
-5. **Multi-Role Collaboration**: Tailored experiences for Administrators, Project Managers, Internal Engineers, and External Client Members with strict Row Level Security (RLS) isolation.
+2. **Read-Only Kanban Invariant**: Workflow status cannot be updated arbitrarily via drag-and-drop on boards; status moves require accountable log submissions, auditable admin overrides, or declarative system automations.
+3. **Generalized Project Engine**: Projects act as the universal execution container. Structural layers (Phases, Sprints, Milestones) are completely modular and toggled via configuration, with no hardcoded methodology enums.
+4. **Timezone Standardization**: All shifts, lateness math, missed log calculations, leave year transitions, and cron schedules strictly align to **Pakistan Standard Time (PKT, Asia/Karachi, UTC+5)**.
+5. **Multi-Role Collaboration & Governance**: Tailored experiences for Administrators, HR / Operational Managers (`hr_manager`), Project Managers (`project_manager`), Internal Engineers (`employee`), External Client Members (`client`, `client member`), and Platform Super Super Admins (`Master_SSA`, `Provisioning_SSA`, `Support_SSA`) with strict Row Level Security (RLS) isolation.
+6. **Multi-Tenant Architecture**: Strict workspace-level isolation using `tenant_id` foreign keys and `AS RESTRICTIVE` PostgreSQL RLS policies evaluated via `current_tenant_id()`.
 
 ---
 
@@ -70,6 +71,26 @@ When writing or modifying code in this codebase, any future AI Agent **MUST** ad
 - **Rule**: Never delete a `workflow_statuses` row if tasks or transitions reference it.
 - **Implementation**: Set `retired = true`. Exclude retired statuses from new task creation and transition selectors, but preserve them in historical cards, audit logs, and analytics.
 
+### 8. Multi-Tenant Data Isolation & Platform SSA Separation
+- **Rule**: All table queries and mutations must respect multi-tenant scoping via `tenant_id`.
+- **Implementation**: Tables are secured via `AS RESTRICTIVE` policies backed by `public.current_tenant_id()`. Platform Super Super Admins operate strictly under the `/super-admin` route with secondary session OTP verification (`sessionStorage.getItem("ziel_ssa_otp_verified")`) and must never be inserted into tenant user tables or project memberships.
+
+### 9. Approved Leave Work Blocker Invariant
+- **Rule**: Employees with approved full-day leave cannot clock in or log daily work hours on those dates.
+- **Implementation**: Enforced at the database engine level via `trg_prevent_clock_in_on_approved_leave` and `trg_prevent_daily_log_on_approved_leave` (raising error `P0001`). Frontend forms must pre-validate this condition using `leave_requests` and notify the user with friendly toasts rather than causing unhandled database exceptions. Hourly/half-day leaves (`hours IS NOT NULL`) permit clock-in for the remainder of the day.
+
+### 10. Automated Task Completion Timestamp Synchronization
+- **Rule**: Never manually set or overwrite `tasks.completed_at` with arbitrary client timestamps.
+- **Implementation**: Managed entirely by `trg_sync_task_completed_at`. The database automatically sets `completed_at = NOW()` when a task enters a status with `category = 'done'` and resets `completed_at = NULL` if the task is moved back to an active state.
+
+### 11. Task Log Restriction (`users.restrict_logs`)
+- **Rule**: When an employee has `restrict_logs = true` (default), they are strictly prohibited from submitting logs against non-assigned or "Other" tasks.
+- **Implementation**: The "Other" task selector is hidden/disabled in `LogSubmit.tsx` unless `restrict_logs = false`. For users allowed to log "Other", the backend RPC `create_task_for_other_log` automatically generates an in-progress task under the selected project.
+
+### 12. Late Arrival Penalty & Audited Waiver Flow
+- **Rule**: Late clock-ins past shift grace periods are automatically flagged with `is_late = true` and `minutes_late`.
+- **Implementation**: Any waiver or excusal of a late arrival must be performed by authorized Admin/HR personnel via the `waive_late_attendance` RPC, requiring a mandatory justification stored in `attendance.late_waived_reason`.
+
 ---
 
 ## 4. Strict Code Quality & Component Standards
@@ -96,7 +117,7 @@ All future development in this codebase **MUST** be strictly component-based and
 3. **Component Extraction Requirement**:
    - If a visual pattern, modal, filter set, or card is used in **more than one place** (or is logically independent), it **MUST be extracted into a reusable component**.
    - Place generic UI elements in `src/components/ui/` or `src/components/shared/`.
-   - Place domain-specific reusable components in `src/components/<domain>/` (e.g. `src/components/employees/`, `src/components/projects/`).
+   - Place domain-specific reusable components in `src/components/<domain>/` (e.g. `src/components/employees/`, `src/components/projects/`, `src/components/executive/`).
 
 4. **Canonical Constants & Utilities**:
    - Never define static business lists (e.g., `DEPARTMENTS`, `ROLES`, `EMP_TYPES`, shift defaults) locally within a page or component.
@@ -151,63 +172,124 @@ ziel-whispers/
 ├── .docs/                               # Complete System Documentation
 │   ├── agents.md                        # Master AI Context & Engineering Rules (this file)
 │   ├── features-logic.md                # Exhaustive business rules & data flows
-│   └── database-schema.md               # 49 tables, columns, relations & RPC functions
+│   └── database-schema.md               # 53 tables, columns, relations & RPC functions
 ├── src/
-│   ├── components/                      # UI Components
+│   ├── components/                      # Modular UI Components
 │   │   ├── admin/                       # Administrative dialogs & tables
-│   │   ├── dashboard/                   # Summary metric cards & widgets
-│   │   ├── employee/                    # Employee profile sheets, cards & tabs
+│   │   ├── alerts/                      # Alerts center & early warning widgets
+│   │   ├── analytics/                   # Workforce intelligence charts & workbench
+│   │   ├── dashboard/                   # Summary metric cards & team widgets
+│   │   ├── department/                  # Departmental performance & staffing tabs
+│   │   ├── employee/                    # Individual employee profile sheets & tabs
+│   │   ├── employees/                   # Employee directory tables & filter toolbars
+│   │   ├── executive/                   # Executive leadership KPI widgets
 │   │   ├── leave-admin/                 # Leave approval tabs & calendar views
 │   │   ├── log-submit/                  # Daily log entry forms & draft history
+│   │   ├── logs-admin/                  # Org-wide daily log oversight tables
+│   │   ├── platform-admin/              # Multi-tenant SSA console & tenant cards
 │   │   ├── project/                     # Project execution tabs, panels & kanban
+│   │   ├── projects/                    # Project directory cards & filters
+│   │   ├── reports/                     # CSV & PDF export report builders
+│   │   ├── settings/                    # Tenant branding & system settings tabs
 │   │   ├── skills/                      # Skill badges, matrices & evaluation modals
+│   │   ├── team-lead/                   # Squad leadership metrics & allocations
 │   │   ├── ui/                          # Radix / Shadcn reusable primitives
 │   │   └── workflow/                    # Graph previews & status badges
 │   ├── contexts/
-│   │   └── AuthContext.tsx              # Auth state, session heartbeat & timeout
+│   │   └── AuthContext.tsx              # Auth state, tenant resolver & session heartbeat
 │   ├── hooks/                           # Custom React Query & business logic hooks
+│   │   ├── useAlertsEngine.ts           # Early warning anomaly detection
+│   │   ├── useAnalyticsFilters.ts       # Shared date range & department filters
+│   │   ├── useComplianceAndClientData.ts# Client health & policy compliance metrics
+│   │   ├── useDepartmentAnalyticsData.ts# Departmental utilization & attrition data
+│   │   ├── useEmployeeDashboardData.ts  # Employee self-service metrics hub
 │   │   ├── useEmployeeProfileData.ts    # Employee profile state aggregator
+│   │   ├── useExecutiveAnalyticsData.ts # Executive KPI & delivery trend queries
 │   │   ├── useLeaveAdminData.ts         # Leave management state aggregator
 │   │   ├── useLogSubmitData.ts          # Daily log submission orchestrator
+│   │   ├── useProjectAndDeliveryData.ts # Delivery velocity & critical path queries
 │   │   ├── useProjectDetailData.ts      # Project detail state & query hub
 │   │   ├── useSkillMetricsData.ts       # Skill matrix & gap analysis queries
-│   │   ├── useWorkSettings.ts           # Shift times, PKT timezone & lateness math
-│   │   └── useTaskVersionCheck.ts       # Optimistic concurrency version check
+│   │   ├── useTaskCollaborators.ts      # Multi-contributor task attachment hook
+│   │   ├── useTaskVersionCheck.ts       # Optimistic concurrency version check
+│   │   ├── useTeamLeadData.ts           # Team lead dashboard data orchestrator
+│   │   └── useWorkSettings.ts           # Shift times, PKT timezone & lateness math
 │   ├── integrations/
-│   │   └── supabase/                    # Supabase client & generated type definitions
+│   │   └── supabase/                    # Supabase client singleton & types
 │   │       ├── client.ts                # Initialized client singleton
 │   │       └── types.ts                 # Database type interfaces
 │   ├── layouts/
 │   │   └── AppLayout.tsx                # Master app chrome (Sidebar, TopBar, Alerts)
-│   ├── lib/                             # Core domain utilities & services
+│   ├── lib/                             # Core domain utilities & engines
 │   │   ├── adminProjectNav.ts           # Admin project detail tab definitions
+│   │   ├── alerts/                      # Rule-based threshold alerts engine
+│   │   ├── analytics-filter-utils.ts    # Workforce analytics filter mappers
+│   │   ├── attendance.ts                # Attendance session math & lateness logic
 │   │   ├── clientTaskBuckets.ts         # Simplified client status buckets
+│   │   ├── constants.ts                 # Single source of truth constants (ROLES, DEPARTMENTS)
 │   │   ├── dependencies.ts              # Finish-to-start task dependency validator
+│   │   ├── exportEngine.ts              # CSV export engine with PKT formatting
 │   │   ├── exportWorkflowPdf.ts         # Workflow template PDF generation
+│   │   ├── financialEngine.ts           # Project revenue, cost & burn rate calculators
+│   │   ├── kpiTargetConfig.ts           # Enterprise KPI benchmarks & target definitions
+│   │   ├── metrics.ts                   # Core engineering metrics & lead time algorithms
 │   │   ├── notification-helpers.ts      # In-app notification dispatcher
+│   │   ├── projectActivityFeed.ts       # Audit and status change feed serializer
+│   │   ├── projectBurndown.ts           # Sprint velocity & burndown calculators
 │   │   ├── projectRolesService.ts       # Project-defined roles API
+│   │   ├── projectSettingsService.ts    # Project settings KV access layer
+│   │   ├── spofEngine.ts                # Single Point of Failure talent risk analyzer
+│   │   ├── taskComments.ts              # Task discussion thread service
+│   │   ├── taskTypesService.ts          # Dynamic task classifications API
+│   │   ├── tenantTheme.ts               # Dynamic CSS token injector for tenant branding
 │   │   ├── utils.ts                     # Leave year, slugs, avatars, formatters
 │   │   └── workflow.ts                  # Workflow transitions & permission resolver
-│   ├── pages/                           # Top-level route views
-│   │   ├── AttendanceAdmin.tsx          # Org-wide attendance management
-│   │   ├── Dashboard.tsx                # Executive overview dashboard
-│   │   ├── Employees.tsx                # Employee directory
-│   │   ├── LeaveAdmin.tsx               # Leave request approvals & WFH
-│   │   ├── LogSubmit.tsx                # Daily work log submission
-│   │   ├── LogsAdmin.tsx                # Org-wide daily log oversight
-│   │   ├── MyAttendance.tsx             # Employee clock-in/out & calendar
-│   │   ├── MyLeave.tsx                  # Employee leave requests & balance
-│   │   ├── ProjectDetail.tsx            # Project execution dashboard
-│   │   ├── Projects.tsx                 # Project directory
-│   │   ├── Reports.tsx                  # Workforce intelligence & analytics
-│   │   ├── Settings.tsx                 # Global system configuration
-│   │   └── WorkflowTemplates.tsx        # Workflow builder & transition editor
+│   ├── pages/                           # Top-level route views (38 Views)
+│   │   ├── AlertsCenter.tsx             # Enterprise early warning and anomaly alerts
+│   │   ├── AnalyticsWorkbench.tsx       # Interactive workforce analytics explorer
+│   │   ├── Announcements.tsx            # Company-wide announcements broadcast
+│   │   ├── AttendanceAdmin.tsx          # Org-wide attendance management & late waivers
+│   │   ├── AuditLog.tsx                 # Centralized compliance & governance event log
+│   │   ├── Clients.tsx                  # Client organizations & client member management
+│   │   ├── Dashboard.tsx                # Daily employee / manager operational dashboard
+│   │   ├── DepartmentDashboard.tsx      # Departmental headcount & performance overview
+│   │   ├── EmployeeNew.tsx              # Employee onboarding form
+│   │   ├── EmployeeProfile.tsx          # Comprehensive employee profile & records view
+│   │   ├── Employees.tsx                # Employee directory & filter table
+│   │   ├── ExecutiveDashboard.tsx       # C-Suite KPI metrics, utilization & trends
+│   │   ├── FinancialsDashboard.tsx      # Project profitability, revenue & cost analysis
+│   │   ├── KpiSettings.tsx              # Organizational KPI threshold configuration
+│   │   ├── LeaveAdmin.tsx               # Leave request approvals & WFH management
+│   │   ├── Login.tsx                    # User authentication login
+│   │   ├── LogsAdmin.tsx                # Org-wide daily work log oversight & review
+│   │   ├── LogSubmit.tsx                # Daily work log entry & outcome declaration
+│   │   ├── MyAttendance.tsx             # Employee clock-in/out & personal calendar
+│   │   ├── MyLeave.tsx                  # Employee leave requests & balance tracking
+│   │   ├── MyLogs.tsx                   # Personal daily work log history & drafts
+│   │   ├── MyProfile.tsx                # Current user profile & password management
+│   │   ├── NotFound.tsx                 # 404 route fallback
+│   │   ├── Notifications.tsx            # In-app notification inbox
+│   │   ├── PhaseEditPage.tsx            # Project phase structure & milestone editor
+│   │   ├── PlatformAdmin.tsx            # Multi-tenant root administration console
+│   │   ├── PlatformAdminsPage.tsx       # Platform SSA credential management
+│   │   ├── PlatformAnalyticsPage.tsx    # Multi-tenant platform telemetry & usage
+│   │   ├── ProjectDetail.tsx            # Project execution dashboard & kanban board
+│   │   ├── ProjectNew.tsx               # Project creation & configuration wizard
+│   │   ├── Projects.tsx                 # Project directory & health index
+│   │   ├── Reports.tsx                  # Workforce intelligence & exportable reports
+│   │   ├── SetPassword.tsx              # Mandatory first-login password setter
+│   │   ├── Settings.tsx                 # Tenant branding & global system settings
+│   │   ├── SkillsStaffingDashboard.tsx  # Skill matrix, gap analysis & staffing planner
+│   │   ├── SuperAdminLogin.tsx          # Isolated 2FA login for Super Super Admins
+│   │   ├── TeamLeadDashboard.tsx        # Squad lead delivery & allocation dashboard
+│   │   ├── TenantsPage.tsx              # Tenant provisioning & workspace lifecycle
+│   │   └── WorkflowTemplates.tsx        # Workflow builder & transition state editor
 │   ├── types/                           # Supplemental TypeScript interfaces
 │   │   └── skills.ts                    # Skill metrics & proficiency definitions
 │   └── utils/
 │       └── logDateUtils.ts              # Log edit window & working day math
 └── supabase/
-    └── migrations/                      # PostgreSQL migrations & triggers
+    └── migrations/                      # PostgreSQL migrations, triggers & RLS policies
 ```
 
 ---
@@ -221,7 +303,7 @@ When you need deep architectural or schema specifications, refer directly to:
 
 2. **Database Schema & Relational Specifications**:
    👉 See [`.docs/database-schema.md`](file:///d:/Ziel/Ziel%20Log%20System/ziel-whispers/.docs/database-schema.md)
-   *Covers all 49 database tables, columns, data types, check constraints, foreign keys, triggers, and RPC functions.*
+   *Covers all 53 database tables across 12 functional domains, columns, data types, check constraints, foreign keys, triggers, and RPC functions.*
 
 3. **Codebase Maintainability & Component Audit**:
    👉 See [`CODEBASE_MAINTAINABILITY_AUDIT.md`](file:///d:/Ziel/Ziel%20Log%20System/ziel-whispers/CODEBASE_MAINTAINABILITY_AUDIT.md)

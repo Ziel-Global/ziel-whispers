@@ -45,7 +45,9 @@ type Props = {
   statusUpdates: any[];
   statusUpdatesLoading?: boolean;
   progressPct: number;
-  onNavigateTab: (tab: string) => void;
+  onNavigateTab: (tab: string, params?: Record<string, string>) => void;
+  /** Shared schedule numbers (same as header + Timeline) — spec 1.3, 2.6, 2.7. */
+  schedule?: { overdue: number; conflicts: number; health: { status: string | null; reason: string }; lastDue: string | null };
   burndownScope: string;
   setBurndownScope: (s: string) => void;
   newStatusUpdate: string;
@@ -93,6 +95,7 @@ export function AdminProjectOverview({
   statusUpdatesLoading = false,
   progressPct,
   onNavigateTab,
+  schedule,
   burndownScope,
   setBurndownScope,
   newStatusUpdate,
@@ -129,19 +132,32 @@ export function AdminProjectOverview({
     (a: any) => !a.assigned_to && a.status !== "completed" && a.status !== "resolved"
   ).length;
 
-  const health = healthPill(latestHealth?.health_status);
-  const dueLabel = project.end_date ? format(new Date(project.end_date), "MMM d") : "—";
-  const dueSub = project.end_date
-    ? `${format(new Date(project.end_date), "yyyy")} · ${isBefore(startOfDay(new Date(project.end_date)), today) ? "past due" : "on schedule"
-    }`
-    : "No end date set";
+  const health = healthPill(schedule ? schedule.health.status : latestHealth?.health_status);
+  // Spec 2.7: project's own end date, otherwise the latest task date; note says overdue / conflicts / on schedule.
+  const endDate: string | null = project.end_date || schedule?.lastDue || null;
+  const conflictCount = schedule?.conflicts ?? 0;
+  const dueLabel = endDate ? format(new Date(endDate + "T00:00:00"), "MMM d") : "—";
+  const dueNote = overdueTasks.length
+    ? `${overdueTasks.length} task${overdueTasks.length === 1 ? "" : "s"} overdue`
+    : conflictCount
+      ? `${conflictCount} dependency conflict${conflictCount === 1 ? "" : "s"}`
+      : "on schedule";
+  const dueSub = endDate ? `${format(new Date(endDate + "T00:00:00"), "yyyy")} · ${dueNote}` : "No scheduled tasks";
 
-  const attentionItems = [
+  const attentionItems: { label: string; sub: string; warn: boolean; tab: string; params?: Record<string, string> }[] = [
     {
       label: `${overdueTasks.length} overdue task${overdueTasks.length === 1 ? "" : "s"}`,
       sub: "Past their due date",
       warn: overdueTasks.length > 0,
-      tab: "tasks",
+      tab: "timeline",
+      params: { filter: "overdue" },
+    },
+    {
+      label: `${conflictCount} dependency conflict${conflictCount === 1 ? "" : "s"}`,
+      sub: "Tasks scheduled before a prerequisite finishes",
+      warn: conflictCount > 0,
+      tab: "timeline",
+      params: { filter: "conflicts" },
     },
     {
       label: `${blockedCount} open blocker${blockedCount === 1 ? "" : "s"}`,
@@ -161,7 +177,7 @@ export function AdminProjectOverview({
       warn: false,
       tab: "tasks",
     },
-  ].filter((a) => a.warn || a.tab === "tasks");
+  ].filter((a) => a.warn || a.tab === "tasks" || a.params?.filter === "overdue");
 
   const workloadRows = (resourceMembers || []).slice(0, 6).map((m: any, i: number) => {
     const name = m.users?.full_name || "Unknown";
@@ -240,12 +256,17 @@ export function AdminProjectOverview({
     limit: 5,
   });
 
-  const healthBody = latestHealth
-    ? `${health.label}. ${latestHealth.tasks_complete ?? 0}/${latestHealth.tasks_total ?? 0} tasks complete, ${latestHealth.tasks_overdue ?? 0
-    } overdue, ${latestHealth.open_blockers ?? 0} open blockers. Planned ${Number(
-      latestHealth.planned_hours || 0
-    ).toFixed(1)}h · logged ${Number(latestHealth.logged_hours || 0).toFixed(1)}h.`
-    : null;
+  const healthBody = schedule
+    ? `${health.label}. ${schedule.health.reason}.` +
+      (latestHealth
+        ? ` ${latestHealth.open_blockers ?? 0} open blockers. Planned ${Number(latestHealth.planned_hours || 0).toFixed(1)}h · logged ${Number(latestHealth.logged_hours || 0).toFixed(1)}h.`
+        : "")
+    : latestHealth
+      ? `${health.label}. ${latestHealth.tasks_complete ?? 0}/${latestHealth.tasks_total ?? 0} tasks complete, ${latestHealth.tasks_overdue ?? 0
+      } overdue, ${latestHealth.open_blockers ?? 0} open blockers. Planned ${Number(
+        latestHealth.planned_hours || 0
+      ).toFixed(1)}h · logged ${Number(latestHealth.logged_hours || 0).toFixed(1)}h.`
+      : null;
 
   return (
     <div className="space-y-5">
@@ -281,7 +302,7 @@ export function AdminProjectOverview({
 
         <button
           type="button"
-          onClick={() => onNavigateTab("tasks")}
+          onClick={() => onNavigateTab("timeline", { filter: "overdue" })}
           className="bg-white border border-[#FDCBB0] rounded-[14px] p-[18px] min-w-0 text-left hover:border-[#EB5A1E] transition-colors"
         >
           <div className="text-[12px] text-[#EB5A1E] font-bold whitespace-nowrap">Overdue Tasks</div>
@@ -314,7 +335,7 @@ export function AdminProjectOverview({
               <button
                 key={a.label}
                 type="button"
-                onClick={() => onNavigateTab(a.tab)}
+                onClick={() => onNavigateTab(a.tab, a.params)}
                 className="flex items-center gap-3 px-3.5 py-3 rounded-[11px] bg-[#F9F9F8] text-left min-w-0 hover:bg-[#F3F3F2] transition-colors"
               >
                 <span
@@ -663,10 +684,9 @@ export function AdminProjectOverview({
           <>
             <div className="text-[13.5px] text-[#4B4B52] leading-relaxed mb-1.5">{healthBody}</div>
             <div className="text-xs text-[#B0B0B6]">
-              Last updated{" "}
-              {latestHealth.snapshot_date
-                ? format(new Date(latestHealth.snapshot_date), "MMM d, yyyy")
-                : "—"}
+              {schedule
+                ? "Calculated from the schedule"
+                : <>Last updated{" "}{latestHealth?.snapshot_date ? format(new Date(latestHealth.snapshot_date), "MMM d, yyyy") : "—"}</>}
             </div>
           </>
         ) : (

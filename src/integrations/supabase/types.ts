@@ -1785,9 +1785,11 @@ export type Database = {
           parent_id: string | null
           phase_id: string | null
           priority: string
+          progress: number
           project_id: string
           require_subtasks_done: boolean
           sprint_id: string | null
+          start_date: string | null
           started_at: string | null
           status: string
           status_id: string | null
@@ -1809,9 +1811,11 @@ export type Database = {
           parent_id?: string | null
           phase_id?: string | null
           priority: string
+          progress?: number
           project_id: string
           require_subtasks_done?: boolean
           sprint_id?: string | null
+          start_date?: string | null
           started_at?: string | null
           status?: string
           status_id?: string | null
@@ -1833,9 +1837,11 @@ export type Database = {
           parent_id?: string | null
           phase_id?: string | null
           priority?: string
+          progress?: number
           project_id?: string
           require_subtasks_done?: boolean
           sprint_id?: string | null
+          start_date?: string | null
           started_at?: string | null
           status?: string
           status_id?: string | null

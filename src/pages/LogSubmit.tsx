@@ -15,7 +15,8 @@ export default function LogSubmitPage() {
       {/* Header & Daily Hours Progress */}
       <LogProgressHeader
         selectedDate={data.selectedDate}
-        expectedDailyHours={data.expectedDailyHours}
+        expectedDailyHours={data.effectiveExpectedDailyHours}
+        hourlyLeaveCap={data.selectedDateCap}
         totalHoursForSelectedDate={data.totalHoursForSelectedDate}
         submittedHours={data.submittedHours}
         progressPercentage={data.progressPercentage}

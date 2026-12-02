@@ -8,10 +8,11 @@ import { AlertCircle, ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useWorkSettings } from "@/hooks/useWorkSettings";
 import { getPreviousWorkingDay } from "@/utils/logDateUtils";
+import { addDaysToDateStr, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
 
 export function MissingLogAlert() {
   const { user, profile } = useAuth();
-  const { expectedDailyHours } = useWorkSettings();
+  const { expectedDailyHours, shiftStart, shiftEnd, breakMinutes } = useWorkSettings();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
 
@@ -31,7 +32,26 @@ export function MissingLogAlert() {
         return { totalLogged: expectedDailyHours, expectedHours: expectedDailyHours }; // Suppress alert
       }
 
-      // 1. Get logs for the target day
+      // 1. Check approved leaves for targetDateStr (+/-1 day for overnight hourly leaves)
+      const minD = addDaysToDateStr(targetDateStr, -1);
+      const maxD = addDaysToDateStr(targetDateStr, 1);
+      const { data: leaves } = await supabase
+        .from("leave_requests")
+        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status")
+        .eq("user_id", user!.id)
+        .eq("status", "approved")
+        .lte("start_date", maxD)
+        .gte("end_date", minD);
+
+      const leaveList = (leaves || []) as any[];
+      if (getFullDayLeaveForDate(leaveList, targetDateStr)) {
+        return { totalLogged: expectedDailyHours, expectedHours: expectedDailyHours };
+      }
+
+      const cap = getDailyRegularLogCap(leaveList, targetDateStr, shiftStart, shiftEnd, breakMinutes);
+      const expectedHours = cap ? cap.maxRegularHours : expectedDailyHours;
+
+      // 2. Get logs for the target day
       const { data: logs } = await supabase
         .from("daily_logs")
         .select("hours")
@@ -40,7 +60,6 @@ export function MissingLogAlert() {
         .eq("status", "submitted");
       
       const totalLogged = (logs || []).reduce((sum, log) => sum + Number(log.hours), 0);
-      const expectedHours = expectedDailyHours;
 
       return { totalLogged, expectedHours };
     },

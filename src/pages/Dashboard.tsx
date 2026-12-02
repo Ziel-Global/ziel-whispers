@@ -3,6 +3,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkSettings, formatShiftTime, formatLateness, getPKTDateString, isAttendanceLate, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { addDaysToDateStr, isFullDayLeave, isWithinHourlyLeaveWindow, formatHourlyLeaveWindow } from "@/lib/hourlyLeave";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -319,10 +320,12 @@ export default function DashboardPage() {
       }
 
       // 2. Fallback to direct queries
+      const minD = addDaysToDateStr(today, -1);
+      const maxD = addDaysToDateStr(today, 1);
       const [{ data: users }, { data: attendance }, { data: todayLeaves }] = await Promise.all([
         supabase.from("users").select("id, full_name, designation, avatar_url, role, is_on_leave, is_on_leave_from, is_on_leave_to").eq("role", "employee").eq("status", "active"),
         supabase.from("attendance").select("user_id, work_mode, clock_in, clock_out").eq("date", today),
-        supabase.from("leave_requests").select("user_id, leave_types(name)").lte("start_date", today).gte("end_date", today).eq("status", "approved")
+        supabase.from("leave_requests").select("user_id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)").lte("start_date", maxD).gte("end_date", minD).eq("status", "approved")
       ]);
       
       const attendanceMap = (attendance || []).reduce((acc: any, curr) => {
@@ -343,8 +346,13 @@ export default function DashboardPage() {
         return acc;
       }, {});
 
+      const nowMs = Date.now();
       const leaveMap = (todayLeaves || []).reduce((acc: any, curr: any) => {
-        acc[curr.user_id] = (curr.leave_types as any)?.name || "Leave";
+        if (isFullDayLeave(curr) && curr.start_date <= today && curr.end_date >= today) {
+          acc[curr.user_id] = (curr.leave_types as any)?.name || "Leave";
+        } else if (!acc[curr.user_id] && isWithinHourlyLeaveWindow(curr, nowMs)) {
+          acc[curr.user_id] = `Hourly Leave (${formatHourlyLeaveWindow(curr)})`;
+        }
         return acc;
       }, {});
 

@@ -23,6 +23,7 @@ import { Download, Flag, Search, Save, FileX, FileText, Clock, Trash2, Pencil, L
 
 import { format } from "date-fns";
 import { formatTime12h, getPKTDateString, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { getApprovedLeaveHoursInShift, getHourlyLeaveAdjustedLogDeadlineMs, isFullDayLeave } from "@/lib/hourlyLeave";
 import { AdminAddLogDialog } from "@/components/AdminAddLogDialog";
 import { formatHours, MISC_PROJECT_ID, getInitials } from "@/lib/utils";
 import { LogsSummaryModal } from "@/components/logs-admin/LogsSummaryModal";
@@ -226,9 +227,11 @@ export default function LogsAdminPage() {
       if (s.user_id) standupByUser[s.user_id] = s.is_done;
     });
 
-    const leavesByUser: Record<string, any> = {};
+    const leavesByUser: Record<string, any[]> = {};
     dayLeaves.forEach((l: any) => {
-      if (l.user_id) leavesByUser[l.user_id] = l;
+      if (!l.user_id) return;
+      if (!leavesByUser[l.user_id]) leavesByUser[l.user_id] = [];
+      leavesByUser[l.user_id].push(l);
     });
 
     const allRows = employees.filter((emp: any) => {
@@ -246,16 +249,38 @@ export default function LogsAdminPage() {
       const empShiftEnd = emp.has_custom_shift ? emp.shift_end : globalShiftEnd;
       const shiftHours = getShiftHours(empShiftStart, empShiftEnd);
 
-      const leave = leavesByUser[emp.id];
-      const leaveHours = leave ? (leave.hours || 0) : 0;
-      const leaveName = leave ? (leave.leave_types?.name || "Leave") : "";
-      const isFullLeave = leave && !leave.hours;
-      const isHalfLeave = leave && !!leave.hours;
+      const userLeaves = leavesByUser[emp.id] || [];
+      const fullLeave = userLeaves.find((l) => isFullDayLeave(l));
+      const timedLeaveHours = getApprovedLeaveHoursInShift(userLeaves, selectedDate, empShiftStart, empShiftEnd);
+      const legacyLeaveHours = userLeaves
+        .filter((l) => l.hours && !l.start_time)
+        .reduce((s, l) => s + Number(l.hours || 0), 0);
+      const leaveHours = timedLeaveHours + legacyLeaveHours;
+      const leave = fullLeave || userLeaves[0] || null;
+      const leaveName = fullLeave
+        ? (fullLeave.leave_types?.name || "Leave")
+        : leaveHours > 0
+          ? `Hourly Leave (${leaveHours}h)`
+          : "";
+      const isFullLeave = !!fullLeave;
+      const isHalfLeave = !fullLeave && leaveHours > 0;
 
       const unloggedHours = isFullLeave ? 0 : Math.max(0, shiftHours - totalHours - leaveHours);
 
       const hasLogs = empLogs.length > 0;
-      const hasLateLog = empLogs.some((l: any) => l.submitted_at && isLogSubmissionLate(l.submitted_at, empShiftEnd, l.log_date));
+      const adjustedDeadlineMs = getHourlyLeaveAdjustedLogDeadlineMs(
+        selectedDate,
+        empShiftStart,
+        empShiftEnd,
+        userLeaves
+      );
+      const hasLateLog = empLogs.some((l: any) => {
+        if (!l.submitted_at) return false;
+        if (adjustedDeadlineMs !== null) {
+          return new Date(l.submitted_at).getTime() > adjustedDeadlineMs;
+        }
+        return isLogSubmissionLate(l.submitted_at, empShiftEnd, l.log_date);
+      });
       const isWeekend = new Date(selectedDate + "T00:00:00").getDay() === 0 || (new Date(selectedDate + "T00:00:00").getDay() === 6 && (emp.working_days ?? 5) === 5);
 
       let logStatus: "missed" | "added" | "late" | "none" | "on_leave" | "half_day_leave" | "partial_day" = "missed";

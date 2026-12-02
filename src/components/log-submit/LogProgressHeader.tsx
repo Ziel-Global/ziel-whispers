@@ -1,13 +1,15 @@
 import React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { CalendarClock, CheckCircle2 } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { CalendarClock, CheckCircle2, Info } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { formatDecimal } from "@/lib/utils";
 
 export interface LogProgressHeaderProps {
   selectedDate: string;
   expectedDailyHours: number;
+  hourlyLeaveCap?: { maxRegularHours: number; shiftHours: number; workHours: number; leaveHoursInShift: number } | null;
   totalHoursForSelectedDate: number;
   submittedHours: number;
   progressPercentage: number;
@@ -17,6 +19,7 @@ export interface LogProgressHeaderProps {
 export function LogProgressHeader({
   selectedDate,
   expectedDailyHours,
+  hourlyLeaveCap = null,
   totalHoursForSelectedDate,
   submittedHours,
   progressPercentage,
@@ -53,9 +56,29 @@ export function LogProgressHeader({
               Logging Progress for {format(parseISO(selectedDate), "MMM d")}
             </span>
           </div>
-          <span className="text-xs font-medium px-2 py-0.5 bg-primary rounded-full">
-            Target: {expectedDailyHours} Hours
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium px-2 py-0.5 bg-primary rounded-full">
+              Target: {formatDecimal(expectedDailyHours)} Hours
+            </span>
+            {hourlyLeaveCap && hourlyLeaveCap.leaveHoursInShift > 0 && (
+              <TooltipProvider delayDuration={150}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Daily target adjusted for approved hourly leave"
+                      className="text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                      <Info className="h-3.5 w-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="left" className="max-w-xs text-xs">
+                    Target reduced due to {formatDecimal(hourlyLeaveCap.leaveHoursInShift)}h approved hourly leave ({formatDecimal(hourlyLeaveCap.workHours)}h work hours − {formatDecimal(hourlyLeaveCap.leaveHoursInShift)}h leave = {formatDecimal(hourlyLeaveCap.maxRegularHours)}h max regular hours).
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )}
+          </div>
         </div>
         <Progress value={progressPercentage} className="h-2 bg-gray-200" />
         <div className="flex justify-between items-center mt-2 text-xs">

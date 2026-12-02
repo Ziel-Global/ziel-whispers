@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString, isAttendanceLate } from "@/hooks/useWorkSettings";
+import { useServerClock } from "@/hooks/useServerClock";
+import { addDaysToDateStr, getActiveHourlyLeave, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
 import { getCurrentLeaveYear } from "@/lib/utils";
 import {
   startOfWeek,
@@ -38,6 +40,7 @@ export function useEmployeeDashboardData() {
     shiftEnd,
     workingDays,
     graceMinutes,
+    breakMinutes,
     annualLeaveEntitlement,
   } = useWorkSettings();
 
@@ -105,25 +108,39 @@ export function useEmployeeDashboardData() {
     enabled: !!userId,
   });
 
-  // 2b. Fetch Today's Approved Leave
-  const { data: todayApprovedLeave } = useQuery({
+  // 2b. Fetch Today's Approved Leaves (+/-1 day for overnight hourly windows)
+  const { data: todayApprovedLeaves = [] } = useQuery({
     queryKey: ["employee-approved-leave-today", userId, today],
     queryFn: async () => {
-      if (!userId) return null;
+      if (!userId) return [];
+      const minD = addDaysToDateStr(today, -1);
+      const maxD = addDaysToDateStr(today, 1);
       const { data, error } = await supabase
         .from("leave_requests")
-        .select("id, start_date, end_date, leave_types(name)")
+        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)")
         .eq("user_id", userId)
         .eq("status", "approved")
-        .lte("start_date", today)
-        .gte("end_date", today)
-        .limit(1)
-        .maybeSingle();
+        .lte("start_date", maxD)
+        .gte("end_date", minD);
       if (error) throw error;
-      return data;
+      return (data || []) as any[];
     },
     enabled: !!userId,
+    refetchInterval: 30000,
   });
+
+  const { serverNowMs } = useServerClock(todayApprovedLeaves);
+  const todayApprovedLeave = useMemo(() => {
+    return (
+      getFullDayLeaveForDate(todayApprovedLeaves, today) ||
+      getActiveHourlyLeave(todayApprovedLeaves, serverNowMs)
+    );
+  }, [todayApprovedLeaves, today, serverNowMs]);
+
+  const todayHourlyLeaveCap = useMemo(
+    () => getDailyRegularLogCap(todayApprovedLeaves, today, shiftStart, shiftEnd, breakMinutes),
+    [todayApprovedLeaves, today, shiftStart, shiftEnd, breakMinutes]
+  );
 
   // 3. Fetch Month's Attendance Records
   const { data: monthAttendance = [] } = useQuery({
@@ -358,8 +375,8 @@ export function useEmployeeDashboardData() {
 
   // ————— Derived Metrics Computation —————
   const shiftHours = useMemo(
-    () => calculateShiftHoursPerDay(shiftStart, shiftEnd, 60),
-    [shiftStart, shiftEnd]
+    () => calculateShiftHoursPerDay(shiftStart, shiftEnd, breakMinutes),
+    [shiftStart, shiftEnd, breakMinutes]
   );
 
   // Month working days
@@ -541,6 +558,7 @@ export function useEmployeeDashboardData() {
     shiftHours,
     todayAttendance,
     todayApprovedLeave,
+    todayHourlyLeaveCap,
     loadingAttendance,
     todayStandup,
     todayLogs,

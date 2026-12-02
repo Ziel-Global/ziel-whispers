@@ -6,6 +6,8 @@ import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString, formatPKTTime } from "@/hooks/useWorkSettings";
+import { addDaysToDateStr, getActiveHourlyLeave, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
+import { useServerClock } from "@/hooks/useServerClock";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { getAvatarUrl, MISC_PROJECT_ID } from "@/lib/utils";
@@ -283,23 +285,29 @@ export function useEmployeeProfileData(id: string | undefined) {
   const { data: todayLeave = [] } = useQuery({
     queryKey: ["employee-today-leave", id, todayPKT],
     queryFn: async () => {
+      const minD = addDaysToDateStr(todayPKT, -1);
+      const maxD = addDaysToDateStr(todayPKT, 1);
       const { data } = await supabase
         .from("leave_requests")
-        .select("id")
+        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status")
         .eq("user_id", id!)
         .eq("status", "approved")
-        .lte("start_date", todayPKT)
-        .gte("end_date", todayPKT);
-      return data || [];
+        .lte("start_date", maxD)
+        .gte("end_date", minD);
+      return (data || []) as any[];
     },
     enabled: !!id,
   });
+  const { serverNowMs } = useServerClock(todayLeave);
   const hasAdminLeave = !!(
     employee?.is_on_leave &&
     (!employee.is_on_leave_from || employee.is_on_leave_from <= todayPKT) &&
     (!employee.is_on_leave_to || employee.is_on_leave_to >= todayPKT)
   );
-  const isOnLeaveToday = todayLeave.length > 0 || hasAdminLeave;
+  const isOnLeaveToday =
+    !!getFullDayLeaveForDate(todayLeave, todayPKT) ||
+    !!getActiveHourlyLeave(todayLeave, serverNowMs) ||
+    hasAdminLeave;
 
   const monthlyStats = useMemo(() => {
     const wd = employee?.working_days || 5;
@@ -372,14 +380,14 @@ export function useEmployeeProfileData(id: string | undefined) {
       const att = attByDate[dateKey];
       const status: "present" | "absent" | "leave" | "upcoming" =
         att?.clockIn ? "present"
-        : leaveDates.has(dateKey) ? "leave"
-        : dateKey < todayPKT ? "absent"
-        : "upcoming";
+          : leaveDates.has(dateKey) ? "leave"
+            : dateKey < todayPKT ? "absent"
+              : "upcoming";
       const tooltip =
         status === "present" ? `${formatPKTTime(att!.clockIn)} – ${att!.clockOut ? formatPKTTime(att!.clockOut) : "Now"}`
-        : status === "leave" ? "On Leave"
-        : status === "absent" ? "Absent"
-        : "";
+          : status === "leave" ? "On Leave"
+            : status === "absent" ? "Absent"
+              : "";
       const fullBar = status === "absent" || status === "leave";
       return {
         date: dateKey,
@@ -537,8 +545,8 @@ export function useEmployeeProfileData(id: string | undefined) {
         ...(data.role === "client"
           ? { designation: "Client" }
           : data.role === "client member"
-          ? { designation: "Client Member" }
-          : {}),
+            ? { designation: "Client Member" }
+            : {}),
       } as any).eq("id", employee.id);
       if (error) throw error;
 

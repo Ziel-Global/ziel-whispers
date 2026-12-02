@@ -3,12 +3,12 @@
 ## Schema Overview
 The database layer is hosted on PostgreSQL (Supabase 14+), featuring **Multi-Tenant Row Level Security (RLS)** across all production tables, database-level constraint enforcement, automated audit triggers, dynamic `pg_cron` jobs, and high-performance RPC functions.
 
-All platform tables are strictly scoped to a tenant via `tenant_id UUID NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE`. Cross-tenant data access is mathematically blocked at the database engine level via `AS RESTRICTIVE` RLS policies evaluated using `public.current_tenant_id()`.
+All platform tables are strictly scoped to a tenant via `tenant_id UUID NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE` (with the exception of global platform governance registries `tenants` and `platform_roles`). Cross-tenant data access is mathematically blocked at the database engine level via `AS RESTRICTIVE` RLS policies evaluated using `public.current_tenant_id()`.
 
-The schema comprises relational tables grouped into functional domains:
+The schema comprises **53 relational tables** grouped into 12 functional domains:
 0. **Multi-Tenancy & Platform Governance**: `tenants`, `tenant_branding`, `platform_roles`
 1. **User Identity & Access**: `users`, `login_attempts`, `system_settings`, `audit_logs`
-2. **Attendance & Time Tracking**: `attendance`, `auto_clockout_acks`, `remote_work_requests`
+2. **Attendance & Time Tracking**: `attendance`, `auto_clockout_acks`, `remote_work_requests`, `holidays`
 3. **Daily Work Logs & Standups**: `daily_logs`, `daily_standups`, `missed_logs`
 4. **Leave Management**: `leave_requests`, `leave_balances`, `leave_types`
 5. **Project Engine**: `projects`, `project_settings`, `project_settings_kv`, `project_roles`, `project_members`, `project_phases`, `sprints`, `sprint_snapshots`, `project_health_snapshots`, `project_status_updates`
@@ -59,34 +59,45 @@ Super Super Admin (SSA) platform authority registry.
 ### `users`
 Master employee, manager, administrator, and client account directory.
 - `id` (uuid, PK): Maps 1:1 with Supabase Auth `auth.users.id`.
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE): Multi-tenant workspace isolation key.
 - `full_name` (text, NOT NULL): Employee full legal/display name.
 - `email` (text, NOT NULL, UNIQUE): System login email.
-- `role` (text, NOT NULL): Allowed values: `'admin'`, `'project_manager'`, `'hr_manager'`, `'employee'`, `'client'`, `'client member'`.
-- `department` (text, NOT NULL): Department name (e.g., Engineering, Design, HR, SQA).
+- `role` (text, NOT NULL): Allowed values: `'admin'`, `'hr_manager'`, `'project_manager'`, `'employee'`, `'client'`, `'client member'`.
+- `department` (text, NOT NULL): Department name (e.g., Engineering, Design, HR, Marketing, Operations, Finance, SQA, Management, Sales, Other).
 - `designation` (text, NOT NULL): Professional role title.
+- `employment_type` (text, NOT NULL, DEFAULT `'full-time'`): Work arrangement: `'full-time'`, `'part-time'`, `'contract'`.
+- `reports_to` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL): Direct reporting manager in organizational hierarchy.
+- `is_department_head` (boolean, NOT NULL, DEFAULT `false`): Flags department heads for departmental analytics & approvals.
 - `status` (text, NOT NULL, DEFAULT `'active'`): Status flag (`'active'`, `'inactive'`).
 - `must_change_password` (boolean, NOT NULL, DEFAULT `false`): Flag forcing password update on next login.
 - `working_days` (numeric, NOT NULL, DEFAULT `5`): Work week schedule: `5` (Mon–Fri) or `6` (Mon–Sat).
 - `join_date` (date, nullable): Formal employment commencement date.
+- `left_at` (date, nullable): Formal departure date for employee attrition analytics.
+- `exit_reason` (text, nullable): Reason for termination or resignation.
+- `restrict_logs` (boolean, NOT NULL, DEFAULT `true`): When `true`, user must log against an assigned task ("Other" task option is disabled). When `false`, user may select "Other" task.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`): Record creation timestamp.
+- `created_by` (uuid, nullable, FK -> `users.id`): Creator user ID.
 - `avatar_url` (text, nullable): Storage path or external URL for user avatar.
+- `phone` (text, nullable): Employee contact telephone number.
 - `shift_start` (text, nullable): Custom shift start in `HH:mm` format (PKT).
 - `shift_end` (text, nullable): Custom shift end in `HH:mm` format (PKT).
 - `has_custom_shift` (boolean, NOT NULL, DEFAULT `false`): Enables user-specific shift times over global defaults.
-- `overtime_enabled` (boolean, NOT NULL, DEFAULT `false`): Grants permission to record billable overtime past 8 hours.
+- `is_night_shift` (boolean, NOT NULL, DEFAULT `false`): Indicates overnight shift spanning across midnight PKT.
+- `overtime_enabled` (boolean, NOT NULL, DEFAULT `false`): Grants permission to record billable overtime past regular shift allocation.
 - `remote_access` (boolean, NOT NULL, DEFAULT `false`): Allows remote clock-in within specified date bounds.
 - `remote_access_from` (date, nullable): Beginning of remote clock-in eligibility.
 - `remote_access_to` (date, nullable): End of remote clock-in eligibility.
 - `remote_access_bulk` (boolean, nullable): Flag indicating remote access was granted via global administrative broadcast.
 - `log_edit_days` (integer, nullable): Custom grace window for editing historical logs (overrides system default).
 - `is_oversight` (boolean, NOT NULL, DEFAULT `false`): Flags high-visibility team members for special managerial tracking.
-- `client_id` (uuid, nullable): Foreign key to `clients.id` for external client member accounts.
+- `client_id` (uuid, nullable, FK -> `clients.id` ON DELETE SET NULL): Link for external client member accounts.
 
 ---
 
 ### `attendance`
-Clock-in, clock-out, geofence audit, and shift completion logs.
+Clock-in, clock-out, geofence audit, shift completion, and late waiver records.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`): Unique attendance session record.
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE): Employee ID.
 - `date` (date, NOT NULL): Calendar date in PKT (`YYYY-MM-DD`).
 - `clock_in` (timestamptz, nullable): Exact clock-in timestamp with timezone.
@@ -95,15 +106,35 @@ Clock-in, clock-out, geofence audit, and shift completion logs.
 - `notes` (text, nullable): Employee optional shift notes.
 - `is_late` (boolean, NOT NULL, DEFAULT `false`): Computed late arrival flag.
 - `minutes_late` (integer, NOT NULL, DEFAULT `0`): Lateness duration in minutes past grace period.
+- `hours_late` (numeric, NOT NULL, DEFAULT `0`): Lateness converted to fractional hours.
+- `is_late_waived` (boolean, NOT NULL, DEFAULT `false`): Excused late arrival flag set by Admin/HR.
+- `late_waived_by` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL): Administrator or HR user who waived the penalty.
+- `late_waived_reason` (text, nullable): Mandatory justification for waiving the late arrival.
+- `late_waived_at` (timestamptz, nullable): Timestamp when waiver was granted.
 - `auto_clocked_out` (boolean, NOT NULL, DEFAULT `false`): True if closed by automated midnight cleanup cron.
+- `auto_clockout_notes` (text, nullable): System notes appended upon auto clock-out.
+- `edited_by` (uuid, nullable, FK -> `users.id`): Last administrative editor ID.
 - `log_reminder_time` (timestamptz, nullable): Calculated reminder time (15 mins prior to shift end).
+- `log_reminder_sent` (boolean, NOT NULL, DEFAULT `false`): Delivery indicator for shift-end reminder.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`): Creation timestamp.
+
+---
+
+### `holidays`
+Official company and public holidays used for attendance, late penalty, and work day calculations.
+- `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `date` (date, NOT NULL): Date of holiday.
+- `name` (text, NOT NULL): Holiday title (e.g., "Pakistan Day", "Eid-ul-Fitr").
+- `region` (text, NOT NULL, DEFAULT `'PK'`): Country/region code.
+- `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- *Unique Constraint*: `(date, region)`.
 
 ---
 
 ### `auto_clockout_acks`
 User acknowledgment of automated midnight clock-outs.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `attendance_id` (uuid, NOT NULL, FK -> `attendance.id` ON DELETE CASCADE).
 - `acknowledged_at` (timestamptz, NOT NULL, DEFAULT `now()`).
@@ -113,6 +144,7 @@ User acknowledgment of automated midnight clock-outs.
 ### `daily_logs`
 Hour-attributed daily work records and task progression submissions.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `project_id` (uuid, nullable, FK -> `projects.id` ON DELETE SET NULL): Nullable for miscellaneous work.
 - `task_id` (uuid, nullable, FK -> `tasks.id` ON DELETE SET NULL): Associated task execution unit.
@@ -127,6 +159,10 @@ Hour-attributed daily work records and task progression submissions.
 - `hours_status_id` (uuid, nullable, FK -> `workflow_statuses.id`): Explicit status to which logged hours are credited.
 - `declared_transition_to` (uuid, nullable, FK -> `workflow_statuses.id`): Requested destination status.
 - `declared_outcome_status_id` (uuid, nullable, FK -> `workflow_statuses.id`): Alias for requested transition.
+- `admin_comment` (text, nullable): Administrative oversight notes.
+- `admin_flagged` (boolean, NOT NULL, DEFAULT `false`): Flagged for audit review.
+- `is_locked` (boolean, NOT NULL, DEFAULT `false`): Locked against further edits.
+- `is_missed` (boolean, NOT NULL, DEFAULT `false`): Backfilled from a missed log reminder.
 - `submitted_at` (timestamptz, nullable): Timestamp of final submission.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 - `updated_at` (timestamptz, NOT NULL, DEFAULT `now()`).
@@ -135,6 +171,7 @@ Hour-attributed daily work records and task progression submissions.
 
 ### `daily_standups`
 Standup participation tracking independent of work logs.
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `date` (date, NOT NULL): PKT calendar date.
 - `is_done` (boolean, NOT NULL, DEFAULT `true`): Completion flag.
@@ -146,6 +183,7 @@ Standup participation tracking independent of work logs.
 ### `missed_logs`
 System-generated alerts for employees with missing work logs.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `date` (date, NOT NULL): Date of missing log.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
@@ -156,6 +194,7 @@ System-generated alerts for employees with missing work logs.
 ### `leave_requests`
 Employee leave and absence applications.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `leave_type_id` (uuid, NOT NULL, FK -> `leave_types.id`).
 - `start_date` (date, NOT NULL): Initial absence date.
@@ -175,6 +214,7 @@ Employee leave and absence applications.
 ### `leave_balances`
 Allocated vs. consumed employee leave entitlements.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `leave_type_id` (uuid, NOT NULL, FK -> `leave_types.id`).
 - `year` (integer, NOT NULL): Leave year starting year (e.g. 2026 for 2026-06-01 to 2027-05-31).
@@ -187,15 +227,18 @@ Allocated vs. consumed employee leave entitlements.
 ### `leave_types`
 Catalogue of leave categories and standard allocations.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
-- `name` (text, NOT NULL, UNIQUE): Category title (Sick, Casual, Annual, Hourly).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
+- `name` (text, NOT NULL): Category title (Sick, Casual, Annual, Hourly, Late Arrival Penalty).
 - `days_allowed` (integer, NOT NULL, DEFAULT `12`): Base default quota.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- *Unique Constraint*: `(tenant_id, name)`.
 
 ---
 
 ### `remote_work_requests`
 Formal Work-From-Home (WFH) applications.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `date` (date, NOT NULL): Requested remote date.
 - `reason` (text, NOT NULL): Justification.
@@ -208,8 +251,9 @@ Formal Work-From-Home (WFH) applications.
 ---
 
 ### `projects`
-Central project entity and organizational container.
+Central project entity, organizational container, and delivery budget definition.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `name` (text, NOT NULL): Project name.
 - `description` (text, nullable): Project summary and objectives.
 - `client_id` (uuid, nullable, FK -> `clients.id` ON DELETE SET NULL): Sponsoring client.
@@ -217,8 +261,14 @@ Central project entity and organizational container.
 - `workflow_template_id` (uuid, nullable, FK -> `workflow_templates.id`): Active workflow blueprint.
 - `start_date` (date, nullable): Project launch date.
 - `end_date` (date, nullable): Target completion date.
+- `baseline_end_date` (date, nullable): Initial baseline schedule target for schedule variance analysis.
+- `is_billable` (boolean, NOT NULL, DEFAULT `true`): Billing indicator for financial and workforce analytics.
+- `billing_type` (text, NOT NULL, DEFAULT `'t_and_m'` CHECK `(billing_type IN ('fixed', 't_and_m', 'retainer', 'internal'))`): Billing model.
+- `budget_hours` (numeric(10,2), nullable): Total allocated effort budget in hours.
 - `document_link` (text, nullable): External specification or document repository link.
+- `status_note` (text, nullable): High-level executive milestone status summary.
 - `client_visible` (boolean, NOT NULL, DEFAULT `false`): Toggles client portal accessibility.
+- `created_by` (uuid, nullable, FK -> `users.id`): Project creator.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 - `updated_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 
@@ -227,6 +277,7 @@ Central project entity and organizational container.
 ### `project_settings` & `project_settings_kv`
 Dynamic key-value configuration store scoping features per project.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, nullable, FK -> `projects.id` ON DELETE CASCADE): Null indicates organization default.
 - `key` (text, NOT NULL): Setting identifier (e.g. `structure.phases.enabled`, `task.subtask.max_depth`).
 - `value` (jsonb / text, NOT NULL): Configuration value.
@@ -237,6 +288,7 @@ Dynamic key-value configuration store scoping features per project.
 ### `project_roles`
 Configurable project-level member roles (e.g. Tech Lead, Product Owner, Senior Developer).
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `name` (text, NOT NULL): Role name.
 - `permissions` (jsonb, NOT NULL, DEFAULT `'[]'::jsonb`): Granular permission flags.
@@ -245,11 +297,13 @@ Configurable project-level member roles (e.g. Tech Lead, Product Owner, Senior D
 ---
 
 ### `project_members`
-Association between users, projects, and specific project roles.
+Association between users, projects, allocations, and specific project roles.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `project_role_id` (uuid, nullable, FK -> `project_roles.id` ON DELETE SET NULL).
+- `allocation_percentage` (numeric(5,2), NOT NULL, DEFAULT `100.00`): Employee staffing capacity percentage on project.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 - `removed_at` (timestamptz, nullable): Soft deletion marker.
 - *Unique Constraint*: `(project_id, user_id)` where `removed_at IS NULL`.
@@ -259,6 +313,7 @@ Association between users, projects, and specific project roles.
 ### `project_phases`
 Ordered developmental or delivery stages within a project.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `name` (text, NOT NULL): Phase title.
 - `sort_order` (integer, NOT NULL, DEFAULT `0`): Sequential ordering.
@@ -272,6 +327,7 @@ Ordered developmental or delivery stages within a project.
 ### `sprints`
 Time-boxed agile execution iterations.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `phase_id` (uuid, nullable, FK -> `project_phases.id` ON DELETE SET NULL): Optional nesting in a Phase.
 - `name` (text, NOT NULL): Sprint title (e.g. "Sprint 24").
@@ -285,6 +341,7 @@ Time-boxed agile execution iterations.
 ### `sprint_snapshots`
 Historical point-in-time metrics captured upon sprint completion.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `sprint_id` (uuid, NOT NULL, FK -> `sprints.id` ON DELETE CASCADE).
 - `total_tasks` (integer, NOT NULL).
 - `completed_tasks` (integer, NOT NULL).
@@ -296,15 +353,18 @@ Historical point-in-time metrics captured upon sprint completion.
 ### `workflow_templates`
 Reusable workflow models defining the state progression of tasks.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
-- `name` (text, NOT NULL, UNIQUE): Template name (e.g. "Standard Development", "Design Sprint").
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
+- `name` (text, NOT NULL): Template name (e.g. "Standard Development", "Design Sprint").
 - `description` (text, nullable): Scope and methodology summary.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- *Unique Constraint*: `(tenant_id, name)`.
 
 ---
 
 ### `workflow_statuses`
 Statuses defining stages within a workflow template.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `workflow_template_id` (uuid, NOT NULL, FK -> `workflow_templates.id` ON DELETE CASCADE).
 - `name` (text, NOT NULL): Status title (e.g., Backlog, In Development, Code Review, Quality Assurance, Done).
 - `category` (text, NOT NULL): High-level category: `'todo'`, `'in_progress'`, `'done'`.
@@ -319,6 +379,7 @@ Statuses defining stages within a workflow template.
 ### `workflow_transitions`
 Directed graphs defining valid movements between workflow statuses.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `workflow_template_id` (uuid, NOT NULL, FK -> `workflow_templates.id` ON DELETE CASCADE).
 - `from_status_id` (uuid, nullable, FK -> `workflow_statuses.id` ON DELETE CASCADE): Source status (null represents creation).
 - `to_status_id` (uuid, NOT NULL, FK -> `workflow_statuses.id` ON DELETE CASCADE): Target status.
@@ -329,6 +390,7 @@ Directed graphs defining valid movements between workflow statuses.
 ### `task_types`
 Project-defined classifications for execution units (e.g. Story, Bug, Spike, Task).
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `name` (text, NOT NULL): Classification title.
 - `icon` (text, nullable): Visual icon identifier.
@@ -339,6 +401,7 @@ Project-defined classifications for execution units (e.g. Story, Bug, Spike, Tas
 ### `tasks`
 The universal work unit within the platform.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `task_type_id` (uuid, nullable, FK -> `task_types.id` ON DELETE SET NULL).
 - `title` (text, NOT NULL): Task headline.
@@ -352,10 +415,12 @@ The universal work unit within the platform.
 - `require_subtasks_done` (boolean, NOT NULL, DEFAULT `false`): Gate blocking completion if child subtasks are open.
 - `estimated_hours` (numeric(6,2), nullable): Planned effort.
 - `due_date` (date, nullable): Target delivery date.
-- `completed_at` (timestamptz, nullable): Timestamp of terminal status entry.
+- `started_at` (timestamptz, nullable): Timestamp when work first began on this task (cycle time calculation).
+- `completed_at` (timestamptz, nullable): Automatically synchronized timestamp of terminal status entry.
 - `is_flagged` (boolean, NOT NULL, DEFAULT `false`): Synced boolean indicating active blockers.
 - `client_visible` (boolean, NOT NULL, DEFAULT `true`): Visibility toggle for client portal.
 - `version` (integer, NOT NULL, DEFAULT `1`): Optimistic concurrency locking counter.
+- `created_by` (uuid, nullable, FK -> `users.id`): Task author.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 - `updated_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 
@@ -364,6 +429,7 @@ The universal work unit within the platform.
 ### `task_collaborators`
 Secondary team contributors attached to a task alongside the primary assignee.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `task_id` (uuid, NOT NULL, FK -> `tasks.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `added_at` (timestamptz, NOT NULL, DEFAULT `now()`).
@@ -374,6 +440,7 @@ Secondary team contributors attached to a task alongside the primary assignee.
 ### `task_dependencies`
 Predecessor and successor constraints between tasks.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `task_id` (uuid, NOT NULL, FK -> `tasks.id` ON DELETE CASCADE): Dependent task.
 - `depends_on_task_id` (uuid, NOT NULL, FK -> `tasks.id` ON DELETE CASCADE): Prerequisite task.
 - `dependency_type` (text, NOT NULL, DEFAULT `'finish_to_start'`): Dependency rule.
@@ -385,6 +452,7 @@ Predecessor and successor constraints between tasks.
 ### `task_blockers`
 Impediments obstructing progress on a task.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `task_id` (uuid, NOT NULL, FK -> `tasks.id` ON DELETE CASCADE).
 - `reason` (text, NOT NULL): Narrative description of impediment.
 - `status` (text, NOT NULL, DEFAULT `'open'`): Status: `'open'`, `'resolved'`.
@@ -398,6 +466,7 @@ Impediments obstructing progress on a task.
 ### `task_comments`
 Discussion thread and historical remarks on a task.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `task_id` (uuid, NOT NULL, FK -> `tasks.id` ON DELETE CASCADE).
 - `author_id` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL).
 - `author_type` (text, NOT NULL, DEFAULT `'user'`): Author classification: `'user'`, `'client'`, `'system'`.
@@ -409,6 +478,7 @@ Discussion thread and historical remarks on a task.
 ### `task_status_history`
 Immutable audit log recording every task workflow status change.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `task_id` (uuid, NOT NULL, FK -> `tasks.id` ON DELETE CASCADE).
 - `from_status_id` (uuid, nullable, FK -> `workflow_statuses.id`).
 - `to_status_id` (uuid, nullable, FK -> `workflow_statuses.id`).
@@ -423,6 +493,7 @@ Immutable audit log recording every task workflow status change.
 ### `task_schedule_snapshots`
 Analytical snapshots of task timeline variance for critical path analysis.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `task_id` (uuid, NOT NULL, FK -> `tasks.id` ON DELETE CASCADE).
 - `planned_start` (date, nullable).
 - `planned_end` (date, nullable).
@@ -435,6 +506,7 @@ Analytical snapshots of task timeline variance for critical path analysis.
 ### `project_health_snapshots`
 Calculated overall project health scores and trend indicators.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `health_score` (numeric(5,2), NOT NULL): 0–100 health composite.
 - `schedule_variance_days` (integer, NOT NULL, DEFAULT `0`).
@@ -446,6 +518,7 @@ Calculated overall project health scores and trend indicators.
 ### `project_status_updates`
 Formal project milestone summaries published to team and clients.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `author_id` (uuid, NOT NULL, FK -> `users.id`).
 - `title` (text, NOT NULL): Summary headline.
@@ -458,6 +531,7 @@ Formal project milestone summaries published to team and clients.
 ### `automation_rules`
 Declarative triggers, conditions, and actions for project workflow automation.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `name` (text, NOT NULL): Rule title.
 - `description` (text, NOT NULL): Intended automation behavior.
@@ -476,6 +550,7 @@ Declarative triggers, conditions, and actions for project workflow automation.
 ### `automation_rule_runs`
 Audit and execution results for automated rule triggers.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `automation_rule_id` (uuid, NOT NULL, FK -> `automation_rules.id` ON DELETE CASCADE).
 - `entity_type` (text, NOT NULL): Target entity type (e.g. `'task'`, `'blocker'`).
 - `entity_id` (uuid, nullable): Target primary key.
@@ -489,6 +564,7 @@ Audit and execution results for automated rule triggers.
 ### `clients`
 External customer organizations.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `name` (text, NOT NULL): Organization name.
 - `industry` (text, nullable): Industry vertical.
 - `contact_name` (text, nullable): Key representative.
@@ -503,6 +579,7 @@ External customer organizations.
 ### `client_action_items`
 Deliverable requests or decisions assigned to client representatives.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `title` (text, NOT NULL): Action item title.
 - `description` (text, nullable): Detailed request specifications.
@@ -520,6 +597,7 @@ Deliverable requests or decisions assigned to client representatives.
 ### `client_action_item_messages`
 Discussion thread on individual client action items.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `action_item_id` (uuid, NOT NULL, FK -> `client_action_items.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id`).
 - `message` (text, NOT NULL): Comment content.
@@ -530,6 +608,7 @@ Discussion thread on individual client action items.
 ### `client_portal_messages`
 Global client-team communication channel for a project.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id`).
 - `message` (text, NOT NULL): Bulletin message text.
@@ -540,16 +619,19 @@ Global client-team communication channel for a project.
 ### `skills`
 Master registry of organizational competencies.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
-- `name` (text, NOT NULL, UNIQUE): Skill title (e.g. "React", "PostgreSQL", "UI Design").
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
+- `name` (text, NOT NULL): Skill title (e.g. "React", "PostgreSQL", "UI Design").
 - `category` (text, NOT NULL): Classification: `'Technical'`, `'Soft Skill'`, `'Domain'`, `'Tools'`.
 - `description` (text, nullable): Proficiency description.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- *Unique Constraint*: `(tenant_id, name)`.
 
 ---
 
 ### `employee_skills`
 Employee assessed capabilities and proficiency levels.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `skill_id` (uuid, NOT NULL, FK -> `skills.id` ON DELETE CASCADE).
 - `proficiency_level` (integer, NOT NULL CHECK (`proficiency_level BETWEEN 1 AND 5`)): 1=Beginner to 5=Master.
@@ -561,6 +643,7 @@ Employee assessed capabilities and proficiency levels.
 ### `project_skill_requirements`
 Minimum competencies required for staffing a project.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
 - `skill_id` (uuid, NOT NULL, FK -> `skills.id` ON DELETE CASCADE).
 - `required_proficiency_level` (integer, NOT NULL CHECK (`required_proficiency_level BETWEEN 1 AND 5`)).
@@ -572,6 +655,7 @@ Minimum competencies required for staffing a project.
 ### `skill_evaluations`
 Managerial and peer evaluation history for skill proficiency calibration.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE): Evaluated member.
 - `skill_id` (uuid, NOT NULL, FK -> `skills.id` ON DELETE CASCADE): Target competency.
 - `evaluator_id` (uuid, NOT NULL, FK -> `users.id`): Scoring manager/evaluator.
@@ -583,14 +667,15 @@ Managerial and peer evaluation history for skill proficiency calibration.
 
 ### `announcements` & `announcement_reads`
 Company-wide and role-targeted broadcast communications.
-- `announcements`: `id` (uuid, PK), `title` (text), `body` (text), `priority` (`'normal'`, `'high'`, `'urgent'`), `audience` (`'all'`, `'engineering'`, etc.), `publish_at` (timestamptz), `created_by` (uuid, FK -> `users.id`), `created_at` (timestamptz).
-- `announcement_reads`: `id` (uuid, PK), `announcement_id` (uuid, FK -> `announcements.id` ON DELETE CASCADE), `user_id` (uuid, FK -> `users.id` ON DELETE CASCADE), `read_at` (timestamptz), `dismissed` (boolean).
+- `announcements`: `id` (uuid, PK), `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE), `title` (text), `body` (text), `priority` (`'normal'`, `'high'`, `'urgent'`), `audience` (`'all'`, `'engineering'`, etc.), `publish_at` (timestamptz), `created_by` (uuid, FK -> `users.id`), `created_at` (timestamptz).
+- `announcement_reads`: `id` (uuid, PK), `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE), `announcement_id` (uuid, FK -> `announcements.id` ON DELETE CASCADE), `user_id` (uuid, FK -> `users.id` ON DELETE CASCADE), `read_at` (timestamptz), `dismissed` (boolean).
 
 ---
 
 ### `notifications`
 In-app user notification inbox.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
 - `type` (text, NOT NULL): Notification classification.
 - `channel` (text, NOT NULL, DEFAULT `'in_app'`).
@@ -603,6 +688,7 @@ In-app user notification inbox.
 ### `audit_logs`
 Centralized compliance and governance event trail.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `actor_id` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL): Author of action.
 - `action` (text, NOT NULL): Domain event key (e.g. `'attendance.clocked_in'`, `'log.bulk_submitted'`, `'user.created'`).
 - `target_entity` (text, NOT NULL): Affected table name.
@@ -615,10 +701,12 @@ Centralized compliance and governance event trail.
 ### `system_settings`
 Global organizational runtime parameters.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
-- `key` (text, NOT NULL, UNIQUE): Configuration identifier.
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
+- `key` (text, NOT NULL): Configuration identifier (e.g. `default_shift_start`, `default_shift_end`, `default_break_minutes`).
 - `value` (text, NOT NULL): Serialized parameter value.
 - `updated_by` (uuid, nullable, FK -> `users.id`).
 - `updated_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- *Unique Constraint*: `(tenant_id, key)`.
 
 ---
 
@@ -642,13 +730,26 @@ Predecessor planning structures superseded by `project_phases`, `sprints`, and `
 | Function Name | Return Type | Key Parameters | Purpose |
 |---|---|---|---|
 | `declare_stage_outcome` | `void` | `p_task_id`, `p_to_status_id`, `p_changed_by_type` | Validates workflow transition, verifies blockers/dependencies, and advances task status. |
-| `change_task_status` | `void` | `p_task_id`, `p_new_status_id`, `p_changed_by_type` | Direct status advancement RPC with validation. |
-| `run_automation_rules` | `void` | `p_project_id`, `p_trigger_type`, `p_entity_type`, `p_entity_id`, `p_root_event_id` | Core execution engine for automation triggers with 5-hop loop protection. |
-| `run_scheduled_automations` | `void` | *None* | Invoked every 15 mins by pg_cron to evaluate time-based rules. |
+| `change_task_status` | `void` | `p_task_id`, `p_new_status_id`, `p_changed_by_type` | Direct status advancement RPC with validation and audit attribution. |
+| `create_task_for_other_log` | `uuid` | `p_title`, `p_project_id`, `p_assigned_to`, `p_status_id` | Atomic RPC creating a task for "Other" daily log submissions and auto-transitioning to active/in-progress. |
+| `run_automation_rules` | `void` | `p_project_id`, `p_trigger_type`, `p_entity_type`, `p_entity_id`, `p_root_event_id` | Core execution engine for automation triggers with 5-hop recursive loop protection. |
+| `run_scheduled_automations` | `void` | *None* | Invoked every 15 mins by pg_cron to evaluate time-based automation rules. |
 | `resolve_blocker_cascade` | `void` | `p_blocker_id`, `p_resolved_by_user_id` | Closes blocker, checks for sibling blockers, unflags task if clear, and completes linked action items. |
+| `waive_late_attendance` | `boolean` | `p_attendance_id`, `p_reason` | Admin/HR procedure to excuse a late arrival record with mandatory justification. |
+| `unwaive_late_attendance` | `boolean` | `p_attendance_id` | Admin/HR procedure to revoke a previously waived late arrival. |
+| `get_user_late_summary` | `jsonb` | `p_user_id`, `p_year`, `p_month` | Calculates late frequencies, grace thresholds, and pending deductions for payroll. |
+| `get_dashboard_team_today` | `TABLE(...)` | *None* | High-performance RPC returning today's team attendance, clock-in state, and daily log submission status. |
+| `get_project_members` | `TABLE(...)` | `p_project_id` | Retrieves active project members with profiles, roles, and allocation percentages. |
+| `get_project_task_logged_hours` | `numeric` | `p_task_id` | Computes cumulative hours logged on a specific task across all daily logs. |
 | `compute_critical_path` | `jsonb` | `p_project_id` | Analyzes task finish-to-start dependencies and schedule variances to find critical path tasks. |
 | `compute_project_health` | `numeric` | `p_project_id` | Aggregates schedule delay, open blockers, and completion velocity into 0–100 score. |
+| `compute_all_critical_paths` | `void` | *None* | Nightly cron procedure running critical path calculations across all active projects. |
+| `compute_all_project_health` | `void` | *None* | Nightly cron procedure recalculating health snapshots across all active projects. |
+| `compute_all_active_sprint_snapshots` | `void` | *None* | Scheduled aggregation generating historical velocity and burndown snapshots. |
+| `unassign_incomplete_tasks_on_sprint_complete` | `void` | `p_sprint_id` | Automatically unassigns and returns incomplete tasks to backlog upon sprint completion. |
 | `get_admin_manager_ids` | `TABLE(id uuid)` | *None* | Returns list of all active administrator and manager IDs for notifications. |
+| `get_hr_admin_ids` | `TABLE(id uuid)` | *None* | Returns list of HR managers and administrators for leave/attendance notifications. |
+| `get_project_notification_admin_ids` | `TABLE(id uuid)` | `p_project_id` | Resolves target recipients for project milestone broadcasts and alerts. |
 | `cleanup_expired_remote_access` | `void` | *None* | Nightly cron to revoke bulk and individual remote access windows that have passed. |
 | `delete_user_complete` | `void` | `p_user_id` | Comprehensive cascade removal of a user across all operational tables. |
 | `get_my_role` | `text` | *None* | RLS helper returning current authenticated user's role from `public.users`. |
@@ -658,7 +759,7 @@ Predecessor planning structures superseded by `project_phases`, `sprints`, and `
 | `platform_role` | `platform_role_type` | *None* | Returns caller's platform role (`Master_SSA`, `Provisioning_SSA`, `Support_SSA`, or NULL). |
 | `is_ssa` | `boolean` | *None* | Boolean flag indicating whether caller is a Super Super Admin. |
 | `bootstrap_first_master_ssa` | `boolean` | `p_user_id` | One-time bootstrap function allowing root platform owner to claim Master SSA. |
-| `provision_tenant_workspace` | `uuid` | `p_tenant_name`, `p_tenant_slug`, `p_admin_user_id`, `p_admin_email`, `p_admin_full_name`, `p_primary_color`, `p_secondary_color`, `p_logo_url` | Atomic RPC provisioning tenant, branding, admin account, system settings, and leave types. |
+| `provision_tenant_workspace` | `uuid` | `p_tenant_name`, `p_tenant_slug`, `p_admin_user_id`, `p_admin_email`, `p_admin_full_name`, `p_primary_color`, `p_secondary_color`, `p_logo_url` | Atomic RPC provisioning tenant, branding, admin account, system settings, and default leave types. |
 | `set_tenant_status` | `boolean` | `p_tenant_id`, `p_status` | Master SSA procedure to switch tenant status (`active`, `suspended`, `trial`, `archived`). |
 | `assign_platform_role` | `boolean` | `p_user_id`, `p_role` | Master SSA procedure to delegate platform roles. |
 | `revoke_platform_role` | `boolean` | `p_user_id` | Master SSA procedure to revoke platform roles. |
@@ -668,15 +769,31 @@ Predecessor planning structures superseded by `project_phases`, `sprints`, and `
 
 ## 3. Database Triggers & Automated Guardrails
 
-1. `trg_validate_task_parent`:
+1. `trg_sync_task_completed_at`:
+   - Synchronizes `tasks.completed_at` with status changes: sets `completed_at = NOW()` when entering a status with `category = 'done'`, and resets `completed_at = NULL` if moved back to `todo` or `in_progress`.
+2. `trg_prevent_clock_in_on_approved_leave`:
+   - Evaluates clock-in attempts against approved full-day leave requests (`hours IS NULL` and `days_count > 0`). Blocks clock-in with error `P0001` if an approved full-day leave exists for that calendar date.
+3. `trg_prevent_daily_log_on_approved_leave`:
+   - Blocks daily work log creation or submission on dates where the employee has an approved full-day leave.
+4. `trg_validate_task_parent`:
    - Prevents recursive parent assignments (`parent_id != id`).
    - Limits subtask nesting to **max depth 1** (subtasks cannot have subtasks).
-   - Enforces cross-project integrity: child task must have matching `project_id`.
-2. `trg_block_parent_done_with_open_subtasks`:
-   - Prevents setting parent task to `done` category if `require_subtasks_done = true` and open child tasks remain.
-3. `trg_sync_task_is_flagged`:
-   - Automatically maintains `tasks.is_flagged = true` when open blockers exist in `task_blockers`.
-4. `trg_record_task_status_history`:
-   - Automatically records audit log entry in `task_status_history` on any change to `tasks.status_id`.
-5. `calculate_late_clockin`:
+   - Enforces cross-project integrity: child task must belong to the exact same `project_id` as the parent.
+5. `trg_block_parent_done_with_open_subtasks`:
+   - Prevents advancing a parent task to a `done` category status if `require_subtasks_done = true` and open child tasks remain.
+6. `trg_sync_task_is_flagged`:
+   - Automatically maintains `tasks.is_flagged = true` when open blockers exist in `task_blockers` and unflags when all blockers are resolved.
+7. `trg_record_task_status_history`:
+   - Automatically records an audit log entry in `task_status_history` on any mutation to `tasks.status_id`, capturing previous status, new status, assignee snapshot, and author attribution.
+8. `trg_calculate_late_clockin`:
    - Evaluates clock-in timestamp in PKT against shift start + grace minutes, populating `is_late` and `minutes_late`.
+9. `trg_set_tenant_id`:
+   - Automatically populates `tenant_id` on table inserts from the caller's active session tenant context if omitted.
+10. `trg_auto_update_sprint_status`:
+    - Automatically updates sprint status (`planned`, `active`, `completed`) when date thresholds pass.
+11. `trg_prevent_dependency_cycle`:
+    - Validates task finish-to-start dependencies to guarantee an acyclic graph (prevents circular dependencies).
+12. `trg_run_automation_on_status_change`:
+    - Fires declarative automation rules whenever a task transitions workflow statuses.
+13. `trg_prevent_ssa_project_membership`:
+    - Enforces platform boundary isolation by preventing Super Super Admin platform accounts from being assigned as tenant project members.

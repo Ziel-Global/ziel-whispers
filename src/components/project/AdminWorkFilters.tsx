@@ -127,6 +127,7 @@ export function AdminWorkFilters({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">Sprint: All</SelectItem>
+          <SelectItem value="__backlog__">Sprint: Backlog</SelectItem>
           {(sprints || []).map((s: any) => (
             <SelectItem key={s.id} value={s.id}>
               Sprint: {s.name}

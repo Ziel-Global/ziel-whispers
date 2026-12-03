@@ -318,6 +318,12 @@ export function AdminProjectDetailChrome({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-[180px] rounded-[10px] p-1.5">
+              <DropdownMenuItem
+                className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
+                onClick={onOpenSettings}
+              >
+                Project Settings
+              </DropdownMenuItem>
               {onExport && (
                 <DropdownMenuItem
                   className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
@@ -326,9 +332,10 @@ export function AdminProjectDetailChrome({
                   Export Report
                 </DropdownMenuItem>
               )}
+              {/* Destructive action last, set apart */}
               {onArchive && (
                 <>
-                  {onExport && <DropdownMenuSeparator />}
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="rounded-[7px] text-[13px] font-medium text-[#E5484D] cursor-pointer"
                     onClick={onArchive}
@@ -337,12 +344,6 @@ export function AdminProjectDetailChrome({
                   </DropdownMenuItem>
                 </>
               )}
-              <DropdownMenuItem
-                className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
-                onClick={onOpenSettings}
-              >
-                Project Settings
-              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           </div>

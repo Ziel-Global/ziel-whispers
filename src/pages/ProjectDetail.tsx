@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ArrowLeft } from "lucide-react";
 import { format } from "date-fns";
 import { getAvatarUrl, parseCSVLine, hasRichContent } from "@/lib/utils";
@@ -133,6 +134,8 @@ export default function ProjectDetailPage() {
   const [statusNote, setStatusNote] = useState("");
   const [completionWarning, setCompletionWarning] = useState(false);
   const [pendingStatus, setPendingStatus] = useState("");
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [logFilterDate, setLogFilterDate] = useState<string>(getPKTDateString());
 
   const [addTaskOpen, setAddTaskOpen] = useState(false);
@@ -242,6 +245,10 @@ export default function ProjectDetailPage() {
     if (newStatus === "completed") {
       setPendingStatus(newStatus);
       setCompletionWarning(true);
+      return;
+    }
+    if (newStatus === "archived") {
+      setArchiveConfirmOpen(true);
       return;
     }
     await doStatusChange(newStatus);
@@ -1900,6 +1907,24 @@ export default function ProjectDetailPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ConfirmDialog
+        open={archiveConfirmOpen}
+        onOpenChange={setArchiveConfirmOpen}
+        title="Archive this project?"
+        description="It will be hidden from active projects. You can restore it later by changing its status back to Active."
+        confirmLabel="Archive"
+        loading={archiving}
+        onConfirm={async () => {
+          setArchiving(true);
+          try {
+            await doStatusChange("archived");
+          } finally {
+            setArchiving(false);
+            setArchiveConfirmOpen(false);
+          }
+        }}
+      />
 
       <BlockerAlertModal
         isOpen={blockerAlertOpen}

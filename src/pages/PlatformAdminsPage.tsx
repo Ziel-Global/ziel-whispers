@@ -99,7 +99,7 @@ export default function PlatformAdminsPage() {
   };
 
   return (
-    <div className="p-6 md:p-8 space-y-6 max-w-6xl mx-auto">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 w-full overflow-hidden p-6 md:p-8 gap-6 max-w-6xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -177,8 +177,8 @@ export default function PlatformAdminsPage() {
       </div>
 
       {/* Operators List Table */}
-      <Card className="border-border shadow-xs">
-        <CardHeader className="pb-3">
+      <Card className="border-border shadow-xs min-h-0 flex flex-col">
+        <CardHeader className="pb-3 shrink-0">
           <CardTitle className="text-base font-bold flex items-center gap-2">
             <Users className="w-4 h-4 text-primary" /> Active Platform Operators
           </CardTitle>
@@ -187,9 +187,10 @@ export default function PlatformAdminsPage() {
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="p-0">
+        {/* Table's own overflow-auto wrapper is the scroller, so the header row can stick inside it */}
+        <CardContent className="p-0 min-h-0 flex flex-col [&>div]:min-h-0">
           <Table>
-            <TableHeader>
+            <TableHeader className="sticky top-0 z-10 bg-card">
               <TableRow className="bg-muted/40">
                 <TableHead className="text-xs font-semibold">Operator Name & Email</TableHead>
                 <TableHead className="text-xs font-semibold">Assigned SSA Role</TableHead>

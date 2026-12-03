@@ -270,7 +270,7 @@ export function AdminProjectOverview({
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
           <div className="text-[12px] text-[#8B8B92] font-semibold whitespace-nowrap">Progress</div>
           <div className="text-2xl font-bold mt-2 text-[#17171A]">{progressPct}%</div>
@@ -309,17 +309,6 @@ export function AdminProjectOverview({
           <div className="text-2xl font-bold mt-2 text-[#EB5A1E]">{overdueTasks.length}</div>
           <div className="text-[11.5px] text-[#C7860F] mt-2.5 whitespace-nowrap">needs attention</div>
         </button>
-
-        <div className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
-          <div className="text-[12px] text-[#8B8B92] font-semibold whitespace-nowrap">Health</div>
-          <div
-            className="inline-flex items-center gap-1.5 mt-[9px] text-[12.5px] font-bold px-2.5 py-1 rounded-full whitespace-nowrap"
-            style={{ background: health.bg, color: health.color }}
-          >
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: health.color }} />
-            {health.label}
-          </div>
-        </div>
       </div>
 
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px]">

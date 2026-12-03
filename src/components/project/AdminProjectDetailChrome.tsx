@@ -17,7 +17,6 @@ import {
   LayoutGrid,
   MoreHorizontal,
   Plus,
-  Settings,
   TrendingUp,
   Truck,
   Users,
@@ -346,16 +345,6 @@ export function AdminProjectDetailChrome({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="h-[38px] w-[38px] rounded-[10px] border border-black/[0.08] bg-white flex items-center justify-center hover:bg-[#F6F5F3] transition-colors"
-            title="Project Settings"
-            aria-label="Project Settings"
-          >
-            <Settings className="h-4 w-4 text-[#4B4B52]" strokeWidth={1.8} />
-          </button>
           </div>
         )}
       </div>

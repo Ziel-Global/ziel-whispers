@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState } from "@/components/ui/empty-state";
+import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getAvatarUrl, getInitials } from "@/lib/utils";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -193,7 +194,7 @@ export default function AuditLogPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       {/* Header */}
       <PageHeader
         title="Audit Log"
@@ -301,11 +302,12 @@ export default function AuditLogPage() {
                       {initials}
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[13px] font-bold text-[#17171A] truncate block">{actorName}</span>
+                      <TruncatedTitle text={actorName} className="text-[13px] font-bold text-[#17171A] truncate block" />
                       {isSSA && (l as any).tenant_id && (
-                        <span className="text-[10.5px] font-medium text-primary/80 truncate block">
-                          {tenantMap.get((l as any).tenant_id) || "Tenant"}
-                        </span>
+                        <TruncatedTitle
+                          text={tenantMap.get((l as any).tenant_id) || "Tenant"}
+                          className="text-[10.5px] font-medium text-primary/80 truncate block"
+                        />
                       )}
                     </div>
                   </div>
@@ -314,7 +316,7 @@ export default function AuditLogPage() {
                   <div>{getActionBadge(l.action)}</div>
 
                   {/* TARGET */}
-                  <div className="text-[13px] text-[#4B4B52] font-mono truncate">{l.target_entity || "—"}</div>
+                  <TruncatedTitle as="div" text={l.target_entity || "—"} className="text-[13px] text-[#4B4B52] font-mono truncate" />
 
                   {/* DETAILS */}
                   <div className="text-[12.5px] text-[#8B8B92] truncate" title={metadataStr}>

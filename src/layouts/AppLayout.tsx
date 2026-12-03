@@ -22,7 +22,9 @@ export default function AppLayout() {
             <div className={`flex-1 flex flex-col min-h-full ${isClient ? "p-4 md:p-[26px_22px_52px]" : "p-3 md:p-6"}`}>
               <AutoClockoutAlert />
               {showMissingLog && <MissingLogAlert />}
-              <div className="flex-1 flex flex-col min-w-0">
+              {/* Pages marked data-fixed-header are capped to the viewport: their header stays put and only their list scrolls.
+                  Same while a Kanban board is on screen, so each column scrolls on its own. */}
+              <div className="flex-1 flex flex-col min-w-0 [&:has(>[data-fixed-header])]:min-h-0 [&:has([data-kanban-board])]:min-h-0">
                 <Outlet />
               </div>
             </div>

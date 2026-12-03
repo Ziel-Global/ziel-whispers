@@ -1062,14 +1062,11 @@ export default function ProjectDetailPage() {
     resourceMembers.find((m: any) => m.users?.role === "admin" || m.users?.role === "project_manager") ||
     resourceMembers[0];
   const ownerName = ownerMember?.users?.full_name || profile?.full_name || null;
-  // While a Kanban board is on screen, drop the inner tab scroller so only the page (<main>) scrolls.
-  const kanbanPageScroll =
-    "has-[[data-kanban-board]]:h-auto has-[[data-kanban-board]]:min-h-fit has-[[data-kanban-board]]:overflow-visible";
   const tabBodyClass =
-    `mt-0 w-full min-w-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden focus-visible:outline-none ${kanbanPageScroll}`;
+    "mt-0 w-full min-w-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden focus-visible:outline-none";
 
   return (
-    <div className={`${isClient ? "client-page w-full min-w-0 flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4" : "flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4"} ${kanbanPageScroll}`}>
+    <div className={isClient ? "client-page w-full min-w-0 flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4" : "flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4"}>
       <div className="shrink-0">
       {!isClient ? (
         <AdminProjectDetailChrome
@@ -1170,7 +1167,7 @@ export default function ProjectDetailPage() {
         )}
       </div>
 
-      <Tabs value={activeTab} onValueChange={setTab} className={`flex flex-col flex-1 min-h-0 overflow-hidden ${kanbanPageScroll}`}>
+      <Tabs value={activeTab} onValueChange={setTab} className="flex flex-col flex-1 min-h-0 overflow-hidden">
 
         <TabsContent value="overview" className={tabBodyClass}>
           <ProjectOverviewTab

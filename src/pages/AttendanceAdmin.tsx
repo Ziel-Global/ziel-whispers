@@ -262,7 +262,7 @@ export default function AttendanceAdminPage() {
   const staleOpenSessions = openSessions.filter((s: any) => s.date < today);
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       <PageHeader
         title="Attendance Management"
         actions={

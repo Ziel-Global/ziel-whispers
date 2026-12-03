@@ -109,7 +109,7 @@ export default function TenantsPage() {
   };
 
   return (
-    <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 w-full overflow-hidden p-6 md:p-8 gap-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -173,7 +173,8 @@ export default function TenantsPage() {
         </div>
       </div>
 
-      {/* Tenants Cards Grid */}
+      {/* Tenants Cards Grid — scrolls; padding/negative margin keeps card hover shadow from being clipped */}
+      <div className="flex-1 min-h-0 overflow-y-auto -m-1 p-1">
       {isLoading ? (
         <div className="py-16 text-center text-sm text-muted-foreground">
           Loading tenant workspaces...
@@ -217,7 +218,7 @@ export default function TenantsPage() {
                           className="text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors tracking-tight leading-none"
                         />
                         <CardDescription className="text-xs font-mono text-muted-foreground truncate">
-                          /{tenant.slug}
+                          <TruncatedTitle text={`/${tenant.slug}`} className="block truncate" />
                         </CardDescription>
                       </div>
                     </div>
@@ -252,9 +253,10 @@ export default function TenantsPage() {
                       <span className="flex items-center gap-1.5">
                         <Mail className="w-3.5 h-3.5 text-primary" /> Admin:
                       </span>
-                      <span className="font-medium text-foreground truncate max-w-[150px]">
-                        {tenant.admin_email || "Not assigned"}
-                      </span>
+                      <TruncatedTitle
+                        text={tenant.admin_email || "Not assigned"}
+                        className="font-medium text-foreground truncate max-w-[150px]"
+                      />
                     </div>
                   </div>
 
@@ -272,6 +274,7 @@ export default function TenantsPage() {
           })}
         </div>
       )}
+      </div>
 
       {/* Provision Modal */}
       <ProvisionTenantModal

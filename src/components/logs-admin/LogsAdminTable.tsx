@@ -1,4 +1,5 @@
 import { StatusBadge } from "@/components/ui/status-badge";
+import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
 import { formatHours, getInitials } from "@/lib/utils";
@@ -113,10 +114,10 @@ export function LogsAdminTable({
                   </div>
                   <div className="min-w-0">
                     <p className="text-[13.5px] font-bold text-[#17171A] truncate flex items-center gap-1.5">
-                      {row.name}
+                      <TruncatedTitle text={row.name} className="truncate min-w-0" />
                       {hasFlagged && <Flag className="h-3 w-3 text-[#E5484D] fill-[#E5484D] shrink-0" />}
                     </p>
-                    <p className="text-[12px] text-[#8B8B92] truncate">{projectMeta}</p>
+                    <TruncatedTitle as="p" text={projectMeta} className="text-[12px] text-[#8B8B92] truncate" />
                   </div>
                 </div>
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
-import { BarChart2, ChevronRight, Circle, Flag, Info, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { BarChart2, ChartGantt, ChevronRight, Circle, Flag, Info, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { cn, truncateWords } from "@/lib/utils";
 import { getStatusDisplay } from "@/lib/workflow";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
@@ -32,6 +32,8 @@ type Props = {
   setViewTaskData: (data: any) => void;
   doneStatusIds: Set<string>;
   isAdmin?: boolean;
+  /** Opens the Project Timeline with this task selected. */
+  openInTimeline?: (taskId: string) => void;
   filters?: AdminWorkFilterState;
   setFilters?: React.Dispatch<React.SetStateAction<AdminWorkFilterState>>;
 };
@@ -68,6 +70,7 @@ export function AdminTasksPanel({
   setViewTaskData,
   doneStatusIds,
   isAdmin = true,
+  openInTimeline,
   filters: propFilters,
   setFilters: propSetFilters,
 }: Props) {
@@ -402,6 +405,20 @@ export function AdminTasksPanel({
           >
             <Info className="h-3 w-3 text-[#EB5A1E]" strokeWidth={2} />
           </button>
+          {openInTimeline && (
+            <button
+              type="button"
+              onClick={() => openInTimeline(t.id)}
+              className={cn(
+                "w-[26px] h-[26px] rounded-[7px] flex items-center justify-center",
+                isParent ? "bg-white border border-black/[0.08]" : "bg-[#FDECE3]"
+              )}
+              title="Open in Timeline"
+              aria-label="Open in Timeline"
+            >
+              <ChartGantt className="h-3 w-3 text-[#EB5A1E]" strokeWidth={2} />
+            </button>
+          )}
           {isAdmin && (
             <button
               type="button"

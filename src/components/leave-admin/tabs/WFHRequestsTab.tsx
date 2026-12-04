@@ -1,6 +1,7 @@
 import React from "react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { MetricCard, MetricGroup } from "@/components/ui/metric-card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Check, X, Trash2, Laptop } from "lucide-react";
@@ -175,8 +176,8 @@ export function WFHRequestsTab({
                       {getInitials(r.users?.full_name)}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[13.5px] font-bold text-[#17171A] truncate">{r.users?.full_name || "Unknown"}</p>
-                      <p className="text-[12px] text-[#8B8B92] truncate">{r.users?.designation || "—"}</p>
+                      <TruncatedTitle as="p" text={r.users?.full_name || "Unknown"} className="text-[13.5px] font-bold text-[#17171A] truncate" />
+                      <TruncatedTitle as="p" text={r.users?.designation || "—"} className="text-[12px] text-[#8B8B92] truncate" />
                     </div>
                   </div>
                   <div className="shrink-0">
@@ -206,11 +207,13 @@ export function WFHRequestsTab({
                   </div>
                   <div>
                     <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">Reviewed</div>
-                    <div className="text-[#8B8B92] mt-0.5 truncate">
-                      {r.reviewed_at
+                    <TruncatedTitle
+                      as="div"
+                      text={r.reviewed_at
                         ? `${format(new Date(r.reviewed_at), "MMM d")} by ${r.reviewer?.full_name || "Admin"}`
                         : "—"}
-                    </div>
+                      className="text-[#8B8B92] mt-0.5 truncate"
+                    />
                   </div>
                 </div>
 
@@ -274,8 +277,8 @@ export function WFHRequestsTab({
                     {getInitials(r.users?.full_name)}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[13.5px] font-bold text-[#17171A] truncate">{r.users?.full_name || "Unknown"}</p>
-                    <p className="text-[12px] text-[#8B8B92] truncate">{r.users?.designation || "—"}</p>
+                    <TruncatedTitle as="p" text={r.users?.full_name || "Unknown"} className="text-[13.5px] font-bold text-[#17171A] truncate" />
+                    <TruncatedTitle as="p" text={r.users?.designation || "—"} className="text-[12px] text-[#8B8B92] truncate" />
                   </div>
                 </div>
 

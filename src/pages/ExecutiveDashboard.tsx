@@ -68,7 +68,7 @@ export default function ExecutiveDashboardPage() {
   ];
 
   return (
-    <div className="flex flex-col gap-5 max-w-7xl mx-auto w-full pb-16">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-5 max-w-7xl mx-auto w-full">
       {/* 1. Header Toolbar & Quick Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <div className="space-y-1">
@@ -126,8 +126,8 @@ export default function ExecutiveDashboardPage() {
       />
 
       {/* 3. Executive Tabs Navigation */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <div className="border-b border-black/[0.08] dark:border-white/[0.08] overflow-x-auto">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1 min-h-0 gap-4">
+        <div className="shrink-0 border-b border-black/[0.08] dark:border-white/[0.08] overflow-x-auto">
           <TabsList className="bg-transparent h-10 p-0 space-x-1 flex justify-start">
             <TabsTrigger
               value="overview"
@@ -187,6 +187,8 @@ export default function ExecutiveDashboardPage() {
           </TabsList>
         </div>
 
+        {/* Only the tab content scrolls, inside a bordered box; header, filters and tabs stay put */}
+        <div className="flex-1 min-h-0 overflow-y-auto rounded-[14px] border border-black/[0.08] dark:border-white/[0.08] p-4">
         {/* Tab 1: Overview */}
         <TabsContent value="overview" className="outline-none focus:outline-none">
           <ExecutiveOverviewTab
@@ -224,6 +226,7 @@ export default function ExecutiveDashboardPage() {
         <TabsContent value="clients_targets" className="outline-none focus:outline-none">
           <ExecutiveClientsTab data={complianceData} />
         </TabsContent>
+        </div>
       </Tabs>
 
       {/* Drill-down modal */}

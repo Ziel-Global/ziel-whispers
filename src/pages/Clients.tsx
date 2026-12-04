@@ -201,7 +201,7 @@ export default function ClientsPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       <PageHeader
         title="Clients"
         subtitle="Manage your clients and their contact information"

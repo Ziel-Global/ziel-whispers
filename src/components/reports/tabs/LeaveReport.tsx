@@ -69,6 +69,26 @@ export function LeaveReport() {
     },
   });
 
+  // Leave days deducted for late arrivals in the period (active, covered). [] if feature not installed.
+  const { data: lateDeductions = [] } = useQuery({
+    queryKey: ["leave-report-late", startDate, endDate],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from as any)("late_deductions")
+        .select("id, deducted_at, users!late_deductions_user_id_fkey(full_name, department)")
+        .eq("status", "active")
+        .eq("is_uncovered", false)
+        .gte("deducted_at", `${startDate}T00:00:00+05:00`)
+        .lte("deducted_at", `${endDate}T23:59:59+05:00`);
+      if (error) return [];
+      return data || [];
+    },
+  });
+
+  const lateFiltered = useMemo(
+    () => lateDeductions.filter((d: any) => dept === "all" || (d.users?.department || "Other") === dept),
+    [lateDeductions, dept]
+  );
+
   const filtered = useMemo(() => {
     if (!requests) return [];
     return requests.filter((r) => {
@@ -133,12 +153,13 @@ export function LeaveReport() {
   return (
     <div className="space-y-3.5">
       {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2.5">
         {[
           { label: "Leave Days", value: String(kpis.approvedDays), sub: "Approved in selected period" },
           { label: "Requests", value: String(kpis.total), sub: "Across all types" },
           { label: "Pending", value: String(kpis.pending), sub: "Needs review" },
           { label: "Approval Rate", value: `${kpis.approvalRate}%`, sub: "For selected range" },
+          { label: "Late Deductions", value: String(lateFiltered.length), sub: "Leave days taken for lateness" },
         ].map((k) => (
           <MetricCard key={k.label} label={k.label} value={k.value} sub={k.sub} />
         ))}
@@ -218,15 +239,29 @@ export function LeaveReport() {
           className="h-9 text-[12px] shrink-0"
           onClick={() =>
             exportCSV(
-              filtered.map((r) => ({
-                Employee: (r.users as any)?.full_name,
-                Type: (r.leave_types as any)?.name,
-                From: r.start_date,
-                To: r.end_date,
-                Days: r.days_count,
-                Status: r.status,
-                Department: (r.users as any)?.department || "",
-              })),
+              [
+                ...filtered.map((r) => ({
+                  Employee: (r.users as any)?.full_name,
+                  Type: (r.leave_types as any)?.name,
+                  From: r.start_date,
+                  To: r.end_date,
+                  Days: r.days_count,
+                  Status: r.status,
+                  Department: (r.users as any)?.department || "",
+                })),
+                ...lateFiltered.map((d: any) => {
+                  const day = getPKTDateString(new Date(d.deducted_at));
+                  return {
+                    Employee: d.users?.full_name,
+                    Type: "Late arrival deduction",
+                    From: day,
+                    To: day,
+                    Days: 1,
+                    Status: "deducted",
+                    Department: d.users?.department || "",
+                  };
+                }),
+              ],
               "leave-report.csv"
             )
           }

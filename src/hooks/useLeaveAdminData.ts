@@ -9,6 +9,7 @@ import { getLeaveTypeName, getCurrentLeaveYear, getLeaveYearRange } from "@/lib/
 import { getAdminManagerIds } from "@/lib/notification-helpers";
 import { reviewLeaveRequest, deleteLeaveRequest } from "@/lib/leaveActions";
 import { getTenantWorkingDayMinutes, convertHourlyLeaveToDays } from "@/lib/hourlyLeave";
+import { fetchLateDeductionDays } from "@/lib/lateDeductions";
 
 export const LEAVE_CATEGORIES = ["Sick Leave", "Casual Leave", "Hourly Leave", "Others"];
 
@@ -221,6 +222,12 @@ export function useLeaveAdminData() {
       for (const id of Object.keys(usage)) {
         usage[id].used += convertHourlyLeaveToDays(usage[id].halfDayHours, tenantWorkingDayMinutes).days;
         delete usage[id].halfDayHours;
+      }
+      // Leave days deducted for late arrivals draw from the same pool
+      const lateDays = await fetchLateDeductionDays(selectedYear);
+      for (const [id, days] of Object.entries(lateDays)) {
+        if (!usage[id]) usage[id] = { used: 0, total: Number(annualEntitlement) || 12, halfDayHours: 0 };
+        usage[id].used += days;
       }
       return usage;
     },

@@ -2,6 +2,7 @@ import React from "react";
 import { Save } from "lucide-react";
 import { LEAVE_CATEGORIES } from "@/hooks/useLeaveAdminData";
 import { CompanyHolidaysCard } from "@/components/leave-admin/CompanyHolidaysCard";
+import { LateDeductionSettingsCard } from "@/components/leave-admin/LateDeductionSettingsCard";
 
 export interface LeaveSettingsTabProps {
   annualEntitlement: string;
@@ -62,6 +63,8 @@ export function LeaveSettingsTab({
           </p>
         </div>
       </div>
+
+      <LateDeductionSettingsCard />
 
       {/* Bulk Remote Work Management */}
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-6 shadow-sm space-y-5">

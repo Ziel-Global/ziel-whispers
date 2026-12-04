@@ -20,6 +20,8 @@ import { format } from "date-fns";
 import { formatLateness, getPKTDateString, formatPKTTime } from "@/hooks/useWorkSettings";
 import { msToPKTHHMM, toPKTDateString } from "@/lib/hourlyLeave";
 import { sortPresentFirst } from "@/lib/attendance";
+import { LateWaiveDialog, LateWaiveTarget } from "@/components/LateWaiveDialog";
+import { waiveReasonLabel } from "@/lib/lateDeductions";
 
 export default function AttendanceAdminPage() {
   const { user, profile } = useAuth();
@@ -36,7 +38,7 @@ export default function AttendanceAdminPage() {
   const [editNotes, setEditNotes] = useState("");
   const [editWorkMode, setEditWorkMode] = useState("");
   const [saving, setSaving] = useState(false);
-
+  const [waiveTarget, setWaiveTarget] = useState<LateWaiveTarget | null>(null);
 
   const ALLOWED_ATTENDANCE_ROLES = ["employee", "hr_manager", "project_manager"];
 
@@ -79,6 +81,26 @@ export default function AttendanceAdminPage() {
       return data || [];
     },
   });
+
+  // Active late waivers for this date, keyed by attendance id (empty if the feature isn't installed)
+  const { data: waivers = {} as Record<string, any> } = useQuery({
+    queryKey: ["admin-late-waivers", selectedDate],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from as any)("late_waivers")
+        .select("attendance_id, reason, note, waived_at, waiver:users!late_waivers_waived_by_fkey(full_name)")
+        .eq("attendance_date", selectedDate)
+        .is("unwaived_at", null);
+      if (error) return {};
+      return Object.fromEntries((data || []).map((w: any) => [w.attendance_id, w]));
+    },
+    enabled: isPrivileged,
+  });
+
+  // Mirrors the DB rule: HR can't act on own lateness or on another HR manager's.
+  const canWaive = (r: any) =>
+    isPrivileged &&
+    r.clock_in && r.is_late && (r.minutes_late ?? 0) > 0 && !String(r.id).startsWith("absent-") &&
+    (isAdmin || (r.user_id !== user?.id && r.users?.role !== "hr_manager"));
 
   const filtered = useMemo(() => {
     const userIdsWithAttendance = new Set(records.map((r: any) => r.user_id));
@@ -213,14 +235,14 @@ export default function AttendanceAdminPage() {
   };
 
   const exportCSV = () => {
-    const header = "Employee,Department,Clock In,Clock Out,Duration,Work Mode,Late,Minutes Late,Notes\n";
+    const header = "Employee,Department,Clock In,Clock Out,Duration,Work Mode,Late,Minutes Late,Late Waived,Notes\n";
     const rows = filtered.map((r: any) => {
       const name = r.users?.full_name || "";
       const dept = r.users?.department || "";
       const ci = r.clock_in ? formatPKTTime(r.clock_in) : "";
       const co = r.clock_out ? formatPKTTime(r.clock_out) : "";
       const dur = r.clock_in ? formatDuration(r.clock_in, r.clock_out) : "";
-      return `"${name}","${dept}","${ci}","${co}","${dur}","${r.work_mode || ""}","${r.is_late ? "Yes" : "No"}","${r.minutes_late ?? 0}","${r.notes || ""}"`;
+      return `"${name}","${dept}","${ci}","${co}","${dur}","${r.work_mode || ""}","${r.is_late ? "Yes" : "No"}","${r.minutes_late ?? 0}","${waivers[r.id] ? "Yes" : "No"}","${r.notes || ""}"`;
     }).join("\n");
     const blob = new Blob([header + rows], { type: "text/csv" });
     const a = document.createElement("a");
@@ -356,8 +378,34 @@ export default function AttendanceAdminPage() {
                   ) : (
                     <Badge className="bg-[#DFF6E4] text-[#1B8A46] font-bold text-[11.5px] px-2.5 py-0.5 rounded-full border-0 shadow-none">On Time</Badge>
                   )}
+                  {waivers[r.id] && (
+                    <Badge
+                      className="ml-1 bg-[#E8F0FE] text-[#1A56DB] font-bold text-[11px] px-2 py-0.5 rounded-full border-0 shadow-none"
+                      title={`Waived by ${waivers[r.id].waiver?.full_name || "—"}: ${waiveReasonLabel(waivers[r.id].reason)}${waivers[r.id].note ? ` — ${waivers[r.id].note}` : ""}`}
+                    >
+                      Waived
+                    </Badge>
+                  )}
                 </RowBadgeItem>
                 <RowActions className="justify-self-end flex items-center justify-end gap-1.5">
+                  {canWaive(r) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWaiveTarget({
+                          attendanceId: r.id,
+                          employeeName: r.users?.full_name || "Employee",
+                          date: r.date,
+                          minutesLate: r.minutes_late ?? 0,
+                          mode: waivers[r.id] ? "unwaive" : "waive",
+                        })
+                      }
+                      className="h-7 px-2.5 rounded-[8px] bg-[#F6F5F3] hover:bg-[#ECEAE6] text-[#4B4B52] text-[11.5px] font-semibold transition-colors"
+                      title={waivers[r.id] ? "Remove waiver" : "Waive late arrival"}
+                    >
+                      {waivers[r.id] ? "Unwaive" : "Waive"}
+                    </button>
+                  )}
                   {isPrivileged && (
                     <button
                       type="button"
@@ -414,7 +462,11 @@ export default function AttendanceAdminPage() {
         </DialogContent>
       </Dialog>
 
-
+      <LateWaiveDialog
+        target={waiveTarget}
+        onClose={() => setWaiveTarget(null)}
+        onDone={() => queryClient.invalidateQueries({ queryKey: ["admin-late-waivers"] })}
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString, isAttendanceLate } from "@/hooks/useWorkSettings";
 import { useServerClock } from "@/hooks/useServerClock";
 import { addDaysToDateStr, convertHourlyLeaveToDays, getActiveHourlyLeave, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
+import { fetchLateDeductionDays } from "@/lib/lateDeductions";
 import { getCurrentLeaveYear } from "@/lib/utils";
 import {
   startOfWeek,
@@ -298,7 +299,8 @@ export function useEmployeeDashboardData() {
       if (error) throw error;
       const daySum = (data || []).reduce((sum, r) => sum + (Number(r.days_count) || 0), 0);
       const hourSum = (data || []).reduce((sum, r) => sum + (Number(r.hours) || 0), 0);
-      const used = daySum + convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).days;
+      const lateDays = (await fetchLateDeductionDays(currentLeaveYear.startYear, userId))[userId] || 0;
+      const used = daySum + convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).days + lateDays;
       return [{ allocated: annualLeaveEntitlement, used }];
     },
     enabled: !!userId,

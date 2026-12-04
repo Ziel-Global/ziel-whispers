@@ -69,12 +69,6 @@ function labelStatus(s: string) {
   return s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function initials(name?: string | null) {
-  if (!name) return "?";
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "?";
-}
-
 export type AdminNavCounts = {
   tasks?: number;
   actionItems?: number;
@@ -87,7 +81,6 @@ export type AdminNavCounts = {
 export type AdminProjectDetailChromeProps = {
   project: any;
   latestHealth: any;
-  ownerName?: string | null;
   activeTab: string;
   onTabChange: (tab: string) => void;
   onBack: () => void;
@@ -109,7 +102,6 @@ export type AdminProjectDetailChromeProps = {
 export function AdminProjectDetailChrome({
   project,
   latestHealth,
-  ownerName,
   activeTab,
   onTabChange,
   onBack,
@@ -193,14 +185,6 @@ export function AdminProjectDetailChrome({
             </span>
             {dateRange && (
               <span className="text-[12.5px] text-[#8B8B92] whitespace-nowrap">{dateRange}</span>
-            )}
-            {ownerName && (
-              <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#8B8B92] whitespace-nowrap">
-                <span className="w-[18px] h-[18px] rounded-full bg-[#FDECE3] text-[#EB5A1E] inline-flex items-center justify-center font-bold text-[9px]">
-                  {initials(ownerName)}
-                </span>
-                {ownerName}
-              </span>
             )}
           </div>
         </div>

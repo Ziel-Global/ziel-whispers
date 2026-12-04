@@ -315,6 +315,7 @@ export function calculateAttendanceLatenessWithLeaves(params: {
   workingDays?: number;
   approvedLeaves?: LeaveRequestLike[];
   isFirstSessionOfDay?: boolean;
+  isHoliday?: boolean;
 }): { isLate: boolean; minutesLate: number } {
   const {
     clockInIso,
@@ -325,9 +326,10 @@ export function calculateAttendanceLatenessWithLeaves(params: {
     workingDays = 5,
     approvedLeaves = [],
     isFirstSessionOfDay = true,
+    isHoliday = false,
   } = params;
 
-  if (!clockInIso || !attendanceDate || !shiftStart || !shiftEnd || !isFirstSessionOfDay) {
+  if (!clockInIso || !attendanceDate || !shiftStart || !shiftEnd || !isFirstSessionOfDay || isHoliday) {
     return { isLate: false, minutesLate: 0 };
   }
 

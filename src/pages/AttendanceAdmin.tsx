@@ -17,7 +17,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Download, Pencil, AlertTriangle, Search } from "lucide-react";
 import { format } from "date-fns";
-import { formatLateness, getPKTDateString, formatPKTTime, isAttendanceLate } from "@/hooks/useWorkSettings";
+import { formatLateness, getPKTDateString, formatPKTTime } from "@/hooks/useWorkSettings";
+import { msToPKTHHMM, toPKTDateString } from "@/lib/hourlyLeave";
 import { sortPresentFirst } from "@/lib/attendance";
 
 export default function AttendanceAdminPage() {
@@ -142,10 +143,12 @@ export default function AttendanceAdminPage() {
     return `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
   };
 
+  const pktHM = (iso: string | null) => (iso ? msToPKTHHMM(new Date(iso).getTime()) : "");
+
   const openEdit = (rec: any) => {
     setEditRecord(rec);
-    setEditClockIn(rec.clock_in ? format(new Date(rec.clock_in), "HH:mm") : "");
-    setEditClockOut(rec.clock_out ? format(new Date(rec.clock_out), "HH:mm") : "");
+    setEditClockIn(pktHM(rec.clock_in));
+    setEditClockOut(pktHM(rec.clock_out));
     setEditWorkMode(rec.work_mode || "onsite");
     setEditNotes(rec.notes || "");
   };
@@ -155,18 +158,17 @@ export default function AttendanceAdminPage() {
     setSaving(true);
     try {
       const dateStr = editRecord.date;
-      // Edit fields are in the admin's device timezone (same as the table). Unchanged fields keep
-      // their stored value, so an auto clock-out at 12 AM next day isn't pulled back onto clock-in day.
-      const hm = (iso: string | null) => (iso ? format(new Date(iso), "HH:mm") : "");
-      const baseDate = editRecord.clock_in ? format(new Date(editRecord.clock_in), "yyyy-MM-dd") : dateStr;
-      const clockIn = editClockIn && editClockIn !== hm(editRecord.clock_in)
-        ? new Date(`${baseDate}T${editClockIn}:00`).toISOString()
+      // Edit fields are always in PKT (+05:00). Unchanged fields preserve their stored timestamp,
+      // so an auto clock-out at 12:00 AM next day isn't pulled back onto the clock-in day.
+      const baseDate = editRecord.clock_in ? toPKTDateString(new Date(editRecord.clock_in).getTime()) : dateStr;
+      const clockIn = editClockIn && editClockIn !== pktHM(editRecord.clock_in)
+        ? new Date(`${baseDate}T${editClockIn}:00+05:00`).toISOString()
         : editRecord.clock_in;
       let clockOut: string | null = null;
-      if (editClockOut && editClockOut === hm(editRecord.clock_out)) {
+      if (editClockOut && editClockOut === pktHM(editRecord.clock_out)) {
         clockOut = editRecord.clock_out;
       } else if (editClockOut) {
-        const out = new Date(`${baseDate}T${editClockOut}:00`);
+        const out = new Date(`${baseDate}T${editClockOut}:00+05:00`);
         // Auto clock-out is 12:00 AM; editing only the hour keeps "AM" (e.g. 2:00 AM), which lands
         // before clock-in and shows 0h 0m. Block it instead of saving a wrong time.
         if (clockIn && out <= new Date(clockIn)) {
@@ -177,44 +179,13 @@ export default function AttendanceAdminPage() {
         clockOut = out.toISOString();
       }
 
-      // Calculate late fields up front if clock_in changed
-      let isLate = !!editRecord.is_late, minutesLate = editRecord.minutes_late ?? 0, hoursLate = editRecord.hours_late ?? 0;
-      if (clockIn && clockIn !== editRecord.clock_in) {
-        isLate = false; minutesLate = 0; hoursLate = 0;
-        const dayOfWeek = new Date(clockIn).getDay();
-        const [userRes, settingsRes] = await Promise.all([
-          supabase.from("users").select("shift_start, has_custom_shift, working_days").eq("id", editRecord.user_id).single(),
-          supabase.from("system_settings").select("key, value"),
-        ]);
-        const settings = settingsRes.data || [];
-        const graceMinutes = Number(settings.find((s: any) => s.key === "late_grace_minutes")?.value || 15);
-        const defaultShiftStart = settings.find((s: any) => s.key === "default_shift_start")?.value || "09:00";
-        const workingDays = Number((userRes.data as any)?.working_days || 5);
-
-        if (!(dayOfWeek === 0 || (dayOfWeek === 6 && workingDays === 5))) {
-          const shiftStart = (userRes.data as any)?.has_custom_shift && (userRes.data as any)?.shift_start
-            ? (userRes.data as any).shift_start
-            : defaultShiftStart;
-          const shiftStartTime = new Date(`${dateStr}T${shiftStart}:00+05:00`);
-          const diffMs = new Date(clockIn).getTime() - shiftStartTime.getTime();
-          const total = Math.max(0, Math.floor(diffMs / 60000));
-          if (total > graceMinutes) {
-            isLate = true;
-            minutesLate = total;
-            hoursLate = Math.floor(total / 60);
-          }
-        }
-      }
-
+      // Database triggers are the single source of truth for is_late, minutes_late, and hours_late.
       const { error } = await supabase.from("attendance").update({
         clock_in: clockIn,
         clock_out: clockOut,
         work_mode: editWorkMode,
         notes: editNotes || null,
         edited_by: user!.id,
-        is_late: isLate,
-        minutes_late: minutesLate,
-        hours_late: hoursLate,
       }).eq("id", editRecord.id);
       if (error) throw error;
 

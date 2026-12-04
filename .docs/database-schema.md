@@ -95,7 +95,7 @@ Master employee, manager, administrator, and client account directory.
 ---
 
 ### `attendance`
-Clock-in, clock-out, geofence audit, shift completion, and late waiver records.
+Clock-in, clock-out, geofence audit, and shift completion records.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`): Unique attendance session record.
 - `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
 - `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE): Employee ID.
@@ -104,13 +104,9 @@ Clock-in, clock-out, geofence audit, shift completion, and late waiver records.
 - `clock_out` (timestamptz, nullable): Exact clock-out timestamp with timezone.
 - `work_mode` (text, NOT NULL): Working environment: `'onsite'` or `'remote'`.
 - `notes` (text, nullable): Employee optional shift notes.
-- `is_late` (boolean, NOT NULL, DEFAULT `false`): Computed late arrival flag.
-- `minutes_late` (integer, NOT NULL, DEFAULT `0`): Lateness duration in minutes past grace period.
-- `hours_late` (numeric, NOT NULL, DEFAULT `0`): Lateness converted to fractional hours.
-- `is_late_waived` (boolean, NOT NULL, DEFAULT `false`): Excused late arrival flag set by Admin/HR.
-- `late_waived_by` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL): Administrator or HR user who waived the penalty.
-- `late_waived_reason` (text, nullable): Mandatory justification for waiving the late arrival.
-- `late_waived_at` (timestamptz, nullable): Timestamp when waiver was granted.
+- `is_late` (boolean, NOT NULL, DEFAULT `false`): Computed late arrival flag (true when arrival exceeds shift start + grace period).
+- `minutes_late` (integer, NOT NULL, DEFAULT `0`): Total minutes from effective shift start to clock-in when late (includes the grace period; `0` when on time).
+- `hours_late` (numeric(5,2), NOT NULL, DEFAULT `0`): Lateness converted to fractional hours (`ROUND(minutes_late / 60.0, 2)`).
 - `auto_clocked_out` (boolean, NOT NULL, DEFAULT `false`): True if closed by automated midnight cleanup cron.
 - `auto_clockout_notes` (text, nullable): System notes appended upon auto clock-out.
 - `edited_by` (uuid, nullable, FK -> `users.id`): Last administrative editor ID.
@@ -121,7 +117,7 @@ Clock-in, clock-out, geofence audit, shift completion, and late waiver records.
 ---
 
 ### `holidays`
-Official company and public holidays used for attendance, late penalty, and work day calculations.
+Official company and public holidays used for attendance and work day calculations.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
 - `date` (date, NOT NULL): Date of holiday.
 - `name` (text, NOT NULL): Holiday title (e.g., "Pakistan Day", "Eid-ul-Fitr").
@@ -228,7 +224,7 @@ Allocated vs. consumed employee leave entitlements.
 Catalogue of leave categories and standard allocations.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
 - `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
-- `name` (text, NOT NULL): Category title (Sick, Casual, Annual, Hourly, Late Arrival Penalty).
+- `name` (text, NOT NULL): Category title (Sick, Casual, Annual, Hourly).
 - `days_allowed` (integer, NOT NULL, DEFAULT `12`): Base default quota.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 - *Unique Constraint*: `(tenant_id, name)`.
@@ -735,9 +731,6 @@ Predecessor planning structures superseded by `project_phases`, `sprints`, and `
 | `run_automation_rules` | `void` | `p_project_id`, `p_trigger_type`, `p_entity_type`, `p_entity_id`, `p_root_event_id` | Core execution engine for automation triggers with 5-hop recursive loop protection. |
 | `run_scheduled_automations` | `void` | *None* | Invoked every 15 mins by pg_cron to evaluate time-based automation rules. |
 | `resolve_blocker_cascade` | `void` | `p_blocker_id`, `p_resolved_by_user_id` | Closes blocker, checks for sibling blockers, unflags task if clear, and completes linked action items. |
-| `waive_late_attendance` | `boolean` | `p_attendance_id`, `p_reason` | Admin/HR procedure to excuse a late arrival record with mandatory justification. |
-| `unwaive_late_attendance` | `boolean` | `p_attendance_id` | Admin/HR procedure to revoke a previously waived late arrival. |
-| `get_user_late_summary` | `jsonb` | `p_user_id`, `p_year`, `p_month` | Calculates late frequencies, grace thresholds, and pending deductions for payroll. |
 | `get_dashboard_team_today` | `TABLE(...)` | *None* | High-performance RPC returning today's team attendance, clock-in state, and daily log submission status. |
 | `get_project_members` | `TABLE(...)` | `p_project_id` | Retrieves active project members with profiles, roles, and allocation percentages. |
 | `get_project_task_logged_hours` | `numeric` | `p_task_id` | Computes cumulative hours logged on a specific task across all daily logs. |

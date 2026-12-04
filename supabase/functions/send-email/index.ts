@@ -22,10 +22,37 @@ function getSupabase() {
   });
 }
 
-async function logNotification(supabase: ReturnType<typeof createClient> | null, status: string, metadata: Record<string, unknown>) {
+async function logNotification(
+  supabase: ReturnType<typeof createClient> | null,
+  status: string,
+  metadata: Record<string, unknown>,
+  explicitTenantId?: string | null,
+  recipientEmail?: string
+) {
   if (!supabase) return;
   try {
-    await supabase.from("notifications").insert({
+    let tenantId: string | null = explicitTenantId || null;
+    let userId: string | null = null;
+
+    if (recipientEmail) {
+      const { data: userRow } = await (supabase as any)
+        .from("users")
+        .select("id, tenant_id")
+        .ilike("email", recipientEmail.trim())
+        .limit(1)
+        .maybeSingle();
+      if (userRow) {
+        userId = userRow.id || null;
+        if (!tenantId) tenantId = userRow.tenant_id || null;
+      }
+    }
+
+    // Never fall back to Tenant 1 when tenant_id cannot be determined
+    if (!tenantId) return;
+
+    await (supabase as any).from("notifications").insert({
+      tenant_id: tenantId,
+      user_id: userId,
       type: "email",
       channel: "email",
       status,
@@ -82,7 +109,7 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json();
     console.log(`send-email [${requestId}]: body keys:`, Object.keys(body));
-    const { to, subject, html, fromName, fromEmail } = body;
+    const { to, subject, html, fromName, fromEmail, tenant_id } = body;
 
     if (!to || !subject || !html) {
       console.error(`send-email [${requestId}]: missing fields`);
@@ -100,7 +127,7 @@ Deno.serve(async (req) => {
         console.log(`send-email [${requestId}]: success, id=${result.id}`);
 
         const supabase = getSupabase();
-        logNotification(supabase, "sent", { to, subject, resend_id: result.id });
+        await logNotification(supabase, "sent", { to, subject, resend_id: result.id }, tenant_id, to);
 
         return jsonResponse({ ok: true, id: result.id });
       } catch (err) {
@@ -112,7 +139,7 @@ Deno.serve(async (req) => {
 
     console.error(`send-email [${requestId}]: all retries failed:`, lastError?.message);
     const supabase = getSupabase();
-    logNotification(supabase, "failed", { to, subject, error: lastError?.message });
+    await logNotification(supabase, "failed", { to, subject, error: lastError?.message }, tenant_id, to);
 
     return jsonResponse({ ok: false, error: lastError?.message ?? "Failed to send email" });
   } catch (err) {

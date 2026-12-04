@@ -26,39 +26,47 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    // 1. Fetch configuration from system_settings
+    // 1. Fetch configuration from system_settings grouped strictly by tenant_id
     const { data: settings } = await adminClient
       .from("system_settings")
-      .select("key, value")
+      .select("tenant_id, key, value")
       .in("key", ["auto_clockout_time", "timezone"]);
-    
-    const settingsMap = Object.fromEntries((settings || []).map(s => [s.key, s.value]));
-    const timezone = settingsMap.timezone || "Asia/Karachi";
-    const autoClockoutTime = (settingsMap.auto_clockout_time as string) || "00:00";
 
-    // 2. Identify "Today" in the target timezone (PKT)
+    const tenantSettings = new Map<string, { timezone: string; autoClockoutTime: string }>();
+    for (const s of settings || []) {
+      if (!s.tenant_id) continue;
+      const cur = tenantSettings.get(s.tenant_id) || { timezone: "Asia/Karachi", autoClockoutTime: "00:00" };
+      if (s.key === "timezone" && s.value) cur.timezone = s.value;
+      if (s.key === "auto_clockout_time" && s.value) cur.autoClockoutTime = s.value;
+      tenantSettings.set(s.tenant_id, cur);
+    }
+
     const now = new Date();
-    const todayPKT = new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(now); // Result: "YYYY-MM-DD"
+    const todayInTzCache = new Map<string, string>();
+    const getTodayInTz = (tz: string) => {
+      let cached = todayInTzCache.get(tz);
+      if (!cached) {
+        try {
+          cached = new Intl.DateTimeFormat("en-CA", {
+            timeZone: tz,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).format(now);
+        } catch {
+          cached = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Karachi",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).format(now);
+        }
+        todayInTzCache.set(tz, cached);
+      }
+      return cached;
+    };
 
-    console.log(`Current server time (UTC): ${now.toISOString()}`);
-    console.log(`Using timezone: ${timezone}; configured autoClockoutTime: ${autoClockoutTime}`);
-    console.log(`Current ${timezone} date: ${todayPKT}`);
-
-    const nowInTZ = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hour12: false }).format(now); // HH:MM
-    const [cfgHour, cfgMin] = autoClockoutTime.split(":").map((v) => Number(v));
-    const [nowHour, nowMin] = nowInTZ.split(":").map((v) => Number(v));
-    const cfgMinutes = cfgHour * 60 + cfgMin;
-    const nowMinutes = nowHour * 60 + nowMin;
-
-    console.log(`Current time (PKT): ${nowInTZ} (${nowMinutes} mins); Auto-clockout time: ${autoClockoutTime} (${cfgMinutes} mins)`);
-
-    // 3. Find all open sessions from PREVIOUS dates only
-    // FIX: Using .lt (strictly less than) instead of .lte to prevent immediate clock-out of today's sessions
+    // 2. Fetch all currently open sessions across tenants; filter each against its own tenant's local date
     const { data: openSessions, error: fetchError } = await adminClient
       .from("attendance")
       .select(`
@@ -69,51 +77,59 @@ Deno.serve(async (req) => {
         date
       `)
       .is("clock_out", null)
-      .not("clock_in", "is", null)
-      .lt("date", todayPKT);
+      .not("clock_in", "is", null);
 
     if (fetchError) {
       console.error("Error fetching open sessions:", fetchError);
       return jsonResponse({ ok: false, error: fetchError.message });
     }
 
-    console.log(`Found ${openSessions?.length || 0} open stale sessions. Processing...`);
-
     const tzOffset = "+05:00"; // Asia/Karachi fixed offset
-    const succeeded: Array<{ id: string; user_id: string; tenant_id: string; sessionDate: string; clock_out: string }> = [];
-    
+    const succeeded: Array<{ id: string; user_id: string; tenant_id: string; sessionDate: string; clock_out: string; timezone: string }> = [];
+
     for (const session of openSessions || []) {
-      // Calculate clock out based on session date + config time
-      // FIX: If autoClockoutTime is 00:00, it refers to the midnight at the END of that session date.
-      // We calculate a timestamp and ensure it's after the clock_in.
-      
+      const cfg = tenantSettings.get(session.tenant_id) || { timezone: "Asia/Karachi", autoClockoutTime: "00:00" };
+      const tenantToday = getTodayInTz(cfg.timezone);
+
+      // Only clock out sessions from PREVIOUS dates in that tenant's timezone
+      if (!session.date || session.date >= tenantToday) {
+        continue;
+      }
+
       const clockInTime = new Date(session.clock_in);
       const clockOutDateStr = session.date;
-      let clockOutTimestamp = new Date(`${clockOutDateStr}T${autoClockoutTime}:00${tzOffset}`);
-      
-      // If the calculated clock-out is before or equal to clock-in (e.g. 00:00 on the same day), 
+      let clockOutTimestamp = new Date(`${clockOutDateStr}T${cfg.autoClockoutTime}:00${tzOffset}`);
+
+      // If the calculated clock-out is before or equal to clock-in (e.g. 00:00 on the same day),
       // move it to the next day to ensure a positive duration.
       if (clockOutTimestamp <= clockInTime) {
-        console.log(`Clock-out ${clockOutTimestamp.toISOString()} is before clock-in ${clockInTime.toISOString()}. Advancing by 24h.`);
         clockOutTimestamp = new Date(clockOutTimestamp.getTime() + 24 * 60 * 60 * 1000);
       }
 
       const clockOutValue = clockOutTimestamp.toISOString();
-      console.log(`Clocking out session ${session.id} for user ${session.user_id} at ${clockOutValue}`);
-      
+      console.log(`Clocking out session ${session.id} (tenant ${session.tenant_id}) for user ${session.user_id} at ${clockOutValue}`);
+
       try {
         const { error: updateError } = await adminClient
           .from("attendance")
-          .update({ 
-            clock_out: clockOutValue, 
-            auto_clocked_out: true, 
-            auto_clockout_notes: `System auto clock-out at ${autoClockoutTime}.` 
+          .update({
+            clock_out: clockOutValue,
+            auto_clocked_out: true,
+            auto_clockout_notes: `System auto clock-out at ${cfg.autoClockoutTime}.`,
           })
           .eq("id", session.id)
+          .eq("tenant_id", session.tenant_id)
           .is("clock_out", null);
-          
+
         if (!updateError) {
-          succeeded.push({ id: session.id, user_id: session.user_id, tenant_id: session.tenant_id, sessionDate: session.date, clock_out: clockOutValue });
+          succeeded.push({
+            id: session.id,
+            user_id: session.user_id,
+            tenant_id: session.tenant_id,
+            sessionDate: session.date,
+            clock_out: clockOutValue,
+            timezone: cfg.timezone,
+          });
         } else {
           console.error(`Failed to update attendance ${session.id}:`, updateError);
         }
@@ -124,24 +140,24 @@ Deno.serve(async (req) => {
 
     const processed = succeeded.length;
     if (processed > 0) {
-      const auditRows = succeeded.map(s => ({
+      const auditRows = succeeded.map((s) => ({
         tenant_id: s.tenant_id,
         actor_id: null,
         action: "attendance.auto_clockout",
         target_entity: "attendance",
         target_id: s.id,
-        metadata: { 
-          user_id: s.user_id, 
-          clock_in_date: s.sessionDate, 
-          clock_out_recorded: s.clock_out, 
-          timezone_used: timezone, 
-          suppress_notifications: true 
+        metadata: {
+          user_id: s.user_id,
+          clock_in_date: s.sessionDate,
+          clock_out_recorded: s.clock_out,
+          timezone_used: s.timezone,
+          suppress_notifications: true,
         },
       }));
       await adminClient.from("audit_logs").insert(auditRows);
     }
 
-    return jsonResponse({ ok: true, processed, timezone, todayPKT });
+    return jsonResponse({ ok: true, processed });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("auto-clockout error:", message);

@@ -315,6 +315,8 @@ export function useEmployeeDashboardData() {
         .eq("user_id", userId)
         .eq("date", yesterdayStr)
         .eq("auto_clocked_out", true)
+        .order("clock_in", { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (!att) return null;
@@ -429,14 +431,30 @@ export function useEmployeeDashboardData() {
     return calculateUtilizationPercentage(monthLoggedHours, netMonthCapacity);
   }, [monthLoggedHours, netMonthCapacity]);
 
-  // Attendance & Punctuality
-  const attendanceDaysCount = useMemo(() => {
-    return monthAttendance.filter((a) => a.clock_in).length;
+  // Attendance & Punctuality (deduplicated by date so multi-session days count once)
+  const attendanceByDate = useMemo(() => {
+    const byDate = new Map<string, { hasClockIn: boolean; isLate: boolean }>();
+    for (const a of monthAttendance) {
+      if (!a.clock_in) continue;
+      const cur = byDate.get(a.date);
+      if (!cur) {
+        byDate.set(a.date, { hasClockIn: true, isLate: !!a.is_late });
+      } else if (a.is_late) {
+        cur.isLate = true;
+      }
+    }
+    return byDate;
   }, [monthAttendance]);
 
+  const attendanceDaysCount = attendanceByDate.size;
+
   const onTimeAttendanceDaysCount = useMemo(() => {
-    return monthAttendance.filter((a) => a.clock_in && !a.is_late).length;
-  }, [monthAttendance]);
+    let count = 0;
+    attendanceByDate.forEach((v) => {
+      if (!v.isLate) count++;
+    });
+    return count;
+  }, [attendanceByDate]);
 
   const attendanceRate = useMemo(() => {
     return calculateAttendanceRate(attendanceDaysCount, monthWorkingDays);

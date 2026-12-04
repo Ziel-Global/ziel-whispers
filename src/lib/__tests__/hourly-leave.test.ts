@@ -414,3 +414,31 @@ describe("SQL Migration Safety & Invariants (20271130000000_hourly_leave_time_wi
     expect(rpcMatch![0]).not.toContain("CURRENT_DATE");
   });
 });
+
+describe("Tenant holiday & night-shift lateness handling", () => {
+  it("marks day shift and night shift starting on a tenant holiday as not late", () => {
+    const dayShiftOnHoliday = calculateAttendanceLatenessWithLeaves({
+      clockInIso: "2026-08-14T09:45:00+05:00",
+      attendanceDate: "2026-08-14",
+      shiftStart: "09:00",
+      shiftEnd: "18:00",
+      graceMinutes: 15,
+      workingDays: 5,
+      isFirstSessionOfDay: true,
+      isHoliday: true,
+    });
+    expect(dayShiftOnHoliday).toEqual({ isLate: false, minutesLate: 0 });
+
+    const nightShiftOnHoliday = calculateAttendanceLatenessWithLeaves({
+      clockInIso: "2026-08-15T00:30:00+05:00",
+      attendanceDate: "2026-08-14",
+      shiftStart: "22:00",
+      shiftEnd: "06:00",
+      graceMinutes: 15,
+      workingDays: 5,
+      isFirstSessionOfDay: true,
+      isHoliday: true,
+    });
+    expect(nightShiftOnHoliday).toEqual({ isLate: false, minutesLate: 0 });
+  });
+});

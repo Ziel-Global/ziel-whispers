@@ -1,13 +1,36 @@
+import { useMemo, useState } from "react";
 import { format } from "date-fns";
 import {
-  Line,
-  LineChart,
+  Area,
+  AreaChart,
+  CartesianGrid,
   ResponsiveContainer,
   Tooltip as RechartsTooltip,
   XAxis,
   YAxis,
 } from "recharts";
 import { healthPill } from "@/lib/adminProjectNav";
+
+type RangeKey = "14d" | "30d" | "90d" | "all";
+
+const RANGE_OPTIONS: { key: RangeKey; label: string; days?: number }[] = [
+  { key: "14d", label: "14D", days: 14 },
+  { key: "30d", label: "30D", days: 30 },
+  { key: "90d", label: "90D", days: 90 },
+  { key: "all", label: "All" },
+];
+
+function healthScore(status?: string | null) {
+  if (status === "on_track") return 3;
+  if (status === "at_risk" || status === "needs_attention") return 2;
+  return 1;
+}
+
+function statusBarColor(status?: string | null) {
+  if (status === "on_track") return "#22A055";
+  if (status === "at_risk" || status === "needs_attention") return "#EB5A1E";
+  return "#E5484D";
+}
 
 type Props = {
   latestHealth: any;
@@ -22,6 +45,8 @@ export function AdminProgressPanel({
   healthTrend,
   progressPct,
 }: Props) {
+  const [range, setRange] = useState<RangeKey>("30d");
+
   const loggedTotal = (hoursByMember || []).reduce((s, m) => s + Number(m.hours || 0), 0);
   const plannedHours = Number(latestHealth?.planned_hours || 0);
   const tasksTotal = Number(latestHealth?.tasks_total || 0);
@@ -30,6 +55,59 @@ export function AdminProgressPanel({
     latestHealth && tasksTotal > 0
       ? Math.max(0, Math.min(100, Math.round(100 - (100 * overdue) / Math.max(tasksTotal, 1))))
       : null;
+
+  const visibleTrend = useMemo(() => {
+    if (!healthTrend || healthTrend.length === 0) return [];
+    const opt = RANGE_OPTIONS.find((r) => r.key === range);
+    if (!opt?.days || healthTrend.length <= opt.days) return healthTrend;
+    return healthTrend.slice(-opt.days);
+  }, [healthTrend, range]);
+
+  const trendStats = useMemo(() => {
+    const total = visibleTrend.length;
+    let onTrack = 0;
+    let atRisk = 0;
+    let critical = 0;
+    visibleTrend.forEach((s: any) => {
+      const score = healthScore(s.health_status);
+      if (score === 3) onTrack += 1;
+      else if (score === 2) atRisk += 1;
+      else critical += 1;
+    });
+    return { total, onTrack, atRisk, critical };
+  }, [visibleTrend]);
+
+  const chartData = useMemo(
+    () =>
+      visibleTrend.map((s: any) => {
+        const d = new Date(s.snapshot_date + "T00:00:00");
+        return {
+          date: format(d, "MMM d"),
+          fullDate: format(d, "MMM d, yyyy"),
+          score: healthScore(s.health_status),
+          status: s.health_status,
+          tasksComplete: s.tasks_complete,
+          tasksTotal: s.tasks_total,
+          tasksOverdue: s.tasks_overdue,
+          openBlockers: s.open_blockers,
+        };
+      }),
+    [visibleTrend]
+  );
+
+  const rangeSubtitle = useMemo(() => {
+    if (visibleTrend.length === 0) return "";
+    const first = format(new Date(visibleTrend[0].snapshot_date + "T00:00:00"), "MMM d");
+    const last = format(
+      new Date(visibleTrend[visibleTrend.length - 1].snapshot_date + "T00:00:00"),
+      "MMM d, yyyy"
+    );
+    return `${first} – ${last} · ${visibleTrend.length} day${visibleTrend.length === 1 ? "" : "s"}`;
+  }, [visibleTrend]);
+
+  const currentPill = healthPill(
+    latestHealth?.health_status || visibleTrend[visibleTrend.length - 1]?.health_status
+  );
 
   const tiles = [
     {
@@ -76,51 +154,173 @@ export function AdminProgressPanel({
 
       {healthTrend.length > 1 && (
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-5">
-          <div className="text-[15px] font-bold text-[#17171A] mb-4">Health Trend</div>
-          <div className="flex flex-wrap gap-2 mb-3">
-            {healthTrend.map((s: any) => {
-              const pill = healthPill(s.health_status);
+          {/* Header + range switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[15px] font-bold text-[#17171A]">Health Trend</span>
+                  <span
+                    className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+                    style={{ background: currentPill.bg, color: currentPill.color }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ background: currentPill.color }}
+                    />
+                    {currentPill.label}
+                  </span>
+                </div>
+                <div className="text-[11.5px] text-[#8B8B92] mt-0.5">{rangeSubtitle}</div>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center bg-[#F6F5F3] p-0.5 rounded-[9px] border border-black/[0.05]">
+              {RANGE_OPTIONS.map((opt) => {
+                const active = range === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setRange(opt.key)}
+                    className={`px-2.5 py-1 text-[11.5px] font-semibold rounded-[7px] transition-all ${
+                      active
+                        ? "bg-white text-[#17171A] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                        : "text-[#8B8B92] hover:text-[#4B4B52]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Breakdown summary */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12px] mb-3">
+            {[
+              { label: "On Track", count: trendStats.onTrack, color: "#22A055" },
+              { label: "At Risk", count: trendStats.atRisk, color: "#EB5A1E" },
+              { label: "Critical", count: trendStats.critical, color: "#E5484D" },
+            ].map((item) => {
+              const pct =
+                trendStats.total > 0 ? Math.round((item.count / trendStats.total) * 100) : 0;
               return (
-                <span
-                  key={s.snapshot_date}
-                  className="text-[11px] font-bold px-[9px] py-[3px] rounded-full"
-                  style={{ background: pill.bg, color: pill.color }}
-                >
-                  {format(new Date(s.snapshot_date + "T00:00:00"), "MMM d")}
-                </span>
+                <div key={item.label} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ background: item.color }}
+                  />
+                  <span className="text-[#6B6B72] font-medium">{item.label}</span>
+                  <span className="font-bold text-[#17171A]">{item.count}d</span>
+                  <span className="text-[#9A9AA1] text-[11px]">({pct}%)</span>
+                </div>
               );
             })}
           </div>
-          <div className="h-[150px]">
+
+          {/* Compact daily status timeline strip */}
+          <div
+            className="flex items-center gap-[2px] h-2.5 w-full mb-5 rounded-[4px] overflow-hidden"
+            aria-label="Daily health status strip"
+          >
+            {visibleTrend.map((s: any) => {
+              const pill = healthPill(s.health_status);
+              const dateLabel = format(new Date(s.snapshot_date + "T00:00:00"), "MMM d, yyyy");
+              return (
+                <div
+                  key={s.snapshot_date}
+                  title={`${dateLabel} · ${pill.label}`}
+                  className="flex-1 h-full rounded-[2px] opacity-85 hover:opacity-100 transition-opacity cursor-default"
+                  style={{ background: statusBarColor(s.health_status) }}
+                />
+              );
+            })}
+          </div>
+
+          {/* Stepped area chart */}
+          <div className="h-[190px]">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={healthTrend.map((s: any) => ({
-                  date: format(new Date(s.snapshot_date + "T00:00:00"), "MMM d"),
-                  score: s.health_status === "on_track" ? 3 : s.health_status === "at_risk" ? 2 : 1,
-                }))}
-              >
-                <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#8B8B92" }} axisLine={false} tickLine={false} />
-                <YAxis
+              <AreaChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="healthTrendFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#EB5A1E" stopOpacity={0.18} />
+                    <stop offset="100%" stopColor="#EB5A1E" stopOpacity={0.01} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid
+                  vertical={false}
+                  stroke="rgba(0,0,0,0.06)"
+                  strokeDasharray="3 3"
+                />
+                <XAxis
+                  dataKey="date"
                   tick={{ fontSize: 11, fill: "#8B8B92" }}
-                  domain={[0, 4]}
-                  ticks={[1, 2, 3]}
-                  tickFormatter={(v) => (v === 3 ? "On Track" : v === 2 ? "At Risk" : "Delayed")}
                   axisLine={false}
                   tickLine={false}
-                  width={72}
+                  minTickGap={28}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: "#6B6B72" }}
+                  domain={[0.5, 3.5]}
+                  ticks={[1, 2, 3]}
+                  tickFormatter={(v) => (v === 3 ? "On Track" : v === 2 ? "At Risk" : "Critical")}
+                  axisLine={false}
+                  tickLine={false}
+                  width={68}
                 />
                 <RechartsTooltip
-                  contentStyle={{ fontSize: 12, borderRadius: 9, border: "1px solid rgba(0,0,0,.08)" }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const row = payload[0].payload;
+                    const pill = healthPill(row.status);
+                    return (
+                      <div className="bg-white border border-black/[0.08] rounded-[10px] px-3 py-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.08)] text-[12px]">
+                        <div className="font-bold text-[#17171A] mb-1.5">{row.fullDate}</div>
+                        <span
+                          className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full"
+                          style={{ background: pill.bg, color: pill.color }}
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{ background: pill.color }}
+                          />
+                          {pill.label}
+                        </span>
+                        {(row.tasksTotal != null || row.tasksOverdue != null) && (
+                          <div className="mt-2 pt-1.5 border-t border-black/[0.06] text-[11px] text-[#6B6B72] space-y-0.5">
+                            {row.tasksTotal != null && (
+                              <div>
+                                Tasks: <span className="font-semibold text-[#17171A]">{row.tasksComplete ?? 0}/{row.tasksTotal}</span>
+                              </div>
+                            )}
+                            {row.tasksOverdue != null && (
+                              <div>
+                                Overdue: <span className="font-semibold text-[#17171A]">{row.tasksOverdue}</span>
+                              </div>
+                            )}
+                            {row.openBlockers != null && row.openBlockers > 0 && (
+                              <div>
+                                Blockers: <span className="font-semibold text-[#E5484D]">{row.openBlockers}</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }}
                 />
-                <Line
-                  type="monotone"
+                <Area
+                  type="stepAfter"
                   dataKey="score"
                   stroke="#EB5A1E"
-                  strokeWidth={2.5}
-                  dot={{ r: 4, fill: "#EB5A1E" }}
+                  strokeWidth={2}
+                  fill="url(#healthTrendFill)"
+                  dot={false}
+                  activeDot={{ r: 5, fill: "#EB5A1E", stroke: "#FFFFFF", strokeWidth: 2 }}
                   name="Health"
                 />
-              </LineChart>
+              </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>

@@ -6,9 +6,9 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-function jsonResponse(body: Record<string, unknown>) {
+function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
-    status: 200,
+    status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 }
@@ -23,14 +23,45 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
+    // 1. Authenticate caller from Authorization JWT — never trust tenant_id from client input
+    const authHeader = req.headers.get("Authorization") || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!token) {
+      return jsonResponse({ ok: false, error: "Authentication required" }, 401);
+    }
+
+    const { data: authData, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !authData?.user) {
+      return jsonResponse({ ok: false, error: "Invalid or expired session" }, 401);
+    }
+
+    const callerId = authData.user.id;
+    const { data: callerProfile, error: callerErr } = await supabase
+      .from("users")
+      .select("id, tenant_id, role, status")
+      .eq("id", callerId)
+      .maybeSingle();
+
+    if (callerErr || !callerProfile || callerProfile.status !== "active" || !callerProfile.tenant_id) {
+      return jsonResponse({ ok: false, error: "Active tenant user profile required" }, 403);
+    }
+
+    const callerTenantId: string = callerProfile.tenant_id;
+    const isPrivilegedReviewer = callerProfile.role === "admin" || callerProfile.role === "hr_manager";
+
     const { type, action, request_id, admin_comment, app_url } = await req.json();
 
     if (!type || !action || !request_id) {
-      return jsonResponse({ ok: false, error: "Missing type, action, or request_id" });
+      return jsonResponse({ ok: false, error: "Missing type, action, or request_id" }, 400);
+    }
+
+    if ((action === "approved" || action === "rejected") && !isPrivilegedReviewer) {
+      return jsonResponse({ ok: false, error: "Only admins or HR managers can send approval/rejection notifications" }, 403);
     }
 
     const adminPanelUrl = app_url || "https://goutpygixoxkgbrfmkey.supabase.co";
 
+    let employeeId: string;
     let employeeName: string;
     let employeeEmail: string;
     let requestData: Record<string, unknown>;
@@ -40,14 +71,16 @@ Deno.serve(async (req) => {
         .from("leave_requests")
         .select("*, leave_types(name), users!leave_requests_user_id_fkey(full_name, email)")
         .eq("id", request_id)
-        .single();
+        .eq("tenant_id", callerTenantId)
+        .maybeSingle();
       if (error || !data) {
-        console.error("send-request-notification: leave request not found", error);
-        return jsonResponse({ ok: false, error: "Leave request not found" });
+        console.error("send-request-notification: leave request not found in caller tenant", error);
+        return jsonResponse({ ok: false, error: "Leave request not found" }, 404);
       }
 
-      employeeName = (data as Record<string, unknown>).users?.full_name || "Employee";
-      employeeEmail = (data as Record<string, unknown>).users?.email || "";
+      employeeId = (data as Record<string, unknown>).user_id as string;
+      employeeName = ((data as Record<string, unknown>).users as Record<string, unknown> | null)?.full_name as string || "Employee";
+      employeeEmail = ((data as Record<string, unknown>).users as Record<string, unknown> | null)?.email as string || "";
       requestData = {
         leave_type: getLeaveTypeName(data),
         start_date: (data as Record<string, unknown>).start_date,
@@ -61,14 +94,16 @@ Deno.serve(async (req) => {
         .from("remote_work_requests")
         .select("*, users!remote_work_requests_user_id_fkey(full_name, email)")
         .eq("id", request_id)
-        .single();
+        .eq("tenant_id", callerTenantId)
+        .maybeSingle();
       if (error || !data) {
-        console.error("send-request-notification: WFH request not found", error);
-        return jsonResponse({ ok: false, error: "Work from home request not found" });
+        console.error("send-request-notification: WFH request not found in caller tenant", error);
+        return jsonResponse({ ok: false, error: "Work from home request not found" }, 404);
       }
 
-      employeeName = (data as Record<string, unknown>).users?.full_name || "Employee";
-      employeeEmail = (data as Record<string, unknown>).users?.email || "";
+      employeeId = (data as Record<string, unknown>).user_id as string;
+      employeeName = ((data as Record<string, unknown>).users as Record<string, unknown> | null)?.full_name as string || "Employee";
+      employeeEmail = ((data as Record<string, unknown>).users as Record<string, unknown> | null)?.email as string || "";
       requestData = {
         start_date: (data as Record<string, unknown>).start_date,
         end_date: (data as Record<string, unknown>).end_date,
@@ -76,7 +111,11 @@ Deno.serve(async (req) => {
         reason: (data as Record<string, unknown>).reason,
       };
     } else {
-      return jsonResponse({ ok: false, error: "Invalid type. Must be 'leave' or 'wfh'" });
+      return jsonResponse({ ok: false, error: "Invalid type. Must be 'leave' or 'wfh'" }, 400);
+    }
+
+    if (action === "new" && employeeId !== callerId && !isPrivilegedReviewer) {
+      return jsonResponse({ ok: false, error: "You can only notify for your own request" }, 403);
     }
 
     if (!employeeEmail) {
@@ -88,21 +127,23 @@ Deno.serve(async (req) => {
       const { data: adminEmailSetting } = await supabase
         .from("system_settings")
         .select("value")
+        .eq("tenant_id", callerTenantId)
         .eq("key", "admin_email")
         .maybeSingle();
 
-      const { data: admins } = await supabase
+      const { data: reviewers } = await supabase
         .from("users")
         .select("email")
-        .eq("role", "admin")
+        .eq("tenant_id", callerTenantId)
+        .in("role", ["admin", "hr_manager"])
         .eq("status", "active");
 
-      const adminEmails = new Set<string>();
-      if (adminEmailSetting?.value) adminEmails.add(adminEmailSetting.value);
-      if (admins) admins.forEach((a) => { if (a.email) adminEmails.add(a.email); });
+      const recipientEmails = new Set<string>();
+      if (adminEmailSetting?.value) recipientEmails.add(adminEmailSetting.value);
+      if (reviewers) reviewers.forEach((r) => { if (r.email) recipientEmails.add(r.email); });
 
-      if (adminEmails.size === 0) {
-        console.error("send-request-notification: no admin email configured");
+      if (recipientEmails.size === 0) {
+        console.error("send-request-notification: no admin/HR email configured for tenant", callerTenantId);
         return jsonResponse({ ok: false, error: "Admin email not configured" });
       }
 
@@ -117,8 +158,8 @@ Deno.serve(async (req) => {
         html = buildNewWfhRequestHtml(employeeName, requestData, adminPanelUrl);
       }
 
-      for (const adminEmail of adminEmails) {
-        await callSendEmail(supabase, adminEmail, subject, html);
+      for (const recipientEmail of recipientEmails) {
+        await callSendEmail(supabase, recipientEmail, subject, html, callerTenantId);
       }
     } else if (action === "approved" || action === "rejected") {
       const statusLabel = action === "approved" ? "Approved" : "Rejected";
@@ -137,7 +178,7 @@ Deno.serve(async (req) => {
         html = buildWfhStatusHtml(employeeName, statusLabel, requestData, admin_comment || "");
       }
 
-      await callSendEmail(supabase, employeeEmail, subject, html);
+      await callSendEmail(supabase, employeeEmail, subject, html, callerTenantId);
     } else {
       return jsonResponse({ ok: false, error: "Invalid action. Must be 'new', 'approved', or 'rejected'" });
     }
@@ -155,11 +196,12 @@ async function callSendEmail(
   to: string,
   subject: string,
   html: string,
+  tenantId: string,
 ) {
   try {
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const { data, error } = await supabase.functions.invoke("send-email", {
-      body: { to, subject, html, fromName: "Ziel Logs", fromEmail: "noreply@zielglobal.com" },
+      body: { to, subject, html, fromName: "Ziel Logs", fromEmail: "noreply@zielglobal.com", tenant_id: tenantId },
       headers: serviceRoleKey ? { Authorization: `Bearer ${serviceRoleKey}` } : undefined,
     });
 

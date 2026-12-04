@@ -80,7 +80,6 @@ export const ADMIN_SECONDARY: Record<string, AdminSecondaryDef[]> = {
   ],
   Activity: [
     { key: "Project Activity", label: "Project Activity", tab: "status-updates", icon: "activity" },
-    { key: "Time Logs", label: "Time Logs", tab: "logs", icon: "clock" },
   ],
   Insights: [
     { key: "Progress", label: "Progress", tab: "stats", icon: "trendUp" },
@@ -106,7 +105,6 @@ const TAB_TO_PRIMARY: Record<string, AdminPrimaryKey> = {
   clients: "People",
   skills: "People",
   "status-updates": "Activity",
-  logs: "Activity",
   stats: "Insights",
   workload: "Insights",
   time: "Insights",
@@ -126,9 +124,6 @@ export function getProjectSecondaryTabs(primary: AdminPrimaryKey, isAdmin: boole
       ...list,
       { key: "Skills & Matching", label: "Skills & Matching", tab: "skills", icon: "users" },
     ];
-  }
-  if (primary === "Activity") {
-    return list.filter((s) => s.tab === "status-updates");
   }
   if (primary === "Insights") {
     return list.filter((s) => s.tab === "stats");

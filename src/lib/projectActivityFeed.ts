@@ -2,6 +2,7 @@ import { format, isBefore, startOfDay } from "date-fns";
 import { stripHtml } from "@/lib/utils";
 import {
   AlertTriangle,
+  CalendarRange,
   Check,
   Clock,
   Flag,
@@ -27,6 +28,8 @@ export type BuildProjectActivityFeedInput = {
   statusUpdates?: any[];
   sprints?: any[];
   resourceMembers?: any[];
+  /** Saved Project Timeline schedule changes (audit log, action task.schedule_updated). */
+  scheduleEvents?: { id: string; text: string; at: string }[];
   /** Cap after sorting newest-first. Omit for uncapped (Activity tab). */
   limit?: number;
 };
@@ -38,6 +41,7 @@ export function buildProjectActivityFeed({
   statusUpdates = [],
   sprints = [],
   resourceMembers = [],
+  scheduleEvents = [],
   limit,
 }: BuildProjectActivityFeedInput): ProjectActivityItem[] {
   const today = startOfDay(new Date());
@@ -147,6 +151,18 @@ export function buildProjectActivityFeed({
         sortAt: assigned,
       });
     });
+
+  scheduleEvents.forEach((e) => {
+    items.push({
+      key: `schedule-${e.id}`,
+      text: e.text,
+      time: format(new Date(e.at), "MMM d, h:mm a"),
+      iconBg: "#FDECE3",
+      iconColor: "#B84A1D",
+      Icon: CalendarRange,
+      sortAt: new Date(e.at).getTime(),
+    });
+  });
 
   items.sort((a, b) => b.sortAt - a.sortAt);
 

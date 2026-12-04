@@ -37,7 +37,7 @@ export default function DepartmentDashboardPage() {
   ];
 
   return (
-    <div className="flex flex-col gap-5 max-w-7xl mx-auto w-full pb-16">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-5 max-w-7xl mx-auto w-full">
       {/* 1. Header Toolbar & Breadcrumb */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <div className="space-y-1">
@@ -86,6 +86,8 @@ export default function DepartmentDashboardPage() {
       {/* 2. Global Filter Bar */}
       <GlobalFilterBar />
 
+      {/* Everything below the filter bar scrolls inside a bordered box; header and filters stay put */}
+      <div className="flex-1 min-h-0 overflow-y-auto rounded-[14px] border border-black/[0.08] dark:border-white/[0.08] p-4 flex flex-col gap-5">
       {/* 3. 8 SSoT KPI Cards */}
       <DepartmentKpiGrid items={kpiCards} />
 
@@ -103,6 +105,7 @@ export default function DepartmentDashboardPage() {
 
       {/* 6. Member Roster Table */}
       <DepartmentRosterTable members={rosterRows} />
+      </div>
     </div>
   );
 }

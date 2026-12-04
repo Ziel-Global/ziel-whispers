@@ -266,7 +266,7 @@ export default function AnnouncementsPage() {
   };
 
   return (
-    <div className="space-y-3.5">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-3.5 overflow-hidden">
       {/* Header */}
       <PageHeader
         title="Announcements"
@@ -381,6 +381,8 @@ export default function AnnouncementsPage() {
         </div>
       )}
 
+      {/* Scrolling list — padding/negative margin keeps the selected-card ring from being clipped */}
+      <div className="flex-1 min-h-0 overflow-y-auto -m-[3px] p-[3px] space-y-3.5">
       {isLoading && <p className="text-[12px] text-[#8B8B92] py-6 text-center">Loading…</p>}
 
       {/* Cards */}
@@ -488,6 +490,7 @@ export default function AnnouncementsPage() {
           </Button>
         </div>
       )}
+      </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="flex flex-col sm:max-w-[520px] max-h-[85vh] rounded-[13px] border-black/[0.075] p-0 gap-0 overflow-hidden">

@@ -50,6 +50,7 @@ export interface ProjectTasksTabProps {
   criticalTaskIds: Set<string>;
   openEditTask: (t: any) => void;
   setDeleteTaskConfirmId: (id: string | null) => void;
+  openInTimeline?: (taskId: string) => void;
   isClient: boolean;
   doneStatusIds: Set<string>;
   statusColor: (id: string | null) => string;
@@ -634,6 +635,7 @@ export function ProjectTasksTab({
   criticalTaskIds,
   openEditTask,
   setDeleteTaskConfirmId,
+  openInTimeline,
   isClient,
   doneStatusIds,
   statusColor,
@@ -660,6 +662,7 @@ export function ProjectTasksTab({
           setDeleteTaskConfirmId={setDeleteTaskConfirmId}
           setViewTaskData={setViewTaskData}
           doneStatusIds={doneStatusIds}
+          openInTimeline={openInTimeline}
           filters={taskFilters}
           setFilters={setTaskFilters}
         />
@@ -691,6 +694,7 @@ export function ProjectTasksTab({
           setDeleteTaskConfirmId={setDeleteTaskConfirmId}
           setViewTaskData={setViewTaskData}
           doneStatusIds={doneStatusIds}
+          openInTimeline={openInTimeline}
           isAdmin={false}
           filters={taskFilters}
           setFilters={setTaskFilters}

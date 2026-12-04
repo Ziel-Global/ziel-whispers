@@ -1,4 +1,18 @@
 import { cn } from "@/lib/utils";
+import { TruncatedTitle } from "@/components/ui/truncated-title";
+
+/** Plain text of children (string, number, or a list of them), or null if it holds elements. */
+function plainText(children: React.ReactNode): string | null {
+  const parts = Array.isArray(children) ? children : [children];
+  if (!parts.every((p) => p == null || typeof p === "boolean" || typeof p === "string" || typeof p === "number")) return null;
+  return parts.filter((p) => typeof p === "string" || typeof p === "number").join("");
+}
+
+/** Renders a div; plain-text content gets a hover card with the full text when it is cut off. */
+function TextCell({ children, className }: { children: React.ReactNode; className?: string }) {
+  const text = plainText(children);
+  return text ? <TruncatedTitle as="div" text={text} className={className} /> : <div className={className}>{children}</div>;
+}
 
 export const editButtonClass = "shrink-0 p-1.5 rounded bg-primary text-white hover:bg-black transition-colors";
 
@@ -33,11 +47,11 @@ export function DataRow({ children, onClick, className, gridCols }: DataRowProps
 }
 
 export function RowPrimary({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("font-semibold text-[15px] text-[#111827] break-words", className)}>{children}</div>;
+  return <TextCell className={cn("font-semibold text-[15px] text-[#111827] break-words", className)}>{children}</TextCell>;
 }
 
 export function RowSecondary({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("text-[12px] text-[#6b7280] mt-0.5 truncate", className)}>{children}</div>;
+  return <TextCell className={cn("text-[12px] text-[#6b7280] mt-0.5 truncate", className)}>{children}</TextCell>;
 }
 
 export function RowDataGrid({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -52,7 +66,8 @@ export function RowDataItem({ label, children, className }: { label: string; chi
   return (
     <div className={cn("min-w-0", className)}>
       <div className="text-[10px] uppercase tracking-wider text-[#9ca3af] font-medium md:hidden">{label}</div>
-      <div className="text-[13px] text-[#374151] mt-0.5 md:mt-0 break-words">{children}</div>
+      {/* When the item is marked truncate, the value cuts off with "…" itself (ellipsis doesn't pass down to a child block). */}
+      <TextCell className="text-[13px] text-[#374151] mt-0.5 md:mt-0 break-words [.truncate>&]:truncate">{children}</TextCell>
     </div>
   );
 }

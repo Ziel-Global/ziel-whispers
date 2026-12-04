@@ -452,7 +452,7 @@ export function useEmployeeProfileData(id: string | undefined) {
         working_days: employee.working_days || 5,
         overtime_enabled: employee.overtime_enabled ?? false,
       });
-      setLogEditDays(employee.log_edit_days ?? "");
+      setLogEditDays(employee.log_edit_days?.toString() ?? "");
       setEmployeeRemoteAccess(employee.remote_access ?? false);
       setEmployeeRestrictLogs((employee as any).restrict_logs ?? true);
       setEmployeeRemoteAccessFrom(getPKTDateString());

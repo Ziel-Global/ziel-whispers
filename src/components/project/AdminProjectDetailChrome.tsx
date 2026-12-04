@@ -7,6 +7,7 @@ import {
   Bolt,
   Building2,
   Calendar,
+  ChartGantt,
   Check,
   ChevronDown,
   Clock,
@@ -16,7 +17,6 @@ import {
   LayoutGrid,
   MoreHorizontal,
   Plus,
-  Settings,
   TrendingUp,
   Truck,
   Users,
@@ -63,6 +63,7 @@ const NAV_ICONS: Record<AdminNavIcon, LucideIcon> = {
   truck: Truck,
   copy: Copy,
   history: History,
+  timeline: ChartGantt,
 };
 
 function labelStatus(s: string) {
@@ -97,6 +98,10 @@ export type AdminProjectDetailChromeProps = {
   onExport?: () => void;
   counts?: AdminNavCounts;
   isAdmin?: boolean;
+  /** Live schedule health (spec 2.6). Falls back to the latest snapshot when absent. */
+  liveHealth?: { status: string | null; reason: string };
+  /** Earliest / latest task dates (spec 2.7), used when the project has no dates of its own. */
+  scheduleRange?: { first: string; last: string } | null;
 };
 
 export function AdminProjectDetailChrome({
@@ -118,11 +123,13 @@ export function AdminProjectDetailChrome({
   onExport,
   counts = {},
   isAdmin = true,
+  liveHealth,
+  scheduleRange,
 }: AdminProjectDetailChromeProps) {
   const primary = primaryFromTab(activeTab);
   const primaryTabs = getProjectPrimaryTabs(isAdmin);
   const secondaries = getProjectSecondaryTabs(primary, isAdmin);
-  const health = healthPill(latestHealth?.health_status);
+  const health = healthPill(liveHealth ? liveHealth.status : latestHealth?.health_status);
   const statusStyle = STATUS_PILL[project.status] || STATUS_PILL.archived;
   const clientName = (project.clients as any)?.name;
 
@@ -133,11 +140,14 @@ export function AdminProjectDetailChrome({
     return `${s.label} (${n})`;
   };
 
+  // Spec 2.7: project's own dates first, otherwise earliest–latest task date.
+  const rangeStart = project.start_date || scheduleRange?.first;
+  const rangeEnd = project.end_date || scheduleRange?.last;
   const dateRange =
-    project.start_date && project.end_date
-      ? `${format(new Date(project.start_date), "MMM d")} – ${format(new Date(project.end_date), "MMM d, yyyy")}`
-      : project.start_date
-        ? `From ${format(new Date(project.start_date), "MMM d, yyyy")}`
+    rangeStart && rangeEnd
+      ? `${format(new Date(rangeStart + "T00:00:00"), "MMM d")} – ${format(new Date(rangeEnd + "T00:00:00"), "MMM d, yyyy")}`
+      : rangeStart
+        ? `From ${format(new Date(rangeStart + "T00:00:00"), "MMM d, yyyy")}`
         : null;
 
   const selectPrimary = (key: AdminPrimaryKey) => {
@@ -179,6 +189,7 @@ export function AdminProjectDetailChrome({
             <span
               className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-[3px] rounded-full whitespace-nowrap"
               style={{ background: health.bg, color: health.color }}
+              title={liveHealth?.reason}
             >
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: health.color }} />
               {health.label}
@@ -291,6 +302,12 @@ export function AdminProjectDetailChrome({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-[180px] rounded-[10px] p-1.5">
+              <DropdownMenuItem
+                className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
+                onClick={onOpenSettings}
+              >
+                Project Settings
+              </DropdownMenuItem>
               {onExport && (
                 <DropdownMenuItem
                   className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
@@ -299,9 +316,10 @@ export function AdminProjectDetailChrome({
                   Export Report
                 </DropdownMenuItem>
               )}
+              {/* Destructive action last, set apart */}
               {onArchive && (
                 <>
-                  {onExport && <DropdownMenuSeparator />}
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="rounded-[7px] text-[13px] font-medium text-[#E5484D] cursor-pointer"
                     onClick={onArchive}
@@ -310,24 +328,8 @@ export function AdminProjectDetailChrome({
                   </DropdownMenuItem>
                 </>
               )}
-              <DropdownMenuItem
-                className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
-                onClick={onOpenSettings}
-              >
-                Project Settings
-              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="h-[38px] w-[38px] rounded-[10px] border border-black/[0.08] bg-white flex items-center justify-center hover:bg-[#F6F5F3] transition-colors"
-            title="Project Settings"
-            aria-label="Project Settings"
-          >
-            <Settings className="h-4 w-4 text-[#4B4B52]" strokeWidth={1.8} />
-          </button>
           </div>
         )}
       </div>

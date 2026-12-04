@@ -1,4 +1,4 @@
-import { Filter, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -91,7 +91,6 @@ export function AdminWorkFilters({
   onChange,
   phases,
   sprints,
-  workflowStatuses,
   assigneeOptions,
 }: Props) {
   const set = (patch: Partial<AdminWorkFilterState>) => onChange({ ...filters, ...patch });
@@ -151,37 +150,6 @@ export function AdminWorkFilters({
           ))}
         </SelectContent>
       </Select>
-
-      <Select value={filters.statusId} onValueChange={(v) => set({ statusId: v })}>
-        <SelectTrigger className={pillTrigger}>
-          <SelectValue placeholder="Status: All" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">Status: All</SelectItem>
-          {(workflowStatuses || []).map((s: any) => (
-            <SelectItem key={s.id} value={s.id}>
-              Status: {s.name.replace(/_/g, " ")}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-
-      <Select value={filters.due} onValueChange={(v) => set({ due: v })}>
-        <SelectTrigger className={pillTrigger}>
-          <SelectValue placeholder="Due: Any" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="any">Due: Any</SelectItem>
-          <SelectItem value="overdue">Due: Overdue</SelectItem>
-          <SelectItem value="this_week">Due: This week</SelectItem>
-          <SelectItem value="none">Due: None</SelectItem>
-        </SelectContent>
-      </Select>
-
-      <div className="inline-flex items-center gap-1.5 bg-white border border-black/[0.08] rounded-[10px] px-[13px] py-[9px] text-[12.5px] font-semibold text-[#4B4B52] whitespace-nowrap cursor-default select-none">
-        <Filter className="h-[13px] w-[13px]" strokeWidth={2} />
-        More Filters
-      </div>
     </div>
   );
 }

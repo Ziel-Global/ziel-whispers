@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString, isAttendanceLate } from "@/hooks/useWorkSettings";
 import { useServerClock } from "@/hooks/useServerClock";
-import { addDaysToDateStr, getActiveHourlyLeave, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
+import { addDaysToDateStr, convertHourlyLeaveToDays, getActiveHourlyLeave, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
 import { getCurrentLeaveYear } from "@/lib/utils";
 import {
   startOfWeek,
@@ -42,6 +42,7 @@ export function useEmployeeDashboardData() {
     graceMinutes,
     breakMinutes,
     annualLeaveEntitlement,
+    tenantWorkingDayMinutes,
   } = useWorkSettings();
 
   const userId = user?.id;
@@ -284,7 +285,7 @@ export function useEmployeeDashboardData() {
   const currentLeaveYear = useMemo(() => getCurrentLeaveYear(), []);
 
   const { data: leaveBalances = [] } = useQuery({
-    queryKey: ["employee-leave-balances", userId, currentLeaveYear.startYear, annualLeaveEntitlement],
+    queryKey: ["employee-leave-balances", userId, currentLeaveYear.startYear, annualLeaveEntitlement, tenantWorkingDayMinutes],
     queryFn: async () => {
       if (!userId) return [];
       const { data, error } = await supabase
@@ -297,7 +298,7 @@ export function useEmployeeDashboardData() {
       if (error) throw error;
       const daySum = (data || []).reduce((sum, r) => sum + (Number(r.days_count) || 0), 0);
       const hourSum = (data || []).reduce((sum, r) => sum + (Number(r.hours) || 0), 0);
-      const used = daySum + Math.floor(hourSum / 8);
+      const used = daySum + convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).days;
       return [{ allocated: annualLeaveEntitlement, used }];
     },
     enabled: !!userId,

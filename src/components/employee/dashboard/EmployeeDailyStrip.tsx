@@ -19,7 +19,9 @@ import {
   Building2,
   Monitor,
   Calendar,
+  Info,
 } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -29,6 +31,7 @@ import { format } from "date-fns";
 export interface EmployeeDailyStripProps {
   todayAttendance: any;
   todayApprovedLeave?: any;
+  todayHourlyLeaveCap?: { maxRegularHours: number; shiftHours: number; workHours: number; leaveHoursInShift: number } | null;
   loadingAttendance: boolean;
   todayStandup: any;
   todaySubmittedHours: number;
@@ -47,6 +50,7 @@ export interface EmployeeDailyStripProps {
 export function EmployeeDailyStrip({
   todayAttendance,
   todayApprovedLeave = null,
+  todayHourlyLeaveCap = null,
   loadingAttendance,
   todayStandup,
   todaySubmittedHours,
@@ -66,7 +70,11 @@ export function EmployeeDailyStrip({
   const isClockedIn = !!todayAttendance?.clock_in && !todayAttendance?.clock_out;
   const isClockedOut = !!todayAttendance?.clock_out;
   const isOnApprovedLeave = !isClockedIn && !isClockedOut && !!todayApprovedLeave;
-  const progressPct = Math.min(100, Math.round((todaySubmittedHours / shiftHours) * 100));
+  const effectiveShiftHours = todayHourlyLeaveCap ? todayHourlyLeaveCap.maxRegularHours : shiftHours;
+  const progressPct =
+    effectiveShiftHours > 0
+      ? Math.min(100, Math.round((todaySubmittedHours / effectiveShiftHours) * 100))
+      : 100;
 
   const activeTeamMembers = teamStatus.filter((m: any) => !!m.attendance?.clock_in && !m.attendance?.clock_out);
   const onsiteCount = activeTeamMembers.filter(
@@ -180,7 +188,7 @@ export function EmployeeDailyStrip({
             <div className="flex items-center gap-2">
               <div
                 className={`p-2 rounded-lg ${
-                  todaySubmittedHours >= shiftHours
+                  todaySubmittedHours >= effectiveShiftHours
                     ? "bg-emerald-500/10 text-emerald-600"
                     : "bg-orange-500/10 text-orange-600"
                 }`}
@@ -189,9 +197,29 @@ export function EmployeeDailyStrip({
               </div>
               <div>
                 <p className="text-xs font-medium text-muted-foreground">Work Logging</p>
-                <p className="text-sm font-semibold tracking-tight text-foreground">
-                  {todaySubmittedHours}h of {shiftHours}h logged
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-sm font-semibold tracking-tight text-foreground">
+                    {todaySubmittedHours}h of {effectiveShiftHours}h logged
+                  </p>
+                  {todayHourlyLeaveCap && todayHourlyLeaveCap.leaveHoursInShift > 0 && (
+                    <TooltipProvider delayDuration={150}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label="Daily target adjusted for approved hourly leave"
+                            className="text-muted-foreground hover:text-foreground transition-colors"
+                          >
+                            <Info className="h-3.5 w-3.5" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="max-w-xs text-xs">
+                          Target reduced due to {todayHourlyLeaveCap.leaveHoursInShift}h approved hourly leave ({todayHourlyLeaveCap.workHours}h work hours − {todayHourlyLeaveCap.leaveHoursInShift}h leave = {todayHourlyLeaveCap.maxRegularHours}h).
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -199,7 +227,7 @@ export function EmployeeDailyStrip({
               <Badge variant="secondary" className="text-[11px] font-medium bg-amber-100 text-amber-800">
                 {todayDraftCount} Draft{todayDraftCount > 1 ? "s" : ""}
               </Badge>
-            ) : todaySubmittedHours >= shiftHours ? (
+            ) : todaySubmittedHours >= effectiveShiftHours ? (
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             ) : null}
           </div>

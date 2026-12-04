@@ -131,10 +131,6 @@ export type Database = {
           hours_late: number
           id: string
           is_late: boolean
-          is_late_waived?: boolean
-          late_waived_by?: string | null
-          late_waived_reason?: string | null
-          late_waived_at?: string | null
           log_reminder_sent: boolean
           log_reminder_time: string | null
           minutes_late: number
@@ -153,10 +149,6 @@ export type Database = {
           hours_late?: number
           id?: string
           is_late?: boolean
-          is_late_waived?: boolean
-          late_waived_by?: string | null
-          late_waived_reason?: string | null
-          late_waived_at?: string | null
           log_reminder_sent?: boolean
           log_reminder_time?: string | null
           minutes_late?: number
@@ -175,10 +167,6 @@ export type Database = {
           hours_late?: number
           id?: string
           is_late?: boolean
-          is_late_waived?: boolean
-          late_waived_by?: string | null
-          late_waived_reason?: string | null
-          late_waived_at?: string | null
           log_reminder_sent?: boolean
           log_reminder_time?: string | null
           minutes_late?: number
@@ -694,6 +682,7 @@ export type Database = {
           created_at: string
           days_count: number
           end_date: string
+          end_time: string | null
           hours: number | null
           id: string
           leave_type_id: string | null
@@ -701,6 +690,7 @@ export type Database = {
           reviewed_at: string | null
           reviewed_by: string | null
           start_date: string
+          start_time: string | null
           status: string
           user_id: string | null
         }
@@ -709,6 +699,7 @@ export type Database = {
           created_at?: string
           days_count: number
           end_date: string
+          end_time?: string | null
           hours?: number | null
           id?: string
           leave_type_id?: string | null
@@ -716,6 +707,7 @@ export type Database = {
           reviewed_at?: string | null
           reviewed_by?: string | null
           start_date: string
+          start_time?: string | null
           status?: string
           user_id?: string | null
         }
@@ -724,6 +716,7 @@ export type Database = {
           created_at?: string
           days_count?: number
           end_date?: string
+          end_time?: string | null
           hours?: number | null
           id?: string
           leave_type_id?: string | null
@@ -731,6 +724,7 @@ export type Database = {
           reviewed_at?: string | null
           reviewed_by?: string | null
           start_date?: string
+          start_time?: string | null
           status?: string
           user_id?: string | null
         }
@@ -1785,9 +1779,11 @@ export type Database = {
           parent_id: string | null
           phase_id: string | null
           priority: string
+          progress: number
           project_id: string
           require_subtasks_done: boolean
           sprint_id: string | null
+          start_date: string | null
           started_at: string | null
           status: string
           status_id: string | null
@@ -1809,9 +1805,11 @@ export type Database = {
           parent_id?: string | null
           phase_id?: string | null
           priority: string
+          progress?: number
           project_id: string
           require_subtasks_done?: boolean
           sprint_id?: string | null
+          start_date?: string | null
           started_at?: string | null
           status?: string
           status_id?: string | null
@@ -1833,9 +1831,11 @@ export type Database = {
           parent_id?: string | null
           phase_id?: string | null
           priority?: string
+          progress?: number
           project_id?: string
           require_subtasks_done?: boolean
           sprint_id?: string | null
+          start_date?: string | null
           started_at?: string | null
           status?: string
           status_id?: string | null

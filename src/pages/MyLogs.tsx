@@ -84,7 +84,7 @@ export default function MyLogsPage() {
   const totalPages = Math.ceil(totalCount / PAGE_SIZE);
 
   return (
-    <div className="space-y-6">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-6 overflow-hidden">
       <h1 className="text-2xl font-bold tracking-tight">My Log History</h1>
 
       <div className="flex flex-wrap gap-3 items-end">
@@ -110,14 +110,14 @@ export default function MyLogsPage() {
         )}
       </div>
 
-      <div className="border border-border rounded-card bg-card overflow-hidden">
+      <div className="min-h-0 overflow-y-auto border border-border rounded-card bg-card">
         {isLoading ? (
           <div className="px-4 py-8 text-center text-muted-foreground">Loading...</div>
         ) : logs.length === 0 ? (
           <div className="px-4 py-8 text-center text-muted-foreground">No logs found for this period.</div>
         ) : (
           <div>
-            <TableHeader gridCols="1fr 112px 80px 96px 80px 80px">
+            <TableHeader gridCols="1fr 112px 80px 96px 80px 80px" className="sticky top-0 z-10 bg-card">
               <span>PROJECT</span>
               <span>DATE</span>
               <span>HOURS</span>

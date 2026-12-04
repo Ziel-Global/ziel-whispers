@@ -7,8 +7,9 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMont
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { getLeaveTypeName, getCurrentLeaveYear, getLeaveYearRange } from "@/lib/utils";
 import { getAdminManagerIds } from "@/lib/notification-helpers";
+import { reviewLeaveRequest, deleteLeaveRequest } from "@/lib/leaveActions";
 
-export const LEAVE_CATEGORIES = ["Sick Leave", "Casual Leave", "Hourly Leave", "Late Arrival Penalty", "Others"];
+export const LEAVE_CATEGORIES = ["Sick Leave", "Casual Leave", "Hourly Leave", "Others"];
 
 export function useLeaveAdminData() {
   const { user, profile } = useAuth();
@@ -358,135 +359,25 @@ export function useLeaveAdminData() {
     const { type, request } = actionModal;
     if (type === "reject" && !adminComment.trim()) { toast.error("Rejection reason is required"); return; }
 
-    if (type === "approve") {
-      const currentLY = getCurrentLeaveYear();
-      const entitlementVal = Number(annualEntitlement) || 12;
-      const { data: approvedReqs } = await supabase
-        .from("leave_requests")
-        .select("days_count")
-        .eq("user_id", request.user_id)
-        .eq("status", "approved")
-        .gte("start_date", currentLY.start)
-        .lte("start_date", currentLY.end);
-      const usedDays = (approvedReqs || []).reduce((s: number, r: any) => s + r.days_count, 0);
-      const newTotal = usedDays + request.days_count;
-      if (newTotal > entitlementVal) {
-        toast.error(`Cannot approve — employee would exceed annual entitlement (${usedDays} used + ${request.days_count} requested > ${entitlementVal} allowed)`);
-        setProcessing(false);
-        return;
-      }
-    }
-
     setProcessing(true);
     try {
-      const newStatus = type === "approve" ? "approved" : "rejected";
-      const { error } = await supabase.from("leave_requests").update({
-        status: newStatus,
-        admin_comment: adminComment || null,
-        reviewed_by: user!.id,
-        reviewed_at: new Date().toISOString(),
-      }).eq("id", request.id);
-      if (error) throw error;
-
-      await supabase.from("audit_logs").insert({
-        actor_id: user!.id,
-        action: type === "approve" ? "leave.approved" : "leave.rejected",
-        target_entity: "leave_requests",
-        target_id: request.id,
-        metadata: { employee: request.users?.full_name, days: request.days_count, leave_type: getLeaveTypeName(request) },
+      await reviewLeaveRequest({
+        requestId: request.id,
+        action: type,
+        adminComment,
       });
-
-      const leaveTypeName = getLeaveTypeName(request);
-      await supabase.from("notifications").insert({
-        user_id: request.user_id,
-        type: `leave.${newStatus}`,
-        channel: "in_app",
-        metadata: {
-          title: `Leave Request ${newStatus === "approved" ? "Approved" : "Rejected"}`,
-          message: `Your ${leaveTypeName} request (${request.days_count} day${request.days_count === 1 ? "" : "s"}) was ${newStatus}${adminComment ? `: ${adminComment}` : ""}`,
-          leave_type: leaveTypeName,
-          days: request.days_count,
-        },
-        read: false,
-      });
-
-      const adminIds = await getAdminManagerIds(user!.id);
-      const otherAdminIds = adminIds.filter((aid) => aid !== request.user_id);
-      if (otherAdminIds.length > 0) {
-        await supabase.from("notifications").insert(
-          otherAdminIds.map((aid) => ({
-            user_id: aid,
-            type: `leave.${newStatus}`,
-            channel: "in_app",
-            metadata: {
-              title: `Leave Request ${newStatus === "approved" ? "Approved" : "Rejected"}`,
-              message: `${profile?.full_name || "HR/Admin"} ${newStatus} ${request.users?.full_name || "an employee"}'s ${leaveTypeName} request (${request.days_count} day${request.days_count === 1 ? "" : "s"})`,
-              leave_type: leaveTypeName,
-              days: request.days_count,
-            },
-            read: false,
-          }))
-        );
-      }
-
-      supabase.functions.invoke("send-request-notification", {
-        body: { type: "leave", action: newStatus, request_id: request.id, admin_comment: adminComment || undefined, app_url: window.location.origin },
-      }).catch(() => {});
-
-      if (type === "approve" && request.hours) {
-        const currentLY = getCurrentLeaveYear();
-        const { data: halfDayData } = await supabase
-          .from("leave_requests")
-          .select("hours")
-          .eq("user_id", request.user_id)
-          .eq("status", "approved")
-          .not("hours", "is", null)
-          .gte("start_date", currentLY.start)
-          .lte("start_date", currentLY.end);
-        const totalHours = (halfDayData || []).reduce((s: number, r: any) => s + Number(r.hours), 0);
-        const currentHours = Number(request.hours);
-        const oldChunks = Math.floor((totalHours - currentHours) / 8);
-        const newChunks = Math.floor(totalHours / 8);
-        const additionalDeduction = newChunks - oldChunks;
-        if (additionalDeduction > 0) {
-          const { data: annualType } = await supabase
-            .from("leave_types")
-            .select("id")
-            .ilike("name", "%annual%")
-            .maybeSingle();
-          if (annualType) {
-            const { data: balance } = await supabase
-              .from("leave_balances")
-              .select("*")
-              .eq("user_id", request.user_id)
-              .eq("leave_type_id", annualType.id)
-              .eq("year", currentLY.startYear)
-              .maybeSingle();
-            if (balance) {
-              const newUsedDays = (balance.used_days || 0) + additionalDeduction;
-              await supabase.from("leave_balances").update({ used_days: newUsedDays }).eq("id", balance.id);
-              if (balance.total_days <= newUsedDays) {
-                await supabase.from("notifications").insert({
-                  user_id: request.user_id,
-                  type: "leave.balance_exhausted",
-                  channel: "in_app",
-                  metadata: {
-                    title: "Leave Balance Exhausted",
-                    message: "You have run out of Annual Leave days. Please contact your admin.",
-                  },
-                  read: false,
-                });
-              }
-            }
-          }
-        }
-      }
 
       toast.success(`Leave request ${type}d`);
       setActionModal(null);
       setAdminComment("");
-      await queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" });
-      await queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" });
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" }),
+        queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-pending-leaves"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-half-day-hours"] }),
+      ]);
     } catch (err: any) { toast.error(err.message); }
     finally { setProcessing(false); }
   };
@@ -494,16 +385,22 @@ export function useLeaveAdminData() {
   const handleDelete = async () => {
     if (!deleteId) return;
     setDeleting(true);
-    const { error } = await supabase.from("leave_requests").delete().eq("id", deleteId);
-    setDeleting(false);
-    if (error) {
-      toast.error(error.message);
-    } else {
-      await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "leave.deleted", target_entity: "leave_requests", target_id: deleteId });
+    try {
+      await deleteLeaveRequest(deleteId);
       toast.success("Leave request deleted");
       setDeleteId(null);
-      await queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" });
-      await queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" });
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" }),
+        queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-pending-leaves"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-half-day-hours"] }),
+      ]);
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -527,17 +424,24 @@ export function useLeaveAdminData() {
     const ids = Array.from(selectedLeaveIds);
     if (!ids.length) return;
     setDeleting(true);
-    const { error } = await supabase.from("leave_requests").delete().in("id", ids);
-    setDeleting(false);
-    if (error) { toast.error(error.message); return; }
-    for (const id of ids) {
-      await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "leave.deleted", target_entity: "leave_requests", target_id: id });
+    try {
+      for (const id of ids) {
+        await deleteLeaveRequest(id);
+      }
+      toast.success(`${ids.length} leave request${ids.length > 1 ? "s" : ""} deleted`);
+      setSelectedLeaveIds(new Set());
+      setBulkDeleteLeaveOpen(false);
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" }),
+        queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-pending-leaves"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
+      ]);
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setDeleting(false);
     }
-    toast.success(`${ids.length} leave request${ids.length > 1 ? "s" : ""} deleted`);
-    setSelectedLeaveIds(new Set());
-    setBulkDeleteLeaveOpen(false);
-    await queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" });
-    await queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" });
   };
 
   const handleBulkDeleteWfh = async () => {

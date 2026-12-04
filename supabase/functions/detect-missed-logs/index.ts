@@ -48,21 +48,23 @@ Deno.serve(async (req: Request) => {
     const [nowHour, nowMin] = nowInTZ.split(":").map(Number);
     const nowTotalMinutes = nowHour * 60 + nowMin;
 
-    // 1. Fetch global settings
+    // 1. Fetch global settings per tenant
     const { data: globalSettings } = await supabase
       .from("system_settings")
-      .select("key, value")
-      .in("key", ["default_shift_end"]);
-    
-    const settingsMap = Object.fromEntries((globalSettings || []).map(s => [s.key, s.value]));
-    const defaultShiftEnd = settingsMap.default_shift_end || "18:00";
-    const [defHour, defMin] = defaultShiftEnd.split(":").map(Number);
-    const defaultTotalMinutes = defHour * 60 + defMin;
+      .select("tenant_id, key, value")
+      .in("key", ["default_shift_start", "default_shift_end"]);
 
-    // 2. Fetch all active users with their shift settings
+    const settingsByTenant = new Map<string, Record<string, string>>();
+    (globalSettings || []).forEach((s: any) => {
+      const tid = s.tenant_id || "__default__";
+      if (!settingsByTenant.has(tid)) settingsByTenant.set(tid, {});
+      settingsByTenant.get(tid)![s.key] = s.value;
+    });
+
+    // 2. Fetch all active users with their shift settings and tenant_id
     const { data: users, error: userError } = await supabase
       .from("users")
-      .select("id, full_name, has_custom_shift, shift_end, created_at, working_days")
+      .select("id, tenant_id, full_name, has_custom_shift, shift_start, shift_end, created_at, working_days")
       .eq("status", "active");
 
     if (userError) throw userError;
@@ -71,52 +73,97 @@ Deno.serve(async (req: Request) => {
     // 3. Fetch already logged users for today
     const { data: todayLogs } = await supabase
       .from("daily_logs")
-      .select("user_id, hours")
+      .select("tenant_id, user_id, hours")
       .eq("log_date", todayPKT)
       .eq("status", "submitted");
-    const loggedUserIds = new Set((todayLogs || []).map(l => l.user_id));
-    const loggedHoursByUserId = new Map();
-    (todayLogs || []).forEach(l => {
-      const current = loggedHoursByUserId.get(l.user_id) || 0;
-      loggedHoursByUserId.set(l.user_id, current + Number(l.hours));
+    const loggedUserKeys = new Set((todayLogs || []).map((l: any) => `${l.tenant_id}:${l.user_id}`));
+    const loggedHoursByKey = new Map<string, number>();
+    (todayLogs || []).forEach((l: any) => {
+      const key = `${l.tenant_id}:${l.user_id}`;
+      loggedHoursByKey.set(key, (loggedHoursByKey.get(key) || 0) + Number(l.hours));
     });
 
     // 4. Fetch users already marked as missed today (to avoid duplicates)
     const { data: alreadyMissed } = await supabase
       .from("missed_logs")
-      .select("user_id")
+      .select("tenant_id, user_id")
       .eq("log_date", todayPKT);
-    const alreadyMissedUserIds = new Set((alreadyMissed || []).map(m => m.user_id));
+    const alreadyMissedKeys = new Set((alreadyMissed || []).map((m: any) => `${m.tenant_id}:${m.user_id}`));
 
-    // 5. Fetch approved leaves for today
+    // 5. Fetch approved leaves overlapping today (supporting multiple hourly leaves & overnight)
+    const yesterdayDate = new Date(new Date(`${todayPKT}T00:00:00+05:00`).getTime() - 86400000);
+    const yesterdayPKT = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(yesterdayDate);
+
     const { data: todayLeaves } = await supabase
       .from("leave_requests")
-      .select("user_id, hours")
+      .select("tenant_id, user_id, start_date, end_date, hours, days_count, start_time, end_time")
       .eq("status", "approved")
       .lte("start_date", todayPKT)
-      .gte("end_date", todayPKT);
-    const leavesByUserId = new Map();
-    (todayLeaves || []).forEach(l => {
-      leavesByUserId.set(l.user_id, l);
+      .gte("end_date", yesterdayPKT);
+
+    const leavesByKey = new Map<string, any[]>();
+    (todayLeaves || []).forEach((l: any) => {
+      const key = `${l.tenant_id}:${l.user_id}`;
+      if (!leavesByKey.has(key)) leavesByKey.set(key, []);
+      leavesByKey.get(key)!.push(l);
     });
 
-    const toMarkAsMissed = [];
+    const toMarkAsMissed: Array<{ tenant_id: string; user_id: string; log_date: string; reason: string }> = [];
 
-    for (const user of users) {
-      if (loggedUserIds.has(user.id)) continue;
-      if (alreadyMissedUserIds.has(user.id)) continue;
+    for (const user of users as any[]) {
+      const userKey = `${user.tenant_id}:${user.id}`;
+      if (loggedUserKeys.has(userKey)) continue;
+      if (alreadyMissedKeys.has(userKey)) continue;
 
-      const leave = leavesByUserId.get(user.id);
-      if (leave) {
-        if (!leave.hours) {
-          // Full Day Leave: skip
-          continue;
+      const tenantSettings = settingsByTenant.get(user.tenant_id) || settingsByTenant.get("__default__") || {};
+      const shiftStartStr = (user.has_custom_shift && user.shift_start) ? user.shift_start : (tenantSettings.default_shift_start || "09:00");
+      const shiftEndStr = (user.has_custom_shift && user.shift_end) ? user.shift_end : (tenantSettings.default_shift_end || "18:00");
+
+      const [sH, sM] = shiftStartStr.split(":").map(Number);
+      const [eH, eM] = shiftEndStr.split(":").map(Number);
+      const shiftStartMs = new Date(`${todayPKT}T${String(sH).padStart(2, "0")}:${String(sM).padStart(2, "0")}:00+05:00`).getTime();
+      let shiftEndMs = new Date(`${todayPKT}T${String(eH).padStart(2, "0")}:${String(eM).padStart(2, "0")}:00+05:00`).getTime();
+      if (shiftEndMs <= shiftStartMs) shiftEndMs += 86400000;
+      const shiftHours = (shiftEndMs - shiftStartMs) / 3600000;
+
+      const userLeaves = leavesByKey.get(userKey) || [];
+      const hasFullDayLeave = userLeaves.some(
+        (l) => (l.hours === null || l.hours === undefined) && l.start_date <= todayPKT && l.end_date >= todayPKT
+      );
+      if (hasFullDayLeave) continue;
+
+      // Compute approved timed hourly leave overlap with shift + latest leave end affecting deadline
+      let leaveOverlapMs = 0;
+      let latestAffectingLeaveEndMs = 0;
+      for (const l of userLeaves) {
+        if (!l.start_time || !l.end_time) continue;
+        const lStartMs = new Date(`${l.start_date}T${l.start_time.slice(0, 5)}:00+05:00`).getTime();
+        let lEndMs = new Date(`${l.start_date}T${l.end_time.slice(0, 5)}:00+05:00`).getTime();
+        if (lEndMs <= lStartMs) lEndMs += 86400000;
+
+        const ovStart = Math.max(shiftStartMs, lStartMs);
+        const ovEnd = Math.min(shiftEndMs, lEndMs);
+        if (ovEnd > ovStart) {
+          leaveOverlapMs += ovEnd - ovStart;
         }
-        // Hourly Leave: check if combined logged + leave hours >= 8
-        const logged = loggedHoursByUserId.get(user.id) || 0;
-        if (logged + Number(leave.hours) >= 8) {
-          continue;
+        // If leave starts on todayPKT or overlaps shift/deadline, it can extend the log deadline
+        if (l.start_date === todayPKT || ovEnd > ovStart) {
+          if (lEndMs > latestAffectingLeaveEndMs) {
+            latestAffectingLeaveEndMs = lEndMs;
+          }
         }
+      }
+
+      const leaveHoursInShift = leaveOverlapMs / 3600000;
+      const requiredHours = Math.max(0, shiftHours - leaveHoursInShift);
+      const logged = loggedHoursByKey.get(userKey) || 0;
+      if (requiredHours <= 0 || logged >= requiredHours) {
+        continue;
       }
 
       const createdAtDate = user.created_at ? user.created_at.split("T")[0] : null;
@@ -126,36 +173,18 @@ Deno.serve(async (req: Request) => {
       }
 
       const userWorkingDays = Number(user.working_days || 5);
-      
-      // Rule: Sunday is always skipped for everyone
-      if (pktDayOfWeek === 0) {
-        if (user.id === users[0].id) console.log("Skipping all users - Sunday is always a holiday");
-        continue;
-      }
-      
-      // Rule: Saturday is skipped for 5-day workers, but checked for 6-day workers
-      if (pktDayOfWeek === 6 && userWorkingDays === 5) {
-        console.log(`Skipping ${user.full_name} - Saturday is weekend for 5-day workers`);
-        continue;
-      }
+      if (pktDayOfWeek === 0) continue;
+      if (pktDayOfWeek === 6 && userWorkingDays === 5) continue;
 
-      if (pktDayOfWeek === 6 && userWorkingDays === 6) {
-        console.log(`Checking ${user.full_name} for Saturday (6-day worker)`);
-      }
+      // Deadline: later of shift end + 30 min or leave end + 30 min
+      const deadlineMs = Math.max(shiftEndMs + 30 * 60000, latestAffectingLeaveEndMs > 0 ? latestAffectingLeaveEndMs + 30 * 60000 : 0);
 
-      // Determine effective shift end time
-      let effectiveMinutes = defaultTotalMinutes;
-      if (user.has_custom_shift && user.shift_end) {
-        const [h, m] = user.shift_end.split(":").map(Number);
-        effectiveMinutes = h * 60 + m;
-      }
-
-      // Check if current time is strictly past shift end
-      if (nowTotalMinutes > effectiveMinutes) {
+      if (now.getTime() > deadlineMs) {
         toMarkAsMissed.push({
+          tenant_id: user.tenant_id,
           user_id: user.id,
           log_date: todayPKT,
-          reason: "Past shift end without log"
+          reason: "Past shift/leave deadline without log",
         });
       }
     }
@@ -163,7 +192,7 @@ Deno.serve(async (req: Request) => {
     if (toMarkAsMissed.length > 0) {
       const { error: insertError } = await supabase
         .from("missed_logs")
-        .insert(toMarkAsMissed.map(({ user_id, log_date }) => ({ user_id, log_date })));
+        .insert(toMarkAsMissed.map(({ tenant_id, user_id, log_date }) => ({ tenant_id, user_id, log_date })));
       
       if (insertError) {
         console.error("Error inserting missed logs:", insertError);

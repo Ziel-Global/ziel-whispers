@@ -66,10 +66,12 @@ export function formatDecimal(n: number) {
 
 export function getLeaveTypeName(r: any) {
   if (!r) return "";
-  if (r.leave_types?.name === "Late Arrival Penalty" || (typeof r.reason === "string" && r.reason.startsWith("Late Arrival Penalty"))) {
-    return "Late Arrival Penalty";
-  }
   if (r.hours) {
+    if (r.start_time && r.end_time) {
+      const s = String(r.start_time).slice(0, 5);
+      const e = String(r.end_time).slice(0, 5);
+      return `Hourly Leave — ${s}–${e} PKT (${r.hours}h)`;
+    }
     return `Hourly Leave — ${r.hours} hours`;
   }
   return r.reason?.split(":")[0]?.split(" - ")[0] || r.leave_types?.name || "Annual";

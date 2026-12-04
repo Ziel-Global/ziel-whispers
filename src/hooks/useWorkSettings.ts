@@ -10,6 +10,7 @@ type WorkSettings = {
   timezone: string;
   workingDays: number;
   graceMinutes: number;
+  breakMinutes: number;
   expectedDailyHours: number;
   onsiteLatitude: number;
   onsiteLongitude: number;
@@ -38,6 +39,7 @@ export function useWorkSettings() {
           "annual_leave_entitlement",
           "timezone",
           "late_grace_minutes",
+          "default_break_minutes",
           "expected_daily_hours",
           "onsite_latitude",
           "onsite_longitude",
@@ -80,6 +82,7 @@ export function useWorkSettings() {
   const annualLeaveEntitlement = Number(globalSettings?.annual_leave_entitlement ?? 0);
   const timezone = "Asia/Karachi";
   const graceMinutes = Number(globalSettings?.late_grace_minutes ?? 15);
+  const breakMinutes = Number(globalSettings?.default_break_minutes ?? 60);
 
   const onsiteLatitude = Number(globalSettings?.onsite_latitude ?? 33.712417);
   const onsiteLongitude = Number(globalSettings?.onsite_longitude ?? 73.039444);
@@ -97,6 +100,7 @@ export function useWorkSettings() {
     timezone,
     workingDays: Number((userShift as any)?.working_days || 5),
     graceMinutes,
+    breakMinutes,
     expectedDailyHours: Number(globalSettings?.expected_daily_hours ?? 8),
     onsiteLatitude,
     onsiteLongitude,

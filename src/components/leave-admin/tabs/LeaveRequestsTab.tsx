@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { MetricCard, MetricGroup } from "@/components/ui/metric-card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -280,14 +281,14 @@ export function LeaveRequestsTab({
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1">
-                          <p className="text-[13.5px] font-bold text-[#17171A] truncate">{r.users?.full_name || "Unknown"}</p>
+                          <TruncatedTitle as="p" text={r.users?.full_name || "Unknown"} className="text-[13.5px] font-bold text-[#17171A] truncate" />
                           {isExpanded ? (
                             <ChevronDown className="h-3.5 w-3.5 text-[#8B8B92] shrink-0" />
                           ) : (
                             <ChevronRight className="h-3.5 w-3.5 text-[#B0B0B6] shrink-0" />
                           )}
                         </div>
-                        <span className={`inline-block ${getLeaveTypeName(r) === "Late Arrival Penalty" ? "bg-[#FDF3E3] text-[#A9720B] border border-[#F5D8A0]" : "bg-[#F6F5F3] text-[#4B4B52]"} text-[10.5px] font-bold px-2 py-0.5 rounded-full capitalize mt-0.5`}>
+                        <span className="inline-block bg-[#F6F5F3] text-[#4B4B52] text-[10.5px] font-bold px-2 py-0.5 rounded-full capitalize mt-0.5">
                           {getLeaveTypeName(r)}
                         </span>
                       </div>
@@ -389,14 +390,14 @@ export function LeaveRequestsTab({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <p className="text-[13.5px] font-bold text-[#17171A] truncate">{r.users?.full_name || "Unknown"}</p>
+                        <TruncatedTitle as="p" text={r.users?.full_name || "Unknown"} className="text-[13.5px] font-bold text-[#17171A] truncate" />
                         {isExpanded ? (
                           <ChevronDown className="h-3.5 w-3.5 text-[#8B8B92] shrink-0" />
                         ) : (
                           <ChevronRight className="h-3.5 w-3.5 text-[#B0B0B6] shrink-0" />
                         )}
                       </div>
-                      <span className={`inline-block ${getLeaveTypeName(r) === "Late Arrival Penalty" ? "bg-[#FDF3E3] text-[#A9720B] border border-[#F5D8A0]" : "bg-[#F6F5F3] text-[#4B4B52]"} text-[10.5px] font-bold px-2 py-0.5 rounded-full capitalize mt-0.5`}>
+                      <span className="inline-block bg-[#F6F5F3] text-[#4B4B52] text-[10.5px] font-bold px-2 py-0.5 rounded-full capitalize mt-0.5">
                         {getLeaveTypeName(r)}
                       </span>
                     </div>

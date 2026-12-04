@@ -17,9 +17,23 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Plus, X, Eye } from "lucide-react";
 import { format } from "date-fns";
-import { useWorkSettings, getPKTDateString, getPKTISOString } from "@/hooks/useWorkSettings";
+import { useWorkSettings, getPKTDateString, getPKTISOString, formatTime12h } from "@/hooks/useWorkSettings";
+import { useServerClock } from "@/hooks/useServerClock";
 import { getCurrentLeaveYear, getLeaveYearRange, getLeaveYearOptions, getLeaveTypeName } from "@/lib/utils";
 import { createNotification, getLeaveAdminIds } from "@/lib/notification-helpers";
+import { deleteLeaveRequest } from "@/lib/leaveActions";
+import { QuarterHourTimePicker } from "@/components/leave/QuarterHourTimePicker";
+import {
+  calculateHourlyDuration,
+  hasOverlappingLeave,
+  addDaysToDateStr,
+  getEarliestSelectableLeaveDate,
+  getValidHourlyLeaveSlots,
+  validateHourlyLeaveSelection,
+  formatHourlyLeaveSummary,
+  isTimeNextDayInShift,
+  isOvernightShift,
+} from "@/lib/hourlyLeave";
 
 const LEAVE_CATEGORIES = [
   { value: "sick", label: "Sick Leave" },
@@ -50,9 +64,18 @@ export default function MyLeavePage() {
   const [deleting, setDeleting] = useState(false);
   const [historyYear, setHistoryYear] = useState<number>(getCurrentLeaveYear().startYear);
   const { shiftStart, shiftEnd, workingDays } = useWorkSettings();
-  const today = getPKTDateString();
-  const tomorrow = getPKTDateString(new Date(Date.now() + 86400000));
-  const [leaveHours, setLeaveHours] = useState("");
+  const { serverNowMs, pktDateStr: today } = useServerClock();
+  const tomorrow = addDaysToDateStr(today, 1);
+  const earliestHourlyDate = useMemo(
+    () => getEarliestSelectableLeaveDate(serverNowMs, shiftStart, shiftEnd, true),
+    [serverNowMs, shiftStart, shiftEnd]
+  );
+  const [leaveStartTime, setLeaveStartTime] = useState("");
+  const [leaveEndTime, setLeaveEndTime] = useState("");
+  const computedLeaveHours = useMemo(
+    () => calculateHourlyDuration(leaveStartTime, leaveEndTime),
+    [leaveStartTime, leaveEndTime]
+  );
 
   // Work From Home state
   const [wfhStartDate, setWfhStartDate] = useState("");
@@ -169,23 +192,6 @@ export default function MyLeavePage() {
 
   const maxLeaveHours = useMemo(() => calculateMaxLeaveHours(startDate), [startDate, today, shiftStart, shiftEnd]);
 
-  const hoursError = useMemo(() => {
-    if (leaveCategory !== "half_day") return "";
-    if (!leaveHours.trim()) return "";
-    const hoursNum = parseFloat(leaveHours);
-    if (isNaN(hoursNum)) {
-      return "Please enter a valid number of hours";
-    }
-    if (hoursNum <= 0) {
-      return "Hours requested must be greater than zero";
-    }
-    if (hoursNum > maxLeaveHours) {
-      return `You cannot take more hours than your remaining shift hours. You have ${maxLeaveHours} hours remaining`;
-    }
-    return "";
-  }, [leaveCategory, leaveHours, maxLeaveHours]);
-
-
   // Live global entitlement from system_settings
   const { data: annualEntitlement = 12 } = useQuery({
     queryKey: ["system-setting-annual-leave"],
@@ -248,6 +254,51 @@ export default function MyLeavePage() {
     enabled: !!user?.id,
   });
 
+  const hourlySlotAvailability = useMemo(() => {
+    if (leaveCategory !== "half_day" || !startDate || !shiftStart || !shiftEnd) return null;
+    return getValidHourlyLeaveSlots({
+      dateStr: startDate,
+      shiftStart,
+      shiftEnd,
+      serverNowMs,
+      existingLeaves: requests as any[],
+      selectedStartTime: leaveStartTime || null,
+    });
+  }, [leaveCategory, startDate, shiftStart, shiftEnd, serverNowMs, requests, leaveStartTime]);
+
+  const hourlyValidation = useMemo(() => {
+    if (leaveCategory !== "half_day" || !startDate || !leaveStartTime || !leaveEndTime) return null;
+    return validateHourlyLeaveSelection({
+      dateStr: startDate,
+      startTime: leaveStartTime,
+      endTime: leaveEndTime,
+      shiftStart,
+      shiftEnd,
+      serverNowMs,
+      existingLeaves: requests as any[],
+    });
+  }, [leaveCategory, startDate, leaveStartTime, leaveEndTime, shiftStart, shiftEnd, serverNowMs, requests]);
+
+  const hoursError = useMemo(() => {
+    if (leaveCategory !== "half_day") return "";
+    if (hourlyValidation && !hourlyValidation.valid) {
+      return hourlyValidation.reason || "Selected time is invalid. Please choose again.";
+    }
+    if (leaveStartTime && hourlySlotAvailability && !hourlySlotAvailability.validStartTimes.includes(leaveStartTime)) {
+      return "Your selected start time is no longer available. Please choose a new time.";
+    }
+    return "";
+  }, [leaveCategory, hourlyValidation, leaveStartTime, hourlySlotAvailability]);
+
+  const hourlySummary = useMemo(() => {
+    if (leaveCategory !== "half_day" || !leaveStartTime || !leaveEndTime) return null;
+    return formatHourlyLeaveSummary(leaveStartTime, leaveEndTime, shiftStart, shiftEnd);
+  }, [leaveCategory, leaveStartTime, leaveEndTime, shiftStart, shiftEnd]);
+
+  const hourlySubmitDisabled =
+    leaveCategory === "half_day" &&
+    (!!hourlySlotAvailability?.shiftEnded || !!hourlySlotAvailability?.noSlotsLeft);
+
 
 
   const filteredRequests = useMemo(() => {
@@ -293,40 +344,59 @@ export default function MyLeavePage() {
       toast.error(workingDays === 5 ? "Date cannot be on Saturday or Sunday." : "Date cannot be on Sunday.");
       return;
     }
-    if (startDate < today) { toast.error("Start date cannot be in the past"); return; }
+    const minAllowedDate = leaveCategory === "half_day" ? earliestHourlyDate : today;
+    if (startDate < minAllowedDate) { toast.error("Start date cannot be in the past"); return; }
     if (finalEndDate < startDate) { toast.error("End date must be on or after start date"); return; }
-    
-    if (leaveCategory === "half_day") {
-      if (!leaveHours.trim()) {
-        toast.error("Please enter the number of hours");
-        return;
-      }
-      const hoursNum = parseFloat(leaveHours);
-      if (isNaN(hoursNum) || hoursNum <= 0) {
-        toast.error("Hours requested must be greater than zero");
-        return;
-      }
-      const currentMaxHours = calculateMaxLeaveHours(startDate);
-      if (hoursNum > currentMaxHours) {
-        toast.error(`You cannot take more hours than your remaining shift hours. You have ${currentMaxHours} hours remaining`);
-        return;
-      }
-    }
 
     if (isExhausted) { toast.error("You have exhausted your annual leave balance."); return; }
     if (finalDaysCount > remainingDays) { toast.error(`Insufficient balance. You have ${remainingDays} days remaining.`); return; }
 
-    // Check for overlapping leave requests (pending or approved) in the same date range
-    const { data: overlapping } = await supabase
+    // Fetch fresh pending/approved leaves around the target date range for revalidation on submit
+    const windowMinDate = addDaysToDateStr(startDate, -1);
+    const windowMaxDate = addDaysToDateStr(finalEndDate, 1);
+    const { data: existingLeaves } = await supabase
       .from("leave_requests")
-      .select("id, status, start_date, end_date")
+      .select("id, status, start_date, end_date, days_count, hours, start_time, end_time")
       .eq("user_id", user!.id)
       .in("status", ["pending", "approved"])
-      .lte("start_date", finalEndDate)
-      .gte("end_date", startDate);
-    if (overlapping && overlapping.length > 0) {
-      toast.error("You have already applied for leave on this date");
-      return;
+      .lte("start_date", windowMaxDate)
+      .gte("end_date", windowMinDate);
+
+    // Revalidate hourly leave against live server time + fresh DB leaves (never silently alter user selection)
+    let validatedHourlyDuration = computedLeaveHours;
+    if (leaveCategory === "half_day") {
+      const { data: serverTimeData } = await (supabase.rpc as any)("get_server_time_pkt");
+      const serverRow = Array.isArray(serverTimeData) ? serverTimeData[0] : serverTimeData;
+      const freshNowMs = serverRow?.server_now ? new Date(serverRow.server_now).getTime() : serverNowMs;
+
+      const check = validateHourlyLeaveSelection({
+        dateStr: startDate,
+        startTime: leaveStartTime,
+        endTime: leaveEndTime,
+        shiftStart,
+        shiftEnd,
+        serverNowMs: freshNowMs,
+        existingLeaves: (existingLeaves || []) as any[],
+      });
+
+      if (!check.valid) {
+        toast.error(check.reason || "Your selected time is no longer valid. Please choose again.");
+        return;
+      }
+      validatedHourlyDuration = check.durationHours ?? computedLeaveHours;
+    } else {
+      const candidateLeave = {
+        start_date: startDate,
+        end_date: finalEndDate,
+        days_count: finalDaysCount,
+        hours: null,
+        start_time: null,
+        end_time: null,
+      };
+      if (existingLeaves && hasOverlappingLeave(candidateLeave, existingLeaves as any)) {
+        toast.error("This leave request overlaps with an existing pending or approved leave");
+        return;
+      }
     }
 
     const categoryLabel = LEAVE_CATEGORIES.find(c => c.value === leaveCategory)?.label;
@@ -344,10 +414,12 @@ export default function MyLeavePage() {
         start_date: startDate,
         end_date: finalEndDate,
         days_count: finalDaysCount,
-        hours: leaveCategory === "half_day" ? parseInt(leaveHours, 10) : null,
+        hours: leaveCategory === "half_day" ? validatedHourlyDuration : null,
+        start_time: leaveCategory === "half_day" ? leaveStartTime : null,
+        end_time: leaveCategory === "half_day" ? leaveEndTime : null,
         reason: finalReason || null,
         status: "pending",
-      }).select("id").single();
+      } as any).select("id").single();
       if (error) throw error;
       await supabase.from("audit_logs").insert({ actor_id: user!.id, action: "leave.requested", target_entity: "leave_requests" });
       
@@ -367,7 +439,7 @@ export default function MyLeavePage() {
       
       toast.success("Leave request submitted");
       setApplyOpen(false);
-      setLeaveCategory(""); setStartDate(""); setEndDate(""); setReason(""); setOtherReason(""); setLeaveHours("");
+      setLeaveCategory(""); setStartDate(""); setEndDate(""); setReason(""); setOtherReason(""); setLeaveStartTime(""); setLeaveEndTime("");
       queryClient.invalidateQueries({ queryKey: ["my-leave-requests", user!.id] });
       queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] });
       queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] });
@@ -378,19 +450,18 @@ export default function MyLeavePage() {
   const deleteRequest = async () => {
     if (!deleteId) return;
     setDeleting(true);
-    const { data, error } = await supabase.from("leave_requests").delete().eq("id", deleteId).select();
-    setDeleting(false);
-    if (error) {
-      toast.error(error.message);
-    } else if (!data || data.length === 0) {
-      toast.error("Could not delete leave request. It may have already been removed or you don't have permission.");
-    } else {
-      await supabase.from("audit_logs").insert({ actor_id: user!.id, action: "leave.deleted", target_entity: "leave_requests", target_id: deleteId });
-      toast.success("Leave request deleted");
+    try {
+      await deleteLeaveRequest(deleteId);
+      toast.success("Leave request cancelled");
       setDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["my-leave-requests", user!.id] });
       queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] });
+      queryClient.invalidateQueries({ queryKey: ["my-half-day-hours"] });
       queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] });
+    } catch (err: any) {
+      toast.error(err.message || "Could not cancel leave request.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -633,107 +704,189 @@ export default function MyLeavePage() {
     </Tabs>
 
       <Dialog open={applyOpen} onOpenChange={setApplyOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Apply for Leave</DialogTitle></DialogHeader>
-          {isExhausted ? (
-            <p className="text-sm text-destructive font-medium py-4">
-              Your leave limit for this leave year has been reached. Please contact the admin.
-            </p>
-          ) : (
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <Label>Leave Type <span className="text-destructive">*</span></Label>
-                <Select value={leaveCategory} onValueChange={setLeaveCategory}>
-                  <SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger>
-                  <SelectContent>
-                    {LEAVE_CATEGORIES.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              {leaveCategory === "other" && (
+        <DialogContent className="max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden sm:max-w-md">
+          <DialogHeader className="px-6 pt-6 pb-4 shrink-0 border-b">
+            <DialogTitle>Apply for Leave</DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 overflow-y-auto px-6 py-4">
+            {isExhausted ? (
+              <p className="text-sm text-destructive font-medium py-4">
+                Your leave limit for this leave year has been reached. Please contact the admin.
+              </p>
+            ) : (
+              <div className="space-y-4">
                 <div className="space-y-1">
-                  <Label>Please specify <span className="text-destructive">*</span></Label>
-                  <Input value={otherReason} onChange={(e) => setOtherReason(e.target.value)} placeholder="Reason for leave" />
+                  <Label>Leave Type <span className="text-destructive">*</span></Label>
+                  <Select value={leaveCategory} onValueChange={setLeaveCategory}>
+                    <SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger>
+                    <SelectContent>
+                      {LEAVE_CATEGORIES.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                 </div>
-              )}
-              {leaveCategory === "half_day" ? (
-                <div className="space-y-1">
-                  <Label>Date <span className="text-destructive">*</span></Label>
-                  <Input type="date" value={startDate} onChange={(e) => {
-                    const v = e.target.value;
-                    if (!v) { setStartDate(v); setEndDate(v); return; }
-                    const d = new Date(v + "T00:00:00");
-                    const day = d.getDay();
-                    if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? "Date cannot be on Saturday or Sunday" : "Date cannot be on Sunday"); setStartDate(""); setEndDate(""); return; }
-                    setStartDate(v);
-                    setEndDate(v);
-                  }} min={today} />
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-3">
+                {leaveCategory === "other" && (
                   <div className="space-y-1">
-                    <Label>Start Date <span className="text-destructive">*</span></Label>
-                    <Input type="date" value={startDate} onChange={(e) => {
-                      const v = e.target.value;
-                      if (!v) { setStartDate(v); return; }
-                      const d = new Date(v + "T00:00:00");
-                      const day = d.getDay();
-                      if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? "Start date cannot be on Saturday or Sunday" : "Start date cannot be on Sunday"); setStartDate(""); return; }
-                      setStartDate(v);
-                    }} min={today} />
+                    <Label>Please specify <span className="text-destructive">*</span></Label>
+                    <Input value={otherReason} onChange={(e) => setOtherReason(e.target.value)} placeholder="Reason for leave" />
                   </div>
+                )}
+                {leaveCategory === "half_day" ? (
                   <div className="space-y-1">
-                    <Label>End Date <span className="text-destructive">*</span></Label>
-                    <Input type="date" value={endDate} onChange={(e) => {
-                      const v = e.target.value;
-                      if (!v) { setEndDate(v); return; }
-                      const d = new Date(v + "T00:00:00");
-                      const day = d.getDay();
-                      if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? "End date cannot be on Saturday or Sunday" : "End date cannot be on Sunday"); setEndDate(""); return; }
-                      setEndDate(v);
-                    }} min={startDate || today} />
+                    <Label>
+                      Date <span className="text-destructive">*</span>
+                      {isOvernightShift(shiftStart, shiftEnd) && earliestHourlyDate < today && (
+                        <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                          (Active overnight shift started {earliestHourlyDate})
+                        </span>
+                      )}
+                    </Label>
+                    <Input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (!v) { setStartDate(v); setEndDate(v); return; }
+                        const d = new Date(v + "T00:00:00");
+                        const day = d.getDay();
+                        if (day === 0 || (day === 6 && workingDays === 5)) {
+                          toast.error(workingDays === 5 ? "Date cannot be on Saturday or Sunday" : "Date cannot be on Sunday");
+                          setStartDate(""); setEndDate(""); return;
+                        }
+                        setStartDate(v);
+                        setEndDate(v);
+                        setLeaveStartTime("");
+                        setLeaveEndTime("");
+                      }}
+                      min={earliestHourlyDate}
+                    />
                   </div>
-                </div>
-              )}
-              {leaveCategory === "half_day" && (
+                ) : (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label>Start Date <span className="text-destructive">*</span></Label>
+                      <Input type="date" value={startDate} onChange={(e) => {
+                        const v = e.target.value;
+                        if (!v) { setStartDate(v); return; }
+                        const d = new Date(v + "T00:00:00");
+                        const day = d.getDay();
+                        if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? "Start date cannot be on Saturday or Sunday" : "Start date cannot be on Sunday"); setStartDate(""); return; }
+                        setStartDate(v);
+                      }} min={today} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>End Date <span className="text-destructive">*</span></Label>
+                      <Input type="date" value={endDate} onChange={(e) => {
+                        const v = e.target.value;
+                        if (!v) { setEndDate(v); return; }
+                        const d = new Date(v + "T00:00:00");
+                        const day = d.getDay();
+                        if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? "End date cannot be on Saturday or Sunday" : "End date cannot be on Sunday"); setEndDate(""); return; }
+                        setEndDate(v);
+                      }} min={startDate || today} />
+                    </div>
+                  </div>
+                )}
+
+                {leaveCategory === "half_day" && (
+                  <div className="space-y-3">
+                    {shiftStart && shiftEnd && (
+                      <div className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground flex items-center justify-between gap-2">
+                        <span>
+                          Shift:{" "}
+                          <strong className="text-foreground">
+                            {formatTime12h(shiftStart)} – {formatTime12h(shiftEnd)}
+                            {isOvernightShift(shiftStart, shiftEnd) ? " (next day)" : ""} PKT
+                          </strong>
+                        </span>
+                        {hourlySlotAvailability && !hourlySlotAvailability.shiftEnded && (
+                          <span className="shrink-0">Max: {hourlySlotAvailability.maxRemainingHours}h</span>
+                        )}
+                      </div>
+                    )}
+
+                    {startDate && hourlySlotAvailability?.shiftEnded ? (
+                      <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive font-medium">
+                        Your shift for this date has already ended. Please choose an upcoming working date.
+                      </div>
+                    ) : startDate && hourlySlotAvailability?.noSlotsLeft ? (
+                      <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive font-medium">
+                        {hourlySlotAvailability.hasFullDayConflict
+                          ? "You already have a full-day leave on this date."
+                          : "No available hourly leave slots remain for this shift."}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <Label htmlFor="hourly-from-time">From (PKT) <span className="text-destructive">*</span></Label>
+                          <QuarterHourTimePicker
+                            id="hourly-from-time"
+                            label="From"
+                            value={leaveStartTime}
+                            onChange={(t) => setLeaveStartTime(t)}
+                            validTimes={hourlySlotAvailability?.validStartTimes || []}
+                            disabled={!startDate || !hourlySlotAvailability || hourlySlotAvailability.noSlotsLeft}
+                            hasError={!!hoursError}
+                            placeholder={startDate ? "Select From" : "Pick date first"}
+                            isNextDayTime={(t) => isTimeNextDayInShift(t, shiftStart, shiftEnd)}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="hourly-to-time">To (PKT) <span className="text-destructive">*</span></Label>
+                          <QuarterHourTimePicker
+                            id="hourly-to-time"
+                            label="To"
+                            value={leaveEndTime}
+                            onChange={(t) => setLeaveEndTime(t)}
+                            validTimes={hourlySlotAvailability?.validEndTimes || []}
+                            disabled={!startDate || !leaveStartTime || !hourlySlotAvailability || hourlySlotAvailability.validEndTimes.length === 0}
+                            hasError={!!hoursError}
+                            placeholder={leaveStartTime ? "Select To" : "Pick From first"}
+                            isNextDayTime={(t) =>
+                              isTimeNextDayInShift(t, shiftStart, shiftEnd) ||
+                              (!!leaveStartTime && t <= leaveStartTime)
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {hourlySummary && !hoursError && (
+                      <div className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs font-medium text-foreground">
+                        {hourlySummary}
+                      </div>
+                    )}
+
+                    {hoursError && (
+                      <p className="text-xs text-destructive font-medium">{hoursError}</p>
+                    )}
+                  </div>
+                )}
+
+                {leaveCategory === "half_day" ? (
+                  startDate && (
+                    <p className="text-sm text-muted-foreground">Hourly Leave · {remainingDays} days remaining</p>
+                  )
+                ) : (
+                  workingDaysCount > 0 && (
+                    <p className="text-sm text-muted-foreground">{workingDaysCount} working day{workingDaysCount > 1 ? "s" : ""} · {remainingDays} days remaining</p>
+                  )
+                )}
                 <div className="space-y-1">
-                  <Label>Hours requested <span className="text-destructive">*</span></Label>
-                  <Input 
-                    type="number" 
-                    value={leaveHours} 
-                    onChange={(e) => setLeaveHours(e.target.value)} 
-                    placeholder={`Max ${maxLeaveHours} hours`}
-                    min="1"
-                    max={maxLeaveHours}
-                    className={hoursError ? "border-destructive focus-visible:ring-destructive" : ""}
-                  />
-                  {hoursError && (
-                    <p className="text-xs text-destructive font-medium">{hoursError}</p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Remaining shift hours for the selected day: {maxLeaveHours} hours
-                  </p>
+                  <Label>Additional Notes</Label>
+                  <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional" rows={2} />
                 </div>
-              )}
-              {leaveCategory === "half_day" ? (
-                startDate && (
-                  <p className="text-sm text-muted-foreground">Hourly Leave · {remainingDays} days remaining</p>
-                )
-              ) : (
-                workingDaysCount > 0 && (
-                  <p className="text-sm text-muted-foreground">{workingDaysCount} working day{workingDaysCount > 1 ? "s" : ""} · {remainingDays} days remaining</p>
-                )
-              )}
-              <div className="space-y-1">
-                <Label>Additional Notes</Label>
-                <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional" rows={2} />
               </div>
-            </div>
-          )}
-          <DialogFooter>
+            )}
+          </div>
+          <DialogFooter className="px-6 py-4 shrink-0 border-t bg-background">
             <Button variant="outline" onClick={() => setApplyOpen(false)}>Cancel</Button>
             {!isExhausted && (
-              <Button onClick={handleApply} disabled={submitting}>{submitting ? "Submitting…" : "Submit"}</Button>
+              <Button
+                onClick={handleApply}
+                disabled={submitting || hourlySubmitDisabled}
+              >
+                {submitting ? "Submitting…" : "Submit"}
+              </Button>
             )}
           </DialogFooter>
         </DialogContent>

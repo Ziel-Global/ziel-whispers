@@ -67,7 +67,8 @@ export interface ProjectOverviewTabProps {
   openBlockers?: { description?: string | null; client_visible?: boolean | null; status?: string }[];
   resourceMembers?: any[];
   actionItems?: any[];
-  onNavigateTab?: (tab: string) => void;
+  onNavigateTab?: (tab: string, params?: Record<string, string>) => void;
+  schedule?: React.ComponentProps<typeof AdminProjectOverview>["schedule"];
 }
 
 // Client copy of the admin "Burndown" card (AdminProjectOverview).
@@ -634,6 +635,7 @@ export function ProjectOverviewTab({
   resourceMembers = [],
   actionItems = [],
   onNavigateTab,
+  schedule,
 }: ProjectOverviewTabProps) {
   const taskCount = (tasks || []).length;
   const doneCount = (tasks || []).filter((t: any) => t.completed_at).length;
@@ -658,6 +660,7 @@ export function ProjectOverviewTab({
         statusUpdatesLoading={statusUpdatesLoading}
         progressPct={progressPct}
         onNavigateTab={onNavigateTab}
+        schedule={schedule}
         burndownScope={burndownScope}
         setBurndownScope={setBurndownScope}
         newStatusUpdate={newStatusUpdate}

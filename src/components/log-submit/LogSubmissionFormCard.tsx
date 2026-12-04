@@ -362,17 +362,15 @@ export function LogSubmissionFormCard({
                       <div
                         key={status.id}
                         onClick={() => setSelectedOutcomeStatusId(status.id)}
-                        className={`flex items-center justify-between p-3 border rounded-lg cursor-pointer transition-all ${
-                          isSelected
-                            ? "border-primary bg-primary/5 ring-1 ring-primary/20 shadow-xs"
-                            : "bg-white hover:bg-muted/50 border-border"
-                        }`}
+                        className={`flex items-center justify-between p-3 border rounded-lg cursor-pointer transition-all ${isSelected
+                          ? "border-primary bg-primary/5 ring-1 ring-primary/20 shadow-xs"
+                          : "bg-white hover:bg-muted/50 border-border"
+                          }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div
-                            className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center transition-colors ${
-                              isSelected ? "border-primary" : "border-muted-foreground"
-                            }`}
+                            className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center transition-colors ${isSelected ? "border-primary" : "border-muted-foreground"
+                              }`}
                           >
                             {isSelected && <div className="w-2 h-2 rounded-full bg-primary" />}
                           </div>
@@ -381,19 +379,18 @@ export function LogSubmissionFormCard({
 
                         <Badge
                           variant="outline"
-                          className={`text-[10.5px] font-semibold shrink-0 ${
-                            status.category === "done"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : status.category === "in_progress"
+                          className={`text-[10.5px] font-semibold shrink-0 ${status.category === "done"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : status.category === "in_progress"
                               ? "bg-blue-50 text-blue-700 border-blue-200"
                               : "bg-gray-100 text-gray-700 border-gray-200"
-                          }`}
+                            }`}
                         >
                           {status.category === "todo"
                             ? "To do"
                             : status.category === "in_progress"
-                            ? "In progress"
-                            : "Done"}
+                              ? "In progress"
+                              : "Done"}
                         </Badge>
                       </div>
                     );
@@ -532,9 +529,21 @@ export function LogSubmissionFormCard({
                   <div>
                     <p className="font-bold text-foreground">Approved Leave — Log Entry Disabled</p>
                     <p className="text-sm text-muted-foreground mt-1">
-                      You have an approved{" "}
-                      <strong>{selectedDateApprovedLeave?.leave_types?.name || "leave"}</strong> covering{" "}
-                      <strong>{format(parseISO(selectedDate), "MMM do, yyyy")}</strong>. You cannot add work logs on approved leave days.
+                      {selectedDateApprovedLeave?.start_time && selectedDateApprovedLeave?.end_time ? (
+                        <>
+                          You are currently in an approved hourly leave window (
+                          <strong>
+                            {String(selectedDateApprovedLeave.start_time).slice(0, 5)} – {String(selectedDateApprovedLeave.end_time).slice(0, 5)} PKT
+                          </strong>
+                          ). Work log actions are paused until the window ends.
+                        </>
+                      ) : (
+                        <>
+                          You have an approved{" "}
+                          <strong>{selectedDateApprovedLeave?.leave_types?.name || "leave"}</strong> covering{" "}
+                          <strong>{format(parseISO(selectedDate), "MMM do, yyyy")}</strong>. You cannot add work logs on approved leave days.
+                        </>
+                      )}
                     </p>
                   </div>
                 </div>

@@ -186,7 +186,7 @@ export function useDepartmentAnalyticsData() {
       if (memberIds.length === 0) return [];
       const { data, error } = await supabase
         .from("leave_requests")
-        .select("id, user_id, start_date, end_date, hours, status")
+        .select("id, user_id, start_date, end_date, days_count, hours, start_time, end_time, status")
         .in("user_id", memberIds)
         .eq("status", "approved")
         .lte("start_date", endDate)
@@ -207,8 +207,11 @@ export function useDepartmentAnalyticsData() {
   }, [deptMembers.length, shiftHours, workingDaysCount]);
 
   const departmentLeaveHours = useMemo(() => {
-    return leaveRequests.reduce((acc, l) => acc + (Number(l.hours) || 0), 0);
-  }, [leaveRequests]);
+    return leaveRequests.reduce(
+      (acc, l: any) => acc + (Number(l.hours) || (Number(l.days_count) * shiftHours) || 0),
+      0
+    );
+  }, [leaveRequests, shiftHours]);
 
   const departmentNetCapacity = useMemo(() => {
     return Math.max(0, departmentGrossCapacity - departmentLeaveHours);

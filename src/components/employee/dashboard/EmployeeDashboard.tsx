@@ -62,6 +62,7 @@ export function EmployeeDashboard({ teamStatus = [] }: EmployeeDashboardProps) {
       <EmployeeDailyStrip
         todayAttendance={data.todayAttendance}
         todayApprovedLeave={data.todayApprovedLeave}
+        todayHourlyLeaveCap={data.todayHourlyLeaveCap}
         loadingAttendance={data.loadingAttendance}
         todayStandup={data.todayStandup}
         todaySubmittedHours={data.todaySubmittedHours}

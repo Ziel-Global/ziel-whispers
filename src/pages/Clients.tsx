@@ -201,7 +201,7 @@ export default function ClientsPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       <PageHeader
         title="Clients"
         subtitle="Manage your clients and their contact information"
@@ -320,9 +320,14 @@ export default function ClientsPage() {
                       text={c.name}
                       className="text-[13.5px] font-bold text-[#17171A] truncate"
                     />
-                    <p className="text-[12px] text-[#8B8B92] truncate">
-                      {c.contact_email || "—"} · {c.contact_phone || "—"}
-                    </p>
+                    {(() => {
+                      const details = [c.contact_email?.trim(), c.contact_phone?.trim()].filter(Boolean);
+                      return details.length > 0 ? (
+                        <p className="text-[12px] text-[#8B8B92] truncate">
+                          {details.join(" · ")}
+                        </p>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
 

@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { MetricCard } from "@/components/ui/metric-card";
 import { formatHours } from "@/lib/utils";
 import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export interface EmployeeLoggedHoursTabProps {
   loggedHoursMonth: string;
@@ -35,6 +36,8 @@ export interface EmployeeLoggedHoursTabProps {
       hours: number;
       heightPct: number;
       isZero: boolean;
+      status: "present" | "absent" | "leave" | "upcoming";
+      tooltip: string;
     }[];
   };
 }
@@ -139,22 +142,31 @@ export function EmployeeLoggedHoursTab({
                 minWidth: barCount > 14 ? `${barCount * 24}px` : undefined,
               }}
             >
-              {monthlyStats.dailyBars.map((b) => (
-                <div
-                  key={b.date}
-                  className="h-full flex flex-col justify-end items-center gap-[7px] min-w-0"
-                  title={`${b.date}: ${formatHours(b.hours)}`}
-                >
+              {monthlyStats.dailyBars.map((b) => {
+                const bar = (
                   <div
                     className={cn(
-                      "w-full max-w-6 rounded-t-[5px] rounded-b-[2px]",
-                      b.isZero ? "bg-[#F0EAE6] min-h-[3px]" : "bg-[#EB5A1E] min-h-[3px]"
+                      "w-full max-w-6 rounded-t-[5px] rounded-b-[2px] min-h-[3px]",
+                      b.status === "absent" ? "bg-[#E8E8EB]"
+                        : b.status === "leave" ? "bg-[#F5D8A0]"
+                        : b.isZero ? "bg-[#F0EAE6]"
+                        : "bg-[#EB5A1E]"
                     )}
                     style={{ height: `${b.heightPct}%` }}
                   />
-                  <div className="text-[9px] text-[#A0A0A7] whitespace-nowrap">{b.dayLabel}</div>
-                </div>
-              ))}
+                );
+                return (
+                  <div key={b.date} className="h-full flex flex-col justify-end items-center gap-[7px] min-w-0">
+                    {b.tooltip ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>{bar}</TooltipTrigger>
+                        <TooltipContent side="top" className="text-[11px] px-2 py-1">{b.tooltip}</TooltipContent>
+                      </Tooltip>
+                    ) : bar}
+                    <div className="text-[9px] text-[#A0A0A7] whitespace-nowrap">{b.dayLabel}</div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

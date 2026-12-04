@@ -15,12 +15,14 @@ import { z } from "zod";
 import { Plus } from "lucide-react";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { MISC_PROJECT_ID } from "@/lib/utils";
-
-const CATEGORIES = ["development", "meeting", "bug_fix", "code_review", "deployment", "documentation", "testing", "marketing", "seo", "research", "posting", "designing", "outbound_calls", "other"];
+import { CATEGORIES } from "@/utils/logDateUtils";
+import { useEmployeeProjectTasks } from "@/hooks/useEmployeeProjectTasks";
+import { TaskOutcomeSelector } from "@/components/log-submit/TaskOutcomeSelector";
 
 const schema = z.object({
   user_id: z.string().min(1, "Please select an employee"),
   project_id: z.string().min(1, "Please select a project"),
+  task_id: z.string().nullable().optional(),
   category: z.string().min(1, "Category is required"),
   hours: z.number().min(0.25, "Min 0.25 hours").max(24, "Max 24 hours"),
   description: z.string().optional(),
@@ -32,12 +34,15 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [declareOutcome, setDeclareOutcome] = useState(false);
+  const [selectedOutcomeStatusId, setSelectedOutcomeStatusId] = useState("");
 
-  const form = useForm({
+  const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: {
       user_id: "",
       project_id: "",
+      task_id: null,
       category: "",
       hours: 1,
       description: "",
@@ -46,11 +51,23 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
   });
 
   const selectedUserId = form.watch("user_id");
+  const selectedProjectId = form.watch("project_id");
+  const selectedTaskId = form.watch("task_id") || null;
 
-  // Reset project_id when user_id changes
+  // Reset project, task, and outcome state when employee changes
   useEffect(() => {
     form.setValue("project_id", "");
+    form.setValue("task_id", null);
+    setDeclareOutcome(false);
+    setSelectedOutcomeStatusId("");
   }, [selectedUserId, form]);
+
+  // Reset task and outcome state when project changes
+  useEffect(() => {
+    form.setValue("task_id", null);
+    setDeclareOutcome(false);
+    setSelectedOutcomeStatusId("");
+  }, [selectedProjectId, form]);
 
   const { data: userProjects = [], isLoading: loadingProjects } = useQuery({
     queryKey: ["user-projects", selectedUserId],
@@ -69,10 +86,40 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
     enabled: !!selectedUserId,
   });
 
+  const {
+    tasksWithRemaining,
+    loadingTasks,
+    workflowStatuses,
+    selectedTask,
+    allowedTransitions,
+  } = useEmployeeProjectTasks(selectedUserId, selectedProjectId, selectedTaskId);
+
+  const resetDialogState = () => {
+    form.reset({
+      user_id: "",
+      project_id: "",
+      task_id: null,
+      category: "",
+      hours: 1,
+      description: "",
+      log_date: getPKTDateString(),
+    });
+    setDeclareOutcome(false);
+    setSelectedOutcomeStatusId("");
+  };
+
   const onSubmit = async (data: z.infer<typeof schema>) => {
+    if (declareOutcome && allowedTransitions.length > 1 && !selectedOutcomeStatusId) {
+      toast.error("Select the next stage before saving the log.");
+      return;
+    }
+    if (declareOutcome && selectedTask?.is_flagged) {
+      toast.error("Cannot change status of a blocked task.");
+      return;
+    }
+
     setSubmitting(true);
     try {
-      // Validate that the project is assigned to the employee (skip for Miscellaneous)
       const isAssigned = userProjects.some((p: any) => p.id === data.project_id);
       if (!isAssigned && data.project_id !== MISC_PROJECT_ID) {
         toast.error("This project is not assigned to the selected employee");
@@ -80,16 +127,9 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
         return;
       }
 
-      // Find if employee is overtime enabled
-      const emp = employees.find(e => e.id === data.user_id);
+      const emp = employees.find((e) => e.id === data.user_id);
       const isOvertimeEnabled = emp?.overtime_enabled === true;
 
-      // Calculate if it's overtime (simplistic logic: if enabled, we might need to check total hours. The requirement says:
-      // "This log should be saved exactly the same way as a normal employee log".
-      // Since it's complex, we'll let the existing views sort it out or mark it not overtime by default,
-      // but to be safe, if we just insert it, the LogsAdmin groups it correctly.)
-      // Note: `is_overtime` is usually determined at submit time for overtime users. Let's just set it to false and let the admin manage it,
-      // or we can just calculate it based on currently logged hours for that user on that day.
       let isOvertime = false;
       if (isOvertimeEnabled) {
         const { data: existingLogs } = await supabase
@@ -103,38 +143,63 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
         }
       }
 
+      const finalTaskId = selectedTask?.id || null;
+      const activeStatusId = selectedTask?.status_id || null;
+      const declaredTarget =
+        declareOutcome && finalTaskId
+          ? selectedOutcomeStatusId || (allowedTransitions.length === 1 ? allowedTransitions[0].id : null)
+          : null;
+
       const { error } = await supabase.from("daily_logs").insert({
         user_id: data.user_id,
         project_id: data.project_id === MISC_PROJECT_ID ? null : data.project_id || null,
+        task_id: finalTaskId,
+        status_id: activeStatusId,
+        hours_status_id: activeStatusId,
+        declared_transition_to: declaredTarget,
+        declared_outcome_status_id: declaredTarget,
         category: data.category,
         hours: data.hours,
         description: data.description || "",
         log_date: data.log_date,
+        status: "submitted",
         is_late: false,
         is_overtime: isOvertime,
-      });
+      } as any);
 
       if (error) throw error;
+
+      // Advance task stage via validated RPC if admin ticked "Change Task Status"
+      if (declaredTarget && finalTaskId) {
+        const { error: outcomeError } = await supabase.rpc("declare_stage_outcome", {
+          p_task_id: finalTaskId,
+          p_to_status_id: declaredTarget,
+          p_changed_by_type: "admin",
+        });
+        if (outcomeError) {
+          toast.warning(`Log saved, but task status could not be updated: ${outcomeError.message}`);
+        }
+      }
 
       await supabase.from("audit_logs").insert({
         actor_id: currentUser?.id,
         action: "log.admin_added",
         target_entity: "daily_logs",
         target_id: data.user_id,
-        metadata: { log_date: data.log_date, hours: data.hours, added_for_user: data.user_id }
+        metadata: {
+          log_date: data.log_date,
+          hours: data.hours,
+          added_for_user: data.user_id,
+          task_id: finalTaskId,
+          declared_outcome_status_id: declaredTarget,
+        },
       });
 
       toast.success("Log added successfully");
       setOpen(false);
-      form.reset({
-        user_id: "",
-        project_id: "",
-        category: "",
-        hours: 1,
-        description: "",
-        log_date: getPKTDateString(),
-      });
+      resetDialogState();
       queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
+      queryClient.invalidateQueries({ queryKey: ["employee-project-tasks"] });
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -143,105 +208,200 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(val) => { setOpen(val); if (!val) form.reset(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(val) => {
+        setOpen(val);
+        if (!val) resetDialogState();
+      }}
+    >
       <DialogTrigger asChild>
-        <Button><Plus className="w-4 h-4 mr-2" /> Add Log</Button>
+        <Button>
+          <Plus className="w-4 h-4 mr-2" /> Add Log
+        </Button>
       </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent className="max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden sm:max-w-lg">
+        <DialogHeader className="px-6 pt-6 pb-4 shrink-0 border-b">
           <DialogTitle>Add Log</DialogTitle>
         </DialogHeader>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <FormField control={form.control} name="user_id" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Employee</FormLabel>
-                <Select onValueChange={field.onChange} value={field.value}>
-                  <FormControl><SelectTrigger><SelectValue placeholder="Select employee" /></SelectTrigger></FormControl>
-                  <SelectContent>
-                    {employees.map((e) => (
-                      <SelectItem key={e.id} value={e.id}>{e.full_name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
+          <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col flex-1 min-h-0">
+            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+              <FormField
+                control={form.control}
+                name="user_id"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Employee</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select employee" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {employees.map((e) => (
+                          <SelectItem key={e.id} value={e.id}>
+                            {e.full_name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
-            <FormField control={form.control} name="log_date" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Date</FormLabel>
-                <FormControl>
-                  <Input type="date" {...field} max={getPKTDateString()} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
+              <FormField
+                control={form.control}
+                name="log_date"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Date</FormLabel>
+                    <FormControl>
+                      <Input type="date" {...field} max={getPKTDateString()} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
-            <div className="grid grid-cols-2 gap-4">
-              <FormField control={form.control} name="project_id" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Project</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value} disabled={!selectedUserId}>
-                    <FormControl><SelectTrigger><SelectValue placeholder={!selectedUserId ? "Select employee first" : (loadingProjects ? "Loading..." : "Project")} /></SelectTrigger></FormControl>
-                    <SelectContent>
-                      {userProjects.length > 0 ? (
-                        <>
-                          {userProjects.map((p: any) => (
-                            <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+              <div className="grid grid-cols-2 gap-4">
+                <FormField
+                  control={form.control}
+                  name="project_id"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Project</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value} disabled={!selectedUserId}>
+                        <FormControl>
+                          <SelectTrigger>
+                            <SelectValue
+                              placeholder={
+                                !selectedUserId
+                                  ? "Select employee first"
+                                  : loadingProjects
+                                    ? "Loading..."
+                                    : "Project"
+                              }
+                            />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {userProjects.length > 0 ? (
+                            <>
+                              {userProjects.map((p: any) => (
+                                <SelectItem key={p.id} value={p.id}>
+                                  {p.name}
+                                </SelectItem>
+                              ))}
+                              <SelectItem value={MISC_PROJECT_ID}>Miscellaneous</SelectItem>
+                            </>
+                          ) : (
+                            <div className="p-2 text-xs text-muted-foreground text-center">
+                              {selectedUserId ? "No projects assigned to this employee" : "Please select an employee"}
+                            </div>
+                          )}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="category"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Category</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Category" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {CATEGORIES.map((c) => (
+                            <SelectItem key={c} value={c}>
+                              {c.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase())}
+                            </SelectItem>
                           ))}
-                          <SelectItem value={MISC_PROJECT_ID}>Miscellaneous</SelectItem>
-                        </>
-                      ) : (
-                        <div className="p-2 text-xs text-muted-foreground text-center">
-                          {selectedUserId ? "No projects assigned to this employee" : "Please select an employee"}
-                        </div>
-                      )}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
 
-              <FormField control={form.control} name="category" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Category</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <FormControl><SelectTrigger><SelectValue placeholder="Category" /></SelectTrigger></FormControl>
-                    <SelectContent>
-                      {CATEGORIES.map((c) => (
-                        <SelectItem key={c} value={c}>{c.replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase())}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
+              {selectedUserId && selectedProjectId && selectedProjectId !== MISC_PROJECT_ID && (
+                <TaskOutcomeSelector
+                  tasks={tasksWithRemaining}
+                  loadingTasks={loadingTasks}
+                  selectedTaskId={selectedTaskId}
+                  onSelectTask={(tid) => form.setValue("task_id", tid, { shouldDirty: true })}
+                  selectedTask={selectedTask}
+                  workflowStatuses={workflowStatuses}
+                  allowedTransitions={allowedTransitions}
+                  declareOutcome={declareOutcome}
+                  onDeclareOutcomeChange={setDeclareOutcome}
+                  selectedOutcomeStatusId={selectedOutcomeStatusId}
+                  onOutcomeStatusChange={setSelectedOutcomeStatusId}
+                  required={false}
+                  checkboxId="admin-declare-outcome"
+                />
+              )}
+
+              <FormField
+                control={form.control}
+                name="hours"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Hours</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        step="0.25"
+                        min="0.25"
+                        max="24"
+                        {...field}
+                        onChange={(e) => field.onChange(Number(e.target.value))}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Description (Optional)</FormLabel>
+                    <FormControl>
+                      <ClassicEditor
+                        rows={3}
+                        variant="full"
+                        value={field.value || ""}
+                        onChange={field.onChange}
+                        placeholder="Explain work logged..."
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </div>
 
-            <FormField control={form.control} name="hours" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Hours</FormLabel>
-                <FormControl>
-                  <Input type="number" step="0.25" min="0.25" max="24" {...field} onChange={e => field.onChange(Number(e.target.value))} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
-
-            <FormField control={form.control} name="description" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Description (Optional)</FormLabel>
-                <FormControl>
-                  <ClassicEditor rows={3} variant="full" value={field.value || ""} onChange={field.onChange} placeholder="Explain work logged..." />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
-
-            <div className="flex justify-end pt-4">
-              <Button type="button" variant="outline" onClick={() => setOpen(false)} className="mr-2">Cancel</Button>
-              <Button type="submit" disabled={submitting}>{submitting ? "Saving..." : "Save Log"}</Button>
+            <div className="flex justify-end px-6 py-4 shrink-0 border-t bg-background">
+              <Button type="button" variant="outline" onClick={() => setOpen(false)} className="mr-2">
+                Cancel
+              </Button>
+              <Button type="submit" disabled={submitting}>
+                {submitting ? "Saving..." : "Save Log"}
+              </Button>
             </div>
           </form>
         </Form>

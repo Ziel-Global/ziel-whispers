@@ -183,6 +183,39 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
+    // Authenticate caller via JWT and derive tenant_id from DB (never client input)
+    const authHeader = req.headers.get("Authorization") || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!token) {
+      return new Response(JSON.stringify({ ok: false, error: "Authentication required" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { data: authData, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !authData?.user) {
+      return new Response(JSON.stringify({ ok: false, error: "Invalid or expired session" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { data: callerProfile, error: callerErr } = await supabase
+      .from("users")
+      .select("id, tenant_id, status")
+      .eq("id", authData.user.id)
+      .maybeSingle();
+
+    if (callerErr || !callerProfile || callerProfile.status !== "active" || !callerProfile.tenant_id) {
+      return new Response(JSON.stringify({ ok: false, error: "Active tenant user profile required" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const callerTenantId: string = callerProfile.tenant_id;
+
     const body = await req.json();
     const {
       assignee_user_id,
@@ -205,14 +238,35 @@ Deno.serve(async (req) => {
       });
     }
 
+    // Scope assignee lookup strictly to caller's tenant
     const { data: assignee, error: assigneeError } = await supabase
       .from("users")
       .select("id, email, full_name, role, designation, status")
       .eq("id", assignee_user_id)
-      .single();
+      .eq("tenant_id", callerTenantId)
+      .maybeSingle();
 
     if (assigneeError || !assignee) {
-      return jsonResponse({ ok: false, error: "Assignee not found" });
+      return new Response(JSON.stringify({ ok: false, error: "Assignee not found" }), {
+        status: 404,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (project_id) {
+      const { data: projectRow } = await supabase
+        .from("projects")
+        .select("id")
+        .eq("id", project_id)
+        .eq("tenant_id", callerTenantId)
+        .maybeSingle();
+
+      if (!projectRow) {
+        return new Response(JSON.stringify({ ok: false, error: "Project not found" }), {
+          status: 404,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
     }
 
     if (!isClientMember(assignee)) {
@@ -253,6 +307,7 @@ Deno.serve(async (req) => {
         html,
         fromName: "Ziel Logs",
         fromEmail: "noreply@zielglobal.com",
+        tenant_id: callerTenantId,
       },
       headers: { Authorization: `Bearer ${serviceRoleKey}` },
     });
@@ -267,7 +322,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: false, error: data?.error || "send-email failed" });
     }
 
-    return jsonResponse({ ok: true, to: assignee.email, id: data?.id });
+    return jsonResponse({ ok: true, id: data?.id });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("send-task-assignment fatal:", message);

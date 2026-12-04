@@ -1,14 +1,14 @@
 import { useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { createProjectRelatedNotifications, getProjectAdminManagerIds, notifyTaskAssigned } from "@/lib/notification-helpers";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ArrowLeft } from "lucide-react";
 import { format } from "date-fns";
 import { getAvatarUrl, parseCSVLine, hasRichContent } from "@/lib/utils";
@@ -17,6 +17,9 @@ import { PROJECT_STATUS_OPTIONS as STATUS_OPTIONS, PROJECT_STATUS_COLORS as STAT
 import { BlockerAlertModal, BlockerDetail } from "@/components/BlockerAlertModal";
 import { useProjectDetailData } from "@/hooks/useProjectDetailData";
 import { AdminProjectDetailChrome } from "@/components/project/AdminProjectDetailChrome";
+import { ProjectTimelineTab } from "@/components/project/timeline/ProjectTimelineTab";
+import { taskDateRangeProblem, toIso } from "@/lib/projectTimeline";
+import { useProjectSchedule, useScheduleEvents } from "@/hooks/useProjectSchedule";
 import {
   DEFAULT_ADMIN_WORK_FILTERS,
   filterAdminWorkTasks,
@@ -38,7 +41,6 @@ import { ProjectMembersSheet } from "@/components/project/sheets/ProjectMembersS
 import { ProjectActionItemsTab } from "@/components/project/tabs/ProjectActionItemsTab";
 import { ProjectResourcesTab } from "@/components/project/tabs/ProjectResourcesTab";
 import { AdminProjectActivityPanel } from "@/components/project/AdminProjectActivityPanel";
-import { AdminTimeLogsPanel } from "@/components/project/AdminTimeLogsPanel";
 import { ProjectPhasesTab } from "@/components/project/tabs/ProjectPhasesTab";
 import { ProjectSkillsTab } from "@/components/project/tabs/ProjectSkillsTab";
 import { ProjectBlockersTab } from "@/components/project/tabs/ProjectBlockersTab";
@@ -112,6 +114,17 @@ export default function ProjectDetailPage() {
   } = useProjectDetailData();
 
   const navigate = useNavigate();
+  const [urlParams] = useSearchParams();
+  // One schedule model for header, Overview and Timeline (spec 1.3).
+  const schedule = useProjectSchedule({
+    projectId: id,
+    tasks: tasks || [],
+    sprints: sprints || [],
+    phases: phases || [],
+    workflowStatuses: workflowStatuses || [],
+    doneStatusIds,
+  });
+  const { data: scheduleEvents = [] } = useScheduleEvents(isClient ? null : id);
 
   // Local UI Modal/Form states
   const [addMemberOpen, setAddMemberOpen] = useState(false);
@@ -119,14 +132,15 @@ export default function ProjectDetailPage() {
   const [statusNote, setStatusNote] = useState("");
   const [completionWarning, setCompletionWarning] = useState(false);
   const [pendingStatus, setPendingStatus] = useState("");
-  const [logFilterDate, setLogFilterDate] = useState<string>(getPKTDateString());
-
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [addTaskOpen, setAddTaskOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDescription, setTaskDescription] = useState("");
   const [taskPriority, setTaskPriority] = useState("medium");
   const [taskEstimatedHours, setTaskEstimatedHours] = useState("");
   const [taskDueDate, setTaskDueDate] = useState("");
+  const [taskStartDate, setTaskStartDate] = useState("");
   const [taskClientVisible, setTaskClientVisible] = useState(true);
   const [taskAssignedTo, setTaskAssignedTo] = useState("");
   const [taskSprintId, setTaskSprintId] = useState("");
@@ -138,6 +152,7 @@ export default function ProjectDetailPage() {
   const [editTaskPriority, setEditTaskPriority] = useState("medium");
   const [editTaskEstimatedHours, setEditTaskEstimatedHours] = useState("");
   const [editTaskDueDate, setEditTaskDueDate] = useState("");
+  const [editTaskStartDate, setEditTaskStartDate] = useState("");
   const [editTaskClientVisible, setEditTaskClientVisible] = useState(true);
   const [editTaskAssignedTo, setEditTaskAssignedTo] = useState("");
   const [editTaskSprintId, setEditTaskSprintId] = useState("");
@@ -226,6 +241,10 @@ export default function ProjectDetailPage() {
     if (newStatus === "completed") {
       setPendingStatus(newStatus);
       setCompletionWarning(true);
+      return;
+    }
+    if (newStatus === "archived") {
+      setArchiveConfirmOpen(true);
       return;
     }
     await doStatusChange(newStatus);
@@ -342,6 +361,11 @@ export default function ProjectDetailPage() {
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskTitle.trim() || !id) return;
+    const dateProblem = taskDateRangeProblem(taskStartDate, taskDueDate);
+    if (dateProblem) {
+      toast.error(dateProblem);
+      return;
+    }
     try {
       const { error } = await supabase.from("tasks").insert({
         project_id: id,
@@ -350,6 +374,7 @@ export default function ProjectDetailPage() {
         priority: taskPriority,
         estimated_hours: taskEstimatedHours ? parseFloat(taskEstimatedHours) : null,
         due_date: taskDueDate || null,
+        start_date: taskStartDate || null,
         client_visible: taskClientVisible,
         assigned_to: taskAssignedTo || null,
         sprint_id: taskSprintId || null,
@@ -370,6 +395,7 @@ export default function ProjectDetailPage() {
       setTaskPriority("medium");
       setTaskEstimatedHours("");
       setTaskDueDate("");
+      setTaskStartDate("");
       setTaskClientVisible(true);
       setTaskAssignedTo("");
       queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
@@ -427,6 +453,7 @@ export default function ProjectDetailPage() {
           : ""
     );
     setEditTaskDueDate(task.due_date || "");
+    setEditTaskStartDate(task.start_date || "");
     setEditTaskClientVisible(task.client_visible !== false);
     setEditTaskAssignedTo(isContainer ? "" : task.assigned_to || "");
     setEditTaskSprintId(isContainer ? "" : task.sprint_id || "");
@@ -438,6 +465,11 @@ export default function ProjectDetailPage() {
   const handleEditTaskSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTaskTitle.trim() || !editTaskId || !id) return;
+    const dateProblem = taskDateRangeProblem(editTaskStartDate, editTaskDueDate);
+    if (dateProblem) {
+      toast.error(dateProblem);
+      return;
+    }
     try {
       const { data: oldTask } = await supabase
         .from("tasks")
@@ -450,6 +482,7 @@ export default function ProjectDetailPage() {
         description: hasRichContent(editTaskDescription) ? editTaskDescription.trim() : null,
         priority: editTaskPriority,
         due_date: editTaskDueDate || null,
+        start_date: editTaskStartDate || null,
         client_visible: editTaskClientVisible,
       };
 
@@ -553,6 +586,7 @@ export default function ProjectDetailPage() {
       setEditTaskOpen(false);
       setEditTaskId(null);
       setEditTaskDueDate("");
+      setEditTaskStartDate("");
       setEditTaskClientVisible(true);
       setEditTaskAssignedTo("");
       setEditTaskSprintId("");
@@ -985,12 +1019,6 @@ export default function ProjectDetailPage() {
     URL.revokeObjectURL(url);
   };
 
-  const formatHours = (h: number) => {
-    const hrs = Math.floor(h);
-    const mins = Math.round((h - hrs) * 60);
-    return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
-  };
-
   const CHART_COLORS = ["hsl(82,100%,72%)", "#60a5fa", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#f97316", "#ec4899"];
 
   const hoursByMember = Object.values(
@@ -1025,26 +1053,21 @@ export default function ProjectDetailPage() {
     if (window.history.length > 1) navigate(-1);
     else navigate("/projects");
   };
-  const setTab = (tab: string) => setSearchParams({ tab });
-  const ownerMember =
-    resourceMembers.find((m: any) => m.users?.role === "admin" || m.users?.role === "project_manager") ||
-    resourceMembers[0];
-  const ownerName = ownerMember?.users?.full_name || profile?.full_name || null;
-  // While a Kanban board is on screen, drop the inner tab scroller so only the page (<main>) scrolls.
-  const kanbanPageScroll =
-    "has-[[data-kanban-board]]:h-auto has-[[data-kanban-board]]:min-h-fit has-[[data-kanban-board]]:overflow-visible";
+  const setTab = (tab: string, params?: Record<string, string>) => setSearchParams({ tab, ...params });
+  const openInTimeline = (taskId: string) => setTab("timeline", { task: taskId });
   const tabBodyClass =
-    `mt-0 w-full min-w-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden focus-visible:outline-none ${kanbanPageScroll}`;
+    "mt-0 w-full min-w-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden focus-visible:outline-none";
 
   return (
-    <div className={`${isClient ? "client-page w-full min-w-0 flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4" : "flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4"} ${kanbanPageScroll}`}>
+    <div className={isClient ? "client-page w-full min-w-0 flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4" : "flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4"}>
       <div className="shrink-0">
       {!isClient ? (
         <AdminProjectDetailChrome
           isAdmin={isAdmin}
           project={project}
           latestHealth={latestHealth}
-          ownerName={ownerName}
+          liveHealth={schedule.health}
+          scheduleRange={schedule.range ? { first: toIso(schedule.range.first), last: toIso(schedule.range.last) } : null}
           activeTab={activeTab}
           onTabChange={setTab}
           onBack={goBack}
@@ -1136,7 +1159,7 @@ export default function ProjectDetailPage() {
         )}
       </div>
 
-      <Tabs value={activeTab} onValueChange={setTab} className={`flex flex-col flex-1 min-h-0 overflow-hidden ${kanbanPageScroll}`}>
+      <Tabs value={activeTab} onValueChange={setTab} className="flex flex-col flex-1 min-h-0 overflow-hidden">
 
         <TabsContent value="overview" className={tabBodyClass}>
           <ProjectOverviewTab
@@ -1182,6 +1205,12 @@ export default function ProjectDetailPage() {
             resourceMembers={resourceMembers}
             actionItems={actionItems}
             onNavigateTab={setTab}
+            schedule={{
+              overdue: schedule.model.overdue,
+              conflicts: schedule.model.conflicts,
+              health: schedule.health,
+              lastDue: schedule.range ? toIso(schedule.range.last) : null,
+            }}
             progressPct={
               phases.length > 0
                 ? Math.round(
@@ -1325,19 +1354,6 @@ export default function ProjectDetailPage() {
           />
         </TabsContent>
 
-        {isAdmin && (
-          <TabsContent value="logs" className={tabBodyClass}>
-            <AdminTimeLogsPanel
-              logs={logs || []}
-              projectName={project.name}
-              logFilterDate={logFilterDate}
-              setLogFilterDate={setLogFilterDate}
-              exportCSV={exportCSV}
-              formatHours={formatHours}
-            />
-          </TabsContent>
-        )}
-
         <TabsContent value="stats" className={`${tabBodyClass} space-y-6`}>
           {!isClient ? (
             <AdminProgressPanel
@@ -1381,6 +1397,27 @@ export default function ProjectDetailPage() {
           )}
         </TabsContent>
 
+        {!isClient && (
+          <TabsContent value="timeline" className={tabBodyClass}>
+            {activeTab === "timeline" && (
+              <ProjectTimelineTab
+                projectId={id}
+                rawTasks={tasks || []}
+                schedule={schedule}
+                sprints={sprints || []}
+                phases={phases || []}
+                members={resourceMembers || []}
+                canEdit={isAdmin}
+                actorId={profile?.id}
+                onAddTask={() => setAddTaskOpen(true)}
+                onEditTask={openEditTask}
+                initialSelection={urlParams.get("task")}
+                initialFilter={urlParams.get("filter") || "all"}
+              />
+            )}
+          </TabsContent>
+        )}
+
         <TabsContent value="tasks" className={`${tabBodyClass} space-y-4`}>
           <ProjectTasksTab
             tasks={tasks}
@@ -1403,6 +1440,7 @@ export default function ProjectDetailPage() {
             criticalTaskIds={criticalTaskIds}
             openEditTask={openEditTask}
             setDeleteTaskConfirmId={setDeleteTaskConfirmId}
+            openInTimeline={isClient ? undefined : openInTimeline}
             isClient={isClient}
             doneStatusIds={doneStatusIds}
             statusColor={statusColor}
@@ -1459,6 +1497,7 @@ export default function ProjectDetailPage() {
               statusUpdates={statusUpdates || []}
               sprints={sprints || []}
               resourceMembers={resourceMembers || []}
+              scheduleEvents={scheduleEvents}
             />
           ) : (
             <ProjectStatusUpdatesTab
@@ -1668,6 +1707,8 @@ export default function ProjectDetailPage() {
         setTaskEstimatedHours={setTaskEstimatedHours}
         taskDueDate={taskDueDate}
         setTaskDueDate={setTaskDueDate}
+        taskStartDate={taskStartDate}
+        setTaskStartDate={setTaskStartDate}
         taskClientVisible={taskClientVisible}
         setTaskClientVisible={setTaskClientVisible}
         editTaskTitle={editTaskTitle}
@@ -1684,6 +1725,8 @@ export default function ProjectDetailPage() {
         setEditTaskEstimatedHours={setEditTaskEstimatedHours}
         editTaskDueDate={editTaskDueDate}
         setEditTaskDueDate={setEditTaskDueDate}
+        editTaskStartDate={editTaskStartDate}
+        setEditTaskStartDate={setEditTaskStartDate}
         editTaskClientVisible={editTaskClientVisible}
         setEditTaskClientVisible={setEditTaskClientVisible}
         editTaskIsContainer={editTaskIsContainer}
@@ -1836,6 +1879,24 @@ export default function ProjectDetailPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ConfirmDialog
+        open={archiveConfirmOpen}
+        onOpenChange={setArchiveConfirmOpen}
+        title="Archive this project?"
+        description="It will be hidden from active projects. You can restore it later by changing its status back to Active."
+        confirmLabel="Archive"
+        loading={archiving}
+        onConfirm={async () => {
+          setArchiving(true);
+          try {
+            await doStatusChange("archived");
+          } finally {
+            setArchiving(false);
+            setArchiveConfirmOpen(false);
+          }
+        }}
+      />
 
       <BlockerAlertModal
         isOpen={blockerAlertOpen}

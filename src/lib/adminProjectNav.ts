@@ -2,6 +2,7 @@ export type AdminPrimaryKey =
   | "Overview"
   | "Work"
   | "Planning"
+  | "Timeline"
   | "People"
   | "Activity"
   | "Insights"
@@ -22,7 +23,8 @@ export type AdminNavIcon =
   | "bars"
   | "truck"
   | "copy"
-  | "history";
+  | "history"
+  | "timeline";
 
 export type AdminSecondaryDef = {
   key: string;
@@ -41,6 +43,7 @@ export const ADMIN_PRIMARY_TABS: {
   { key: "Overview", label: "Overview", icon: "grid" },
   { key: "Work", label: "Work", icon: "check" },
   { key: "Planning", label: "Planning", icon: "calendar" },
+  { key: "Timeline", label: "Timeline", icon: "timeline" },
   { key: "People", label: "People", icon: "users" },
   { key: "Activity", label: "Activity", icon: "activity" },
   { key: "Insights", label: "Insights", icon: "chart" },
@@ -80,7 +83,6 @@ export const ADMIN_SECONDARY: Record<string, AdminSecondaryDef[]> = {
   ],
   Activity: [
     { key: "Project Activity", label: "Project Activity", tab: "status-updates", icon: "activity" },
-    { key: "Time Logs", label: "Time Logs", tab: "logs", icon: "clock" },
   ],
   Insights: [
     { key: "Progress", label: "Progress", tab: "stats", icon: "trendUp" },
@@ -102,11 +104,11 @@ const TAB_TO_PRIMARY: Record<string, AdminPrimaryKey> = {
   "action-items": "Work",
   phases: "Planning",
   sprints: "Planning",
+  timeline: "Timeline",
   resources: "People",
   clients: "People",
   skills: "People",
   "status-updates": "Activity",
-  logs: "Activity",
   stats: "Insights",
   workload: "Insights",
   time: "Insights",
@@ -127,9 +129,6 @@ export function getProjectSecondaryTabs(primary: AdminPrimaryKey, isAdmin: boole
       { key: "Skills & Matching", label: "Skills & Matching", tab: "skills", icon: "users" },
     ];
   }
-  if (primary === "Activity") {
-    return list.filter((s) => s.tab === "status-updates");
-  }
   if (primary === "Insights") {
     return list.filter((s) => s.tab === "stats");
   }
@@ -142,6 +141,7 @@ export function primaryFromTab(tab: string): AdminPrimaryKey {
 
 export function defaultTabForPrimary(primary: AdminPrimaryKey): string {
   if (primary === "Overview") return "overview";
+  if (primary === "Timeline") return "timeline";
   const secs = ADMIN_SECONDARY[primary];
   return secs?.[0]?.tab || "overview";
 }
@@ -150,7 +150,7 @@ export const HEALTH_PILL: Record<string, { label: string; bg: string; color: str
   on_track: { label: "On Track", bg: "#DFF6E4", color: "#1B8A46" },
   needs_attention: { label: "Needs Attention", bg: "#FDF3E3", color: "#A9720B" },
   at_risk: { label: "At Risk", bg: "#FDECE3", color: "#EB5A1E" },
-  delayed: { label: "Critical", bg: "#FDECEC", color: "#E5484D" },
+  delayed: { label: "Delayed", bg: "#FDECEC", color: "#E5484D" },
   critical: { label: "Critical", bg: "#FDECEC", color: "#E5484D" },
 };
 

@@ -16,7 +16,7 @@ export default function LeaveAdminPage() {
   const pendingWfhCount = data.wfhRequests.filter((r: any) => r.status === "pending").length;
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       <PageHeader
         title="Leave Management"
         actions={

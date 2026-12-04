@@ -23,6 +23,8 @@ import { getCurrentLeaveYear, getLeaveYearRange, getLeaveYearOptions, getLeaveTy
 import { createNotification, getLeaveAdminIds } from "@/lib/notification-helpers";
 import { deleteLeaveRequest } from "@/lib/leaveActions";
 import { QuarterHourTimePicker } from "@/components/leave/QuarterHourTimePicker";
+import { LateDeductionCard } from "@/components/leave/LateDeductionCard";
+import { fetchLateDeductionDays } from "@/lib/lateDeductions";
 import {
   calculateHourlyDuration,
   hasOverlappingLeave,
@@ -243,8 +245,15 @@ export default function MyLeavePage() {
     enabled: !!user?.id,
   });
 
+  // Leave days taken for late arrivals (0 if the feature is off / not installed)
+  const { data: lateDays = 0 } = useQuery({
+    queryKey: ["my-late-deduction-days", user?.id, currentLeaveYear.startYear],
+    queryFn: async () => (await fetchLateDeductionDays(currentLeaveYear.startYear, user!.id))[user!.id] || 0,
+    enabled: !!user?.id,
+  });
+
   const totalDays = annualEntitlement;
-  const remainingDays = Math.max(0, totalDays - usedDays);
+  const remainingDays = Math.max(0, totalDays - usedDays - lateDays);
   const isExhausted = remainingDays <= 0;
 
   const { data: requests = [] } = useQuery({
@@ -498,17 +507,21 @@ export default function MyLeavePage() {
                   <span className="text-sm text-muted-foreground">/ {totalDays} days remaining</span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">{usedDays} used</p>
+                {lateDays > 0 && (
+                  <p className="text-xs text-muted-foreground mt-1">{lateDays} day{lateDays !== 1 ? "s" : ""} deducted for late arrivals</p>
+                )}
                 {halfDayHours > 0 && (
                   <p className="text-xs text-muted-foreground mt-1">{halfDayHours} hour{halfDayHours !== 1 ? "s" : ""} of half day leave used this year</p>
                 )}
-                {usedDays >= totalDays && (
+                {isExhausted && (
                   <p className="text-sm text-destructive mt-2 font-medium">
-                    Your leave limit for this leave year has been reached. Please contact the admin.
+                    You have 0 leave days left this leave year, so you can't apply for leave. Please contact the admin.
                   </p>
                 )}
               </div>
             </Card>
 
+            <LateDeductionCard leaveYear={currentLeaveYear.startYear} />
 
 
           </div>

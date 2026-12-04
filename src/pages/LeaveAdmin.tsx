@@ -5,6 +5,7 @@ import { LeaveRequestsTab } from "@/components/leave-admin/tabs/LeaveRequestsTab
 import { WFHRequestsTab } from "@/components/leave-admin/tabs/WFHRequestsTab";
 import { LeaveCalendarTab } from "@/components/leave-admin/tabs/LeaveCalendarTab";
 import { LeaveSettingsTab } from "@/components/leave-admin/tabs/LeaveSettingsTab";
+import { LateDeductionsTab } from "@/components/leave-admin/tabs/LateDeductionsTab";
 import { LeaveAdminModals } from "@/components/leave-admin/dialogs/LeaveAdminModals";
 import { PageHeader } from "@/components/ui/page-header";
 import { Wallet } from "lucide-react";
@@ -67,6 +68,12 @@ export default function LeaveAdminPage() {
             Calendar
           </TabsTrigger>
           <TabsTrigger
+            value="late"
+            className="rounded-[8px] px-4 py-2 text-[13px] font-medium text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
+          >
+            Late Deductions
+          </TabsTrigger>
+          <TabsTrigger
             value="settings"
             className="rounded-[8px] px-4 py-2 text-[13px] font-medium text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
           >
@@ -126,6 +133,11 @@ export default function LeaveAdminPage() {
             namesModal={data.namesModal}
             setNamesModal={data.setNamesModal}
           />
+        </TabsContent>
+
+        {/* Late arrival deductions */}
+        <TabsContent value="late" className="mt-0 flex-1 min-h-0 overflow-hidden data-[state=inactive]:hidden">
+          <LateDeductionsTab />
         </TabsContent>
 
         {/* Tab 4: Leave Settings */}

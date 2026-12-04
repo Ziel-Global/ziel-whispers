@@ -206,10 +206,10 @@ describe("Hourly Leave Picker — Form Left Open Revalidation", () => {
   });
 });
 
-describe("SQL Migration Safety — 20271201000000_hourly_leave_shift_and_past_limits.sql", () => {
+describe("SQL Migration Safety — 20271201030000_hourly_leave_shift_and_past_limits.sql", () => {
   const migrationPath = path.resolve(
     process.cwd(),
-    "supabase/migrations/20271201000000_hourly_leave_shift_and_past_limits.sql"
+    "supabase/migrations/20271201030000_hourly_leave_shift_and_past_limits.sql"
   );
   const sql = fs.readFileSync(migrationPath, "utf8");
 

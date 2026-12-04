@@ -493,13 +493,13 @@ export default function AnnouncementsPage() {
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-[520px] rounded-[13px] border-black/[0.075] p-0 gap-0 overflow-hidden">
-          <DialogHeader className="px-5 py-4 border-b border-black/[0.06]">
+        <DialogContent className="flex flex-col sm:max-w-[520px] max-h-[85vh] rounded-[13px] border-black/[0.075] p-0 gap-0 overflow-hidden">
+          <DialogHeader className="px-5 py-4 border-b border-black/[0.06] shrink-0">
             <DialogTitle className="text-[15px] font-bold text-[#17171A]">
               {editId ? "Edit Announcement" : "New Announcement"}
             </DialogTitle>
           </DialogHeader>
-          <div className="px-5 py-4 space-y-3.5">
+          <div className="px-5 py-4 space-y-3.5 flex-1 min-h-0 overflow-y-auto">
             <div>
               <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
                 Title <span className="normal-case text-[#C8C8CE]">({form.title.length}/120)</span>
@@ -567,7 +567,7 @@ export default function AnnouncementsPage() {
               </div>
             </div>
           </div>
-          <DialogFooter className="px-5 py-3.5 border-t border-black/[0.06] sm:justify-end gap-2">
+          <DialogFooter className="px-5 py-3.5 border-t border-black/[0.06] sm:justify-end gap-2 shrink-0">
             <Button
               variant="outline"
               onClick={() => setDialogOpen(false)}

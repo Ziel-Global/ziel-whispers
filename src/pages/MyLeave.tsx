@@ -21,6 +21,7 @@ import { useWorkSettings, getPKTDateString, getPKTISOString, formatTime12h } fro
 import { useServerClock } from "@/hooks/useServerClock";
 import { getCurrentLeaveYear, getLeaveYearRange, getLeaveYearOptions, getLeaveTypeName } from "@/lib/utils";
 import { createNotification, getLeaveAdminIds } from "@/lib/notification-helpers";
+import { deleteLeaveRequest } from "@/lib/leaveActions";
 import { QuarterHourTimePicker } from "@/components/leave/QuarterHourTimePicker";
 import {
   calculateHourlyDuration,
@@ -449,19 +450,18 @@ export default function MyLeavePage() {
   const deleteRequest = async () => {
     if (!deleteId) return;
     setDeleting(true);
-    const { data, error } = await supabase.from("leave_requests").delete().eq("id", deleteId).select();
-    setDeleting(false);
-    if (error) {
-      toast.error(error.message);
-    } else if (!data || data.length === 0) {
-      toast.error("Could not delete leave request. It may have already been removed or you don't have permission.");
-    } else {
-      await supabase.from("audit_logs").insert({ actor_id: user!.id, action: "leave.deleted", target_entity: "leave_requests", target_id: deleteId });
-      toast.success("Leave request deleted");
+    try {
+      await deleteLeaveRequest(deleteId);
+      toast.success("Leave request cancelled");
       setDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["my-leave-requests", user!.id] });
       queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] });
+      queryClient.invalidateQueries({ queryKey: ["my-half-day-hours"] });
       queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] });
+    } catch (err: any) {
+      toast.error(err.message || "Could not cancel leave request.");
+    } finally {
+      setDeleting(false);
     }
   };
 

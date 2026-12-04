@@ -17,7 +17,6 @@ import {
   Shield,
   User,
   Bell,
-  ChevronRight,
   ChevronDown,
   LayoutGrid,
   TrendingUp,
@@ -35,8 +34,7 @@ import { createPortal } from "react-dom";
 import { NavLink } from "@/components/NavLink";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
-import { APP_VERSION } from "@/lib/constants";
-import { toSlug, getInitials } from "@/lib/utils";
+import { toSlug } from "@/lib/utils";
 import { isProjectVisibleToClientPortal } from "@/lib/workflow";
 import {
   Sidebar,
@@ -47,7 +45,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarFooter,
   useSidebar,
 } from "@/components/ui/sidebar";
 
@@ -516,9 +513,6 @@ export function AppSidebar() {
     return 0;
   };
 
-  const userDisplayName = profile?.full_name === "Platform Master SSA" ? "Platform Super Admin" : (profile?.full_name || user?.email || "User");
-  const userInitials = getInitials(userDisplayName);
-
   const getNavCount = (countKey?: string): number | null => {
     if (!countKey || !navCounts) return null;
     const val = (navCounts as Record<string, number>)[countKey];
@@ -794,49 +788,6 @@ export function AppSidebar() {
           ))
         )}
       </SidebarContent>
-
-      <SidebarFooter className="p-3 border-t border-black/5 mt-auto">
-        {!collapsed ? (
-          <div className="flex flex-col gap-2">
-            <div
-              className={`flex items-center gap-2.5 p-2 rounded-[10px] border border-[#E6E6E9] ${
-                isClient
-                  ? "bg-gradient-to-b from-white to-[#FBFBFC] shadow-[0_5px_16px_rgba(20,20,23,0.03)]"
-                  : "bg-white"
-              }`}
-            >
-              <div
-                className={`w-8 h-8 shrink-0 flex items-center justify-center font-bold text-[12.5px] ${
-                  isSSA
-                    ? "rounded-[10px] bg-rose-500/10 text-rose-600 border border-rose-500/20"
-                    : isClient
-                    ? "rounded-[10px] bg-gradient-to-br from-[#FF7A3D] to-[#EB5A1E] text-white shadow-[0_6px_16px_rgba(235,90,30,0.2)]"
-                    : "rounded-full bg-[#DFF6E4] text-[#1FAA59]"
-                }`}
-              >
-                {userInitials}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-[12.5px] font-semibold text-[#17171A] truncate">
-                  {profile?.full_name === "Platform Master SSA" ? "Platform Super Admin" : (profile?.full_name || user?.email)}
-                </div>
-                <div className="text-[11px] text-[#8B8B92] capitalize truncate">
-                  {isSSA ? (platformRole === "Master_SSA" ? "Platform Super Admin" : (platformRole?.replace("_", " ") || "Platform Super Admin")) : (profile?.designation || role || "User")}
-                </div>
-              </div>
-              <ChevronRight className="h-4 w-4 text-[#B0B0B6] shrink-0" />
-            </div>
-            <div className="text-[10.5px] text-[#C6C6CC] text-center font-medium">{APP_VERSION}</div>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-[#DFF6E4] text-[#1FAA59] flex items-center justify-center font-bold text-[12.5px]">
-              {userInitials}
-            </div>
-            <span className="text-[9px] text-[#C6C6CC] font-medium">{APP_VERSION}</span>
-          </div>
-        )}
-      </SidebarFooter>
     </Sidebar>
   );
 }

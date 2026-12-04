@@ -61,8 +61,8 @@ export default function MyAttendancePage() {
     refetchInterval: 30000,
   });
 
-  // Today's attendance record
-  const { data: todayRecord, isLoading: isLoadingToday } = useQuery({
+  // Today's attendance sessions (ordered earliest-first; supports multiple sessions per day)
+  const { data: todayRecords = [], isLoading: isLoadingToday } = useQuery({
     queryKey: ["attendance-today", user?.id],
     queryFn: async () => {
       const { data } = await supabase
@@ -70,11 +70,30 @@ export default function MyAttendancePage() {
         .select("*")
         .eq("user_id", user!.id)
         .eq("date", today)
-        .maybeSingle();
-      return data;
+        .order("clock_in", { ascending: true });
+      return data || [];
     },
     enabled: !!user?.id,
     staleTime: 30000,
+  });
+
+  const todayFirstRecord = todayRecords[0] ?? null;
+  const todayRecord = todayRecords[todayRecords.length - 1] ?? null;
+  const todayLateRecord = todayRecords.find((r: any) => r.is_late) ?? null;
+
+  // Check if today is a tenant holiday (for pre-clock-in late warning consistency)
+  const { data: isTodayHoliday = false } = useQuery({
+    queryKey: ["today-holiday", today],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("holidays")
+        .select("id")
+        .eq("date", today)
+        .limit(1);
+      return (data?.length ?? 0) > 0;
+    },
+    enabled: !!user?.id,
+    staleTime: 300000,
   });
 
   // Monthly attendance
@@ -497,7 +516,8 @@ export default function MyAttendancePage() {
       graceMinutes,
       workingDays,
       approvedLeaves: todayApprovedLeaves,
-      isFirstSessionOfDay: !todayRecord,
+      isFirstSessionOfDay: todayRecords.length === 0,
+      isHoliday: isTodayHoliday,
     });
     if (isLate) {
       setLateConfirmOpen(true);
@@ -691,11 +711,11 @@ export default function MyAttendancePage() {
       </div>
 
       {/* Late clock-in alert for today */}
-      {todayRecord?.is_late && (
+      {todayLateRecord && (
         <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 rounded-md p-3">
           <AlertTriangle className="h-5 w-5 text-yellow-600 shrink-0" />
           <p className="text-sm text-yellow-800">
-            You were late by <strong>{formatLateness(todayRecord.minutes_late ?? 0)}</strong>. Your shift starts at <strong>{formatShiftTimeLocal(shiftStart)}</strong>.
+            You were late by <strong>{formatLateness(todayLateRecord.minutes_late ?? 0)}</strong>. Your shift starts at <strong>{formatShiftTimeLocal(shiftStart)}</strong>.
           </p>
         </div>
       )}
@@ -734,11 +754,16 @@ export default function MyAttendancePage() {
                     Clocked Out
                   </Badge>
                   <p className="text-sm text-muted-foreground">
-                    {formatPKTTime(todayRecord.clock_in!)} — {todayRecord.clock_out ? formatPKTTime(todayRecord.clock_out) : "—"}
+                    {formatPKTTime((todayFirstRecord || todayRecord).clock_in!)} — {todayRecord.clock_out ? formatPKTTime(todayRecord.clock_out) : "—"}
                   </p>
                   {todayRecord.clock_in && todayRecord.clock_out && (
                     <p className="text-sm font-medium">
-                      Duration: {formatDuration(Math.floor((new Date(todayRecord.clock_out).getTime() - new Date(todayRecord.clock_in).getTime()) / 1000))}
+                      Duration: {formatDuration(
+                        todayRecords.reduce((sum: number, s: any) => {
+                          if (!s.clock_in || !s.clock_out) return sum;
+                          return sum + Math.max(0, Math.floor((new Date(s.clock_out).getTime() - new Date(s.clock_in).getTime()) / 1000));
+                        }, 0)
+                      )}
                     </p>
                   )}
                 </div>

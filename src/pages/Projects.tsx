@@ -28,7 +28,6 @@ export default function ProjectsPage() {
   const isClient = isClientRole(profile);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("active");
-  const [clientFilter, setClientFilter] = useState("all");
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [editProjectId, setEditProjectId] = useState<string | null>(null);
@@ -144,10 +143,9 @@ export default function ProjectsPage() {
       list = list.filter(isProjectVisibleToClientPortal); // archived = admin only
     }
     if (isAdmin && statusFilter !== "all") list = list.filter((p) => p.status === statusFilter);
-    if (clientFilter !== "all") list = list.filter((p) => p.client_id === clientFilter);
     if (search) list = list.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()));
     return list;
-  }, [projects, search, statusFilter, clientFilter, isAdmin, isClient, myMemberships, profile]);
+  }, [projects, search, statusFilter, isAdmin, isClient, myMemberships, profile]);
 
   const getMemberRole = (projectId: string) => {
     const m = myMemberships?.find((m) => m.project_id === projectId);
@@ -354,20 +352,6 @@ export default function ProjectsPage() {
             <SelectItem value="on_hold">On Hold</SelectItem>
             <SelectItem value="completed">Completed</SelectItem>
             <SelectItem value="archived">Archived</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Select value={clientFilter} onValueChange={setClientFilter}>
-          <SelectTrigger className="w-auto min-w-[130px] bg-white border border-black/[0.08] rounded-[10px] px-3.5 py-2.5 text-[13px] font-semibold text-[#4B4B52] h-auto gap-2 shadow-none hover:bg-[#F6F5F3]">
-            <SelectValue placeholder="All Clients" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Clients</SelectItem>
-            {clients?.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
           </SelectContent>
         </Select>
       </div>

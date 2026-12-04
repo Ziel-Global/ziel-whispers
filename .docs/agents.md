@@ -87,9 +87,8 @@ When writing or modifying code in this codebase, any future AI Agent **MUST** ad
 - **Rule**: When an employee has `restrict_logs = true` (default), they are strictly prohibited from submitting logs against non-assigned or "Other" tasks.
 - **Implementation**: The "Other" task selector is hidden/disabled in `LogSubmit.tsx` unless `restrict_logs = false`. For users allowed to log "Other", the backend RPC `create_task_for_other_log` automatically generates an in-progress task under the selected project.
 
-### 12. Late Arrival Penalty & Audited Waiver Flow
-- **Rule**: Late clock-ins past shift grace periods are automatically flagged with `is_late = true` and `minutes_late`.
-- **Implementation**: Any waiver or excusal of a late arrival must be performed by authorized Admin/HR personnel via the `waive_late_attendance` RPC, requiring a mandatory justification stored in `attendance.late_waived_reason`.
+### 12. Late Arrival Tracking
+- **Rule**: Clock-ins exceeding effective shift start + grace period are flagged with `is_late = true` and `minutes_late` equal to total minutes from effective shift start to clock-in (grace period included).
 
 ---
 
@@ -248,7 +247,7 @@ ziel-whispers/
 │   │   ├── AlertsCenter.tsx             # Enterprise early warning and anomaly alerts
 │   │   ├── AnalyticsWorkbench.tsx       # Interactive workforce analytics explorer
 │   │   ├── Announcements.tsx            # Company-wide announcements broadcast
-│   │   ├── AttendanceAdmin.tsx          # Org-wide attendance management & late waivers
+│   │   ├── AttendanceAdmin.tsx          # Org-wide attendance management
 │   │   ├── AuditLog.tsx                 # Centralized compliance & governance event log
 │   │   ├── Clients.tsx                  # Client organizations & client member management
 │   │   ├── Dashboard.tsx                # Daily employee / manager operational dashboard

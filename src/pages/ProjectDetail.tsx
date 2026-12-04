@@ -2,7 +2,6 @@ import { useState, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { createProjectRelatedNotifications, getProjectAdminManagerIds, notifyTaskAssigned } from "@/lib/notification-helpers";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -42,7 +41,6 @@ import { ProjectMembersSheet } from "@/components/project/sheets/ProjectMembersS
 import { ProjectActionItemsTab } from "@/components/project/tabs/ProjectActionItemsTab";
 import { ProjectResourcesTab } from "@/components/project/tabs/ProjectResourcesTab";
 import { AdminProjectActivityPanel } from "@/components/project/AdminProjectActivityPanel";
-import { AdminTimeLogsPanel } from "@/components/project/AdminTimeLogsPanel";
 import { ProjectPhasesTab } from "@/components/project/tabs/ProjectPhasesTab";
 import { ProjectSkillsTab } from "@/components/project/tabs/ProjectSkillsTab";
 import { ProjectBlockersTab } from "@/components/project/tabs/ProjectBlockersTab";
@@ -136,8 +134,6 @@ export default function ProjectDetailPage() {
   const [pendingStatus, setPendingStatus] = useState("");
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
-  const [logFilterDate, setLogFilterDate] = useState<string>(getPKTDateString());
-
   const [addTaskOpen, setAddTaskOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDescription, setTaskDescription] = useState("");
@@ -1023,12 +1019,6 @@ export default function ProjectDetailPage() {
     URL.revokeObjectURL(url);
   };
 
-  const formatHours = (h: number) => {
-    const hrs = Math.floor(h);
-    const mins = Math.round((h - hrs) * 60);
-    return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
-  };
-
   const CHART_COLORS = ["hsl(82,100%,72%)", "#60a5fa", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#f97316", "#ec4899"];
 
   const hoursByMember = Object.values(
@@ -1065,10 +1055,6 @@ export default function ProjectDetailPage() {
   };
   const setTab = (tab: string, params?: Record<string, string>) => setSearchParams({ tab, ...params });
   const openInTimeline = (taskId: string) => setTab("timeline", { task: taskId });
-  const ownerMember =
-    resourceMembers.find((m: any) => m.users?.role === "admin" || m.users?.role === "project_manager") ||
-    resourceMembers[0];
-  const ownerName = ownerMember?.users?.full_name || profile?.full_name || null;
   const tabBodyClass =
     "mt-0 w-full min-w-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden focus-visible:outline-none";
 
@@ -1082,7 +1068,6 @@ export default function ProjectDetailPage() {
           latestHealth={latestHealth}
           liveHealth={schedule.health}
           scheduleRange={schedule.range ? { first: toIso(schedule.range.first), last: toIso(schedule.range.last) } : null}
-          ownerName={ownerName}
           activeTab={activeTab}
           onTabChange={setTab}
           onBack={goBack}
@@ -1368,19 +1353,6 @@ export default function ProjectDetailPage() {
             setAddMemberOpen={setAddMemberOpen}
           />
         </TabsContent>
-
-        {isAdmin && (
-          <TabsContent value="logs" className={tabBodyClass}>
-            <AdminTimeLogsPanel
-              logs={logs || []}
-              projectName={project.name}
-              logFilterDate={logFilterDate}
-              setLogFilterDate={setLogFilterDate}
-              exportCSV={exportCSV}
-              formatHours={formatHours}
-            />
-          </TabsContent>
-        )}
 
         <TabsContent value="stats" className={`${tabBodyClass} space-y-6`}>
           {!isClient ? (

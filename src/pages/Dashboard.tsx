@@ -12,7 +12,11 @@ import { DataRow, RowPrimary, RowSecondary, RowDataGrid, RowDataItem, RowActions
 import { Navigate, useNavigate } from "react-router-dom";
 import { Clock, AlertTriangle, Users, FileText, Calendar, FolderKanban, Plus, Building2, BarChart3, CheckCircle, XCircle, MapPin, Monitor, ArrowRight } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
+import { reviewLeaveRequest } from "@/lib/leaveActions";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format, formatDistanceToNow, subDays } from "date-fns";
 import { getAvatarUrl, getLeaveTypeName, getCurrentLeaveYear, toSlug, getInitials } from "@/lib/utils";
@@ -34,6 +38,9 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [requestBannerDismissTick, setRequestBannerDismissTick] = useState(0);
+  const [rejectModalReq, setRejectModalReq] = useState<any>(null);
+  const [rejectComment, setRejectComment] = useState("");
+  const [reviewingLeaveId, setReviewingLeaveId] = useState<string | null>(null);
   const isAdmin = profile?.role === "admin";
   const isClient = profile?.role === "client" || profile?.role === "client member";
   const hasProfile = !!profile?.id;
@@ -44,15 +51,25 @@ export default function DashboardPage() {
   const isWeekendDay = dayOfWeek === 0 || (dayOfWeek === 6 && workingDays === 5);
 
   // ——— Shared queries ———
-  const { data: todayRecord } = useQuery({
+  const { data: todayRecords = [] } = useQuery({
     queryKey: ["dashboard-attendance", user?.id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("attendance").select("*").eq("user_id", user!.id).eq("date", today).maybeSingle();
+      const { data, error } = await supabase
+        .from("attendance")
+        .select("*")
+        .eq("user_id", user!.id)
+        .eq("date", today)
+        .order("clock_in", { ascending: true });
       if (error) throw error;
-      return data;
+      return data || [];
     },
     enabled: hasProfile && !!user?.id,
   });
+
+  const todayRecord = useMemo(() => {
+    const active = todayRecords.find((r: any) => !!r.clock_in && !r.clock_out);
+    return active || todayRecords[todayRecords.length - 1] || null;
+  }, [todayRecords]);
 
 
   // ——— Admin queries ———
@@ -67,7 +84,7 @@ export default function DashboardPage() {
       ]);
       return {
         activeEmployees: activeEmployeesResult.count || 0,
-        todayClockedIn: todayAttendanceResult.data?.length || 0,
+        todayClockedIn: new Set((todayAttendanceResult.data || []).map((r: any) => r.user_id)).size,
         pendingLeaves: pendingLeavesResult.count || 0,
         activeProjects: activeProjectsResult.count || 0,
       };
@@ -430,16 +447,33 @@ export default function DashboardPage() {
     queryClient.invalidateQueries({ queryKey: ["dashboard-recent-wfh"] });
   };
 
-  const handleLeaveAction = async (requestId: string, action: "approved" | "rejected") => {
-    const { error } = await supabase.from("leave_requests").update({
-      status: action,
-      reviewed_by: user!.id,
-      reviewed_at: new Date().toISOString(),
-    }).eq("id", requestId);
-    if (!error) {
-      queryClient.invalidateQueries({ queryKey: ["dashboard-pending-leaves"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] });
-      queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] });
+  const handleLeaveAction = async (requestId: string, action: "approve" | "reject", comment?: string) => {
+    if (action === "reject" && !comment?.trim()) {
+      toast.error("Rejection reason is required");
+      return;
+    }
+    setReviewingLeaveId(requestId);
+    try {
+      await reviewLeaveRequest({
+        requestId,
+        action,
+        adminComment: comment,
+      });
+      toast.success(`Leave request ${action}d`);
+      if (action === "reject") {
+        setRejectModalReq(null);
+        setRejectComment("");
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dashboard-pending-leaves"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
+        queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-leave-requests"] }),
+      ]);
+    } catch (err: any) {
+      toast.error(err.message || `Failed to ${action} leave request`);
+    } finally {
+      setReviewingLeaveId(null);
     }
   };
 
@@ -452,9 +486,10 @@ export default function DashboardPage() {
     return `${h}h ${m}m`;
   };
 
-  const todayDurationSeconds = (todayRecord?.clock_in && todayRecord?.clock_out)
-    ? Math.floor((new Date(todayRecord.clock_out).getTime() - new Date(todayRecord.clock_in).getTime()) / 1000)
-    : 0;
+  const todayDurationSeconds = todayRecords.reduce((sum: number, s: any) => {
+    if (!s.clock_in || !s.clock_out) return sum;
+    return sum + Math.max(0, Math.floor((new Date(s.clock_out).getTime() - new Date(s.clock_in).getTime()) / 1000));
+  }, 0);
 
   const hasSubmittedLog = (todayLogs?.length || 0) > 0;
 
@@ -522,17 +557,27 @@ export default function DashboardPage() {
                   <DataRow key={r.id} gridCols="1fr 112px 112px 112px 96px 80px">
                     <div>
                       <RowPrimary>{(r.users as any)?.full_name}</RowPrimary>
-                      <RowSecondary>{getLeaveTypeName(r)} ({r.hours ? "0.5" : r.days_count}d)</RowSecondary>
+                      <RowSecondary>{getLeaveTypeName(r)} ({r.hours ? `${r.hours}h` : `${r.days_count}d`})</RowSecondary>
                     </div>
                     <RowDataItem label="TYPE">{getLeaveTypeName(r)}</RowDataItem>
                     <RowDataItem label="FROM">{format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
                     <RowDataItem label="TO">{format(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
                     <RowDataItem label="STATUS"><StatusBadge status={r.status} /></RowDataItem>
                     <RowActions className="justify-self-end">
-                      <button onClick={() => handleLeaveAction(r.id, "approved")} className="shrink-0 p-1.5 rounded hover:bg-[#f3f4f6] transition-colors text-green-600" title="Approve">
+                      <button
+                        onClick={() => handleLeaveAction(r.id, "approve")}
+                        disabled={reviewingLeaveId === r.id}
+                        className="shrink-0 p-1.5 rounded hover:bg-[#f3f4f6] transition-colors text-green-600 disabled:opacity-50"
+                        title="Approve"
+                      >
                         <CheckCircle className="h-4 w-4" />
                       </button>
-                      <button onClick={() => handleLeaveAction(r.id, "rejected")} className="shrink-0 p-1.5 rounded hover:bg-[#f3f4f6] transition-colors text-destructive" title="Reject">
+                      <button
+                        onClick={() => { setRejectModalReq(r); setRejectComment(""); }}
+                        disabled={reviewingLeaveId === r.id}
+                        className="shrink-0 p-1.5 rounded hover:bg-[#f3f4f6] transition-colors text-destructive disabled:opacity-50"
+                        title="Reject"
+                      >
                         <XCircle className="h-4 w-4" />
                       </button>
                     </RowActions>
@@ -565,6 +610,44 @@ export default function DashboardPage() {
 
         {/* Row 3: Recent Activity Stream */}
         <RecentActivityFeed logs={recentAudit} onViewAll={() => navigate("/audit")} />
+
+        {/* Quick Reject Leave Dialog (requires rejection reason, uses shared review flow) */}
+        <Dialog open={!!rejectModalReq} onOpenChange={(o) => { if (!o) { setRejectModalReq(null); setRejectComment(""); } }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Reject Leave Request</DialogTitle>
+            </DialogHeader>
+            {rejectModalReq && (
+              <div className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  <strong>{(rejectModalReq.users as any)?.full_name}</strong> — {getLeaveTypeName(rejectModalReq)} ({rejectModalReq.hours ? `${rejectModalReq.hours}h` : `${rejectModalReq.days_count}d`})
+                </p>
+                <div className="space-y-1.5">
+                  <Label htmlFor="dashboard-reject-comment">Rejection Reason *</Label>
+                  <Textarea
+                    id="dashboard-reject-comment"
+                    placeholder="Enter reason for rejection…"
+                    value={rejectComment}
+                    onChange={(e) => setRejectComment(e.target.value)}
+                    rows={3}
+                  />
+                </div>
+              </div>
+            )}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => { setRejectModalReq(null); setRejectComment(""); }}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={!rejectModalReq || !rejectComment.trim() || reviewingLeaveId === rejectModalReq?.id}
+                onClick={() => rejectModalReq && handleLeaveAction(rejectModalReq.id, "reject", rejectComment)}
+              >
+                {reviewingLeaveId === rejectModalReq?.id ? "Rejecting…" : "Reject Request"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     );
   }

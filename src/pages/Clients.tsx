@@ -320,11 +320,14 @@ export default function ClientsPage() {
                       text={c.name}
                       className="text-[13.5px] font-bold text-[#17171A] truncate"
                     />
-                    <TruncatedTitle
-                      as="p"
-                      text={`${c.contact_email || "—"} · ${c.contact_phone || "—"}`}
-                      className="text-[12px] text-[#8B8B92] truncate"
-                    />
+                    {(() => {
+                      const details = [c.contact_email?.trim(), c.contact_phone?.trim()].filter(Boolean);
+                      return details.length > 0 ? (
+                        <p className="text-[12px] text-[#8B8B92] truncate">
+                          {details.join(" · ")}
+                        </p>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
 

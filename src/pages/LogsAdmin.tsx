@@ -26,6 +26,7 @@ import { formatTime12h, getPKTDateString, isLogSubmissionLate } from "@/hooks/us
 import { getApprovedLeaveHoursInShift, getHourlyLeaveAdjustedLogDeadlineMs, isFullDayLeave } from "@/lib/hourlyLeave";
 import { AdminAddLogDialog } from "@/components/AdminAddLogDialog";
 import { formatHours, MISC_PROJECT_ID, getInitials } from "@/lib/utils";
+import { isClientRole } from "@/lib/workflow";
 import { LogsSummaryModal } from "@/components/logs-admin/LogsSummaryModal";
 import { LogsFilterBar } from "@/components/logs-admin/LogsFilterBar";
 import { LogsAdminTable } from "@/components/logs-admin/LogsAdminTable";
@@ -173,10 +174,10 @@ export default function LogsAdminPage() {
   });
 
   const { data: employees = [] } = useQuery({
-    queryKey: ["all-employees"],
+    queryKey: ["logs-admin-employees"],
     queryFn: async () => {
-      const { data } = await supabase.from("users").select("id, full_name, shift_start, shift_end, has_custom_shift, created_at, overtime_enabled, is_oversight, working_days").eq("status", "active").neq("role", "admin").order("full_name");
-      return data || [];
+      const { data } = await supabase.from("users").select("id, full_name, role, shift_start, shift_end, has_custom_shift, created_at, overtime_enabled, is_oversight, working_days").eq("status", "active").neq("role", "admin").order("full_name");
+      return (data || []).filter((u: any) => !isClientRole(u));
     },
   });
 

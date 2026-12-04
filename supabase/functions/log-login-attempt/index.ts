@@ -14,10 +14,31 @@ function jsonResponse(body: Record<string, unknown>) {
   });
 }
 
-// Pattern 4: use ReturnType<typeof createClient> + (client as any) to avoid TS2345
-async function loadSetting(client: ReturnType<typeof createClient>, key: string): Promise<string | null> {
-  const { data } = await (client as any).from("system_settings").select("value").eq("key", key).maybeSingle();
+async function loadTenantSetting(
+  client: ReturnType<typeof createClient>,
+  tenantId: string,
+  key: string
+): Promise<string | null> {
+  const { data } = await (client as any)
+    .from("system_settings")
+    .select("value")
+    .eq("tenant_id", tenantId)
+    .eq("key", key)
+    .maybeSingle();
   return data?.value ?? null;
+}
+
+async function resolveTenantByEmail(
+  client: ReturnType<typeof createClient>,
+  normalizedEmail: string
+): Promise<string | null> {
+  const { data } = await (client as any)
+    .from("users")
+    .select("tenant_id")
+    .ilike("email", normalizedEmail)
+    .limit(1)
+    .maybeSingle();
+  return data?.tenant_id ?? null;
 }
 
 Deno.serve(async (req) => {
@@ -41,18 +62,18 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    if (action === "check") {
-      // Read lockout window + max attempts from admin settings
-      const lockoutMinutesStr = await loadSetting(adminClient, "lockout_window_minutes");
-      const maxAttemptsStr = await loadSetting(adminClient, "max_failed_login_attempts");
-      const lockoutMinutes = Number(lockoutMinutesStr);
-      const maxAttempts = Number(maxAttemptsStr);
+    const tenantId = await resolveTenantByEmail(adminClient, normalizedEmail);
 
-      if (!lockoutMinutes || !maxAttempts) {
-        // Settings not configured — fail open (allow login attempt) but log
-        console.warn("Login lockout settings missing", { lockoutMinutesStr, maxAttemptsStr });
-        return jsonResponse({ ok: true, locked: false });
-      }
+    if (action === "check") {
+      // Read lockout window + max attempts scoped to the user's tenant (with safe defaults)
+      const lockoutMinutesStr = tenantId
+        ? await loadTenantSetting(adminClient, tenantId, "lockout_window_minutes")
+        : null;
+      const maxAttemptsStr = tenantId
+        ? await loadTenantSetting(adminClient, tenantId, "max_failed_login_attempts")
+        : null;
+      const lockoutMinutes = Number(lockoutMinutesStr) || 15;
+      const maxAttempts = Number(maxAttemptsStr) || 5;
 
       const windowAgo = new Date(Date.now() - lockoutMinutes * 60 * 1000).toISOString();
       const { data, error } = await adminClient
@@ -70,11 +91,13 @@ Deno.serve(async (req) => {
         req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
         req.headers.get("cf-connecting-ip") ||
         null;
-      const { error } = await adminClient.from("login_attempts").insert({
+      const row: Record<string, unknown> = {
         email: normalizedEmail,
         success: !!success,
         ip_address: ip,
-      });
+      };
+      if (tenantId) row.tenant_id = tenantId;
+      const { error } = await adminClient.from("login_attempts").insert(row);
       if (error) return jsonResponse({ ok: false, error: error.message });
       return jsonResponse({ ok: true });
     }

@@ -33,6 +33,7 @@ import {
   formatHourlyLeaveSummary,
   isTimeNextDayInShift,
   isOvernightShift,
+  convertHourlyLeaveToDays,
 } from "@/lib/hourlyLeave";
 
 const LEAVE_CATEGORIES = [
@@ -63,7 +64,7 @@ export default function MyLeavePage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [historyYear, setHistoryYear] = useState<number>(getCurrentLeaveYear().startYear);
-  const { shiftStart, shiftEnd, workingDays } = useWorkSettings();
+  const { shiftStart, shiftEnd, workingDays, tenantWorkingDayMinutes } = useWorkSettings();
   const { serverNowMs, pktDateStr: today } = useServerClock();
   const tomorrow = addDaysToDateStr(today, 1);
   const earliestHourlyDate = useMemo(
@@ -206,9 +207,9 @@ export default function MyLeavePage() {
   const currentLeaveYear = useMemo(() => getCurrentLeaveYear(), []);
 
   // Calculate used days from approved leave requests (live calculation, current leave year)
-  // Includes full-day leaves (days_count) + half-day leaves converted to day-equivalent (every 8 hours = 1 day)
+  // Includes full-day leaves (days_count) + hourly leaves converted using tenant gross working-day length
   const { data: usedDays = 0 } = useQuery({
-    queryKey: ["my-used-leave-days", user?.id, currentLeaveYear.startYear],
+    queryKey: ["my-used-leave-days", user?.id, currentLeaveYear.startYear, tenantWorkingDayMinutes],
     queryFn: async () => {
       const { data } = await supabase
         .from("leave_requests")
@@ -219,14 +220,14 @@ export default function MyLeavePage() {
         .lte("start_date", currentLeaveYear.end);
       const daySum = (data || []).reduce((sum, r) => sum + r.days_count, 0);
       const hourSum = (data || []).reduce((sum, r) => sum + Number(r.hours || 0), 0);
-      return daySum + Math.floor(hourSum / 8);
+      return daySum + convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).days;
     },
     enabled: !!user?.id,
   });
 
-  // Half-day hours used (current leave year)
+  // Remaining hourly leave hours (modulo tenant working-day length, current leave year)
   const { data: halfDayHours = 0 } = useQuery({
-    queryKey: ["my-half-day-hours", user?.id, currentLeaveYear.startYear],
+    queryKey: ["my-half-day-hours", user?.id, currentLeaveYear.startYear, tenantWorkingDayMinutes],
     queryFn: async () => {
       const { data } = await supabase
         .from("leave_requests")
@@ -236,7 +237,8 @@ export default function MyLeavePage() {
         .not("hours", "is", null)
         .gte("start_date", currentLeaveYear.start)
         .lte("start_date", currentLeaveYear.end);
-      return (data || []).reduce((sum, r) => sum + Number(r.hours), 0) % 8;
+      const hourSum = (data || []).reduce((sum, r) => sum + Number(r.hours), 0);
+      return convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).remainderHours;
     },
     enabled: !!user?.id,
   });

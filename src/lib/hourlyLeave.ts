@@ -222,6 +222,52 @@ export function getShiftWindowMs(
 }
 
 /**
+ * Resolve a tenant's gross working-day length in minutes from its default shift
+ * (default_shift_end - default_shift_start, break NOT deducted, overnight-aware).
+ * Matches `public.get_tenant_working_day_minutes(p_tenant_id)` in PostgreSQL.
+ */
+export function getTenantWorkingDayMinutes(
+  defaultShiftStart?: string | null,
+  defaultShiftEnd?: string | null
+): number {
+  const s = normalizeHHMM(defaultShiftStart || "09:00");
+  const e = normalizeHHMM(defaultShiftEnd || "18:00");
+  if (!s || !e) return 540;
+  const [sh, sm] = s.split(":").map(Number);
+  const [eh, em] = e.split(":").map(Number);
+  if ([sh, sm, eh, em].some(Number.isNaN)) return 540;
+  const startMins = sh * 60 + sm;
+  const endMins = eh * 60 + em;
+  const span = endMins > startMins ? endMins - startMins : (1440 - startMins) + endMins;
+  return span > 0 ? span : 540;
+}
+
+/**
+ * Resolve a tenant's gross working-day length in hours (e.g., 9 for 09:00-18:00, 8.5 for 09:30-18:00).
+ */
+export function getTenantWorkingDayHours(
+  defaultShiftStart?: string | null,
+  defaultShiftEnd?: string | null
+): number {
+  return Math.round((getTenantWorkingDayMinutes(defaultShiftStart, defaultShiftEnd) / 60) * 100) / 100;
+}
+
+/**
+ * Convert accumulated hourly leave hours to whole leave days + remainder hours
+ * using exact integer minutes (avoids floating-point drift on fractional shifts like 8.5h).
+ */
+export function convertHourlyLeaveToDays(
+  totalHours: number,
+  workingDayMinutes: number
+): { days: number; remainderHours: number } {
+  const safeDayMins = workingDayMinutes > 0 ? Math.round(workingDayMinutes) : 540;
+  const totalMins = Math.max(0, Math.round((Number(totalHours) || 0) * 60));
+  const days = Math.floor(totalMins / safeDayMins);
+  const remainderHours = Math.round(((totalMins % safeDayMins) / 60) * 100) / 100;
+  return { days, remainderHours };
+}
+
+/**
  * Calculate approved timed hourly leave hours overlapping the employee's actual shift on dateStr.
  * Legacy hourly records without times are ignored (contribute 0).
  */

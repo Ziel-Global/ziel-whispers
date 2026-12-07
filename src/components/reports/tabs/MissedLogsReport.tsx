@@ -30,6 +30,7 @@ import html2canvas from "html2canvas";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { DEPARTMENTS } from "@/lib/constants";
+import { isWorkingDay } from "@/lib/workingDays";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -57,7 +58,7 @@ export function MissedLogsReport() {
     queryFn: async () => {
       const { data } = await supabase
         .from("missed_logs")
-        .select("*, users(full_name, department, created_at, working_days)")
+        .select("*, users(full_name, department, created_at, working_days, working_days_of_week)")
         .gte("log_date", startDate)
         .lte("log_date", endDate)
         .order("log_date", { ascending: false });
@@ -106,9 +107,9 @@ export function MissedLogsReport() {
   const baseMissed = useMemo(() => {
     if (!missed) return [];
     return missed.filter((m) => {
-      const day = parseISO(m.log_date).getDay();
       const userWd = (m.users as any)?.working_days ?? 5;
-      if (day === 0 || (day === 6 && userWd === 5)) return false;
+      const userDaysOfWeek = (m.users as any)?.working_days_of_week;
+      if (!isWorkingDay(m.log_date, userDaysOfWeek, userWd)) return false;
 
       const createdAtDate = (m.users as any)?.created_at
         ? (m.users as any).created_at.split("T")[0]

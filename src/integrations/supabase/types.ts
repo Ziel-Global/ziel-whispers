@@ -1939,6 +1939,7 @@ export type Database = {
           shift_start: string
           status: string
           working_days: number | null
+          working_days_of_week: number[]
         }
         Insert: {
           avatar_url?: string | null
@@ -1977,6 +1978,7 @@ export type Database = {
           shift_start?: string
           status?: string
           working_days?: number | null
+          working_days_of_week?: number[]
         }
         Update: {
           avatar_url?: string | null
@@ -2015,6 +2017,7 @@ export type Database = {
           shift_start?: string
           status?: string
           working_days?: number | null
+          working_days_of_week?: number[]
         }
         Relationships: [
           {

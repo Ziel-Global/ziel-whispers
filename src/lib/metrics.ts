@@ -14,6 +14,7 @@ import {
   max as maxDate,
   parseISO,
 } from "date-fns";
+import { countWorkingDaysInRange } from "@/lib/workingDays";
 
 export interface DateRange {
   start: string | Date;
@@ -21,58 +22,27 @@ export interface DateRange {
 }
 
 export interface WorkingDaysOptions {
-  workingDaysPerWeek?: number; // 5 or 6 (default 5)
+  workingDaysPerWeek?: number; // 1..7 (default 5)
+  workingDaysOfWeek?: readonly number[] | null; // 0=Sun..6=Sat
   holidays?: (string | Date)[]; // Holiday dates
   joinDate?: string | Date | null; // Filter prior to join date
 }
 
 /**
  * 1. Working Days in Period
- * Calendar days in range, minus weekends (5 or 6 day schedule),
+ * Calendar days in range matching user's assigned working days,
  * minus company holidays, counted only from join_date onward.
  */
 export function calculateWorkingDaysInPeriod(
   range: DateRange,
   options: WorkingDaysOptions = {}
 ): number {
-  const { workingDaysPerWeek = 5, holidays = [], joinDate } = options;
-
-  const startDate = typeof range.start === "string" ? parseISO(range.start) : range.start;
-  const endDate = typeof range.end === "string" ? parseISO(range.end) : range.end;
-
-  if (isAfter(startDate, endDate)) return 0;
-
-  // Clip start date to joinDate if joined after period start
-  let effectiveStart = startDate;
-  if (joinDate) {
-    const parsedJoin = typeof joinDate === "string" ? parseISO(joinDate) : joinDate;
-    if (isAfter(parsedJoin, effectiveStart)) {
-      effectiveStart = parsedJoin;
-    }
-  }
-
-  if (isAfter(effectiveStart, endDate)) return 0;
-
-  // Normalized holiday set in YYYY-MM-DD
-  const holidaySet = new Set(
-    holidays.map((h) => (typeof h === "string" ? h.slice(0, 10) : format(h, "yyyy-MM-dd")))
-  );
-
-  const days = eachDayOfInterval({ start: effectiveStart, end: endDate });
-
-  return days.filter((d) => {
-    const dayOfWeek = d.getDay();
-    // Sunday is always off (0)
-    if (dayOfWeek === 0) return false;
-    // Saturday is off if 5-day worker (6)
-    if (dayOfWeek === 6 && workingDaysPerWeek === 5) return false;
-
-    // Check holiday match
-    const dateStr = format(d, "yyyy-MM-dd");
-    if (holidaySet.has(dateStr)) return false;
-
-    return true;
-  }).length;
+  const { workingDaysPerWeek = 5, workingDaysOfWeek, holidays = [], joinDate } = options;
+  return countWorkingDaysInRange(range.start, range.end, workingDaysOfWeek, {
+    fallbackCount: workingDaysPerWeek,
+    holidays,
+    joinDate,
+  });
 }
 
 /**

@@ -4,6 +4,8 @@
  * Mirrors the exact PostgreSQL logic in 20271130000000_hourly_leave_time_windows.sql.
  */
 
+import { isWorkingDay } from "@/lib/workingDays";
+
 export interface LeaveRequestLike {
   id?: string;
   start_date: string;
@@ -313,6 +315,7 @@ export function calculateAttendanceLatenessWithLeaves(params: {
   shiftEnd: string;
   graceMinutes?: number;
   workingDays?: number;
+  workingDaysOfWeek?: number[];
   approvedLeaves?: LeaveRequestLike[];
   isFirstSessionOfDay?: boolean;
   isHoliday?: boolean;
@@ -324,6 +327,7 @@ export function calculateAttendanceLatenessWithLeaves(params: {
     shiftEnd,
     graceMinutes = 15,
     workingDays = 5,
+    workingDaysOfWeek,
     approvedLeaves = [],
     isFirstSessionOfDay = true,
     isHoliday = false,
@@ -333,8 +337,7 @@ export function calculateAttendanceLatenessWithLeaves(params: {
     return { isLate: false, minutesLate: 0 };
   }
 
-  const dayOfWeek = new Date(`${attendanceDate}T00:00:00+05:00`).getDay();
-  if (dayOfWeek === 0 || (dayOfWeek === 6 && workingDays === 5)) {
+  if (!isWorkingDay(attendanceDate, workingDaysOfWeek, workingDays)) {
     return { isLate: false, minutesLate: 0 };
   }
 

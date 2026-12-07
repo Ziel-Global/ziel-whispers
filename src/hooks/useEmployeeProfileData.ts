@@ -11,6 +11,13 @@ import { useServerClock } from "@/hooks/useServerClock";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { getAvatarUrl, MISC_PROJECT_ID } from "@/lib/utils";
+import {
+  countWorkingDaysInRange,
+  DEFAULT_WORKING_DAYS_COUNT,
+  DEFAULT_WORKING_DAYS_OF_WEEK,
+  isWorkingDay,
+  normalizeWorkingDaysOfWeek,
+} from "@/lib/workingDays";
 
 import { DEPARTMENTS, EMP_TYPES, ROLES, REMINDER_OPTIONS } from "@/lib/constants";
 export { DEPARTMENTS, EMP_TYPES, ROLES, REMINDER_OPTIONS };
@@ -28,8 +35,12 @@ export const adminSchema = z.object({
   shift_end: z.string(),
   reminder_offset_minutes: z.number(),
   is_night_shift: z.boolean(),
-  working_days: z.number().min(5).max(6),
+  working_days: z.number().int().min(1, "Min 1 day").max(7, "Max 7 days"),
+  working_days_of_week: z.array(z.number().int().min(0).max(6)).min(1, "Select at least 1 working day"),
   overtime_enabled: z.boolean(),
+}).refine((data) => new Set(data.working_days_of_week).size === data.working_days, {
+  message: "Number of selected working days must match the chosen working days count",
+  path: ["working_days_of_week"],
 });
 
 export const clientEditSchema = z.object({
@@ -353,14 +364,16 @@ export function useEmployeeProfileData(id: string | undefined) {
       };
     }
 
+    const workingDaysOfWeek = normalizeWorkingDaysOfWeek(
+      (employee as any)?.working_days_of_week,
+      employee?.working_days || 5
+    );
     const workingDates: string[] = [];
     const weekdayDates: string[] = []; // working days incl. leave — every one gets a bar
     const cur = new Date(rangeStart);
     while (cur <= rangeEnd) {
-      const day = cur.getDay();
-      const isWeekend = day === 0 || (wd === 5 && day === 6);
       const dateKey = format(cur, "yyyy-MM-dd");
-      if (!isWeekend) {
+      if (isWorkingDay(dateKey, workingDaysOfWeek)) {
         weekdayDates.push(dateKey);
         if (!leaveDates.has(dateKey)) workingDates.push(dateKey);
       }
@@ -429,7 +442,11 @@ export function useEmployeeProfileData(id: string | undefined) {
       shift_end: employee?.shift_end || "17:00",
       reminder_offset_minutes: employee?.reminder_offset_minutes || 15,
       is_night_shift: employee?.is_night_shift ?? false,
-      working_days: employee?.working_days || 5,
+      working_days: employee?.working_days || DEFAULT_WORKING_DAYS_COUNT,
+      working_days_of_week: normalizeWorkingDaysOfWeek(
+        (employee as any)?.working_days_of_week,
+        employee?.working_days || DEFAULT_WORKING_DAYS_COUNT
+      ),
       overtime_enabled: employee?.overtime_enabled ?? false,
     },
   });
@@ -449,7 +466,11 @@ export function useEmployeeProfileData(id: string | undefined) {
         shift_end: employee.shift_end || "17:00",
         reminder_offset_minutes: employee.reminder_offset_minutes || 15,
         is_night_shift: employee.is_night_shift ?? false,
-        working_days: employee.working_days || 5,
+        working_days: employee.working_days || DEFAULT_WORKING_DAYS_COUNT,
+        working_days_of_week: normalizeWorkingDaysOfWeek(
+          (employee as any).working_days_of_week,
+          employee.working_days || DEFAULT_WORKING_DAYS_COUNT
+        ),
         overtime_enabled: employee.overtime_enabled ?? false,
       });
       setLogEditDays(employee.log_edit_days?.toString() ?? "");
@@ -492,6 +513,7 @@ export function useEmployeeProfileData(id: string | undefined) {
         reminder_offset_minutes: data.reminder_offset_minutes,
         is_night_shift: data.is_night_shift,
         working_days: data.working_days,
+        working_days_of_week: [...new Set(data.working_days_of_week)].sort((a, b) => a - b),
         overtime_enabled: data.overtime_enabled,
         has_custom_shift: hasCustomShift,
       } as any).eq("id", employee.id);
@@ -792,16 +814,15 @@ export function useEmployeeProfileData(id: string | undefined) {
       if (error) throw error;
 
       if (employeeIsOnLeave && employeeIsOnLeaveFrom && employeeIsOnLeaveTo) {
-        const startDateObj = new Date(employeeIsOnLeaveFrom + "T00:00:00");
-        const endDateObj = new Date(employeeIsOnLeaveTo + "T00:00:00");
-        let count = 0;
-        const cur = new Date(startDateObj);
-        const wd = employee.working_days || 5;
-        while (cur <= endDateObj) {
-          const d = cur.getDay();
-          if (wd === 5 ? (d !== 0 && d !== 6) : (d !== 0)) count++;
-          cur.setDate(cur.getDate() + 1);
-        }
+        const empDaysOfWeek = normalizeWorkingDaysOfWeek(
+          (employee as any).working_days_of_week,
+          employee.working_days || DEFAULT_WORKING_DAYS_COUNT
+        );
+        const count = countWorkingDaysInRange(
+          employeeIsOnLeaveFrom,
+          employeeIsOnLeaveTo,
+          empDaysOfWeek
+        );
         const daysCount = Math.max(1, count);
 
         const { data: defaultType } = await supabase.from("leave_types").select("id").limit(1).maybeSingle();

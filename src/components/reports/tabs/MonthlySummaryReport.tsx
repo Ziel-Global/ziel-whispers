@@ -29,6 +29,7 @@ import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
 import { DEPARTMENTS } from "@/lib/constants";
+import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -54,7 +55,7 @@ export function MonthlySummaryReport() {
     queryFn: async () => {
       const { data } = await supabase
         .from("users")
-        .select("id, full_name, department, created_at, working_days")
+        .select("id, full_name, department, created_at, working_days, working_days_of_week")
         .eq("status", "active")
         .neq("role", "admin")
         .order("full_name");
@@ -145,10 +146,15 @@ export function MonthlySummaryReport() {
       department: profile?.department || "Other",
       created_at: profile?.created_at,
       working_days: profile?.working_days,
+      working_days_of_week: profile?.working_days_of_week,
     };
   }, [isAdmin, filteredEmployees, employees, userId, profile]);
 
   const workWeek = empData?.working_days ?? 5;
+  const workDaysOfWeek = useMemo(
+    () => normalizeWorkingDaysOfWeek((empData as any)?.working_days_of_week, workWeek),
+    [empData, workWeek]
+  );
 
   const effectiveStart =
     empData?.created_at && empData.created_at.split("T")[0] > start
@@ -158,11 +164,10 @@ export function MonthlySummaryReport() {
 
   const workingDayList = useMemo(() => {
     if (effectiveStart > effectiveEnd) return [] as Date[];
-    return eachDayOfInterval({ start: parseISO(effectiveStart), end: parseISO(effectiveEnd) }).filter((d) => {
-      const day = d.getDay();
-      return day !== 0 && (day !== 6 || workWeek === 6);
-    });
-  }, [effectiveStart, effectiveEnd, workWeek]);
+    return eachDayOfInterval({ start: parseISO(effectiveStart), end: parseISO(effectiveEnd) }).filter((d) =>
+      isWorkingDay(d, workDaysOfWeek, workWeek)
+    );
+  }, [effectiveStart, effectiveEnd, workDaysOfWeek, workWeek]);
 
   const workingDays = workingDayList.length;
   const expectedHours = workingDays * 8;
@@ -271,10 +276,9 @@ export function MonthlySummaryReport() {
       const weekStart = maxDate([startOfWeek(cursor, { weekStartsOn: 1 }), monthStart]);
       const weekEnd = minDate([endOfWeek(cursor, { weekStartsOn: 1 }), monthEnd]);
       const weekWorking = eachDayOfInterval({ start: weekStart, end: weekEnd }).filter((d) => {
-        const day = d.getDay();
         const ds = format(d, "yyyy-MM-dd");
         if (ds < effectiveStart || ds > effectiveEnd) return false;
-        return day !== 0 && (day !== 6 || workWeek === 6);
+        return isWorkingDay(d, workDaysOfWeek, workWeek);
       });
       const expected = weekWorking.length * 8;
       const logged = filteredLogs

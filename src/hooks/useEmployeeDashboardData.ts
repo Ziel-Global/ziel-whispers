@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString, isAttendanceLate } from "@/hooks/useWorkSettings";
+import { isWorkingDay } from "@/lib/workingDays";
 import { useServerClock } from "@/hooks/useServerClock";
 import { addDaysToDateStr, getActiveHourlyLeave, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
 import { getCurrentLeaveYear } from "@/lib/utils";
@@ -39,6 +40,7 @@ export function useEmployeeDashboardData() {
     shiftStart,
     shiftEnd,
     workingDays,
+    workingDaysOfWeek,
     graceMinutes,
     breakMinutes,
     annualLeaveEntitlement,
@@ -387,11 +389,12 @@ export function useEmployeeDashboardData() {
       { start: monthStartStr, end: monthEndStr },
       {
         workingDaysPerWeek: workingDays,
+        workingDaysOfWeek,
         holidays: holidayDateStrings,
         joinDate: profile?.join_date,
       }
     );
-  }, [monthStartStr, monthEndStr, workingDays, holidayDateStrings, profile?.join_date]);
+  }, [monthStartStr, monthEndStr, workingDays, workingDaysOfWeek, holidayDateStrings, profile?.join_date]);
 
   // Gross and Net Capacity for Month
   const grossMonthCapacity = useMemo(
@@ -527,9 +530,8 @@ export function useEmployeeDashboardData() {
     // Count backward consecutively
     for (let i = 0; i < 30; i++) {
       const dateStr = format(d, "yyyy-MM-dd");
-      const dayOfWeek = d.getDay();
-      // Skip weekends from breaking streak
-      if (dayOfWeek === 0 || (dayOfWeek === 6 && workingDays === 5)) {
+      // Skip non-working days from breaking streak
+      if (!isWorkingDay(dateStr, workingDaysOfWeek, workingDays)) {
         d = subDays(d, 1);
         continue;
       }
@@ -541,7 +543,7 @@ export function useEmployeeDashboardData() {
       d = subDays(d, 1);
     }
     return streak;
-  }, [monthLogs, workingDays, today]);
+  }, [monthLogs, workingDays, workingDaysOfWeek, today]);
 
   // Hours by Category
   const hoursByCategory = useMemo(() => {

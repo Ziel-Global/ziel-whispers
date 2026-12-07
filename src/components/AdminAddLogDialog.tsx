@@ -16,6 +16,7 @@ import { Plus } from "lucide-react";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { MISC_PROJECT_ID } from "@/lib/utils";
 import { CATEGORIES } from "@/utils/logDateUtils";
+import { isWorkingDay } from "@/lib/workingDays";
 import { useEmployeeProjectTasks } from "@/hooks/useEmployeeProjectTasks";
 import { TaskOutcomeSelector } from "@/components/log-submit/TaskOutcomeSelector";
 
@@ -53,6 +54,14 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
   const selectedUserId = form.watch("user_id");
   const selectedProjectId = form.watch("project_id");
   const selectedTaskId = form.watch("task_id") || null;
+  const selectedLogDate = form.watch("log_date");
+
+  const selectedEmployee = employees.find((e) => e.id === selectedUserId);
+  const isNonWorkingDayForEmployee =
+    !!selectedEmployee &&
+    !!selectedLogDate &&
+    selectedEmployee.overtime_enabled !== true &&
+    !isWorkingDay(selectedLogDate, selectedEmployee.working_days_of_week, selectedEmployee.working_days ?? 5);
 
   // Reset project, task, and outcome state when employee changes
   useEffect(() => {
@@ -129,6 +138,16 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
 
       const emp = employees.find((e) => e.id === data.user_id);
       const isOvertimeEnabled = emp?.overtime_enabled === true;
+
+      if (
+        emp &&
+        !isOvertimeEnabled &&
+        !isWorkingDay(data.log_date, emp.working_days_of_week, emp.working_days ?? 5)
+      ) {
+        toast.error("Cannot add work logs on this employee's non-working day.");
+        setSubmitting(false);
+        return;
+      }
 
       let isOvertime = false;
       if (isOvertimeEnabled) {
@@ -261,6 +280,11 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                     <FormControl>
                       <Input type="date" {...field} max={getPKTDateString()} />
                     </FormControl>
+                    {isNonWorkingDayForEmployee && (
+                      <p className="text-xs font-medium text-destructive">
+                        Selected date is a non-working day for {selectedEmployee?.full_name}. Logs cannot be added on non-working days.
+                      </p>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}

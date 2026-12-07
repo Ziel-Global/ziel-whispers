@@ -25,6 +25,7 @@ import { format } from "date-fns";
 import { formatTime12h, getPKTDateString, isLogSubmissionLate } from "@/hooks/useWorkSettings";
 import { getApprovedLeaveHoursInShift, getHourlyLeaveAdjustedLogDeadlineMs, isFullDayLeave } from "@/lib/hourlyLeave";
 import { AdminAddLogDialog } from "@/components/AdminAddLogDialog";
+import { isWorkingDay } from "@/lib/workingDays";
 import { formatHours, MISC_PROJECT_ID, getInitials } from "@/lib/utils";
 import { isClientRole } from "@/lib/workflow";
 import { LogsSummaryModal } from "@/components/logs-admin/LogsSummaryModal";
@@ -176,7 +177,7 @@ export default function LogsAdminPage() {
   const { data: employees = [] } = useQuery({
     queryKey: ["logs-admin-employees"],
     queryFn: async () => {
-      const { data } = await supabase.from("users").select("id, full_name, role, shift_start, shift_end, has_custom_shift, created_at, overtime_enabled, is_oversight, working_days").eq("status", "active").neq("role", "admin").order("full_name");
+      const { data } = await supabase.from("users").select("id, full_name, role, shift_start, shift_end, has_custom_shift, created_at, overtime_enabled, is_oversight, working_days, working_days_of_week").eq("status", "active").neq("role", "admin").order("full_name");
       return (data || []).filter((u: any) => !isClientRole(u));
     },
   });
@@ -282,7 +283,7 @@ export default function LogsAdminPage() {
         }
         return isLogSubmissionLate(l.submitted_at, empShiftEnd, l.log_date);
       });
-      const isWeekend = new Date(selectedDate + "T00:00:00").getDay() === 0 || (new Date(selectedDate + "T00:00:00").getDay() === 6 && (emp.working_days ?? 5) === 5);
+      const isWeekend = !isWorkingDay(selectedDate, emp.working_days_of_week, emp.working_days ?? 5);
 
       let logStatus: "missed" | "added" | "late" | "none" | "on_leave" | "half_day_leave" | "partial_day" = "missed";
       if (isFullLeave) {
@@ -358,7 +359,7 @@ export default function LogsAdminPage() {
       const hasLogs = empLogs.length > 0;
       const empShiftEnd = emp.has_custom_shift ? emp.shift_end : globalShiftEnd;
       const hasLateLog = empLogs.some((l: any) => l.submitted_at && isLogSubmissionLate(l.submitted_at, empShiftEnd, l.log_date));
-      const isWeekend = new Date(selectedDate + "T00:00:00").getDay() === 0 || (new Date(selectedDate + "T00:00:00").getDay() === 6 && (emp.working_days ?? 5) === 5);
+      const isWeekend = !isWorkingDay(selectedDate, emp.working_days_of_week, emp.working_days ?? 5);
 
       const leave = leavesByUser[emp.id];
       const isFullLeave = leave && !leave.hours;

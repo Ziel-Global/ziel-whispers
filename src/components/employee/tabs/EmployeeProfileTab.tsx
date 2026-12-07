@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { AvatarUpload } from "@/components/employee/AvatarUpload";
+import { WorkingDaysSelector } from "@/components/employee/WorkingDaysSelector";
 import { formatTime12h } from "@/hooks/useWorkSettings";
 import { adminSchema, DEPARTMENTS, EMP_TYPES, ROLES, REMINDER_OPTIONS } from "@/hooks/useEmployeeProfileData";
 import { supabase } from "@/integrations/supabase/client";
@@ -471,31 +472,23 @@ export function EmployeeProfileTab({
                     </FormItem>
                   )}
                 />
-                <FormField
-                  control={form.control}
-                  name="working_days"
-                  render={({ field }) => (
-                    <FormItem className="min-w-0 space-y-0">
-                      <FieldLabel>Working Days</FieldLabel>
-                      <Select
-                        onValueChange={(v) => field.onChange(Number(v))}
-                        value={String(field.value)}
-                        disabled={!canEdit}
-                      >
-                        <FormControl>
-                          <SelectTrigger className={selectTriggerClass}>
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="5">5 Days (Mon–Fri)</SelectItem>
-                          <SelectItem value="6">6 Days (Mon–Sat)</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                <div className="sm:col-span-2">
+                  <WorkingDaysSelector
+                    variant="profile"
+                    workingDaysCount={form.watch("working_days")}
+                    selectedDays={form.watch("working_days_of_week") || []}
+                    onCountChange={(count) => {
+                      form.setValue("working_days", count, { shouldDirty: true, shouldValidate: true });
+                      form.trigger("working_days_of_week");
+                    }}
+                    onSelectedDaysChange={(days) => {
+                      form.setValue("working_days_of_week", days, { shouldDirty: true, shouldValidate: true });
+                    }}
+                    disabled={!canEdit}
+                    countError={form.formState.errors.working_days?.message}
+                    daysError={form.formState.errors.working_days_of_week?.message}
+                  />
+                </div>
               </div>
 
               <div className="mt-2.5">
@@ -527,7 +520,7 @@ export function EmployeeProfileTab({
                       <div>
                         <div className="text-[10px] font-semibold text-[#17171A]">Overtime Enabled</div>
                         <div className="text-[8.3px] text-[#96969D] mt-0.5 leading-snug">
-                          Allow hours beyond 8h and weekend work logs.
+                          Allow hours beyond 8h and non-working day work logs.
                         </div>
                       </div>
                       <UdToggle

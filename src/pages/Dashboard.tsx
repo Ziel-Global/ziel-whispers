@@ -3,6 +3,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkSettings, formatShiftTime, formatLateness, getPKTDateString, isAttendanceLate, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { isWorkingDay } from "@/lib/workingDays";
 import { addDaysToDateStr, isFullDayLeave, isWithinHourlyLeaveWindow, formatHourlyLeaveWindow } from "@/lib/hourlyLeave";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -45,10 +46,9 @@ export default function DashboardPage() {
   const isClient = profile?.role === "client" || profile?.role === "client member";
   const hasProfile = !!profile?.id;
   const today = getPKTDateString();
-  const { annualLeaveEntitlement, shiftStart, shiftEnd, workingDays, graceMinutes } = useWorkSettings();
+  const { annualLeaveEntitlement, shiftStart, shiftEnd, workingDaysOfWeek, graceMinutes } = useWorkSettings();
   
-  const dayOfWeek = new Date(today + "T00:00:00").getDay();
-  const isWeekendDay = dayOfWeek === 0 || (dayOfWeek === 6 && workingDays === 5);
+  const isWeekendDay = !isWorkingDay(today, workingDaysOfWeek);
 
   // ——— Shared queries ———
   const { data: todayRecords = [] } = useQuery({

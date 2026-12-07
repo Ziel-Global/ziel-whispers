@@ -29,6 +29,7 @@ import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
 import { DEPARTMENTS } from "@/lib/constants";
+import { normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -48,7 +49,7 @@ export function UtilizationReport() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
 
-  const { data: employees } = useQuery({ queryKey: ["report-employees"], queryFn: async () => { const { data } = await supabase.from("users").select("id, full_name, department, shift_start, shift_end, created_at, working_days").eq("status", "active").neq("role", "admin").order("full_name"); return data || []; } });
+  const { data: employees } = useQuery({ queryKey: ["report-employees"], queryFn: async () => { const { data } = await supabase.from("users").select("id, full_name, department, shift_start, shift_end, created_at, working_days, working_days_of_week").eq("status", "active").neq("role", "admin").order("full_name"); return data || []; } });
   const { data: logs } = useQuery({
     queryKey: ["report-logs", startDate, endDate],
     queryFn: async () => { const { data } = await supabase.from("daily_logs").select("user_id, hours").gte("log_date", startDate).lte("log_date", endDate).eq("status", "submitted"); return data || []; },
@@ -65,7 +66,7 @@ export function UtilizationReport() {
 
       let available = 0;
       if (effectiveStart <= effectiveEnd) {
-        const effectiveWorkingDays = getWorkingDays(parseISO(effectiveStart), parseISO(effectiveEnd), e.working_days ?? 5);
+        const effectiveWorkingDays = getWorkingDays(parseISO(effectiveStart), parseISO(effectiveEnd), normalizeWorkingDaysOfWeek((e as any).working_days_of_week, e.working_days ?? 5));
         available = effectiveWorkingDays * 8;
       }
 

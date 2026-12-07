@@ -18,6 +18,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Plus, X, Eye } from "lucide-react";
 import { format } from "date-fns";
 import { useWorkSettings, getPKTDateString, getPKTISOString, formatTime12h } from "@/hooks/useWorkSettings";
+import { countWorkingDaysInRange, isWorkingDay } from "@/lib/workingDays";
 import { useServerClock } from "@/hooks/useServerClock";
 import { getCurrentLeaveYear, getLeaveYearRange, getLeaveYearOptions, getLeaveTypeName } from "@/lib/utils";
 import { createNotification, getLeaveAdminIds } from "@/lib/notification-helpers";
@@ -63,7 +64,7 @@ export default function MyLeavePage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [historyYear, setHistoryYear] = useState<number>(getCurrentLeaveYear().startYear);
-  const { shiftStart, shiftEnd, workingDays } = useWorkSettings();
+  const { shiftStart, shiftEnd, workingDays, workingDaysOfWeek } = useWorkSettings();
   const { serverNowMs, pktDateStr: today } = useServerClock();
   const tomorrow = addDaysToDateStr(today, 1);
   const earliestHourlyDate = useMemo(
@@ -99,7 +100,7 @@ export default function MyLeavePage() {
     if (wfhEndDate < wfhStartDate) { toast.error("End date must be on or after start date"); return; }
     if (!wfhReason.trim()) { toast.error("Please enter a reason"); return; }
 
-    const wfhDaysCount = countWorkingDays(wfhStartDate, wfhEndDate, workingDays);
+    const wfhDaysCount = Math.max(1, countWorkingDaysInRange(wfhStartDate, wfhEndDate, workingDaysOfWeek, { fallbackCount: workingDays }));
 
     // Check if there is already a pending or approved request overlapping this range
     const existing = wfhRequests.find((r: any) =>
@@ -312,23 +313,9 @@ export default function MyLeavePage() {
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  function countWorkingDays(start: string, end: string, daysPerWeek: number) {
-    const startDate = new Date(start + "T00:00:00");
-    const endDate = new Date(end + "T00:00:00");
-    let count = 0;
-    const current = new Date(startDate);
-    while (current <= endDate) {
-      const d = current.getDay();
-      if (daysPerWeek === 5) {
-        if (d !== 0 && d !== 6) count++;
-      } else {
-        if (d !== 0) count++;
-      }
-      current.setDate(current.getDate() + 1);
-    }
-    return Math.max(1, count);
-  }
-  const workingDaysCount = startDate && endDate ? countWorkingDays(startDate, endDate, workingDays) : 0;
+  const workingDaysCount = startDate && endDate
+    ? Math.max(1, countWorkingDaysInRange(startDate, endDate, workingDaysOfWeek, { fallbackCount: workingDays }))
+    : 0;
 
   const handleApply = async () => {
     if (!leaveCategory || !startDate || (leaveCategory !== "half_day" && !endDate)) { toast.error("Fill all required fields"); return; }
@@ -337,11 +324,8 @@ export default function MyLeavePage() {
     const finalDaysCount = leaveCategory === "half_day" ? 0 : workingDaysCount;
 
     // Prevent non-working day selection
-    const sDay = new Date(startDate + "T00:00:00").getDay();
-    const eDay = new Date(finalEndDate + "T00:00:00").getDay();
-    const isNonWorkingDay = (d: number) => d === 0 || (workingDays === 5 && d === 6);
-    if (isNonWorkingDay(sDay) || isNonWorkingDay(eDay)) {
-      toast.error(workingDays === 5 ? "Date cannot be on Saturday or Sunday." : "Date cannot be on Sunday.");
+    if (!isWorkingDay(startDate, workingDaysOfWeek, workingDays) || !isWorkingDay(finalEndDate, workingDaysOfWeek, workingDays)) {
+      toast.error("Selected date is not one of your assigned working days.");
       return;
     }
     const minAllowedDate = leaveCategory === "half_day" ? earliestHourlyDate : today;
@@ -606,9 +590,7 @@ export default function MyLeavePage() {
                     const v = e.target.value;
                     if (!v) { setWfhStartDate(v); return; }
                     if (v <= today) { toast.error("Start date must be a future date (tomorrow or later)"); return; }
-                    const d = new Date(v + "T00:00:00");
-                    const day = d.getDay();
-                    if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? "Date cannot be on Saturday or Sunday" : "Date cannot be on Sunday"); return; }
+                    if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error("Date cannot be on a non-working day"); return; }
                     setWfhStartDate(v);
                   }}
                   min={tomorrow}
@@ -624,9 +606,7 @@ export default function MyLeavePage() {
                     const v = e.target.value;
                     if (!v) { setWfhEndDate(v); return; }
                     if (v <= today) { toast.error("End date must be a future date (tomorrow or later)"); return; }
-                    const d = new Date(v + "T00:00:00");
-                    const day = d.getDay();
-                    if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? "Date cannot be on Saturday or Sunday" : "Date cannot be on Sunday"); return; }
+                    if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error("Date cannot be on a non-working day"); return; }
                     setWfhEndDate(v);
                   }}
                   min={wfhStartDate || tomorrow}
@@ -635,7 +615,7 @@ export default function MyLeavePage() {
             </div>
             {wfhStartDate && wfhEndDate && (
               <p className="text-sm text-muted-foreground">
-                {countWorkingDays(wfhStartDate, wfhEndDate, workingDays)} working day(s)
+                {Math.max(1, countWorkingDaysInRange(wfhStartDate, wfhEndDate, workingDaysOfWeek, { fallbackCount: workingDays }))} working day(s)
               </p>
             )}
             <div className="space-y-2">
@@ -746,10 +726,8 @@ export default function MyLeavePage() {
                       onChange={(e) => {
                         const v = e.target.value;
                         if (!v) { setStartDate(v); setEndDate(v); return; }
-                        const d = new Date(v + "T00:00:00");
-                        const day = d.getDay();
-                        if (day === 0 || (day === 6 && workingDays === 5)) {
-                          toast.error(workingDays === 5 ? "Date cannot be on Saturday or Sunday" : "Date cannot be on Sunday");
+                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) {
+                          toast.error("Date cannot be on a non-working day");
                           setStartDate(""); setEndDate(""); return;
                         }
                         setStartDate(v);
@@ -767,9 +745,7 @@ export default function MyLeavePage() {
                       <Input type="date" value={startDate} onChange={(e) => {
                         const v = e.target.value;
                         if (!v) { setStartDate(v); return; }
-                        const d = new Date(v + "T00:00:00");
-                        const day = d.getDay();
-                        if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? "Start date cannot be on Saturday or Sunday" : "Start date cannot be on Sunday"); setStartDate(""); return; }
+                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error("Start date cannot be on a non-working day"); setStartDate(""); return; }
                         setStartDate(v);
                       }} min={today} />
                     </div>
@@ -778,9 +754,7 @@ export default function MyLeavePage() {
                       <Input type="date" value={endDate} onChange={(e) => {
                         const v = e.target.value;
                         if (!v) { setEndDate(v); return; }
-                        const d = new Date(v + "T00:00:00");
-                        const day = d.getDay();
-                        if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? "End date cannot be on Saturday or Sunday" : "End date cannot be on Sunday"); setEndDate(""); return; }
+                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error("End date cannot be on a non-working day"); setEndDate(""); return; }
                         setEndDate(v);
                       }} min={startDate || today} />
                     </div>

@@ -29,6 +29,7 @@ import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
 import { DEPARTMENTS } from "@/lib/constants";
+import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -82,7 +83,7 @@ export function HeatmapReport() {
     queryFn: async () => {
       let q = supabase
         .from("users")
-        .select("id, full_name, department, created_at, working_days")
+        .select("id, full_name, department, created_at, working_days, working_days_of_week")
         .eq("status", "active")
         .neq("role", "admin");
       if (dept !== "all") q = q.eq("department", dept);
@@ -117,6 +118,7 @@ export function HeatmapReport() {
       name: e.full_name || "",
       created_at: e.created_at,
       working_days: e.working_days ?? 5,
+      working_days_of_week: normalizeWorkingDaysOfWeek((e as any).working_days_of_week, e.working_days ?? 5),
       hours: map[e.id] || {},
     }));
   }, [employees, logs]);
@@ -130,7 +132,7 @@ export function HeatmapReport() {
       const values = days.map((d) => {
         const dateStr = format(d, "yyyy-MM-dd");
         const notJoined = !!(row.created_at && dateStr <= row.created_at.split("T")[0]);
-        const isWeekend = d.getDay() === 0 || (d.getDay() === 6 && row.working_days === 5);
+        const isWeekend = !isWorkingDay(d, row.working_days_of_week, row.working_days);
         if (notJoined || isWeekend) return null;
         return row.hours[dateStr] || 0;
       });
@@ -151,7 +153,7 @@ export function HeatmapReport() {
       let count = 0;
       filtered.forEach((row) => {
         const notJoined = !!(row.created_at && dateStr <= row.created_at.split("T")[0]);
-        const isWeekend = d.getDay() === 0 || (d.getDay() === 6 && row.working_days === 5);
+        const isWeekend = !isWorkingDay(d, row.working_days_of_week, row.working_days);
         if (notJoined || isWeekend) return;
         sum += row.hours[dateStr] || 0;
         count += 1;
@@ -326,7 +328,7 @@ export function HeatmapReport() {
                       const dateStr = format(d, "yyyy-MM-dd");
                       const h = row.hours[dateStr] || 0;
                       const notJoined = !!(row.created_at && dateStr <= row.created_at.split("T")[0]);
-                      const isWeekend = d.getDay() === 0 || (d.getDay() === 6 && row.working_days === 5);
+                      const isWeekend = !isWorkingDay(d, row.working_days_of_week, row.working_days);
                       return (
                         <div
                           key={dateStr}

@@ -36,6 +36,9 @@ export default function LogSubmitPage() {
         setIsCalendarOpen={data.setIsCalendarOpen}
         overtimeEnabled={data.overtimeEnabled}
         workingDays={data.workingDays}
+        workingDaysOfWeek={data.workingDaysOfWeek}
+        isTodayNonWorkingDay={data.isTodayNonWorkingDay}
+        isSelectedDateNonWorkingDay={data.isSelectedDateNonWorkingDay}
         effectiveLogEditDays={data.effectiveLogEditDays}
         today={data.today}
         logsTotals={data.logsTotals}
@@ -81,7 +84,7 @@ export default function LogSubmitPage() {
         <AlertCircle className="h-5 w-5 shrink-0" />
         <p className="text-xs">
           {data.overtimeEnabled
-            ? "Tip: Overtime is enabled for your account. You can log hours beyond 8h and submit logs on weekends. Hours above 8h per day are tracked as overtime."
+            ? "Tip: Overtime is enabled for your account. You can log hours beyond 8h and submit logs on non-working days. Hours above 8h per day are tracked as overtime."
             : "Tip: You can select a past date to submit logs you might have missed. You can submit multiple logs for the same day until you reach the daily limit."}
         </p>
       </div>

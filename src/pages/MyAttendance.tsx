@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, formatShiftTime, formatShiftTimeLocal, formatLateness, getPKTDateString, getPKTISOString, formatPKTTime, getLatenessInfo, isAttendanceLate, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { isWorkingDay } from "@/lib/workingDays";
 import { useServerClock } from "@/hooks/useServerClock";
 import {
   addDaysToDateStr,
@@ -28,7 +29,7 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isWee
 export default function MyAttendancePage() {
   const { user, profile } = useAuth();
   const queryClient = useQueryClient();
-  const { shiftStart, shiftEnd, workingDays, graceMinutes, onsiteLatitude, onsiteLongitude, geofenceRadiusMeters, geofenceEnabled, onsiteIp, onsiteIpEnabled } = useWorkSettings();
+  const { shiftStart, shiftEnd, workingDays, workingDaysOfWeek, graceMinutes, onsiteLatitude, onsiteLongitude, geofenceRadiusMeters, geofenceEnabled, onsiteIp, onsiteIpEnabled } = useWorkSettings();
   const verifiedIpRef = useRef<string | null>(null);
   const [workMode, setWorkMode] = useState("");
   const [notes, setNotes] = useState("");
@@ -515,6 +516,7 @@ export default function MyAttendancePage() {
       shiftEnd,
       graceMinutes,
       workingDays,
+      workingDaysOfWeek,
       approvedLeaves: todayApprovedLeaves,
       isFirstSessionOfDay: todayRecords.length === 0,
       isHoliday: isTodayHoliday,
@@ -607,10 +609,7 @@ export default function MyAttendancePage() {
   const selectedRecords = selectedDay ? getRecordsForDay(selectedDay) : [];
 
   const getDayColor = (d: Date) => {
-    const day = d.getDay();
-    const isSun = day === 0;
-    const isSat = day === 6;
-    if (isSun || (isSat && workingDays === 5)) return "bg-muted text-muted-foreground";
+    if (!isWorkingDay(d, workingDaysOfWeek, workingDays)) return "bg-muted text-muted-foreground";
 
     const leave = getLeaveForDay(d);
     const recs = getRecordsForDay(d);
@@ -648,10 +647,7 @@ export default function MyAttendancePage() {
   };
 
   const getLogIndicator = (d: Date) => {
-    const day = d.getDay();
-    const isSun = day === 0;
-    const isSat = day === 6;
-    if (isSun || (isSat && workingDays === 5)) return null;
+    if (!isWorkingDay(d, workingDaysOfWeek, workingDays)) return null;
     const dateStr = format(d, "yyyy-MM-dd");
     const logInfo = logsByDate[dateStr];
     const isPast = d < new Date() && !isSameDay(d, new Date());
@@ -983,12 +979,8 @@ export default function MyAttendancePage() {
               )}
 
               {(() => {
-                const day = selectedDay.getDay();
-                const isSun = day === 0;
-                const isSat = day === 6;
-                
-                if (isSun || (isSat && workingDays === 5)) {
-                  return <p className="text-xs text-muted-foreground italic">Weekend (No log expected)</p>;
+                if (!isWorkingDay(selectedDay, workingDaysOfWeek, workingDays)) {
+                  return <p className="text-xs text-muted-foreground italic">Non-working day (No log expected)</p>;
                 }
 
                 if (!indicator) return null;

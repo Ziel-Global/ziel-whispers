@@ -15,6 +15,8 @@ import { Card } from "@/components/ui/card";
 import { ArrowLeft, Mail } from "lucide-react";
 import { PasswordInput } from "@/components/ui/password-input";
 import { formatTime12h } from "@/hooks/useWorkSettings";
+import { WorkingDaysSelector } from "@/components/employee/WorkingDaysSelector";
+import { DEFAULT_WORKING_DAYS_COUNT, DEFAULT_WORKING_DAYS_OF_WEEK } from "@/lib/workingDays";
 
 import { DEPARTMENTS, EMP_TYPES, REMINDER_OPTIONS, type AppRole as RoleType } from "@/lib/constants";
 
@@ -32,7 +34,11 @@ const staffSchema = z.object({
   shift_end: z.string().min(1, "Shift end required"),
   reminder_offset_minutes: z.number().min(1),
   password: z.string().min(8, "Min 8 characters").regex(/[0-9]/, "Must contain a number").regex(/[^a-zA-Z0-9]/, "Must contain a special character"),
-  working_days: z.number().min(5).max(6),
+  working_days: z.number().int().min(1, "Min 1 day").max(7, "Max 7 days"),
+  working_days_of_week: z.array(z.number().int().min(0).max(6)).min(1, "Select at least 1 working day"),
+}).refine((data) => new Set(data.working_days_of_week).size === data.working_days, {
+  message: "Number of selected working days must match the chosen working days count",
+  path: ["working_days_of_week"],
 });
 
 // ─── Schema for Client ────────────────────────────────────────────────────────
@@ -227,7 +233,7 @@ function StaffForm({ selectedRole, onBack }: { selectedRole: RoleType; onBack: (
       full_name: "", email: "", phone: "", designation: "", department: "",
       join_date: "", employment_type: "", role: selectedRole,
       shift_start: "", shift_end: "", reminder_offset_minutes: 0,
-      password: "", working_days: 5,
+      password: "", working_days: DEFAULT_WORKING_DAYS_COUNT, working_days_of_week: [...DEFAULT_WORKING_DAYS_OF_WEEK],
     },
   });
 
@@ -342,18 +348,22 @@ function StaffForm({ selectedRole, onBack }: { selectedRole: RoleType; onBack: (
                   <FormMessage />
                 </FormItem>
               )} />
-              <FormField control={form.control} name="working_days" render={({ field }) => (
-                <FormItem><FormLabel>Working Days <span className="text-destructive">*</span></FormLabel>
-                  <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
-                    <FormControl><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger></FormControl>
-                    <SelectContent>
-                      <SelectItem value="5">5 Days (Mon-Fri)</SelectItem>
-                      <SelectItem value="6">6 Days (Mon-Sat)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
+              <div className="md:col-span-2">
+                <WorkingDaysSelector
+                  workingDaysCount={form.watch("working_days")}
+                  selectedDays={form.watch("working_days_of_week")}
+                  onCountChange={(count) => {
+                    form.setValue("working_days", count, { shouldDirty: true, shouldValidate: true });
+                    form.trigger("working_days_of_week");
+                  }}
+                  onSelectedDaysChange={(days) => {
+                    form.setValue("working_days_of_week", days, { shouldDirty: true, shouldValidate: true });
+                  }}
+                  required
+                  countError={form.formState.errors.working_days?.message}
+                  daysError={form.formState.errors.working_days_of_week?.message}
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-3">
               <Button type="button" variant="outline" onClick={onBack}>Back</Button>

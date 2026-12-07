@@ -1,5 +1,5 @@
 import html2canvas from "html2canvas";
-import { eachDayOfInterval } from "date-fns";
+import { countWorkingDaysInRange } from "@/lib/workingDays";
 
 export function humanizeCategory(cat: string) {
   return cat
@@ -54,11 +54,15 @@ export async function exportPNG(ref: React.RefObject<HTMLDivElement>, filename: 
   const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
 }
 
-export function getWorkingDays(start: Date, end: Date, workWeek: number = 5) {
-  return eachDayOfInterval({ start, end }).filter((d) => {
-    const day = d.getDay();
-    return day !== 0 && (day !== 6 || workWeek === 6);
-  }).length;
+export function getWorkingDays(
+  start: Date,
+  end: Date,
+  workWeekOrDays: number | readonly number[] = 5
+) {
+  if (Array.isArray(workWeekOrDays)) {
+    return countWorkingDaysInRange(start, end, workWeekOrDays);
+  }
+  return countWorkingDaysInRange(start, end, null, { fallbackCount: workWeekOrDays });
 }
 
 export function smoothPath(points: { x: number; y: number }[], tension = 1): string {

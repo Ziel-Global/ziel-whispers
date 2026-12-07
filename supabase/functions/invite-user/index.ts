@@ -42,7 +42,46 @@ Deno.serve(async (req) => {
       email, full_name, department, designation, employment_type,
       join_date, role, phone, shift_start, shift_end,
       reminder_offset_minutes, password, app_url,
+      working_days, working_days_of_week,
     } = body;
+
+    // Validate and normalize working_days & working_days_of_week
+    const resolvedWorkingDays =
+      working_days !== undefined && working_days !== null && working_days !== ""
+        ? Number(working_days)
+        : 5;
+    if (!Number.isInteger(resolvedWorkingDays) || resolvedWorkingDays < 1 || resolvedWorkingDays > 7) {
+      return jsonResponse({ ok: false, error: "working_days must be a whole number between 1 and 7" });
+    }
+
+    let resolvedWorkingDaysOfWeek: number[];
+    if (Array.isArray(working_days_of_week) && working_days_of_week.length > 0) {
+      const cleaned = Array.from(
+        new Set(
+          working_days_of_week
+            .map((d: unknown) => Number(d))
+            .filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6)
+        )
+      ).sort((a, b) => a - b);
+      if (cleaned.length !== resolvedWorkingDays) {
+        return jsonResponse({
+          ok: false,
+          error: `Selected working days count (${cleaned.length}) must match working_days (${resolvedWorkingDays})`,
+        });
+      }
+      resolvedWorkingDaysOfWeek = cleaned;
+    } else if (resolvedWorkingDays === 5) {
+      resolvedWorkingDaysOfWeek = [1, 2, 3, 4, 5];
+    } else if (resolvedWorkingDays === 6) {
+      resolvedWorkingDaysOfWeek = [1, 2, 3, 4, 5, 6];
+    } else if (resolvedWorkingDays === 7) {
+      resolvedWorkingDaysOfWeek = [0, 1, 2, 3, 4, 5, 6];
+    } else {
+      return jsonResponse({
+        ok: false,
+        error: "Please specify working_days_of_week matching the selected number of working days",
+      });
+    }
 
     if (!email || !full_name || !department || !designation || !employment_type || !join_date) {
       return jsonResponse({ ok: false, error: "Missing required fields: email, full_name, department, designation, employment_type, join_date" });
@@ -110,6 +149,8 @@ Deno.serve(async (req) => {
       shift_start: shift_start || fallbackShiftStart,
       shift_end: shift_end || fallbackShiftEnd,
       reminder_offset_minutes: reminder_offset_minutes || fallbackReminder,
+      working_days: resolvedWorkingDays,
+      working_days_of_week: resolvedWorkingDaysOfWeek,
       must_change_password: true,
       status: "active",
       created_by: callerId,

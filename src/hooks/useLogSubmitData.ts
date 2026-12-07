@@ -21,12 +21,13 @@ import { MISC_PROJECT_ID, formatDecimal, getPlainTextLength } from "@/lib/utils"
 import { getAllowedTransitions, getStatusDisplay } from "@/lib/workflow";
 import { getUnfinishedDependencies, isDependencyWarnTarget } from "@/lib/dependencies";
 import { getMinDateStr, getPreviousWorkingDay, isWithinLogEditWindow } from "@/utils/logDateUtils";
+import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 
 export function useLogSubmitData() {
   const navigate = useNavigate();
   const { user, profile } = useAuth();
   const queryClient = useQueryClient();
-  const { shiftStart, shiftEnd: resolvedShiftEnd, workingDays, expectedDailyHours, breakMinutes } = useWorkSettings();
+  const { shiftStart, shiftEnd: resolvedShiftEnd, workingDays, workingDaysOfWeek, expectedDailyHours, breakMinutes } = useWorkSettings();
   const overtimeEnabled = profile?.overtime_enabled ?? false;
 
   const [submitting, setSubmitting] = useState(false);
@@ -142,19 +143,27 @@ export function useLogSubmitData() {
   });
 
   // Default to the previous working day (same one the missing-log alert checks) while it has
-  // nothing submitted. Once anything is submitted for it, the page defaults to today.
-  // Today stays selectable either way.
-  const profileWorkingDays = Number(profile?.working_days || 5);
-  const missed = getPreviousWorkingDay(profileWorkingDays);
+  // nothing submitted. Once anything is submitted for it, the page defaults to today
+  // (or, if today is a non-working day and overtime is not enabled, falls back to the most recent
+  // valid working day within the edit window so the user can still submit missed logs).
+  const profileWorkingDaysOfWeek = normalizeWorkingDaysOfWeek(
+    profile?.working_days_of_week ?? workingDaysOfWeek,
+    profile?.working_days || workingDays || 5
+  );
+  const missed = getPreviousWorkingDay(profileWorkingDaysOfWeek);
   const createdAtDate = profile?.created_at ? profile.created_at.split("T")[0] : null;
+  const isTodayNonWorkingDay = !overtimeEnabled && !isWorkingDay(today, profileWorkingDaysOfWeek);
   const missedDate =
     logsTotalsFetched && perEmployeeLogEditDays !== undefined &&
-      profile && profile.role !== "admin" && !missed.isWeekend &&
+      profile && profile.role !== "admin" && !missed.isNonWorkingToday &&
       !(createdAtDate && missed.targetDateStr <= createdAtDate) &&
       !logsTotals[missed.targetDateStr] &&
-      isWithinLogEditWindow(missed.targetDateStr, today, effectiveLogEditDays, profileWorkingDays)
+      isWithinLogEditWindow(missed.targetDateStr, today, effectiveLogEditDays, profileWorkingDaysOfWeek)
       ? missed.targetDateStr
-      : null;
+      : isTodayNonWorkingDay &&
+        isWithinLogEditWindow(missed.targetDateStr, today, effectiveLogEditDays, profileWorkingDaysOfWeek)
+        ? missed.targetDateStr
+        : null;
   const defaultDate = missedDate ?? today;
 
   // 5. Form schema
@@ -165,13 +174,10 @@ export function useLogSubmitData() {
     hours: z.number().min(0.25, "Min 0.25 hours").max(24, "Max 24 hours"),
     description: z.string().refine((v) => getPlainTextLength(v) >= 20, "Min 20 characters"),
     log_date: z.string().min(1, "Date is required").refine((v) => {
-      const day = new Date(v + "T00:00:00").getDay();
       if (overtimeEnabled) return true;
-      if (day === 0) return false;
-      if (day === 6 && workingDays === 5) return false;
-      return true;
-    }, "Cannot submit logs for this day").refine((v) => {
-      return isWithinLogEditWindow(v, today, effectiveLogEditDays, workingDays);
+      return isWorkingDay(v, profileWorkingDaysOfWeek);
+    }, "Cannot submit logs on a non-working day").refine((v) => {
+      return isWithinLogEditWindow(v, today, effectiveLogEditDays, profileWorkingDaysOfWeek);
     }, "You are not allowed to edit logs for this date").refine((v) => {
       if (overtimeEnabled) return true;
       const total = logsTotals[v] || 0;
@@ -973,6 +979,9 @@ export function useLogSubmitData() {
     shiftStart,
     resolvedShiftEnd,
     workingDays,
+    workingDaysOfWeek: profileWorkingDaysOfWeek,
+    isTodayNonWorkingDay,
+    isSelectedDateNonWorkingDay: !overtimeEnabled && !isWorkingDay(selectedDate, profileWorkingDaysOfWeek),
     expectedDailyHours,
     effectiveExpectedDailyHours,
     overtimeEnabled,

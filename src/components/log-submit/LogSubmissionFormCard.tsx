@@ -12,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar } from "@/components/ui/calendar";
 import { cn, MISC_PROJECT_ID, getPlainTextLength } from "@/lib/utils";
 import { CATEGORIES, isWithinLogEditWindow } from "@/utils/logDateUtils";
+import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import { useAuth } from "@/contexts/AuthContext";
 import { PRIORITY_COLORS, getStatusDisplay, getStatusColor } from "@/lib/workflow";
 
@@ -27,6 +28,9 @@ export interface LogSubmissionFormCardProps {
   setIsCalendarOpen: (open: boolean) => void;
   overtimeEnabled: boolean;
   workingDays: number;
+  workingDaysOfWeek?: number[];
+  isTodayNonWorkingDay?: boolean;
+  isSelectedDateNonWorkingDay?: boolean;
   effectiveLogEditDays: number;
   today: string;
   logsTotals: Record<string, number>;
@@ -60,6 +64,9 @@ export function LogSubmissionFormCard({
   setIsCalendarOpen,
   overtimeEnabled,
   workingDays,
+  workingDaysOfWeek,
+  isTodayNonWorkingDay = false,
+  isSelectedDateNonWorkingDay = false,
   effectiveLogEditDays,
   today,
   logsTotals,
@@ -82,7 +89,8 @@ export function LogSubmissionFormCard({
 }: LogSubmissionFormCardProps) {
   const { profile } = useAuth();
   const restrictLogs = profile?.restrict_logs !== false;
-  const isFormDisabled = isLocked || isOnApprovedLeaveForSelectedDate;
+  const resolvedWorkingDaysOfWeek = normalizeWorkingDaysOfWeek(workingDaysOfWeek, workingDays);
+  const isFormDisabled = isLocked || isOnApprovedLeaveForSelectedDate || isSelectedDateNonWorkingDay;
   const hasNoProjects = (!projects || projects.length === 0) && profile?.role !== "admin";
 
   return (
@@ -103,6 +111,26 @@ export function LogSubmissionFormCard({
               <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
               <p className="text-sm font-medium">
                 You are not assigned to any project, so you cannot submit logs.
+              </p>
+            </div>
+          )}
+
+          {isSelectedDateNonWorkingDay && (
+            <div className="bg-amber-50 dark:bg-amber-950/20 p-4 rounded-xl border border-amber-200 dark:border-amber-800 flex items-center gap-3 text-amber-800 dark:text-amber-200">
+              <CalendarOff className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <p className="text-sm font-medium">
+                {selectedDate === today
+                  ? "Today is a non-working day on your schedule. You cannot submit logs for today, but you can pick a past working day from the Log Date selector to submit missed logs."
+                  : "The selected date is a non-working day on your schedule. Please choose one of your assigned working days."}
+              </p>
+            </div>
+          )}
+
+          {!isSelectedDateNonWorkingDay && isTodayNonWorkingDay && (
+            <div className="bg-blue-50 dark:bg-blue-950/20 p-3.5 rounded-xl border border-blue-200 dark:border-blue-800 flex items-center gap-3 text-blue-800 dark:text-blue-200">
+              <CalendarOff className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+              <p className="text-xs font-medium">
+                Today is a non-working day on your schedule. You can still submit missed logs for your recent working days.
               </p>
             </div>
           )}
@@ -233,14 +261,12 @@ export function LogSubmissionFormCard({
                         }}
                         disabled={(date) => {
                           const dateStr = format(date, "yyyy-MM-dd");
-                          const day = date.getDay();
 
-                          if (!overtimeEnabled) {
-                            if (day === 0) return true;
-                            if (day === 6 && workingDays === 5) return true;
+                          if (!overtimeEnabled && !isWorkingDay(dateStr, resolvedWorkingDaysOfWeek)) {
+                            return true;
                           }
 
-                          if (!isWithinLogEditWindow(dateStr, today, effectiveLogEditDays, workingDays)) return true;
+                          if (!isWithinLogEditWindow(dateStr, today, effectiveLogEditDays, resolvedWorkingDaysOfWeek)) return true;
                           if (isApprovedLeaveDate?.(dateStr)) return true;
                           if ((logsTotals[dateStr] || 0) >= 24) return true;
                           if (date > new Date()) return true;

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { useWorkSettings, formatShiftTime, formatShiftTimeLocal } from "@/hooks/useWorkSettings";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ const passwordSchema = z.object({
 
 export default function MyProfilePage() {
   const { user, profile: myProfile, isSSA } = useAuth();
+  const features = useTenantFeatures();
   const queryClient = useQueryClient();
   const { shiftStart, shiftEnd } = useWorkSettings();
   const [saving, setSaving] = useState(false);
@@ -188,7 +190,7 @@ export default function MyProfilePage() {
         </p>
       </div>
 
-      {isSSA ? (
+      {isSSA || features.isAttendanceOnly ? (
         profileDetailsContent
       ) : (
         <Tabs defaultValue="profile">

@@ -13,9 +13,11 @@ import {
 
 import { getAvatarUrl, getInitials } from "@/lib/utils";
 import { NotificationBell } from "@/components/NotificationBell";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 
 export function TopBar() {
   const { profile, isSSA, signOut } = useAuth();
+  const features = useTenantFeatures();
   const navigate = useNavigate();
 
   const displayName = profile?.full_name === "Platform Master SSA" ? "Platform Super Admin" : profile?.full_name;
@@ -35,7 +37,7 @@ export function TopBar() {
         <span className="text-sm text-muted-foreground hidden sm:inline">
           {displayName}
         </span>
-        {!isSSA && <NotificationBell />}
+        {!isSSA && features.notifications && <NotificationBell />}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button className="focus:outline-none">

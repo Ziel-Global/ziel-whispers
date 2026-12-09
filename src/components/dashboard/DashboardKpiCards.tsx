@@ -1,6 +1,7 @@
 import React from "react";
 import { Info } from "lucide-react";
 import { MetricGroup } from "@/components/ui/metric-card";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 
 export interface DashboardKpiCardsProps {
   stats?: {
@@ -13,6 +14,7 @@ export interface DashboardKpiCardsProps {
 }
 
 export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps) {
+  const features = useTenantFeatures();
   const activeEmployees = stats?.activeEmployees ?? 0;
   const activeProjects = stats?.activeProjects ?? 0;
   const todayClockedIn = stats?.todayClockedIn ?? 0;
@@ -23,7 +25,7 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
   const dashoffset = 94.2 - (94.2 * attendancePct) / 100;
 
   return (
-    <MetricGroup columns={4}>
+    <MetricGroup columns={features.isAttendanceOnly ? 2 : 4}>
       {/* Card 1: Active Employees */}
       <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
         <div className="flex items-center gap-1.5 text-[#8B8B92] text-xs font-medium whitespace-nowrap">
@@ -55,32 +57,34 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
       </div>
 
       {/* Card 2: Active Projects */}
-      <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
-        <div className="flex items-center gap-1.5 text-[#8B8B92] text-xs font-medium whitespace-nowrap">
-          Active Projects
-          <Info className="h-3 w-3 text-[#C6C6CC]" />
-        </div>
-        <div className="flex items-end justify-between gap-2.5 min-w-0">
-          <div className="min-w-0">
-            <div className="text-2xl font-bold tracking-tight text-[#17171A]">{activeProjects}</div>
-            <div className="flex items-center gap-1 text-xs text-[#8B8B92] mt-1 whitespace-nowrap">
-              vs last week
-              <span className="text-[#1FAA59] font-semibold flex items-center gap-0.5">↑ 1</span>
-            </div>
+      {features.projects && (
+        <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 text-[#8B8B92] text-xs font-medium whitespace-nowrap">
+            Active Projects
+            <Info className="h-3 w-3 text-[#C6C6CC]" />
           </div>
-          {/* Sparkline path */}
-          <svg width="60" height="30" viewBox="0 0 60 30" className="shrink-0">
-            <path d="M2 22 L14 16 L24 24 L36 6 L48 12 L58 4" fill="none" stroke="#EB5A1E" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <div className="flex items-end justify-between gap-2.5 min-w-0">
+            <div className="min-w-0">
+              <div className="text-2xl font-bold tracking-tight text-[#17171A]">{activeProjects}</div>
+              <div className="flex items-center gap-1 text-xs text-[#8B8B92] mt-1 whitespace-nowrap">
+                vs last week
+                <span className="text-[#1FAA59] font-semibold flex items-center gap-0.5">↑ 1</span>
+              </div>
+            </div>
+            {/* Sparkline path */}
+            <svg width="60" height="30" viewBox="0 0 60 30" className="shrink-0">
+              <path d="M2 22 L14 16 L24 24 L36 6 L48 12 L58 4" fill="none" stroke="#EB5A1E" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("/projects")}
+            className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-left"
+          >
+            See Details <span className="text-[#EB5A1E]">→</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate("/projects")}
-          className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-left"
-        >
-          See Details <span className="text-[#EB5A1E]">→</span>
-        </button>
-      </div>
+      )}
 
       {/* Card 3: Today's Attendance */}
       <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
@@ -124,36 +128,38 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
       </div>
 
       {/* Card 4: Pending Leave */}
-      <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
-        <div className="flex items-center gap-1.5 text-[#8B8B92] text-xs font-medium whitespace-nowrap">
-          Pending Leave
-          <Info className="h-3 w-3 text-[#C6C6CC]" />
-        </div>
-        <div className="flex items-end justify-between gap-2.5 min-w-0">
-          <div className="min-w-0">
-            <div className="text-2xl font-bold tracking-tight text-[#17171A]">{pendingLeaves}</div>
-            <div className="flex items-center gap-1 text-xs text-[#8B8B92] mt-1 whitespace-nowrap">
-              vs last week
-              <span className="text-[#E5484D] font-semibold flex items-center gap-0.5">↓ 3</span>
-            </div>
+      {features.leave && (
+        <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 text-[#8B8B92] text-xs font-medium whitespace-nowrap">
+            Pending Leave
+            <Info className="h-3 w-3 text-[#C6C6CC]" />
           </div>
-          {/* Multi-bar graph */}
-          <svg width="52" height="30" viewBox="0 0 52 30" className="shrink-0">
-            <rect x="0" y="10" width="6" height="20" rx="2" fill="#EB5A1E" opacity="0.35" />
-            <rect x="10" y="4" width="6" height="26" rx="2" fill="#EB5A1E" opacity="0.6" />
-            <rect x="20" y="14" width="6" height="16" rx="2" fill="#EB5A1E" opacity="0.4" />
-            <rect x="30" y="0" width="6" height="30" rx="2" fill="#EB5A1E" />
-            <rect x="40" y="8" width="6" height="22" rx="2" fill="#EB5A1E" opacity="0.55" />
-          </svg>
+          <div className="flex items-end justify-between gap-2.5 min-w-0">
+            <div className="min-w-0">
+              <div className="text-2xl font-bold tracking-tight text-[#17171A]">{pendingLeaves}</div>
+              <div className="flex items-center gap-1 text-xs text-[#8B8B92] mt-1 whitespace-nowrap">
+                vs last week
+                <span className="text-[#E5484D] font-semibold flex items-center gap-0.5">↓ 3</span>
+              </div>
+            </div>
+            {/* Multi-bar graph */}
+            <svg width="52" height="30" viewBox="0 0 52 30" className="shrink-0">
+              <rect x="0" y="10" width="6" height="20" rx="2" fill="#EB5A1E" opacity="0.35" />
+              <rect x="10" y="4" width="6" height="26" rx="2" fill="#EB5A1E" opacity="0.6" />
+              <rect x="20" y="14" width="6" height="16" rx="2" fill="#EB5A1E" opacity="0.4" />
+              <rect x="30" y="0" width="6" height="30" rx="2" fill="#EB5A1E" />
+              <rect x="40" y="8" width="6" height="22" rx="2" fill="#EB5A1E" opacity="0.55" />
+            </svg>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("/leave/requests")}
+            className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-left"
+          >
+            See Details <span className="text-[#EB5A1E]">→</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate("/leave/requests")}
-          className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-left"
-        >
-          See Details <span className="text-[#EB5A1E]">→</span>
-        </button>
-      </div>
+      )}
     </MetricGroup>
   );
 }

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { BLUEPRINT_REPORTS_REGISTRY, ReportDefinition } from "@/lib/reports/reportDefinitions";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { Calendar, Clock, Send, Plus, Trash2, CheckCircle2, Play } from "lucide-react";
 import { toast } from "sonner";
 
@@ -75,6 +76,11 @@ interface ScheduledReportsModalProps {
 }
 
 export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModalProps) {
+  const features = useTenantFeatures();
+  const availableReports = features.attendanceReportsOnly
+    ? BLUEPRINT_REPORTS_REGISTRY.filter((r) => r.id === "REPORT_08_ATTENDANCE")
+    : BLUEPRINT_REPORTS_REGISTRY;
+
   const [schedules, setSchedules] = useState<ScheduledDeliveryItem[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
@@ -84,7 +90,13 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
     }
   });
 
-  const [selectedReportId, setSelectedReportId] = useState<string>("REPORT_01_EXEC_WEEKLY");
+  const visibleSchedules = features.attendanceReportsOnly
+    ? schedules.filter((s) => s.reportId === "REPORT_08_ATTENDANCE")
+    : schedules;
+
+  const [selectedReportId, setSelectedReportId] = useState<string>(
+    features.attendanceReportsOnly ? "REPORT_08_ATTENDANCE" : "REPORT_01_EXEC_WEEKLY"
+  );
   const [cadence, setCadence] = useState<"daily" | "weekly" | "monthly">("weekly");
   const [channel, setChannel] = useState<"slack" | "email" | "in_app">("slack");
   const [destination, setDestination] = useState<string>("#leadership-ops");
@@ -145,7 +157,9 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
                 Automated Scheduled Deliveries
               </DialogTitle>
               <DialogDescription className="text-xs">
-                Configure recurrent delivery of the 13 blueprint reports to Slack, Email, or In-App
+                {features.attendanceReportsOnly
+                  ? "Configure recurrent delivery of attendance reports to Slack, Email, or In-App"
+                  : "Configure recurrent delivery of the 13 blueprint reports to Slack, Email, or In-App"}
               </DialogDescription>
             </div>
           </div>
@@ -165,7 +179,7 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
                     <SelectValue placeholder="Select Report" />
                   </SelectTrigger>
                   <SelectContent>
-                    {BLUEPRINT_REPORTS_REGISTRY.map((r) => (
+                    {availableReports.map((r) => (
                       <SelectItem key={r.id} value={r.id} className="text-xs">
                         {r.code} • {r.title}
                       </SelectItem>
@@ -218,10 +232,10 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
           {/* Existing Schedules List */}
           <div className="space-y-2">
             <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
-              Active Schedules ({schedules.length})
+              Active Schedules ({visibleSchedules.length})
             </h4>
 
-            {schedules.map((s) => (
+            {visibleSchedules.map((s) => (
               <div
                 key={s.id}
                 className="p-3 rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-card text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"

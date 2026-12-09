@@ -25,6 +25,7 @@ export interface PersonalKpiCardsProps {
   estimateAccuracy: number;
   leaveBalances: any[];
   annualLeaveEntitlement: number;
+  attendanceOnly?: boolean;
   onNavigateToTasks?: () => void;
   onNavigateToLeave?: () => void;
 }
@@ -42,9 +43,51 @@ export function PersonalKpiCards({
   estimateAccuracy,
   leaveBalances,
   annualLeaveEntitlement,
+  attendanceOnly = false,
   onNavigateToTasks,
   onNavigateToLeave,
 }: PersonalKpiCardsProps) {
+  if (attendanceOnly) {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
+            <span>Attendance Rate (Month)</span>
+            <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+          </div>
+          <div className="my-2">
+            <div className="text-2xl font-bold tracking-tight text-foreground">
+              {attendanceRate}%
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">
+              Present days this month
+            </div>
+          </div>
+          <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground">
+            {attendanceRate >= 90 ? "Strong attendance consistency" : "Track your daily check-ins"}
+          </div>
+        </Card>
+
+        <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
+            <span>On-Time Punctuality</span>
+            <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+          </div>
+          <div className="my-2">
+            <div className="text-2xl font-bold tracking-tight text-emerald-600">
+              {punctualityRate}%
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">
+              On-time clock-in rate
+            </div>
+          </div>
+          <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground">
+            {punctualityRate >= 90 ? "Excellent arrival hygiene" : "Watch out for late mornings"}
+          </div>
+        </Card>
+      </div>
+    );
+  }
   // Utilization ring calculation
   const radius = 24;
   const circumference = 2 * Math.PI * radius;

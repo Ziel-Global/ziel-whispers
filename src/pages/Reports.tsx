@@ -3,6 +3,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Calendar, FileText, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 
 // Sub-report tab components
 import { CatalogReportTab } from "@/components/reports/tabs/CatalogReportTab";
@@ -30,13 +31,31 @@ const REPORT_TABS = [
 ] as const;
 
 export default function ReportsPage() {
-  const [tab, setTab] = useState<string>("catalog");
+  const features = useTenantFeatures();
+  const visibleTabs = features.attendanceReportsOnly
+    ? [
+        { value: "attendance", label: "Attendance Trends" },
+        { value: "catalog", label: "Report Library (1)" },
+      ]
+    : REPORT_TABS;
+
+  const [tab, setTab] = useState<string>(features.attendanceReportsOnly ? "attendance" : "catalog");
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [isGeneratorModalOpen, setIsGeneratorModalOpen] = useState(false);
-  const [selectedReportId, setSelectedReportId] = useState<string>("REPORT_01_EXEC_WEEKLY");
+  const [selectedReportId, setSelectedReportId] = useState<string>(
+    features.attendanceReportsOnly ? "REPORT_08_ATTENDANCE" : "REPORT_01_EXEC_WEEKLY"
+  );
+
+  const activeTab = visibleTabs.some((t) => t.value === tab)
+    ? tab
+    : visibleTabs[0].value;
 
   const handleOpenGenerator = (reportId?: string) => {
-    if (reportId) setSelectedReportId(reportId);
+    if (reportId) {
+      setSelectedReportId(reportId);
+    } else if (features.attendanceReportsOnly) {
+      setSelectedReportId("REPORT_08_ATTENDANCE");
+    }
     setIsGeneratorModalOpen(true);
   };
 
@@ -52,7 +71,9 @@ export default function ReportsPage() {
             Reports & Intelligence Hub
           </h1>
           <p className="text-[12px] text-[#8B8B92] mt-[5px] leading-relaxed">
-            13 scheduled and on-demand blueprints, workforce capacity, attendance, and compliance audits
+            {features.attendanceReportsOnly
+              ? "Attendance trends, punctuality analytics, and exportable attendance reports"
+              : "13 scheduled and on-demand blueprints, workforce capacity, attendance, and compliance audits"}
           </p>
         </div>
 
@@ -73,15 +94,15 @@ export default function ReportsPage() {
             className="text-xs h-8 gap-1.5 font-semibold bg-rose-600 hover:bg-rose-700 text-white"
           >
             <Download className="h-3.5 w-3.5" />
-            Export Any Report (PDF / XLSX)
+            {features.attendanceReportsOnly ? "Export Attendance Report (PDF / XLSX)" : "Export Any Report (PDF / XLSX)"}
           </Button>
         </div>
       </div>
 
       {/* Tabs Navigation */}
-      <Tabs value={tab} onValueChange={setTab} className="flex flex-col flex-1 min-h-0 overflow-hidden gap-4">
+      <Tabs value={activeTab} onValueChange={setTab} className="flex flex-col flex-1 min-h-0 overflow-hidden gap-4">
         <TabsList className="flex w-full h-auto gap-1 bg-[#F6F5F3] border border-black/[0.06] rounded-[11px] p-[5px] overflow-x-auto justify-start scrollbar-none shrink-0">
-          {REPORT_TABS.map((t) => (
+          {visibleTabs.map((t) => (
             <TabsTrigger
               key={t.value}
               value={t.value}

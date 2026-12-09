@@ -33,6 +33,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { NavLink } from "@/components/NavLink";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { supabase } from "@/integrations/supabase/client";
 import { toSlug } from "@/lib/utils";
 import { isProjectVisibleToClientPortal } from "@/lib/workflow";
@@ -92,6 +93,7 @@ const CLIENT_NAV_GROUPS: {
 
 export function AppSidebar() {
   const { profile, user, tenant, branding, isSSA, platformRole } = useAuth();
+  const features = useTenantFeatures();
   const { state, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed";
   const location = useLocation();
@@ -140,6 +142,90 @@ export function AppSidebar() {
               { title: "My Projects", url: "/projects", icon: FolderKanban },
               { title: "Announcements", url: "/announcements", icon: Megaphone },
               { title: "Notifications", url: "/notifications", icon: Bell },
+            ],
+          },
+        ];
+      }
+
+      if (features.isAttendanceOnly) {
+        if (role === "admin") {
+          return [
+            {
+              label: "OVERVIEW",
+              items: [
+                { title: "Dashboard", url: "/", icon: LayoutDashboard },
+              ],
+            },
+            {
+              label: "MANAGEMENT",
+              items: [
+                { title: "Active Users", url: "/employees", icon: Users },
+                { title: "Attendance Admin", url: "/attendance", icon: Clock },
+              ],
+            },
+            {
+              label: "TOOLS",
+              items: [
+                { title: "Reports", url: "/reports", icon: BarChart3 },
+                { title: "Profile", url: "/profile", icon: User },
+              ],
+            },
+            {
+              label: "SYSTEM",
+              items: [
+                { title: "Settings", url: "/settings", icon: Settings },
+              ],
+            },
+          ];
+        }
+
+        if (role === "hr_manager") {
+          return [
+            {
+              label: "OVERVIEW",
+              items: [
+                { title: "Dashboard", url: "/", icon: LayoutDashboard },
+              ],
+            },
+            {
+              label: "MANAGEMENT",
+              items: [
+                { title: "Attendance Admin", url: "/attendance", icon: Clock },
+              ],
+            },
+            {
+              label: "MY WORKSPACE",
+              items: [
+                { title: "My Attendance", url: "/attendance/my", icon: Clock },
+              ],
+            },
+            {
+              label: "TOOLS",
+              items: [
+                { title: "Reports", url: "/reports", icon: BarChart3 },
+                { title: "Profile", url: "/profile", icon: User },
+              ],
+            },
+          ];
+        }
+
+        return [
+          {
+            label: "OVERVIEW",
+            items: [
+              { title: "Dashboard", url: "/", icon: LayoutDashboard },
+            ],
+          },
+          {
+            label: "MY WORKSPACE",
+            items: [
+              { title: "My Attendance", url: "/attendance/my", icon: Clock },
+            ],
+          },
+          {
+            label: "TOOLS",
+            items: [
+              { title: "Profile", url: "/profile", icon: User },
             ],
           },
         ];
@@ -298,7 +384,7 @@ export function AppSidebar() {
   };
 
     return getBase();
-  }, [role, isClient, isSSA]);
+  }, [role, isClient, isSSA, features.isAttendanceOnly]);
 
   const portalSubtitle = useMemo(() => {
     if (isSSA) return "Multi-Tenant Console";
@@ -456,7 +542,7 @@ export function AppSidebar() {
       const readIds = new Set(reads?.map((r) => r.announcement_id) || []);
       return announcements.filter((a) => !readIds.has(a.id)).length;
     },
-    enabled: !!user?.id && !!profile?.id && !isSSA,
+    enabled: !!user?.id && !!profile?.id && !isSSA && features.announcements,
     refetchInterval: 60000,
   });
 
@@ -477,7 +563,7 @@ export function AppSidebar() {
 
       return (leaveCount || 0) + (wfhCount || 0);
     },
-    enabled: isAdminOrManager && !isSSA,
+    enabled: isAdminOrManager && !isSSA && features.leave,
     refetchInterval: 30000,
   });
 
@@ -502,7 +588,7 @@ export function AppSidebar() {
 
       return (leaves?.length || 0) + (wfh?.length || 0);
     },
-    enabled: !isAdminOrManager && !isClient && !isSSA && !!user?.id,
+    enabled: !isAdminOrManager && !isClient && !isSSA && !!user?.id && features.leave,
     refetchInterval: 30000,
   });
 

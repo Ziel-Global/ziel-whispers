@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { useWorkSettings, formatShiftTime, formatShiftTimeLocal, formatLateness, getPKTDateString, getPKTISOString, formatPKTTime, getLatenessInfo, isAttendanceLate, isLogSubmissionLate } from "@/hooks/useWorkSettings";
 import { useServerClock } from "@/hooks/useServerClock";
 import {
@@ -27,6 +28,7 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isWee
 
 export default function MyAttendancePage() {
   const { user, profile } = useAuth();
+  const features = useTenantFeatures();
   const queryClient = useQueryClient();
   const { shiftStart, shiftEnd, workingDays, graceMinutes, onsiteLatitude, onsiteLongitude, geofenceRadiusMeters, geofenceEnabled, onsiteIp, onsiteIpEnabled } = useWorkSettings();
   const verifiedIpRef = useRef<string | null>(null);
@@ -127,7 +129,7 @@ export default function MyAttendancePage() {
       return data || [];
     },
     staleTime: 30000,
-    enabled: !!user?.id,
+    enabled: !!user?.id && features.logs,
   });
 
   // Today's approved leaves check (includes +/-1 day for overnight hourly leave windows)
@@ -745,6 +747,22 @@ export default function MyAttendancePage() {
                   )}
                   <div className="text-5xl font-mono font-bold text-foreground">{formatDuration(elapsed)}</div>
                   <Badge className="bg-green-100 text-green-800">Active Session · {openSession?.work_mode}</Badge>
+                  {!features.logs && (
+                    <Button
+                      onClick={onClockOutClick}
+                      disabled={loading}
+                      size="lg"
+                      variant="destructive"
+                      className="w-full max-w-xs rounded-button mt-2"
+                    >
+                      {loading ? (
+                        <Loader2 className="h-5 w-5 mr-2 animate-spin" />
+                      ) : (
+                        <LogOut className="h-5 w-5 mr-2" />
+                      )}
+                      Clock Out
+                    </Button>
+                  )}
                 </>
               )}
 
@@ -826,7 +844,9 @@ export default function MyAttendancePage() {
                       {!canClockInRemote && (
                         <p className="text-[11px] text-muted-foreground flex items-center mt-1">
                           <AlertTriangle className="h-3 w-3 mr-1 text-yellow-500" />
-                          Remote access not enabled. Contact admin or submit a WFH request.
+                          {features.leave
+                            ? "Remote access not enabled. Contact admin or submit a WFH request."
+                            : "Remote access not enabled. Contact admin."}
                         </p>
                       )}
                     </div>
@@ -886,7 +906,7 @@ export default function MyAttendancePage() {
         <div className="grid grid-cols-7 gap-1">
           {Array.from({ length: days[0].getDay() }).map((_, i) => <div key={`pad-${i}`} />)}
           {days.map((d) => {
-            const indicator = getLogIndicator(d);
+            const indicator = features.logs ? getLogIndicator(d) : null;
             return (
               <button
                 key={d.toISOString()}
@@ -904,12 +924,14 @@ export default function MyAttendancePage() {
           const leave = getLeaveForDay(selectedDay);
           const wfh = getWfhForDay(selectedDay);
           const hasSessions = selectedRecords.length > 0;
-          const indicator = getLogIndicator(selectedDay);
+          const indicator = features.logs ? getLogIndicator(selectedDay) : null;
           
           if (!leave && !hasSessions && !wfh) {
             return (
               <div className="mt-4 p-3 bg-muted rounded-md text-sm text-muted-foreground">
-                No attendance sessions or leave requests for {format(selectedDay, "MMM d, yyyy")}.
+                {features.leave
+                  ? `No attendance sessions or leave requests for ${format(selectedDay, "MMM d, yyyy")}.`
+                  : `No attendance sessions for ${format(selectedDay, "MMM d, yyyy")}.`}
               </div>
             );
           }
@@ -982,7 +1004,7 @@ export default function MyAttendancePage() {
                 </div>
               )}
 
-              {(() => {
+              {features.logs && (() => {
                 const day = selectedDay.getDay();
                 const isSun = day === 0;
                 const isSat = day === 6;

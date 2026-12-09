@@ -5,10 +5,14 @@ import { TopBar } from "@/components/TopBar";
 import { AutoClockoutAlert } from "@/components/AutoClockoutAlert";
 import { MissingLogAlert } from "@/components/MissingLogAlert";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 
 export default function AppLayout() {
   const { profile } = useAuth();
-  const showMissingLog = profile?.role === "employee" || profile?.role === "hr_manager" || profile?.role === "project_manager";
+  const features = useTenantFeatures();
+  const showMissingLog =
+    features.logs &&
+    (profile?.role === "employee" || profile?.role === "hr_manager" || profile?.role === "project_manager");
   const isClient = profile?.role === "client" || profile?.role === "client member"
     || profile?.designation === "Client" || profile?.designation === "Client Member";
 

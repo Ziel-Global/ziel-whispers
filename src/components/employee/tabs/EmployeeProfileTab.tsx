@@ -23,6 +23,7 @@ import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { MetricCard } from "@/components/ui/metric-card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -30,6 +31,7 @@ import { AvatarUpload } from "@/components/employee/AvatarUpload";
 import { formatTime12h } from "@/hooks/useWorkSettings";
 import { adminSchema, DEPARTMENTS, EMP_TYPES, ROLES, REMINDER_OPTIONS } from "@/hooks/useEmployeeProfileData";
 import { supabase } from "@/integrations/supabase/client";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { cn } from "@/lib/utils";
 
 const inputClass =
@@ -98,6 +100,14 @@ export interface EmployeeProfileTabProps {
     overtimeHours: number;
     overtimeEnabled: boolean;
   };
+  showPasswordCard?: boolean;
+  adminNewPassword?: string;
+  setAdminNewPassword?: (v: string) => void;
+  adminConfirmPassword?: string;
+  setAdminConfirmPassword?: (v: string) => void;
+  adminPwError?: string;
+  settingPassword?: boolean;
+  handleUpdatePassword?: () => Promise<void>;
 }
 
 export function EmployeeProfileTab({
@@ -111,7 +121,16 @@ export function EmployeeProfileTab({
   onSubmit,
   employeeProjects = [],
   monthlyStats,
+  showPasswordCard = false,
+  adminNewPassword = "",
+  setAdminNewPassword,
+  adminConfirmPassword = "",
+  setAdminConfirmPassword,
+  adminPwError = "",
+  settingPassword = false,
+  handleUpdatePassword,
 }: EmployeeProfileTabProps) {
+  const features = useTenantFeatures();
   const { data: globalShiftDefaults } = useQuery({
     queryKey: ["system-settings-global"],
     queryFn: async () => {
@@ -177,7 +196,7 @@ export function EmployeeProfileTab({
   return (
     <div className="flex flex-col gap-4 w-full min-w-0">
       {/* KPI row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${features.isAttendanceOnly ? "xl:grid-cols-2" : "xl:grid-cols-4"} gap-3`}>
         <MetricCard
           className="rounded-[13px] p-[15px]"
           label="Employment"
@@ -190,22 +209,27 @@ export function EmployeeProfileTab({
           value={`${formatTime12h(watchShiftStart)}–${formatTime12h(watchShiftEnd)}`}
           sub={employee?.has_custom_shift ? "Employee-specific override" : "Using global shift defaults"}
         />
-        <MetricCard
-          className="rounded-[13px] p-[15px]"
-          label="Active Projects"
-          value={activeProjects.length}
-          sub={`${employeeProjects.length} total assignment${employeeProjects.length === 1 ? "" : "s"}`}
-        />
-        <MetricCard
-          className="rounded-[13px] p-[15px]"
-          label="Logged This Month"
-          value={`${Math.round(monthlyStats?.loggedHours ?? 0)}h`}
-          sub={`${loggedPct}% of ${Math.round(monthlyStats?.expectedHours ?? 0)}h expected`}
-        />
+        {features.projects && (
+          <MetricCard
+            className="rounded-[13px] p-[15px]"
+            label="Active Projects"
+            value={activeProjects.length}
+            sub={`${employeeProjects.length} total assignment${employeeProjects.length === 1 ? "" : "s"}`}
+          />
+        )}
+        {features.logs && (
+          <MetricCard
+            className="rounded-[13px] p-[15px]"
+            label="Logged This Month"
+            value={`${Math.round(monthlyStats?.loggedHours ?? 0)}h`}
+            sub={`${loggedPct}% of ${Math.round(monthlyStats?.expectedHours ?? 0)}h expected`}
+          />
+        )}
       </div>
 
       <div className="grid grid-cols-1 min-[1100px]:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start w-full min-w-0">
         {/* Left: forms */}
+        <div className="flex flex-col gap-4 min-w-0">
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-4 min-w-0">
             {isOwnProfile ? (
@@ -519,6 +543,7 @@ export function EmployeeProfileTab({
                     </FormItem>
                   )}
                 />
+                {features.logs && (
                 <FormField
                   control={form.control}
                   name="overtime_enabled"
@@ -539,10 +564,63 @@ export function EmployeeProfileTab({
                     </FormItem>
                   )}
                 />
+                )}
               </div>
             </section>
           </form>
         </Form>
+
+        {features.isAttendanceOnly &&
+          showPasswordCard &&
+          setAdminNewPassword &&
+          setAdminConfirmPassword &&
+          handleUpdatePassword && (
+            <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
+              <div className="mb-[17px]">
+                <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Security & Password</div>
+                <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
+                  Reset credentials without exposing the current password.
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">New Password</div>
+                  <PasswordInput
+                    value={adminNewPassword}
+                    onChange={(e) => setAdminNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    showStrength
+                    className="h-9 rounded-[9px] border-black/10 bg-[#FBFBFA] text-[12.5px]"
+                  />
+                </div>
+                <div>
+                  <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
+                    Confirm Password
+                  </div>
+                  <PasswordInput
+                    value={adminConfirmPassword}
+                    onChange={(e) => setAdminConfirmPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                    className="h-9 rounded-[9px] border-black/10 bg-[#FBFBFA] text-[12.5px]"
+                  />
+                </div>
+              </div>
+              {adminPwError ? (
+                <p className="text-[11px] text-[#C23A3A] mt-2.5">{adminPwError}</p>
+              ) : null}
+              <div className="flex justify-end mt-3.5">
+                <Button
+                  type="button"
+                  onClick={handleUpdatePassword}
+                  disabled={settingPassword}
+                  className="h-[38px] rounded-[9px] px-3.5 bg-[#17171A] hover:bg-[#2C2C31] text-white text-[12px] font-semibold"
+                >
+                  {settingPassword ? "Updating…" : "Update Password"}
+                </Button>
+              </div>
+            </section>
+          )}
+        </div>
 
         {/* Right sidebar */}
         <div className="flex flex-col gap-4 min-w-0">
@@ -569,10 +647,12 @@ export function EmployeeProfileTab({
                   {watchDept || employee?.department || "—"}
                 </div>
               </div>
-              <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
-                <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">Skills</div>
-                <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">{skillsCount}</div>
-              </div>
+              {!features.isAttendanceOnly && (
+                <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
+                  <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">Skills</div>
+                  <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">{skillsCount}</div>
+                </div>
+              )}
             </div>
           </section>
 
@@ -591,10 +671,12 @@ export function EmployeeProfileTab({
                 <span className="text-[11px] text-[#8B8B92]">Last login</span>
                 <span className="text-[11.5px] font-semibold text-[#3F3F45]">—</span>
               </div>
-              <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
-                <span className="text-[11px] text-[#8B8B92]">Last work log</span>
-                <span className="text-[11.5px] font-semibold text-[#3F3F45]">—</span>
-              </div>
+              {features.logs && (
+                <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
+                  <span className="text-[11px] text-[#8B8B92]">Last work log</span>
+                  <span className="text-[11.5px] font-semibold text-[#3F3F45]">—</span>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
                 <span className="text-[11px] text-[#8B8B92]">Manager</span>
                 <span className="text-[11.5px] font-semibold text-[#3F3F45]">—</span>
@@ -611,20 +693,22 @@ export function EmployeeProfileTab({
             REMAINING: Query audit_logs for this user (shift/project/access changes)
             and render real actor + timestamp rows.
           */}
-          <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px]">
-            <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Recent Admin Changes</div>
-            <div className="flex flex-col gap-2.5 mt-[13px]">
-              <div className="flex gap-[9px]">
-                <span className="w-[7px] h-[7px] rounded-full bg-[#EB5A1E] mt-[5px] shrink-0" />
-                <div>
-                  <div className="text-[11.5px] font-semibold text-[#252529]">No recent changes</div>
-                  <div className="text-[10px] text-[#9A9AA0] mt-0.5 leading-normal">
-                    Admin audit history will appear here once wired.
+          {features.audit && (
+            <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px]">
+              <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Recent Admin Changes</div>
+              <div className="flex flex-col gap-2.5 mt-[13px]">
+                <div className="flex gap-[9px]">
+                  <span className="w-[7px] h-[7px] rounded-full bg-[#EB5A1E] mt-[5px] shrink-0" />
+                  <div>
+                    <div className="text-[11.5px] font-semibold text-[#252529]">No recent changes</div>
+                    <div className="text-[10px] text-[#9A9AA0] mt-0.5 leading-normal">
+                      Admin audit history will appear here once wired.
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
+          )}
         </div>
       </div>
     </div>

@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArrowLeft, Shield, ShieldOff } from "lucide-react";
 
 import { useEmployeeProfileData } from "@/hooks/useEmployeeProfileData";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { ClientMemberProfileCard } from "@/components/employee/ClientMemberProfileCard";
 import { EmployeeProfileTab } from "@/components/employee/tabs/EmployeeProfileTab";
 import { EmployeeWorkLogsTab } from "@/components/employee/tabs/EmployeeWorkLogsTab";
@@ -19,6 +20,7 @@ import { EmployeeSkillsTab } from "@/components/employee/tabs/EmployeeSkillsTab"
 export default function EmployeeProfilePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const features = useTenantFeatures();
   const data = useEmployeeProfileData(id);
 
   if (data.isLoading) return <div className="flex flex-1 items-center justify-center py-12 text-muted-foreground">Loading…</div>;
@@ -132,6 +134,7 @@ export default function EmployeeProfilePage() {
       ) : (
         <Tabs defaultValue="profile" className="flex flex-col flex-1 min-h-0 w-full min-w-0 gap-4 overflow-hidden">
           {/* ud-tabs strip — matches zielAdmin user-detail tab row */}
+          {!features.isAttendanceOnly && (
           <TabsList className="flex h-auto w-full min-h-[46px] items-center gap-1 bg-[#F6F5F3] border border-black/[0.06] rounded-[11px] p-[5px] overflow-x-auto scrollbar-none shrink-0 shadow-none">
             <TabsTrigger
               value="profile"
@@ -186,6 +189,7 @@ export default function EmployeeProfilePage() {
               </TabsTrigger>
             )}
           </TabsList>
+          )}
 
           <TabsContent value="profile" className={tabBodyClass}>
             <EmployeeProfileTab
@@ -199,6 +203,14 @@ export default function EmployeeProfilePage() {
               onSubmit={data.onSubmit}
               employeeProjects={data.employeeProjects}
               monthlyStats={data.monthlyStats}
+              showPasswordCard={data.isAdmin && !data.isOwnProfile}
+              adminNewPassword={data.adminNewPassword}
+              setAdminNewPassword={data.setAdminNewPassword}
+              adminConfirmPassword={data.adminConfirmPassword}
+              setAdminConfirmPassword={data.setAdminConfirmPassword}
+              adminPwError={data.adminPwError}
+              settingPassword={data.settingPassword}
+              handleUpdatePassword={data.handleUpdatePassword}
             />
           </TabsContent>
 

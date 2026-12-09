@@ -45,6 +45,7 @@ export interface EmployeeDailyStripProps {
   onStandupComplete: () => void;
   isStandupPending: boolean;
   onAcknowledgeAutoClockout: (id: string) => void;
+  attendanceOnly?: boolean;
 }
 
 export function EmployeeDailyStrip({
@@ -64,6 +65,7 @@ export function EmployeeDailyStrip({
   onStandupComplete,
   isStandupPending,
   onAcknowledgeAutoClockout,
+  attendanceOnly = false,
 }: EmployeeDailyStripProps) {
   const navigate = useNavigate();
 
@@ -110,7 +112,7 @@ export function EmployeeDailyStrip({
       )}
 
       {/* Main Daily Strip Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${attendanceOnly ? "lg:grid-cols-2" : "lg:grid-cols-4"} gap-3`}>
         {/* Strip Item 1: Attendance Punch & Status */}
         <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] shadow-sm flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
@@ -183,6 +185,7 @@ export function EmployeeDailyStrip({
         </Card>
 
         {/* Strip Item 2: Today's Work Log Progress */}
+        {!attendanceOnly && (
         <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] shadow-sm flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -255,8 +258,10 @@ export function EmployeeDailyStrip({
             </div>
           </div>
         </Card>
+        )}
 
         {/* Strip Item 3: Standup / Daily Check-in */}
+        {!attendanceOnly && (
         <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] shadow-sm flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -353,6 +358,7 @@ export function EmployeeDailyStrip({
             )}
           </div>
         </Card>
+        )}
 
         {/* Strip Item 4: Team Today (Onsite / Remote Presence) */}
         <Dialog>

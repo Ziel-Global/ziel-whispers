@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkSettings, formatShiftTime, formatLateness, getPKTDateString, isAttendanceLate, isLogSubmissionLate } from "@/hooks/useWorkSettings";
@@ -31,6 +32,7 @@ import { SSADashboard } from "@/components/platform-admin/SSADashboard";
 
 export default function DashboardPage() {
   const { profile, user, isSSA } = useAuth();
+  const features = useTenantFeatures();
 
   if (isSSA) {
     return <Navigate to="/super-admin/dashboard" replace />;
@@ -100,7 +102,7 @@ export default function DashboardPage() {
       if (error) throw error;
       return (data || []).filter((l: any) => l.submitted_at && isLogSubmissionLate(l.submitted_at, shiftEnd, l.log_date)).slice(0, 10);
     },
-    enabled: isAdmin && hasProfile,
+    enabled: isAdmin && hasProfile && features.logs,
   });
 
   const { data: pendingLeaveList } = useQuery({
@@ -110,7 +112,7 @@ export default function DashboardPage() {
       if (error) throw error;
       return data || [];
     },
-    enabled: isAdmin && hasProfile,
+    enabled: isAdmin && hasProfile && features.leave,
   });
 
   const { data: recentAudit } = useQuery({
@@ -120,7 +122,7 @@ export default function DashboardPage() {
       if (error) throw error;
       return data || [];
     },
-    enabled: isAdmin && hasProfile,
+    enabled: isAdmin && hasProfile && features.audit,
   });
 
   // ——— Employee queries ———
@@ -526,7 +528,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Late Attendance Alert */}
-        {(lateLogs?.length ?? 0) > 0 && (
+        {features.logs && (lateLogs?.length ?? 0) > 0 && (
           <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 rounded-md p-3">
             <AlertTriangle className="h-5 w-5 text-yellow-600 shrink-0" />
             <p className="text-sm text-yellow-800">
@@ -536,6 +538,7 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {features.leave && (
         <Card className={`p-[22px] rounded-[14px] border-black/[0.08] ${(pendingLeaveList?.length ?? 0) > 0 ? "border-yellow-200 bg-yellow-50/20" : ""}`}>
             <div className="flex items-center gap-2 mb-3">
               <Calendar className="h-4 w-4 text-muted-foreground" />
@@ -586,19 +589,26 @@ export default function DashboardPage() {
               </div>
             )}
           </Card>
+        )}
 
         <div className="flex gap-3 flex-wrap">
           <Button variant="outline" size="sm" onClick={() => navigate("/employees/new")}><Plus className="h-4 w-4 mr-1" />Add Users</Button>
-          <Button variant="outline" size="sm" onClick={() => navigate("/projects/new")}><Plus className="h-4 w-4 mr-1" />Add Project</Button>
-          <Button variant="outline" size="sm" onClick={() => navigate("/clients")}><Building2 className="h-4 w-4 mr-1" />Add Client</Button>
+          {features.projects && (
+            <Button variant="outline" size="sm" onClick={() => navigate("/projects/new")}><Plus className="h-4 w-4 mr-1" />Add Project</Button>
+          )}
+          {features.clients && (
+            <Button variant="outline" size="sm" onClick={() => navigate("/clients")}><Building2 className="h-4 w-4 mr-1" />Add Client</Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => navigate("/reports")}><BarChart3 className="h-4 w-4 mr-1" />View Reports</Button>
         </div>
 
         {/* Row 2: Daily Logs Activity Heatmap & Workforce Split Donut */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 flex flex-col">
-            <DailyLogsHeatmap />
-          </div>
+        <div className={`grid grid-cols-1 ${features.logs ? "lg:grid-cols-3" : "lg:grid-cols-1"} gap-5`}>
+          {features.logs && (
+            <div className="lg:col-span-2 flex flex-col">
+              <DailyLogsHeatmap />
+            </div>
+          )}
           <div className="lg:col-span-1 flex flex-col">
             <WorkforceSplitDonut
               totalEmployees={stats?.activeEmployees || 0}
@@ -609,7 +619,9 @@ export default function DashboardPage() {
         </div>
 
         {/* Row 3: Recent Activity Stream */}
-        <RecentActivityFeed logs={recentAudit} onViewAll={() => navigate("/audit")} />
+        {features.audit && (
+          <RecentActivityFeed logs={recentAudit} onViewAll={() => navigate("/audit")} />
+        )}
 
         {/* Quick Reject Leave Dialog (requires rejection reason, uses shared review flow) */}
         <Dialog open={!!rejectModalReq} onOpenChange={(o) => { if (!o) { setRejectModalReq(null); setRejectComment(""); } }}>
@@ -660,7 +672,7 @@ export default function DashboardPage() {
   // ——— EMPLOYEE DASHBOARD ———
   return (
     <div className="space-y-6">
-      {urgentAnnouncements && urgentAnnouncements.length > 0 && (
+      {features.announcements && urgentAnnouncements && urgentAnnouncements.length > 0 && (
         <div className="space-y-2">
           {urgentAnnouncements.map((a) => (
             <div key={a.id} className="bg-red-50 border border-red-200 rounded-md p-3 flex items-start justify-between">
@@ -674,7 +686,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {visibleProjectNotifications && visibleProjectNotifications.length > 0 && (
+      {features.projects && visibleProjectNotifications && visibleProjectNotifications.length > 0 && (
         <div className="bg-black border border-black/10 rounded-xl p-5 flex items-center justify-between shadow-xl animate-in fade-in slide-in-from-top duration-500">
           <div className="flex items-center gap-4">
             <div className="p-3 bg-white/10 rounded-full">
@@ -693,7 +705,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {visibleRequestNotifications && visibleRequestNotifications.length > 0 && (
+      {features.leave && visibleRequestNotifications && visibleRequestNotifications.length > 0 && (
         <div className="bg-black border border-black/10 rounded-xl p-5 flex items-center justify-between shadow-xl animate-in fade-in slide-in-from-top duration-500">
           <div className="flex items-center gap-4">
             <div className="p-3 bg-white/10 rounded-full">

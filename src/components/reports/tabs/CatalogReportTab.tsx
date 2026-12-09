@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BLUEPRINT_REPORTS_REGISTRY, ReportDefinition } from "@/lib/reports/reportDefinitions";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { FileText, Download, Search, Play, FileSpreadsheet, FileCode } from "lucide-react";
 
 interface CatalogReportTabProps {
@@ -11,11 +12,16 @@ interface CatalogReportTabProps {
 }
 
 export function CatalogReportTab({ onSelectReport }: CatalogReportTabProps) {
+  const features = useTenantFeatures();
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
-  const filteredReports = BLUEPRINT_REPORTS_REGISTRY.filter((r) => {
-    if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
+  const availableReports = features.attendanceReportsOnly
+    ? BLUEPRINT_REPORTS_REGISTRY.filter((r) => r.id === "REPORT_08_ATTENDANCE")
+    : BLUEPRINT_REPORTS_REGISTRY;
+
+  const filteredReports = availableReports.filter((r) => {
+    if (!features.attendanceReportsOnly && categoryFilter !== "all" && r.category !== categoryFilter) return false;
     if (searchTerm) {
       const q = searchTerm.toLowerCase();
       return (
@@ -39,6 +45,7 @@ export function CatalogReportTab({ onSelectReport }: CatalogReportTabProps) {
   return (
     <div className="space-y-4">
       {/* Category Buttons & Search Toolbar */}
+      {!features.attendanceReportsOnly && (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-black/[0.06] dark:border-white/[0.06]">
         <div className="flex items-center gap-1.5 flex-wrap">
           {categories.map((c) => (
@@ -65,6 +72,7 @@ export function CatalogReportTab({ onSelectReport }: CatalogReportTabProps) {
           />
         </div>
       </div>
+      )}
 
       {/* Grid of Report Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">

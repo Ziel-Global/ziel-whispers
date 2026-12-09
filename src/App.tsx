@@ -130,38 +130,38 @@ const App = () => (
               <Route path="/attendance" element={<ProtectedRoute allowedRoles={["admin", "hr_manager"]}><AttendanceAdminPage /></ProtectedRoute>} />
 
               {/* Daily Logs */}
-              <Route path="/logs/submit" element={<LogSubmitPage />} />
-              <Route path="/logs/my" element={<MyLogsPage />} />
-              <Route path="/logs/all" element={<ProtectedRoute allowedRoles={["admin", "hr_manager", "project_manager"]}><LogsAdminPage /></ProtectedRoute>} />
+              <Route path="/logs/submit" element={<ProtectedRoute requiredFeature="logs"><LogSubmitPage /></ProtectedRoute>} />
+              <Route path="/logs/my" element={<ProtectedRoute requiredFeature="logs"><MyLogsPage /></ProtectedRoute>} />
+              <Route path="/logs/all" element={<ProtectedRoute requiredFeature="logs" allowedRoles={["admin", "hr_manager", "project_manager"]}><LogsAdminPage /></ProtectedRoute>} />
 
               {/* Leave */}
-              <Route path="/leave/my" element={<MyLeavePage />} />
-              <Route path="/leave/requests" element={<ProtectedRoute allowedRoles={["admin", "hr_manager"]}><LeaveAdminPage /></ProtectedRoute>} />
+              <Route path="/leave/my" element={<ProtectedRoute requiredFeature="leave"><MyLeavePage /></ProtectedRoute>} />
+              <Route path="/leave/requests" element={<ProtectedRoute requiredFeature="leave" allowedRoles={["admin", "hr_manager"]}><LeaveAdminPage /></ProtectedRoute>} />
 
               {/* Clients & Projects */}
-              <Route path="/clients" element={<ProtectedRoute allowedRoles={["admin", "project_manager"]}><ClientsPage /></ProtectedRoute>} />
-              <Route path="/projects" element={<ProjectsPage />} />
-              <Route path="/projects/new" element={<ProtectedRoute allowedRoles={["admin", "project_manager"]}><ProjectNewPage /></ProtectedRoute>} />
-              <Route path="/projects/:slug" element={<ProjectDetailPage />} />
-              <Route path="/projects/:slug/phases/:phaseId" element={<ProtectedRoute allowedRoles={["admin", "project_manager"]}><PhaseEditPage /></ProtectedRoute>} />
+              <Route path="/clients" element={<ProtectedRoute requiredFeature="clients" allowedRoles={["admin", "project_manager"]}><ClientsPage /></ProtectedRoute>} />
+              <Route path="/projects" element={<ProtectedRoute requiredFeature="projects"><ProjectsPage /></ProtectedRoute>} />
+              <Route path="/projects/new" element={<ProtectedRoute requiredFeature="projects" allowedRoles={["admin", "project_manager"]}><ProjectNewPage /></ProtectedRoute>} />
+              <Route path="/projects/:slug" element={<ProtectedRoute requiredFeature="projects"><ProjectDetailPage /></ProtectedRoute>} />
+              <Route path="/projects/:slug/phases/:phaseId" element={<ProtectedRoute requiredFeature="projects" allowedRoles={["admin", "project_manager"]}><PhaseEditPage /></ProtectedRoute>} />
 
               {/* Analytics & Dashboards */}
-              <Route path="/analytics" element={<ProtectedRoute allowedRoles={["admin", "hr_manager", "project_manager"]}><ExecutiveDashboardPage /></ProtectedRoute>} />
-              <Route path="/analytics/department" element={<ProtectedRoute allowedRoles={["admin", "hr_manager", "project_manager"]}><DepartmentDashboardPage /></ProtectedRoute>} />
-              <Route path="/analytics/team" element={<ProtectedRoute allowedRoles={["admin", "hr_manager", "project_manager", "employee"]}><TeamLeadDashboardPage /></ProtectedRoute>} />
-              <Route path="/analytics/alerts" element={<ProtectedRoute allowedRoles={["admin", "hr_manager", "project_manager"]}><AlertsCenterPage /></ProtectedRoute>} />
-              <Route path="/analytics/financials" element={<ProtectedRoute allowedRoles={["admin"]}><FinancialsDashboardPage /></ProtectedRoute>} />
-              <Route path="/analytics/skills-staffing" element={<ProtectedRoute allowedRoles={["admin", "project_manager"]}><SkillsStaffingDashboardPage /></ProtectedRoute>} />
-              <Route path="/analytics/kpi-settings" element={<ProtectedRoute allowedRoles={["admin"]}><KpiSettingsPage /></ProtectedRoute>} />
+              <Route path="/analytics" element={<ProtectedRoute requiredFeature="analytics" allowedRoles={["admin", "hr_manager", "project_manager"]}><ExecutiveDashboardPage /></ProtectedRoute>} />
+              <Route path="/analytics/department" element={<ProtectedRoute requiredFeature="analytics" allowedRoles={["admin", "hr_manager", "project_manager"]}><DepartmentDashboardPage /></ProtectedRoute>} />
+              <Route path="/analytics/team" element={<ProtectedRoute requiredFeature="analytics" allowedRoles={["admin", "hr_manager", "project_manager", "employee"]}><TeamLeadDashboardPage /></ProtectedRoute>} />
+              <Route path="/analytics/alerts" element={<ProtectedRoute requiredFeature="analytics" allowedRoles={["admin", "hr_manager", "project_manager"]}><AlertsCenterPage /></ProtectedRoute>} />
+              <Route path="/analytics/financials" element={<ProtectedRoute requiredFeature="analytics" allowedRoles={["admin"]}><FinancialsDashboardPage /></ProtectedRoute>} />
+              <Route path="/analytics/skills-staffing" element={<ProtectedRoute requiredFeature="analytics" allowedRoles={["admin", "project_manager"]}><SkillsStaffingDashboardPage /></ProtectedRoute>} />
+              <Route path="/analytics/kpi-settings" element={<ProtectedRoute requiredFeature="analytics" allowedRoles={["admin"]}><KpiSettingsPage /></ProtectedRoute>} />
 
               {/* Other */}
-              <Route path="/announcements" element={<AnnouncementsPage />} />
-              <Route path="/reports" element={<ProtectedRoute allowedRoles={["admin", "hr_manager", "project_manager"]}><ReportsPage /></ProtectedRoute>} />
+              <Route path="/announcements" element={<ProtectedRoute requiredFeature="announcements"><AnnouncementsPage /></ProtectedRoute>} />
+              <Route path="/reports" element={<ProtectedRoute allowedRoles={["admin", "hr_manager", "project_manager"]} attendanceOnlyRoles={["admin", "hr_manager"]}><ReportsPage /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute allowedRoles={["admin"]}><SettingsPage /></ProtectedRoute>} />
-              <Route path="/audit" element={<ProtectedRoute allowedRoles={["admin"]}><AuditLogPage /></ProtectedRoute>} />
-              <Route path="/workflow-templates" element={<ProtectedRoute allowedRoles={["admin", "project_manager"]}><WorkflowTemplatesPage /></ProtectedRoute>} />
-              <Route path="/notifications" element={<NotificationsPage />} />
-              <Route path="/my-projects" element={<ProjectsPage />} />
+              <Route path="/audit" element={<ProtectedRoute requiredFeature="audit" allowedRoles={["admin"]}><AuditLogPage /></ProtectedRoute>} />
+              <Route path="/workflow-templates" element={<ProtectedRoute requiredFeature="workflow" allowedRoles={["admin", "project_manager"]}><WorkflowTemplatesPage /></ProtectedRoute>} />
+              <Route path="/notifications" element={<ProtectedRoute requiredFeature="notifications"><NotificationsPage /></ProtectedRoute>} />
+              <Route path="/my-projects" element={<ProtectedRoute requiredFeature="projects"><ProjectsPage /></ProtectedRoute>} />
             </Route>
 
             <Route path="*" element={<NotFound />} />

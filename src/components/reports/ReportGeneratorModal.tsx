@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BLUEPRINT_REPORTS_REGISTRY, ReportDefinition } from "@/lib/reports/reportDefinitions";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { exportToPDF, exportToCSV, exportToXLSX } from "@/lib/exportEngine";
 import { FileText, Download, FileSpreadsheet, FileCode, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
@@ -25,11 +26,26 @@ export function ReportGeneratorModal({
   onClose,
   initialReportId = "REPORT_01_EXEC_WEEKLY",
 }: ReportGeneratorModalProps) {
-  const [selectedReportId, setSelectedReportId] = useState<string>(initialReportId);
+  const features = useTenantFeatures();
+  const availableReports = features.attendanceReportsOnly
+    ? BLUEPRINT_REPORTS_REGISTRY.filter((r) => r.id === "REPORT_08_ATTENDANCE")
+    : BLUEPRINT_REPORTS_REGISTRY;
+
+  const [selectedReportId, setSelectedReportId] = useState<string>(
+    features.attendanceReportsOnly ? "REPORT_08_ATTENDANCE" : initialReportId
+  );
+
+  React.useEffect(() => {
+    if (features.attendanceReportsOnly) {
+      setSelectedReportId("REPORT_08_ATTENDANCE");
+    } else if (initialReportId) {
+      setSelectedReportId(initialReportId);
+    }
+  }, [initialReportId, features.attendanceReportsOnly]);
 
   const report =
-    BLUEPRINT_REPORTS_REGISTRY.find((r) => r.id === selectedReportId) ||
-    BLUEPRINT_REPORTS_REGISTRY[0];
+    availableReports.find((r) => r.id === selectedReportId) ||
+    availableReports[0];
 
   // Generate realistic report rows matching the selected report definition
   const mockRows = React.useMemo(() => {
@@ -63,6 +79,11 @@ export function ReportGeneratorModal({
           ["MedFlow Telehealth Suite", "MedFlow Health", "Active", "200h", "140h", "70%", "2026-11-30", "On Track"],
           ["ShopSmart E-Commerce Portal", "ShopSmart Retail", "Active", "120h", "96h", "80%", "2026-11-15", "On Track"],
           ["Internal HR Portal & Analytics", "Internal", "Active", "80h", "64h", "80%", "2026-12-01", "On Track"],
+        ];
+      case "REPORT_08_ATTENDANCE":
+        return [
+          ["2026-12-09", "Sample Employee 1", "Engineering", "Onsite", "09:02 AM", "06:00 PM", 0, "On Time"],
+          ["2026-12-09", "Sample Employee 2", "Operations", "Remote", "09:22 AM", "06:15 PM", 7, "Late"],
         ];
       default:
         return [
@@ -136,7 +157,7 @@ export function ReportGeneratorModal({
                   <SelectValue placeholder="Select Report" />
                 </SelectTrigger>
                 <SelectContent>
-                  {BLUEPRINT_REPORTS_REGISTRY.map((r) => (
+                  {availableReports.map((r) => (
                     <SelectItem key={r.id} value={r.id} className="text-xs">
                       {r.code} • {r.title}
                     </SelectItem>

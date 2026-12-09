@@ -17,6 +17,7 @@ import { useState, useEffect, type ComponentType } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,6 +106,7 @@ function FieldHelp({ children }: { children: React.ReactNode }) {
 
 export default function SettingsPage() {
   const { profile, isSSA } = useAuth();
+  const features = useTenantFeatures();
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
 
@@ -417,6 +419,7 @@ export default function SettingsPage() {
             IMPLEMENTED: Notifications UI matching mock (System Emails, Manager Digest).
             REMAINING: Persist toggles to system_settings and connect email/digest delivery.
           */}
+          {features.notifications && (
           <section className="bg-white border border-black/[0.075] rounded-[13px] p-[17px]">
             <SectionHead
               icon={Bell}
@@ -459,6 +462,7 @@ export default function SettingsPage() {
               )}
             </div>
           </section>
+          )}
 
           <section className="bg-white border border-black/[0.075] rounded-[13px] p-[17px]">
             <SectionHead
@@ -485,13 +489,16 @@ export default function SettingsPage() {
                 title="Security"
                 copy="Session and lockout controls are set."
                 ready={securityBaselineMet}
+                last={!features.notifications}
               />
-              <HealthRow
-                title="Notifications"
-                copy="Email delivery defaults are active."
-                ready={notificationsReady}
-                last
-              />
+              {features.notifications && (
+                <HealthRow
+                  title="Notifications"
+                  copy="Email delivery defaults are active."
+                  ready={notificationsReady}
+                  last
+                />
+              )}
             </div>
           </section>
         </div>

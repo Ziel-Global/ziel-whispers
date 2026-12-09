@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +34,8 @@ import { getAvatarUrl } from "@/lib/utils";
 export default function EmployeesPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const initialTab = searchParams.get("tab") === "client-members" ? "client-members" : "list";
+  const features = useTenantFeatures();
+  const initialTab = features.clients && searchParams.get("tab") === "client-members" ? "client-members" : "list";
   const { profile } = useAuth();
   const isAdmin = profile?.role === "admin";
   const [search, setSearch] = useState("");
@@ -303,12 +305,14 @@ export default function EmployeesPage() {
           >
             All Users
           </TabsTrigger>
-          <TabsTrigger
-            value="client-members"
-            className="rounded-[8px] px-4 py-2 text-[13px] font-semibold text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
-          >
-            Client Members
-          </TabsTrigger>
+          {features.clients && (
+            <TabsTrigger
+              value="client-members"
+              className="rounded-[8px] px-4 py-2 text-[13px] font-semibold text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
+            >
+              Client Members
+            </TabsTrigger>
+          )}
           {isAdmin && (
             <TabsTrigger
               value="shift"

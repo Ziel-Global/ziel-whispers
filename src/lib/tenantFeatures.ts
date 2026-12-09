@@ -1,22 +1,10 @@
 import { useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-
-/**
- * Tenant IDs restricted to Attendance-Only mode.
- *
- * NOTE: This is the ONLY place where hardcoded tenant IDs live.
- * When migrating to a toggle-based approach later, replace
- * `isAttendanceOnlyTenant` below with the tenant's toggle value —
- * no pages, routes, or components need to change.
- */
-export const ATTENDANCE_ONLY_TENANT_IDS: ReadonlySet<string> = new Set([
-  "e6b5589e-bd3b-46fc-9e44-57d5d1cb8a68",
-  "342285be-cd7d-4aef-97a8-58ff5ec0bb8f",
-  // Temporary test tenant ID — remove after testing is complete
-  "083d8cc5-b7ef-4409-afb9-7ee57819c74a",
-]);
+import { TenantFeatureMode } from "@/lib/tenantTheme";
 
 export interface TenantFeatures {
+  /** Active feature mode stored on the tenant record (`all` | `attendance_only`) */
+  featureMode: TenantFeatureMode;
   /** True when the current tenant is in Attendance-Only mode */
   isAttendanceOnly: boolean;
   /** Feature capability flags consumed by sidebar, routes, and pages */
@@ -35,24 +23,20 @@ export interface TenantFeatures {
 
 export type TenantFeatureKey = Exclude<
   keyof TenantFeatures,
-  "isAttendanceOnly" | "attendanceReportsOnly"
+  "featureMode" | "isAttendanceOnly" | "attendanceReportsOnly"
 >;
 
-export function isAttendanceOnlyTenant(
-  tenantId: string | null | undefined
-): boolean {
-  if (!tenantId) return false;
-  return ATTENDANCE_ONLY_TENANT_IDS.has(tenantId.toLowerCase());
-}
-
 export function getTenantFeatures(
-  tenantId: string | null | undefined,
+  featureMode: TenantFeatureMode | string | null | undefined,
   isSSA = false
 ): TenantFeatures {
-  const isAttendanceOnly = !isSSA && isAttendanceOnlyTenant(tenantId);
+  const normalizedMode: TenantFeatureMode =
+    !isSSA && featureMode === "attendance_only" ? "attendance_only" : "all";
+  const isAttendanceOnly = normalizedMode === "attendance_only";
   const full = !isAttendanceOnly;
 
   return {
+    featureMode: normalizedMode,
     isAttendanceOnly,
     logs: full,
     leave: full,
@@ -68,11 +52,11 @@ export function getTenantFeatures(
 }
 
 export function useTenantFeatures(): TenantFeatures {
-  const { tenant, profile, isSSA } = useAuth();
-  const tenantId = tenant?.id ?? profile?.tenant_id ?? null;
+  const { tenant, isSSA } = useAuth();
+  const featureMode = tenant?.feature_mode ?? "all";
 
   return useMemo(
-    () => getTenantFeatures(tenantId, isSSA),
-    [tenantId, isSSA]
+    () => getTenantFeatures(featureMode, isSSA),
+    [featureMode, isSSA]
   );
 }

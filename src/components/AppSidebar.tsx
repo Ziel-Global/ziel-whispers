@@ -121,7 +121,6 @@ export function AppSidebar() {
             { title: "Tenants", url: "/super-admin/tenants", icon: Building2 },
             { title: "SSA Sub-Admins", url: "/super-admin/admins", icon: ShieldCheck },
             { title: "Analytics & Reports", url: "/super-admin/analytics", icon: BarChart3 },
-            { title: "Audit Logs", url: "/super-admin/audit", icon: Shield },
           ],
         },
         {

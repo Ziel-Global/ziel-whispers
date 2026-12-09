@@ -20,6 +20,7 @@ export interface TenantDetails {
   name: string;
   slug: string;
   status: "active" | "suspended" | "trial" | "archived";
+  feature_mode?: "all" | "attendance_only";
   created_at: string;
   app_name: string | null;
   logo_url: string | null;

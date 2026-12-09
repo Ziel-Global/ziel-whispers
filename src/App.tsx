@@ -42,6 +42,7 @@ import SkillsStaffingDashboardPage from "@/pages/SkillsStaffingDashboard";
 import KpiSettingsPage from "@/pages/KpiSettings";
 import PlatformAdminPage from "@/pages/PlatformAdmin";
 import TenantsPage from "@/pages/TenantsPage";
+import TenantDetailPage from "@/pages/TenantDetailPage";
 import PlatformAdminsPage from "@/pages/PlatformAdminsPage";
 import PlatformAnalyticsPage from "@/pages/PlatformAnalyticsPage";
 import SuperAdminLoginPage from "@/pages/SuperAdminLogin";
@@ -114,9 +115,10 @@ const App = () => (
               <Route path="/super-admin" element={<Navigate to="/super-admin/dashboard" replace />} />
               <Route path="/super-admin/dashboard" element={<SuperAdminProtectedRoute><SSADashboard /></SuperAdminProtectedRoute>} />
               <Route path="/super-admin/tenants" element={<SuperAdminProtectedRoute><TenantsPage /></SuperAdminProtectedRoute>} />
+              <Route path="/super-admin/tenants/:tenantId" element={<SuperAdminProtectedRoute><TenantDetailPage /></SuperAdminProtectedRoute>} />
               <Route path="/super-admin/admins" element={<SuperAdminProtectedRoute><PlatformAdminsPage /></SuperAdminProtectedRoute>} />
               <Route path="/super-admin/analytics" element={<SuperAdminProtectedRoute><PlatformAnalyticsPage /></SuperAdminProtectedRoute>} />
-              <Route path="/super-admin/audit" element={<SuperAdminProtectedRoute><AuditLogPage /></SuperAdminProtectedRoute>} />
+              <Route path="/super-admin/audit" element={<Navigate to="/super-admin/tenants" replace />} />
               <Route path="/super-admin/settings" element={<SuperAdminProtectedRoute><SettingsPage /></SuperAdminProtectedRoute>} />
 
               {/* Employee Management — admin only */}

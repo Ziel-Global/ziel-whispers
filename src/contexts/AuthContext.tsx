@@ -94,15 +94,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const fetchTenantData = useCallback(async (tenantId: string) => {
     try {
-      // 1. Fetch Tenant Status
-      const { data: tenantData } = await (supabase as any)
+      // 1. Fetch Tenant Status & Feature Mode
+      let { data: tenantData, error: tenantErr } = await (supabase as any)
         .from("tenants")
-        .select("id, name, slug, status")
+        .select("id, name, slug, status, feature_mode")
         .eq("id", tenantId)
         .maybeSingle();
 
+      // Fallback if feature_mode column migration hasn't been applied yet
+      if (tenantErr) {
+        const fallback = await (supabase as any)
+          .from("tenants")
+          .select("id, name, slug, status")
+          .eq("id", tenantId)
+          .maybeSingle();
+        tenantData = fallback.data;
+      }
+
       if (tenantData) {
-        setTenant(tenantData as TenantInfo);
+        setTenant({
+          ...tenantData,
+          feature_mode: tenantData.feature_mode || "all",
+        } as TenantInfo);
         if (tenantData.status === "suspended") {
           setIsSuspended(true);
         } else {

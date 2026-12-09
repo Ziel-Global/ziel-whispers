@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -25,17 +26,15 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { ProvisionTenantModal } from "@/components/platform-admin/ProvisionTenantModal";
-import { InspectTenantModal, TenantDetails } from "@/components/platform-admin/InspectTenantModal";
+import { TenantDetails } from "@/components/platform-admin/InspectTenantModal";
 
 export default function TenantsPage() {
-  const { isSSA, platformRole } = useAuth();
-  const queryClient = useQueryClient();
+  const { isSSA } = useAuth();
+  const navigate = useNavigate();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [provisionOpen, setProvisionOpen] = useState(false);
-  const [selectedTenant, setSelectedTenant] = useState<TenantDetails | null>(null);
-  const [inspectOpen, setInspectOpen] = useState(false);
 
   // Fetch Tenants Overview
   const {
@@ -53,44 +52,6 @@ export default function TenantsPage() {
     enabled: isSSA,
   });
 
-  // Status Change Mutation
-  const statusMutation = useMutation({
-    mutationFn: async ({
-      tenantId,
-      newStatus,
-    }: {
-      tenantId: string;
-      newStatus: "active" | "suspended" | "trial" | "archived";
-    }) => {
-      const { error } = await (supabase as any).rpc("set_tenant_status", {
-        p_tenant_id: tenantId,
-        p_status: newStatus,
-      });
-      if (error) throw error;
-    },
-    onSuccess: (_, vars) => {
-      toast.success(`Workspace status updated to "${vars.newStatus}"`);
-      queryClient.invalidateQueries({ queryKey: ["tenants-overview"] });
-      if (selectedTenant && selectedTenant.id === vars.tenantId) {
-        setSelectedTenant((prev) => (prev ? { ...prev, status: vars.newStatus } : null));
-      }
-    },
-    onError: (err: any) => {
-      toast.error(err.message || "Failed to update workspace status");
-    },
-  });
-
-  const handleToggleStatus = (tenantId: string, currentStatus: string) => {
-    const newStatus = currentStatus === "suspended" ? "active" : "suspended";
-    statusMutation.mutate({ tenantId, newStatus });
-  };
-
-  const handleCopyId = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    navigator.clipboard.writeText(id);
-    toast.success("Tenant UUID copied");
-  };
-
   const filteredTenants = useMemo(() => {
     return tenants.filter((t) => {
       const matchesSearch =
@@ -104,8 +65,7 @@ export default function TenantsPage() {
   }, [tenants, search, statusFilter]);
 
   const openTenantDetails = (tenant: TenantDetails) => {
-    setSelectedTenant(tenant);
-    setInspectOpen(true);
+    navigate(`/super-admin/tenants/${tenant.id}`);
   };
 
   return (
@@ -281,14 +241,6 @@ export default function TenantsPage() {
         open={provisionOpen}
         onOpenChange={setProvisionOpen}
         onSuccess={() => refetch()}
-      />
-
-      {/* Detailed Modal on Click */}
-      <InspectTenantModal
-        tenant={selectedTenant}
-        open={inspectOpen}
-        onOpenChange={setInspectOpen}
-        onToggleStatus={handleToggleStatus}
       />
     </div>
   );

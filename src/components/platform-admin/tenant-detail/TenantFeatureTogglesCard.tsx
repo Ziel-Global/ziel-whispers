@@ -1,0 +1,155 @@
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { Sliders, Layers, Clock, Loader2, CheckCircle2 } from "lucide-react";
+import { TenantFeatureMode } from "@/lib/tenantTheme";
+
+interface TenantFeatureTogglesCardProps {
+  featureMode: TenantFeatureMode;
+  isSaving: boolean;
+  onChangeMode: (nextMode: TenantFeatureMode) => void;
+}
+
+export function TenantFeatureTogglesCard({
+  featureMode,
+  isSaving,
+  onChangeMode,
+}: TenantFeatureTogglesCardProps) {
+  const isAllActive = featureMode === "all";
+  const isAttendanceActive = featureMode === "attendance_only";
+
+  const handleToggleAll = (checked: boolean) => {
+    if (isSaving) return;
+    if (checked && !isAllActive) {
+      onChangeMode("all");
+    } else if (!checked && isAllActive) {
+      // Single-active mode: turning All off switches to Attendance
+      onChangeMode("attendance_only");
+    }
+  };
+
+  const handleToggleAttendance = (checked: boolean) => {
+    if (isSaving) return;
+    if (checked && !isAttendanceActive) {
+      onChangeMode("attendance_only");
+    } else if (!checked && isAttendanceActive) {
+      // Single-active mode: turning Attendance off switches back to All
+      onChangeMode("all");
+    }
+  };
+
+  return (
+    <Card className="border-border/80 shadow-xs">
+      <CardHeader className="pb-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-sm font-bold flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-primary" />
+              Feature Access Controls
+            </CardTitle>
+            <CardDescription className="text-xs mt-0.5">
+              Control which modules are visible for this workspace across Admin, HR, PM, and Employee roles. Only one mode is active at a time.
+            </CardDescription>
+          </div>
+
+          {isSaving && (
+            <Badge variant="outline" className="gap-1.5 text-[11px] self-start sm:self-auto">
+              <Loader2 className="w-3 h-3 animate-spin" /> Saving…
+            </Badge>
+          )}
+        </div>
+      </CardHeader>
+
+      <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        {/* Toggle 1: All (Full System) */}
+        <div
+          className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-all ${
+            isAllActive
+              ? "border-primary/50 bg-primary/[0.03] shadow-xs"
+              : "border-border bg-card hover:border-border/80"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div
+                className={`p-2 rounded-lg shrink-0 ${
+                  isAllActive
+                    ? "bg-primary/15 text-primary"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                <Layers className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="text-sm font-bold text-foreground">All Features</h4>
+                  <Badge variant="outline" className="text-[10px] font-semibold">
+                    Default
+                  </Badge>
+                  {isAllActive && (
+                    <Badge className="bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/10 border border-emerald-500/20 text-[10px] gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Active
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  Full platform access including Attendance, Daily Logs, Leave, Projects, Clients, Reports, Analytics &amp; BI, Announcements, Notifications, and Audit Logs.
+                </p>
+              </div>
+            </div>
+
+            <Switch
+              checked={isAllActive}
+              disabled={isSaving}
+              onCheckedChange={handleToggleAll}
+              aria-label="Enable All Features"
+            />
+          </div>
+        </div>
+
+        {/* Toggle 2: Attendance Only */}
+        <div
+          className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-all ${
+            isAttendanceActive
+              ? "border-amber-500/50 bg-amber-500/[0.04] shadow-xs"
+              : "border-border bg-card hover:border-border/80"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div
+                className={`p-2 rounded-lg shrink-0 ${
+                  isAttendanceActive
+                    ? "bg-amber-500/15 text-amber-600"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="text-sm font-bold text-foreground">Attendance</h4>
+                  {isAttendanceActive && (
+                    <Badge className="bg-amber-500/15 text-amber-700 hover:bg-amber-500/15 border border-amber-500/25 text-[10px] gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Active
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  Restricts the workspace to Dashboard, My Attendance (with Clock In &amp; manual Clock Out), Attendance Admin, Attendance Reports, Active Users, Settings, and Profile.
+                </p>
+              </div>
+            </div>
+
+            <Switch
+              checked={isAttendanceActive}
+              disabled={isSaving}
+              onCheckedChange={handleToggleAttendance}
+              aria-label="Enable Attendance Only"
+            />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

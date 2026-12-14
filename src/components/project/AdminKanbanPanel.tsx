@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
+import { formatNumber } from "@/lib/formatters";
 import {
   AdminWorkFilters,
   DEFAULT_ADMIN_WORK_FILTERS,
@@ -78,8 +80,10 @@ export function AdminKanbanPanel({
   setViewTaskData,
   setAddTaskOpen,
   showFilters = true,
-  title = "Kanban",
+  title,
 }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
+  const resolvedTitle = title ?? t("kanban.title");
   const [filters, setFilters] = useState<AdminWorkFilterState>(DEFAULT_ADMIN_WORK_FILTERS);
 
   const assigneeOptions = useMemo(() => {
@@ -103,7 +107,7 @@ export function AdminKanbanPanel({
   return (
     <div>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2.5">
-        <div className="text-[18px] font-bold text-[#17171A]">{title}</div>
+        <div className="text-[18px] font-bold text-[#17171A]">{resolvedTitle}</div>
         {isAdmin && setAddTaskOpen && (
           <button
             type="button"
@@ -111,7 +115,7 @@ export function AdminKanbanPanel({
             className="inline-flex items-center gap-1.5 bg-[#EB5A1E] text-white font-semibold text-[13px] px-4 py-2.5 rounded-[10px] hover:bg-[#d64f18] transition-colors"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-            Add Task
+            {t("tasks.addTask")}
           </button>
         )}
       </div>
@@ -152,12 +156,12 @@ export function AdminKanbanPanel({
                     {status.name.replace(/_/g, " ")}
                   </div>
                   <span className="bg-white border border-black/[0.08] rounded-full text-[11px] font-bold text-[#8B8B92] px-2 py-0.5 shrink-0">
-                    {cards.length}
+                    {formatNumber(cards.length)}
                   </span>
                 </div>
                 <div className="flex flex-col gap-2.5 min-h-0 overflow-y-auto overscroll-contain">
                   {cards.length === 0 ? (
-                    <p className="text-xs text-[#8B8B92] text-center py-8">No tasks</p>
+                    <p className="text-xs text-[#8B8B92] text-center py-8">{t("kanban.noTasks")}</p>
                   ) : (
                     cards.map((t: any) => (
                       <KanbanTaskCard

@@ -1,4 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,7 +30,7 @@ import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkS
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
-import { DEPARTMENTS } from "@/lib/constants";
+import { useFilterDepartments } from "@/hooks/useDepartments";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -42,9 +44,11 @@ import {
 } from "./legacyReportHelpers";
 
 export function UtilizationReport() {
+  const { t } = useTranslation(["reports", "common"]);
   const [startDate, setStartDate] = useState(format(startOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(format(endOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
   const [dept, setDept] = useState("all");
+  const { filterDepartments } = useFilterDepartments();
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
 
@@ -98,7 +102,7 @@ export function UtilizationReport() {
 
   const periodLabel = useMemo(() => {
     try {
-      return format(parseISO(startDate), "MMMM yyyy");
+      return formatDate(parseISO(startDate), "MMMM yyyy");
     } catch {
       return startDate;
     }
@@ -147,27 +151,27 @@ export function UtilizationReport() {
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
         {[
           {
-            label: "Average Utilization",
-            value: `${kpis.avg}%`,
-            sub: `Across active employees in ${periodLabel}`,
+            label: t("reports:utilization.kpis.avgUtilization"),
+            value: formatPercent(kpis.avg),
+            sub: t("reports:utilization.kpis.acrossActiveIn", { period: periodLabel }),
             icon: TrendingUp,
           },
           {
-            label: "Healthy / High",
-            value: String(kpis.healthyHigh),
-            sub: "Employees above 70% utilization",
+            label: t("reports:utilization.kpis.healthyHigh"),
+            value: formatNumber(kpis.healthyHigh),
+            sub: t("reports:utilization.kpis.above70"),
             icon: Check,
           },
           {
-            label: "Needs Attention",
-            value: String(kpis.needsAttention),
-            sub: "Employees below 70%",
+            label: t("reports:utilization.kpis.needsAttention"),
+            value: formatNumber(kpis.needsAttention),
+            sub: t("reports:utilization.kpis.below70"),
             icon: AlertCircle,
           },
           {
-            label: "Available Capacity",
-            value: `${kpis.availableCapacity}h`,
-            sub: "Estimated unutilized capacity",
+            label: t("reports:utilization.kpis.availableCapacity"),
+            value: formatHours(kpis.availableCapacity, 0),
+            sub: t("reports:utilization.kpis.unutilized"),
             icon: Clock,
           },
         ].map((k) => (
@@ -185,55 +189,55 @@ export function UtilizationReport() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-2.5 min-w-0">
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Start</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:utilization.filters.start")}</div>
             <Input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[180px] min-w-[180px] text-[12px]"
             />
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">End</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:utilization.filters.end")}</div>
             <Input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[180px] min-w-[180px] text-[12px]"
             />
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Department</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:utilization.filters.department")}</div>
             <Select value={dept} onValueChange={setDept}>
-              <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]"><SelectValue placeholder="All Departments" /></SelectTrigger>
+              <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]"><SelectValue placeholder={t("reports:utilization.filters.allDepartments")} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Departments</SelectItem>
-                {DEPARTMENTS.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                <SelectItem value="all">{t("reports:utilization.filters.allDepartments")}</SelectItem>
+                {filterDepartments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Status</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:utilization.filters.status")}</div>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-9 w-[160px] min-w-[160px] text-[12px]"><SelectValue placeholder="All Statuses" /></SelectTrigger>
+              <SelectTrigger className="h-9 w-[160px] min-w-[160px] text-[12px]"><SelectValue placeholder={t("reports:utilization.filters.allStatuses")} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="High">High</SelectItem>
-                <SelectItem value="Healthy">Healthy</SelectItem>
-                <SelectItem value="Watch">Watch</SelectItem>
-                <SelectItem value="Low">Low</SelectItem>
+                <SelectItem value="all">{t("reports:utilization.filters.allStatuses")}</SelectItem>
+                <SelectItem value="High">{t("reports:utilization.statuses.High")}</SelectItem>
+                <SelectItem value="Healthy">{t("reports:utilization.statuses.Healthy")}</SelectItem>
+                <SelectItem value="Watch">{t("reports:utilization.statuses.Watch")}</SelectItem>
+                <SelectItem value="Low">{t("reports:utilization.statuses.Low")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Search employee</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:utilization.filters.searchEmployee")}</div>
             <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8B8B92]" />
+              <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8B8B92]" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search employee..."
-                className="h-9 w-[220px] min-w-[220px] pl-8 text-[12px]"
+                placeholder={t("reports:utilization.filters.searchPlaceholder")}
+                className="h-9 w-[220px] min-w-[220px] ps-8 text-[12px]"
               />
             </div>
           </div>
@@ -249,8 +253,8 @@ export function UtilizationReport() {
             )
           }
         >
-          <Download className="h-3.5 w-3.5 mr-1.5" />
-          CSV Export
+          <Download className="h-3.5 w-3.5 me-1.5" />
+          {t("reports:utilization.csvExport")}
         </Button>
       </div>
 
@@ -258,13 +262,15 @@ export function UtilizationReport() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
           <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">Utilization by Department</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">Average logged capacity for the selected period</div>
+            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:utilization.byDeptTitle")}</div>
+            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:utilization.byDeptSub")}</div>
           </div>
-          <div className="text-[8px] text-[#9A9AA0] mb-2 pl-[120px]">Utilization (%) →</div>
+          <div className="text-[8px] text-[#9A9AA0] mb-2 ps-[120px]">
+            {t("reports:utilization.byDeptAxis")} <span className="rtl:inline-block rtl:rotate-180">→</span>
+          </div>
           <div className="space-y-2.5">
             {deptUtilRows.length === 0 ? (
-              <p className="text-[12px] text-[#8B8B92] py-6 text-center">No department data</p>
+              <p className="text-[12px] text-[#8B8B92] py-6 text-center">{t("reports:utilization.noDeptData")}</p>
             ) : (
               deptUtilRows.map((d) => (
                 <div key={d.name} className="flex items-center gap-2.5">
@@ -277,7 +283,7 @@ export function UtilizationReport() {
                       style={{ width: `${Math.min(100, d.value)}%` }}
                     />
                   </div>
-                  <div className="w-10 text-right text-[11px] font-semibold text-[#333338]">{d.value}%</div>
+                  <div className="w-10 text-end text-[11px] font-semibold text-[#333338]">{formatPercent(d.value)}</div>
                 </div>
               ))
             )}
@@ -286,8 +292,8 @@ export function UtilizationReport() {
 
         <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
           <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">Capacity Mix</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">How available hours are currently distributed</div>
+            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:utilization.capacityMixTitle")}</div>
+            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:utilization.capacityMixSub")}</div>
           </div>
           <div className="flex items-center gap-6 flex-wrap justify-center sm:justify-start pt-2">
             <div
@@ -295,20 +301,20 @@ export function UtilizationReport() {
               style={{ background: filtered.length === 0 ? "#EFEFF2" : donutGradient }}
             >
               <div className="absolute inset-[28px] rounded-full bg-white flex flex-col items-center justify-center shadow-[inset_0_0_0_1px_#F0F0F2]">
-                <b className="text-[20px] font-bold text-[#17171A] leading-none">{capacityMix.healthyPct}%</b>
-                <span className="text-[9px] text-[#8B8B92] mt-0.5">healthy</span>
+                <b className="text-[20px] font-bold text-[#17171A] leading-none">{formatPercent(capacityMix.healthyPct)}</b>
+                <span className="text-[9px] text-[#8B8B92] mt-0.5">{t("reports:utilization.healthySmall")}</span>
               </div>
             </div>
             <div className="flex flex-col gap-2.5 min-w-[140px]">
               {[
-                { label: "Healthy / high", pct: capacityMix.healthyPct, color: "#17171A" },
-                { label: "Watch", pct: capacityMix.watchPct, color: "#EB5A1E" },
-                { label: "Low", pct: capacityMix.lowPct, color: "#E8E8EB" },
+                { label: t("reports:utilization.healthyHighLegend"), pct: capacityMix.healthyPct, color: "#17171A" },
+                { label: t("reports:utilization.statuses.Watch"), pct: capacityMix.watchPct, color: "#EB5A1E" },
+                { label: t("reports:utilization.statuses.Low"), pct: capacityMix.lowPct, color: "#E8E8EB" },
               ].map((s) => (
                 <div key={s.label} className="flex items-center gap-2 text-[11px] text-[#55555C]">
                   <i className="w-2 h-2 rounded-full shrink-0 not-italic" style={{ background: s.color }} />
                   <span className="flex-1">{s.label}</span>
-                  <b className="text-[11px] font-semibold text-[#17171A]">{s.pct}%</b>
+                  <b className="text-[11px] font-semibold text-[#17171A]">{formatPercent(s.pct)}</b>
                 </div>
               ))}
             </div>
@@ -320,9 +326,9 @@ export function UtilizationReport() {
       <div className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0">
         <div className="px-4 py-3.5 border-b border-black/[0.06] flex items-start justify-between gap-3">
           <div>
-            <div className="text-[12px] font-bold text-[#29292E]">Team Utilization</div>
+            <div className="text-[12px] font-bold text-[#29292E]">{t("reports:utilization.teamUtilTitle")}</div>
             <div className="text-[9px] text-[#93939A] mt-0.5 leading-normal">
-              Logged hours as a percentage of available capacity
+              {t("reports:utilization.teamUtilSub")}
             </div>
           </div>
           <span className="inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold bg-[#F1F1F3] text-[#66666D] whitespace-nowrap">
@@ -336,7 +342,7 @@ export function UtilizationReport() {
           )}
         >
           {filtered.length === 0 ? (
-            <p className="text-[12px] text-[#8B8B92] py-8 text-center">No employees match the current filters</p>
+            <p className="text-[12px] text-[#8B8B92] py-8 text-center">{t("reports:utilization.empty")}</p>
           ) : (
             filtered.map((r) => (
               <div
@@ -356,15 +362,15 @@ export function UtilizationReport() {
                     }}
                   />
                 </div>
-                <div className="text-[10px] font-bold text-right text-[#303035]">{r.pct}%</div>
-                <div className="text-right">
+                <div className="text-[10px] font-bold text-end text-[#303035]">{formatPercent(r.pct)}</div>
+                <div className="text-end">
                   <span
                     className={cn(
                       "inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold whitespace-nowrap",
                       utilStatusBadgeClass(r.status)
                     )}
                   >
-                    {r.status}
+                    {t(`reports:utilization.statuses.${r.status}`, { defaultValue: r.status })}
                   </span>
                 </div>
               </div>
@@ -377,13 +383,15 @@ export function UtilizationReport() {
       <div className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0 mt-0">
         <div className="px-4 py-3.5 border-b border-black/[0.06] flex items-start justify-between gap-3">
           <div>
-            <div className="text-[12px] font-bold text-[#29292E]">Utilization Detail</div>
+            <div className="text-[12px] font-bold text-[#29292E]">{t("reports:utilization.detailTitle")}</div>
             <div className="text-[9px] text-[#93939A] mt-0.5 leading-normal">
-              Capacity and logged-hours breakdown by employee
+              {t("reports:utilization.detailSub")}
             </div>
           </div>
           <span className="inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold bg-[#F1F1F3] text-[#66666D] whitespace-nowrap">
-            {filtered.length} employee{filtered.length !== 1 ? "s" : ""}
+            {filtered.length === 1
+              ? t("reports:utilization.employeesSingular", { count: formatNumber(filtered.length) })
+              : t("reports:utilization.employeesPlural", { count: formatNumber(filtered.length) })}
           </span>
         </div>
         <div className="p-3.5">
@@ -398,16 +406,16 @@ export function UtilizationReport() {
                     className="sticky top-0 z-10 grid items-center gap-3 bg-[#F8F7F6] border-b border-black/[0.07] min-h-[38px] px-[13px] text-[9px] font-bold text-[#A0A0A7] tracking-[0.055em]"
                     style={{ gridTemplateColumns: "minmax(210px,1.4fr) minmax(120px,.8fr) 90px 90px 100px 95px" }}
                   >
-                    <div>EMPLOYEE</div>
-                    <div>DEPARTMENT</div>
-                    <div className="flex w-full justify-center items-center text-center">AVAILABLE</div>
-                    <div className="flex w-full justify-center items-center text-center">LOGGED</div>
-                    <div className="flex w-full justify-center items-center text-center">UTILIZATION</div>
-                    <div className="flex w-full justify-center items-center text-center">STATUS</div>
+                    <div>{t("reports:utilization.columns.employee")}</div>
+                    <div>{t("reports:utilization.columns.department")}</div>
+                    <div className="flex w-full justify-center items-center text-center">{t("reports:utilization.columns.available")}</div>
+                    <div className="flex w-full justify-center items-center text-center">{t("reports:utilization.columns.logged")}</div>
+                    <div className="flex w-full justify-center items-center text-center">{t("reports:utilization.columns.utilization")}</div>
+                    <div className="flex w-full justify-center items-center text-center">{t("reports:utilization.columns.status")}</div>
                   </div>
                   {filtered.length === 0 ? (
                     <div className="text-center text-[12px] text-[#8B8B92] py-8">
-                      No employees match the current filters
+                      {t("reports:utilization.empty")}
                     </div>
                   ) : (
                     filtered.map((r) => (
@@ -424,18 +432,18 @@ export function UtilizationReport() {
                             <div className="text-[11px] font-bold text-[#303035] whitespace-nowrap overflow-hidden text-ellipsis">
                               {r.name}
                             </div>
-                            <div className="text-[8.5px] text-[#9999A0] mt-0.5">Active employee</div>
+                            <div className="text-[8.5px] text-[#9999A0] mt-0.5">{t("reports:utilization.activeEmployee")}</div>
                           </div>
                         </div>
                         <div className="min-w-0 whitespace-nowrap overflow-hidden text-ellipsis">{r.department}</div>
                         <div className="flex w-full justify-center items-center text-center tabular-nums">
-                          {r.available}h
+                          {formatHours(r.available, 0)}
                         </div>
                         <div className="flex w-full justify-center items-center text-center tabular-nums">
-                          <b className="font-bold text-[#303035]">{r.logged}h</b>
+                          <b className="font-bold text-[#303035]">{formatHours(r.logged, 1)}</b>
                         </div>
                         <div className="flex w-full justify-center items-center text-center tabular-nums">
-                          {r.pct}%
+                          {formatPercent(r.pct)}
                         </div>
                         <div className="flex w-full justify-center items-center">
                           <span
@@ -444,7 +452,7 @@ export function UtilizationReport() {
                               utilStatusBadgeClass(r.status)
                             )}
                           >
-                            {r.status}
+                            {t(`reports:utilization.statuses.${r.status}`, { defaultValue: r.status })}
                           </span>
                         </div>
                       </div>

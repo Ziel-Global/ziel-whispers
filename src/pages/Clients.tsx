@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -16,9 +17,10 @@ import { Label } from "@/components/ui/label";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { DataRow, RowPrimary, RowSecondary, RowDataGrid, RowDataItem, RowBadgeItem, RowActions, TableHeader, editButtonClass } from "@/components/ui/data-row";
 import { Plus, Search, Archive, ArchiveRestore, Pencil, Building2, Trash2 } from "lucide-react";
-import { format } from "date-fns";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
+import { formatDate, formatNumber } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 
 interface ClientForm {
   name: string;
@@ -41,6 +43,7 @@ const INDUSTRIES = [
 const emptyForm: ClientForm = { name: "", industry: "", contact_name: "", contact_email: "", location: "", notes: "" };
 
 export default function ClientsPage() {
+  const { t } = useTranslation(["projects", "common"]);
   const { profile } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -99,9 +102,9 @@ export default function ClientsPage() {
   };
 
   const handleSave = async () => {
-    if (!form.name.trim()) { toast.error("Client name is required"); return; }
-    if (!form.location.trim()) { toast.error("Location is required"); return; }
-    if (form.contact_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contact_email)) { toast.error("Invalid email format"); return; }
+    if (!form.name.trim()) { toast.error(t("projects:clients.toasts.nameRequired")); return; }
+    if (!form.location.trim()) { toast.error(t("projects:clients.toasts.locationRequired")); return; }
+    if (form.contact_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contact_email)) { toast.error(t("projects:clients.toasts.invalidEmail")); return; }
     setSaving(true);
     try {
       const payload = {
@@ -115,23 +118,23 @@ export default function ClientsPage() {
       if (editId) {
         const { error } = await supabase.from("clients").update(payload).eq("id", editId);
         if (error) throw error;
-        toast.success("Client updated");
+        toast.success(t("projects:clients.toasts.updated"));
       } else {
         const { error } = await supabase.from("clients").insert({ ...payload, created_by: profile?.id });
         if (error) throw error;
         await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "client.created", target_entity: "clients" });
-        toast.success("Client created");
+        toast.success(t("projects:clients.toasts.created"));
       }
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       setDialogOpen(false);
-    } catch (err: any) { toast.error(err.message); } finally { setSaving(false); }
+    } catch (err: any) { toast.error(translateError(err)); } finally { setSaving(false); }
   };
 
   const toggleArchive = async (id: string, current: string) => {
     const newStatus = current === "archived" ? "active" : "archived";
     const { error } = await supabase.from("clients").update({ status: newStatus }).eq("id", id);
-    if (error) { toast.error(error.message); return; }
-    toast.success(newStatus === "archived" ? "Client archived" : "Client restored");
+    if (error) { toast.error(translateError(error)); return; }
+    toast.success(newStatus === "archived" ? t("projects:clients.toasts.archived") : t("projects:clients.toasts.restored"));
     queryClient.invalidateQueries({ queryKey: ["clients"] });
   };
 
@@ -145,7 +148,7 @@ export default function ClientsPage() {
         .select("id")
         .eq("client_id", deleteId);
       if (relatedProjects && relatedProjects.length > 0) {
-        toast.error(`Cannot delete: ${relatedProjects.length} project(s) are linked to this client. Archive the client instead.`);
+        toast.error(t("projects:clients.toasts.cannotDeleteLinked", { count: formatNumber(relatedProjects.length) }));
         setDeleting(false);
         return;
       }
@@ -160,12 +163,12 @@ export default function ClientsPage() {
         target_id: deleteId
       });
 
-      toast.success("Client deleted permanently");
+      toast.success(t("projects:clients.toasts.deletedPermanently"));
       setDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["client-project-counts"] });
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     } finally {
       setDeleting(false);
     }
@@ -190,21 +193,21 @@ export default function ClientsPage() {
           deleted++;
         }
       }
-      if (skipped > 0) toast.warning(`${skipped} client${skipped > 1 ? "s" : ""} skipped (linked to projects)`);
-      if (deleted > 0) toast.success(`${deleted} client${deleted > 1 ? "s" : ""} deleted`);
+      if (skipped > 0) toast.warning(t("projects:clients.toasts.bulkSkipped", { count: formatNumber(skipped) }));
+      if (deleted > 0) toast.success(t("projects:clients.toasts.bulkDeleted", { count: formatNumber(deleted) }));
       setSelectedClientIds(new Set());
       setBulkDeleteClientOpen(false);
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["client-project-counts"] });
-    } catch (err: any) { toast.error(err.message); }
+    } catch (err: any) { toast.error(translateError(err)); }
     finally { setDeleting(false); }
   };
 
   return (
     <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       <PageHeader
-        title="Clients"
-        subtitle="Manage your clients and their contact information"
+        title={t("projects:clients.title")}
+        subtitle={t("projects:clients.subtitle")}
         actions={
           <button
             type="button"
@@ -212,35 +215,35 @@ export default function ClientsPage() {
             className="flex items-center gap-2 bg-[#EB5A1E] hover:bg-[#C64715] text-white font-semibold rounded-[10px] px-4 py-2 text-[13px] transition-colors shadow-sm whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 text-white" />
-            Add Client
+            {t("projects:clients.addClient")}
           </button>
         }
       />
 
       <div className="flex flex-wrap gap-2.5 items-center shrink-0">
         <SearchInput
-          placeholder="Search clients…"
+          placeholder={t("projects:clients.searchPlaceholder")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-[140px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-            <SelectValue placeholder="Status" />
+            <SelectValue placeholder={t("projects:clients.status")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="archived">Archived</SelectItem>
+            <SelectItem value="all">{t("projects:clients.allStatus")}</SelectItem>
+            <SelectItem value="active">{t("common:statuses.active")}</SelectItem>
+            <SelectItem value="archived">{t("common:statuses.archived")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
 
       {isLoading && (
-        <EmptyState isLoading message="Loading clients…" />
+        <EmptyState isLoading message={t("projects:clients.loading")} />
       )}
 
       {!isLoading && filtered.length === 0 && (
-        <EmptyState message="No clients found" />
+        <EmptyState message={t("projects:clients.empty")} />
       )}
 
       {!isLoading && filtered.length > 0 && (
@@ -258,17 +261,22 @@ export default function ClientsPage() {
                   }}
                 />
               </div>
-              <span>CLIENT</span>
-              <span>PROJECTS</span>
-              <span>STATUS</span>
-              <span>CREATED</span>
-              <span className="text-right pr-2">ACTIONS</span>
+              <span>{t("projects:clients.columns.client")}</span>
+              <span>{t("projects:clients.columns.projects")}</span>
+              <span>{t("projects:clients.columns.status")}</span>
+              <span>{t("projects:clients.columns.created")}</span>
+              <span className="text-end pe-2">{t("projects:clients.columns.actions")}</span>
             </div>
 
             {selectedClientIds.size > 0 && (
               <div className="sticky top-[45px] z-10 flex items-center justify-between px-5 py-2.5 bg-[#17171A] text-white">
                 <span className="text-xs font-semibold">
-                  {selectedClientIds.size} client{selectedClientIds.size > 1 ? "s" : ""} selected
+                  {t(
+                    selectedClientIds.size === 1
+                      ? "projects:clients.selectedCount"
+                      : "projects:clients.selectedCountPlural",
+                    { count: formatNumber(selectedClientIds.size) }
+                  )}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -276,14 +284,14 @@ export default function ClientsPage() {
                     onClick={() => setSelectedClientIds(new Set())}
                     className="px-3 py-1 text-xs font-medium text-white/80 hover:text-white border border-white/20 rounded-md bg-transparent"
                   >
-                    Clear selection
+                    {t("projects:clients.clearSelection")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setBulkDeleteClientOpen(true)}
                     className="px-3 py-1 text-xs bg-[#E5484D] text-white rounded-md hover:bg-red-700 flex items-center gap-1 font-semibold"
                   >
-                    <Trash2 className="h-3.5 w-3.5" /> Delete selected
+                    <Trash2 className="h-3.5 w-3.5" /> {t("projects:clients.deleteSelected")}
                   </button>
                 </div>
               </div>
@@ -332,7 +340,7 @@ export default function ClientsPage() {
                 </div>
 
                 {/* PROJECTS */}
-                <div className="text-[13.5px] font-bold text-[#4B4B52]">{projectCounts?.[c.id] || 0}</div>
+                <div className="text-[13.5px] font-bold text-[#4B4B52]">{formatNumber(projectCounts?.[c.id] || 0)}</div>
 
                 {/* STATUS */}
                 <div>
@@ -343,12 +351,12 @@ export default function ClientsPage() {
                         : "bg-[#F6F5F3] text-[#8B8B92] font-semibold text-[11.5px] px-2.5 py-0.5 rounded-full border-0 shadow-none capitalize"
                     }
                   >
-                    {c.status}
+                    {t(`common:statuses.${c.status}`, { defaultValue: c.status })}
                   </Badge>
                 </div>
 
                 {/* CREATED */}
-                <div className="text-[13px] text-[#4B4B52]">{format(new Date(c.created_at), "MMM d, yyyy")}</div>
+                <div className="text-[13px] text-[#4B4B52]">{formatDate(new Date(c.created_at), "MMM d, yyyy")}</div>
 
                 {/* ACTIONS */}
                 <div className="flex items-center justify-end gap-1.5">
@@ -356,7 +364,7 @@ export default function ClientsPage() {
                     type="button"
                     onClick={() => openEdit(c)}
                     className="w-7 h-7 rounded-[8px] bg-[#FDECE3] hover:bg-[#FCD8C8] text-[#EB5A1E] flex items-center justify-center transition-colors"
-                    title="Edit"
+                    title={t("common:edit")}
                   >
                     <Pencil className="h-3.5 w-3.5 text-[#EB5A1E]" />
                   </button>
@@ -364,7 +372,7 @@ export default function ClientsPage() {
                     type="button"
                     onClick={() => toggleArchive(c.id, c.status)}
                     className="w-7 h-7 rounded-[8px] bg-[#F6F5F3] hover:bg-[#EAE8E5] text-[#8B8B92] flex items-center justify-center transition-colors"
-                    title={c.status === "archived" ? "Restore" : "Archive"}
+                    title={c.status === "archived" ? t("projects:clients.restore") : t("projects:clients.archive")}
                   >
                     {c.status === "archived" ? (
                       <ArchiveRestore className="h-3.5 w-3.5 text-[#8B8B92]" />
@@ -376,7 +384,7 @@ export default function ClientsPage() {
                     type="button"
                     onClick={() => setDeleteId(c.id)}
                     className="w-7 h-7 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#E5484D] flex items-center justify-center transition-colors"
-                    title="Delete"
+                    title={t("common:delete")}
                   >
                     <Trash2 className="h-3.5 w-3.5 text-[#E5484D]" />
                   </button>
@@ -390,11 +398,13 @@ export default function ClientsPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="font-sans sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-[16px] font-bold text-[#17171A]">{editId ? "Edit Client" : "Add Client"}</DialogTitle>
+            <DialogTitle className="text-[16px] font-bold text-[#17171A]">
+              {editId ? t("projects:clients.dialog.editTitle") : t("projects:clients.dialog.addTitle")}
+            </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">Client Name *</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.name")}</Label>
               <Input
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -402,22 +412,22 @@ export default function ClientsPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">Industry</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.industry")}</Label>
               <Select value={form.industry} onValueChange={(v) => setForm({ ...form, industry: v })}>
                 <SelectTrigger className="w-full bg-white border border-black/10 rounded-[10px] px-3.5 py-2 text-[13px] font-semibold text-[#4B4B52] h-[38px]">
-                  <SelectValue placeholder="Select industry" />
+                  <SelectValue placeholder={t("projects:clients.dialog.selectIndustry")} />
                 </SelectTrigger>
                 <SelectContent>
                   {INDUSTRIES.map((ind) => (
                     <SelectItem key={ind} value={ind}>
-                      {ind}
+                      {t(`projects:clients.industries.${ind}`, { defaultValue: ind })}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">Contact Name</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.contactName")}</Label>
               <Input
                 value={form.contact_name}
                 onChange={(e) => setForm({ ...form, contact_name: e.target.value })}
@@ -425,7 +435,7 @@ export default function ClientsPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">Contact Email</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.contactEmail")}</Label>
               <Input
                 type="email"
                 value={form.contact_email}
@@ -434,35 +444,35 @@ export default function ClientsPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">Location *</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.location")}</Label>
               <Input
                 value={form.location}
                 onChange={(e) => setForm({ ...form, location: e.target.value })}
-                placeholder="e.g. Islamabad, Pakistan"
+                placeholder={t("projects:clients.dialog.locationPlaceholder")}
                 className="bg-white border border-black/10 rounded-[10px] px-3.5 py-2.5 text-[13.5px] text-[#17171A] focus:outline-none"
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">Notes</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.notes")}</Label>
               <ClassicEditor
                 value={form.notes}
                 onChange={(v) => setForm({ ...form, notes: v })}
                 variant="compact"
                 rows={3}
-                placeholder="Internal client notes..."
+                placeholder={t("projects:clients.dialog.notesPlaceholder")}
               />
             </div>
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setDialogOpen(false)} className="rounded-[10px] text-[13px]">
-              Cancel
+              {t("common:cancel")}
             </Button>
             <Button
               onClick={handleSave}
               disabled={saving}
               className="bg-[#EB5A1E] hover:bg-[#C64715] text-white font-semibold rounded-[10px] px-4 text-[13px]"
             >
-              {saving ? "Saving…" : editId ? "Update" : "Create"}
+              {saving ? t("common:saving") : editId ? t("common:update") : t("common:create")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -471,9 +481,9 @@ export default function ClientsPage() {
       <ConfirmDialog
         open={!!deleteId}
         onOpenChange={(open) => !open && setDeleteId(null)}
-        title="Delete Client?"
-        description="Are you sure you want to delete this client? This will permanently remove the client from the system. This action cannot be undone."
-        confirmLabel="Delete Permanently"
+        title={t("projects:clients.deleteDialog.title")}
+        description={t("projects:clients.deleteDialog.description")}
+        confirmLabel={t("projects:clients.deleteDialog.confirm")}
         loading={deleting}
         onConfirm={handleDelete}
       />
@@ -481,9 +491,19 @@ export default function ClientsPage() {
       <ConfirmDialog
         open={bulkDeleteClientOpen}
         onOpenChange={setBulkDeleteClientOpen}
-        title={`Delete ${selectedClientIds.size} Client${selectedClientIds.size > 1 ? "s" : ""}?’`}
-        description={`Are you sure you want to delete ${selectedClientIds.size} client${selectedClientIds.size > 1 ? "s" : ""}? Clients linked to projects will be skipped. This action cannot be undone.`}
-        confirmLabel="Delete all"
+        title={t(
+          selectedClientIds.size === 1
+            ? "projects:clients.deleteDialog.bulkTitle"
+            : "projects:clients.deleteDialog.bulkTitlePlural",
+          { count: formatNumber(selectedClientIds.size) }
+        )}
+        description={t(
+          selectedClientIds.size === 1
+            ? "projects:clients.deleteDialog.bulkDesc"
+            : "projects:clients.deleteDialog.bulkDescPlural",
+          { count: formatNumber(selectedClientIds.size) }
+        )}
+        confirmLabel={t("projects:clients.deleteDialog.deleteAll")}
         loading={deleting}
         onConfirm={handleBulkDeleteClients}
       />

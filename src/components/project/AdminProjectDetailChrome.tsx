@@ -1,4 +1,5 @@
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatNumber } from "@/lib/formatters";
 import {
   Activity,
   ArrowLeft,
@@ -126,18 +127,24 @@ export function AdminProjectDetailChrome({
   liveHealth,
   scheduleRange,
 }: AdminProjectDetailChromeProps) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const primary = primaryFromTab(activeTab);
   const primaryTabs = getProjectPrimaryTabs(isAdmin);
   const secondaries = getProjectSecondaryTabs(primary, isAdmin);
-  const health = healthPill(liveHealth ? liveHealth.status : latestHealth?.health_status);
+  const healthStatusKey = liveHealth ? liveHealth.status : latestHealth?.health_status;
+  const health = healthPill(healthStatusKey);
+  const healthLabel = healthStatusKey
+    ? t(`health.${healthStatusKey}`, health.label)
+    : t("health.not_assessed");
   const statusStyle = STATUS_PILL[project.status] || STATUS_PILL.archived;
   const clientName = (project.clients as any)?.name;
 
   const secondaryLabel = (s: (typeof ADMIN_SECONDARY)[string][number]) => {
-    if (!s.countKey) return s.label;
+    const baseLabel = t(`nav.secondary.${s.tab}`, s.label);
+    if (!s.countKey) return baseLabel;
     const n = counts[s.countKey];
-    if (n == null) return s.label;
-    return `${s.label} (${n})`;
+    if (n == null) return baseLabel;
+    return `${baseLabel} (${formatNumber(n)})`;
   };
 
   // Spec 2.7: project's own dates first, otherwise earliest–latest task date.
@@ -145,9 +152,9 @@ export function AdminProjectDetailChrome({
   const rangeEnd = project.end_date || scheduleRange?.last;
   const dateRange =
     rangeStart && rangeEnd
-      ? `${format(new Date(rangeStart + "T00:00:00"), "MMM d")} – ${format(new Date(rangeEnd + "T00:00:00"), "MMM d, yyyy")}`
+      ? `${formatDate(new Date(rangeStart + "T00:00:00"), "MMM d")} – ${formatDate(new Date(rangeEnd + "T00:00:00"), "MMM d, yyyy")}`
       : rangeStart
-        ? `From ${format(new Date(rangeStart + "T00:00:00"), "MMM d, yyyy")}`
+        ? t("chrome.fromDate", { date: formatDate(new Date(rangeStart + "T00:00:00"), "MMM d, yyyy") })
         : null;
 
   const selectPrimary = (key: AdminPrimaryKey) => {
@@ -165,9 +172,9 @@ export function AdminProjectDetailChrome({
           type="button"
           onClick={onBack}
           className="h-9 w-9 rounded-[10px] border border-black/[0.08] bg-white flex items-center justify-center shrink-0 hover:bg-[#F6F5F3] transition-colors"
-          aria-label="Back to projects"
+          aria-label={t("chrome.backToProjects")}
         >
-          <ArrowLeft className="h-4 w-4 text-[#4B4B52]" />
+          <ArrowLeft className="h-4 w-4 text-[#4B4B52] rtl-flip" />
         </button>
 
         <div className="min-w-0 flex-1">
@@ -184,7 +191,7 @@ export function AdminProjectDetailChrome({
               className="text-[11.5px] font-bold px-2.5 py-[3px] rounded-full whitespace-nowrap"
               style={{ background: statusStyle.bg, color: statusStyle.color }}
             >
-              {labelStatus(project.status)}
+              {t(`common:statuses.${project.status}`, labelStatus(project.status))}
             </span>
             <span
               className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-[3px] rounded-full whitespace-nowrap"
@@ -192,7 +199,7 @@ export function AdminProjectDetailChrome({
               title={liveHealth?.reason}
             >
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: health.color }} />
-              {health.label}
+              {healthLabel}
             </span>
             {dateRange && (
               <span className="text-[12.5px] text-[#8B8B92] whitespace-nowrap">{dateRange}</span>
@@ -201,7 +208,7 @@ export function AdminProjectDetailChrome({
         </div>
 
         {isAdmin && (
-          <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+          <div className="flex items-center gap-2.5 shrink-0 ms-auto">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -209,7 +216,7 @@ export function AdminProjectDetailChrome({
                 className="inline-flex items-center gap-[7px] bg-[#EB5A1E] text-white font-semibold text-[13px] px-4 py-2.5 rounded-[10px] hover:bg-[#d64f18] transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-                Add
+                {t("chrome.add")}
                 <ChevronDown className="h-[11px] w-[11px]" />
               </button>
             </DropdownMenuTrigger>
@@ -221,7 +228,7 @@ export function AdminProjectDetailChrome({
                   onAddTask();
                 }}
               >
-                Add Task
+                {t("chrome.addTask")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
@@ -230,13 +237,13 @@ export function AdminProjectDetailChrome({
                   onAddActionItem();
                 }}
               >
-                Add Action Item
+                {t("chrome.addActionItem")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
                 onClick={onAddTeamMember}
               >
-                Add Team Member
+                {t("chrome.addTeamMember")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
@@ -245,7 +252,7 @@ export function AdminProjectDetailChrome({
                   onAddClientMember();
                 }}
               >
-                Add Client Member
+                {t("chrome.addClientMember")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
@@ -254,7 +261,7 @@ export function AdminProjectDetailChrome({
                   onAddPhase();
                 }}
               >
-                Add Phase
+                {t("chrome.addPhase")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
@@ -263,7 +270,7 @@ export function AdminProjectDetailChrome({
                   onAddSprint();
                 }}
               >
-                Add Sprint
+                {t("chrome.addSprint")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -274,7 +281,7 @@ export function AdminProjectDetailChrome({
                 type="button"
                 className="inline-flex items-center gap-2 bg-white border border-black/[0.08] rounded-[10px] px-3.5 py-[9px] text-[13px] font-semibold text-[#17171A] hover:bg-[#F6F5F3] transition-colors"
               >
-                {labelStatus(project.status)}
+                {t(`common:statuses.${project.status}`, labelStatus(project.status))}
                 <ChevronDown className="h-3 w-3 text-[#8B8B92]" />
               </button>
             </DropdownMenuTrigger>
@@ -285,7 +292,7 @@ export function AdminProjectDetailChrome({
                   className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
                   onClick={() => changeStatus(opt)}
                 >
-                  {labelStatus(opt)}
+                  {t(`common:statuses.${opt}`, labelStatus(opt))}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -296,7 +303,7 @@ export function AdminProjectDetailChrome({
               <button
                 type="button"
                 className="h-[38px] w-[38px] rounded-[10px] border border-black/[0.08] bg-white flex items-center justify-center hover:bg-[#F6F5F3] transition-colors"
-                aria-label="More actions"
+                aria-label={t("chrome.moreActions")}
               >
                 <MoreHorizontal className="h-[17px] w-[17px] text-[#4B4B52]" />
               </button>
@@ -306,14 +313,14 @@ export function AdminProjectDetailChrome({
                 className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
                 onClick={onOpenSettings}
               >
-                Project Settings
+                {t("chrome.projectSettings")}
               </DropdownMenuItem>
               {onExport && (
                 <DropdownMenuItem
                   className="rounded-[7px] text-[13px] font-medium text-[#4B4B52] cursor-pointer"
                   onClick={onExport}
                 >
-                  Export Report
+                  {t("chrome.exportReport")}
                 </DropdownMenuItem>
               )}
               {/* Destructive action last, set apart */}
@@ -324,7 +331,7 @@ export function AdminProjectDetailChrome({
                     className="rounded-[7px] text-[13px] font-medium text-[#E5484D] cursor-pointer"
                     onClick={onArchive}
                   >
-                    Archive Project
+                    {t("chrome.archiveProject")}
                   </DropdownMenuItem>
                 </>
               )}
@@ -336,14 +343,14 @@ export function AdminProjectDetailChrome({
 
       <div className="pt-3.5 pb-3.5">
           <div className="inline-flex items-center gap-1 overflow-x-auto max-w-full bg-[#F6F5F3] rounded-[11px] p-[5px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-            {primaryTabs.map((t) => {
-              const active = primary === t.key;
-              const Icon = NAV_ICONS[t.icon];
+            {primaryTabs.map((tab) => {
+              const active = primary === tab.key;
+              const Icon = NAV_ICONS[tab.icon];
               return (
                 <button
-                  key={t.key}
+                  key={tab.key}
                   type="button"
-                  onClick={() => selectPrimary(t.key)}
+                  onClick={() => selectPrimary(tab.key)}
                   className={`flex items-center gap-[7px] px-4 py-2 rounded-lg text-[13px] whitespace-nowrap flex-none transition-colors ${
                     active
                       ? "font-bold text-white bg-[#17171A]"
@@ -351,7 +358,7 @@ export function AdminProjectDetailChrome({
                   }`}
                 >
                   <Icon className="h-[14px] w-[14px] shrink-0" strokeWidth={active ? 2.4 : 2} />
-                  {t.label}
+                  {t(`nav.primary.${tab.key}`, tab.label)}
                 </button>
               );
             })}

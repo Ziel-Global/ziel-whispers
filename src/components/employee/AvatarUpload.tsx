@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Camera } from "lucide-react";
@@ -10,6 +11,7 @@ type Props = {
 };
 
 export function AvatarUpload({ currentUrl, onFileChange }: Props) {
+  const { t } = useTranslation("profile");
   const [preview, setPreview] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const prevObjectUrlRef = useRef<string | null>(null);
@@ -26,11 +28,11 @@ export function AvatarUpload({ currentUrl, onFileChange }: Props) {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
-      toast.error("Image must be under 2MB");
+      toast.error(t("avatar.tooLarge"));
       return;
     }
     if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file");
+      toast.error(t("avatar.invalidType"));
       return;
     }
     if (prevObjectUrlRef.current) {
@@ -50,9 +52,9 @@ export function AvatarUpload({ currentUrl, onFileChange }: Props) {
       </Avatar>
       <div>
         <Button type="button" variant="outline" size="sm" onClick={() => inputRef.current?.click()}>
-          Upload Photo
+          {t("avatar.uploadPhoto")}
         </Button>
-        <p className="text-xs text-muted-foreground mt-1">Max 2MB, JPG or PNG</p>
+        <p className="text-xs text-muted-foreground mt-1">{t("avatar.hint")}</p>
         <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={handleSelect} />
       </div>
     </div>

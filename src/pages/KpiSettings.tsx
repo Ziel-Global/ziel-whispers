@@ -1,7 +1,7 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -9,28 +9,28 @@ import {
   saveKpiTargets,
   resetKpiTargets,
   KpiTargetConfig,
-  DEFAULT_KPI_TARGETS,
 } from "@/lib/kpiTargetConfig";
-import { Sliders, RotateCcw, Save, CheckCircle2, Target, Info } from "lucide-react";
+import { Sliders, RotateCcw, Save, CheckCircle2, Target } from "lucide-react";
 import { toast } from "sonner";
 
 export default function KpiSettingsPage() {
+  const { t } = useTranslation("analytics");
   const [config, setConfig] = useState<KpiTargetConfig>(loadKpiTargets);
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", href: "/analytics" },
-    { label: "Configurable KPI Targets", level: "company" },
+    { label: t("executive.title"), href: "/analytics" },
+    { label: t("kpiSettings.breadcrumb"), level: "company" },
   ];
 
   const handleSave = () => {
     saveKpiTargets(config);
-    toast.success("KPI target thresholds saved and applied across all analytics modules!");
+    toast.success(t("kpiSettings.savedToast"));
   };
 
   const handleReset = () => {
     const defaults = resetKpiTargets();
     setConfig(defaults);
-    toast.info("KPI targets reset to Blueprint SSoT defaults.");
+    toast.info(t("kpiSettings.resetToast"));
   };
 
   return (
@@ -40,10 +40,10 @@ export default function KpiSettingsPage() {
         <div className="space-y-1">
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Configurable KPI Targets & RAG Thresholds
+            {t("kpiSettings.title")}
           </h1>
           <p className="text-xs text-muted-foreground">
-            Customize target benchmarks and SLA trigger parameters across all workforce cockpits
+            {t("kpiSettings.subtitle")}
           </p>
         </div>
 
@@ -55,12 +55,12 @@ export default function KpiSettingsPage() {
             className="text-xs h-8 gap-1.5 text-muted-foreground hover:text-foreground"
           >
             <RotateCcw className="h-3 w-3" />
-            Reset Defaults
+            {t("kpiSettings.resetDefaults")}
           </Button>
 
           <Button size="sm" onClick={handleSave} className="text-xs h-8 gap-1.5 font-semibold">
             <Save className="h-3.5 w-3.5" />
-            Save Targets
+            {t("kpiSettings.saveTargets")}
           </Button>
         </div>
       </div>
@@ -72,15 +72,15 @@ export default function KpiSettingsPage() {
           <div className="flex items-center gap-2 pb-2 border-b border-black/[0.06] dark:border-white/[0.06]">
             <Target className="h-4 w-4 text-primary" />
             <div>
-              <h3 className="text-sm font-bold text-foreground">Workforce Utilization & Burnout Targets</h3>
-              <p className="text-xs text-muted-foreground">SSoT bounds for balanced employee engagement</p>
+              <h3 className="text-sm font-bold text-foreground">{t("kpiSettings.workforceTitle")}</h3>
+              <p className="text-xs text-muted-foreground">{t("kpiSettings.workforceSubtitle")}</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-xs font-semibold text-foreground">Min Target Utilization %</label>
-              <p className="text-[10px] text-muted-foreground mb-1">Below this triggers 'Watch' band</p>
+              <label className="text-xs font-semibold text-foreground">{t("kpiSettings.minUtilization")}</label>
+              <p className="text-[10px] text-muted-foreground mb-1">{t("kpiSettings.minUtilizationHelp")}</p>
               <Input
                 type="number"
                 value={config.companyUtilizationMin}
@@ -90,8 +90,8 @@ export default function KpiSettingsPage() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-foreground">Max Target Utilization %</label>
-              <p className="text-[10px] text-muted-foreground mb-1">Upper optimal utilization boundary</p>
+              <label className="text-xs font-semibold text-foreground">{t("kpiSettings.maxUtilization")}</label>
+              <p className="text-[10px] text-muted-foreground mb-1">{t("kpiSettings.maxUtilizationHelp")}</p>
               <Input
                 type="number"
                 value={config.companyUtilizationMax}
@@ -101,8 +101,8 @@ export default function KpiSettingsPage() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-foreground">Burnout Threshold %</label>
-              <p className="text-[10px] text-muted-foreground mb-1">Triggers overutilization warning</p>
+              <label className="text-xs font-semibold text-foreground">{t("kpiSettings.burnoutThreshold")}</label>
+              <p className="text-[10px] text-muted-foreground mb-1">{t("kpiSettings.burnoutThresholdHelp")}</p>
               <Input
                 type="number"
                 value={config.burnoutUtilizationPct}
@@ -118,15 +118,15 @@ export default function KpiSettingsPage() {
           <div className="flex items-center gap-2 pb-2 border-b border-black/[0.06] dark:border-white/[0.06]">
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             <div>
-              <h3 className="text-sm font-bold text-foreground">Delivery SLAs & Compliance Benchmarks</h3>
-              <p className="text-xs text-muted-foreground">Thresholds for sprints, daily logging, and blocker escalation</p>
+              <h3 className="text-sm font-bold text-foreground">{t("kpiSettings.deliveryTitle")}</h3>
+              <p className="text-xs text-muted-foreground">{t("kpiSettings.deliverySubtitle")}</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-xs font-semibold text-foreground">Billable Utilization Target %</label>
-              <p className="text-[10px] text-muted-foreground mb-1">Company-wide billable ratio goal</p>
+              <label className="text-xs font-semibold text-foreground">{t("kpiSettings.billableTarget")}</label>
+              <p className="text-[10px] text-muted-foreground mb-1">{t("kpiSettings.billableTargetHelp")}</p>
               <Input
                 type="number"
                 value={config.billableUtilizationTarget}
@@ -136,8 +136,8 @@ export default function KpiSettingsPage() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-foreground">Daily Log Compliance %</label>
-              <p className="text-[10px] text-muted-foreground mb-1">On-time daily submission threshold</p>
+              <label className="text-xs font-semibold text-foreground">{t("kpiSettings.logCompliance")}</label>
+              <p className="text-[10px] text-muted-foreground mb-1">{t("kpiSettings.logComplianceHelp")}</p>
               <Input
                 type="number"
                 value={config.logComplianceTarget}
@@ -147,8 +147,8 @@ export default function KpiSettingsPage() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-foreground">On-Time Sprint Delivery %</label>
-              <p className="text-[10px] text-muted-foreground mb-1">SLA for completed sprint tasks</p>
+              <label className="text-xs font-semibold text-foreground">{t("kpiSettings.onTimeDelivery")}</label>
+              <p className="text-[10px] text-muted-foreground mb-1">{t("kpiSettings.onTimeDeliveryHelp")}</p>
               <Input
                 type="number"
                 value={config.onTimeDeliveryTarget}
@@ -164,15 +164,15 @@ export default function KpiSettingsPage() {
           <div className="flex items-center gap-2 pb-2 border-b border-black/[0.06] dark:border-white/[0.06]">
             <Sliders className="h-4 w-4 text-purple-600" />
             <div>
-              <h3 className="text-sm font-bold text-foreground">Project Budget & Financial Margins</h3>
-              <p className="text-xs text-muted-foreground">Alert points for budget burn and profit margins</p>
+              <h3 className="text-sm font-bold text-foreground">{t("kpiSettings.financialTitle")}</h3>
+              <p className="text-xs text-muted-foreground">{t("kpiSettings.financialSubtitle")}</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-xs font-semibold text-foreground">Target Gross Margin %</label>
-              <p className="text-[10px] text-muted-foreground mb-1">Standard profitability target</p>
+              <label className="text-xs font-semibold text-foreground">{t("kpiSettings.grossMarginTarget")}</label>
+              <p className="text-[10px] text-muted-foreground mb-1">{t("kpiSettings.grossMarginTargetHelp")}</p>
               <Input
                 type="number"
                 value={config.grossMarginTarget}
@@ -182,8 +182,8 @@ export default function KpiSettingsPage() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-foreground">Budget Burn Warning %</label>
-              <p className="text-[10px] text-muted-foreground mb-1">First alert threshold</p>
+              <label className="text-xs font-semibold text-foreground">{t("kpiSettings.budgetBurnWarning")}</label>
+              <p className="text-[10px] text-muted-foreground mb-1">{t("kpiSettings.budgetBurnWarningHelp")}</p>
               <Input
                 type="number"
                 value={config.budgetBurnWarningPct}
@@ -193,8 +193,8 @@ export default function KpiSettingsPage() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-foreground">Max Blocker Age (Days)</label>
-              <p className="text-[10px] text-muted-foreground mb-1">Unresolved blocker alert threshold</p>
+              <label className="text-xs font-semibold text-foreground">{t("kpiSettings.maxBlockerAge")}</label>
+              <p className="text-[10px] text-muted-foreground mb-1">{t("kpiSettings.maxBlockerAgeHelp")}</p>
               <Input
                 type="number"
                 value={config.maxBlockerAgeDays}

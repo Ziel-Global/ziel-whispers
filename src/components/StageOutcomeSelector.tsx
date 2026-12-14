@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -30,6 +31,7 @@ export function StageOutcomeSelector({
   userRoleId = null,
   isSystemAdmin = false,
 }: StageOutcomeSelectorProps) {
+  const { t } = useTranslation(["projects"]);
   const [declaring, setDeclaring] = useState(false);
   const [selectedStatusId, setSelectedStatusId] = useState("");
 
@@ -69,26 +71,26 @@ export function StageOutcomeSelector({
   if (compact) {
     return (
       <div className="space-y-2">
-        <p className="text-xs text-muted-foreground">Advance the task when this stage's work is done.</p>
+        <p className="text-xs text-muted-foreground">{t("projects:stageOutcome.hint")}</p>
         <div className="flex items-center gap-3 flex-wrap">
           <Badge className={getStatusColor(workflowStatuses, currentStatusId)}>
             {getStatusDisplay(workflowStatuses, currentStatusId).name}
           </Badge>
-          <span className="text-muted-foreground">→</span>
+          <span className="text-muted-foreground rtl:inline-block rtl:rotate-180">→</span>
           {allowedTransitions.length === 1 ? (
             <>
               <Badge className={getStatusColor(workflowStatuses, allowedTransitions[0].id)}>
                 {getStatusDisplay(workflowStatuses, allowedTransitions[0].id).name}
               </Badge>
               <Button size="sm" variant="outline" onClick={handleDeclare} disabled={declaring} className="rounded-button text-xs">
-                {declaring ? "Moving..." : `Move to ${getStatusDisplay(workflowStatuses, allowedTransitions[0].id).name}`}
+                {declaring ? t("projects:stageOutcome.moving") : t("projects:stageOutcome.moveTo", { stage: getStatusDisplay(workflowStatuses, allowedTransitions[0].id).name })}
               </Button>
             </>
           ) : (
             <>
               <Select value={selectedStatusId} onValueChange={setSelectedStatusId}>
                 <SelectTrigger className="h-8 w-[160px]">
-                  <SelectValue placeholder="Which stage?" />
+                  <SelectValue placeholder={t("projects:stageOutcome.whichStage")} />
                 </SelectTrigger>
                 <SelectContent>
                   {allowedTransitions.map((s) => (
@@ -97,7 +99,7 @@ export function StageOutcomeSelector({
                 </SelectContent>
               </Select>
               <Button size="sm" onClick={handleDeclare} disabled={declaring || !selectedStatusId} className="rounded-button text-xs">
-                {declaring ? "Moving..." : "Move"}
+                {declaring ? t("projects:stageOutcome.moving") : t("projects:stageOutcome.move")}
               </Button>
             </>
           )}
@@ -109,14 +111,14 @@ export function StageOutcomeSelector({
   return (
     <div className="space-y-3 p-4 border rounded-lg bg-muted/30">
       <div>
-        <p className="text-sm font-semibold">Move task to next stage</p>
-        <p className="text-xs text-muted-foreground">Advance the task when this stage's work is done.</p>
+        <p className="text-sm font-semibold">{t("projects:stageOutcome.title")}</p>
+        <p className="text-xs text-muted-foreground">{t("projects:stageOutcome.hint")}</p>
       </div>
       <div className="flex items-center gap-3">
         <Badge className={getStatusColor(workflowStatuses, currentStatusId)}>
           {getStatusDisplay(workflowStatuses, currentStatusId).name}
         </Badge>
-        <span className="text-muted-foreground">→</span>
+        <span className="text-muted-foreground rtl:inline-block rtl:rotate-180">→</span>
         {allowedTransitions.length === 1 ? (
           <Badge className={getStatusColor(workflowStatuses, allowedTransitions[0].id)}>
             {getStatusDisplay(workflowStatuses, allowedTransitions[0].id).name}
@@ -124,7 +126,7 @@ export function StageOutcomeSelector({
         ) : (
           <Select value={selectedStatusId} onValueChange={setSelectedStatusId}>
             <SelectTrigger className="w-[200px]">
-              <SelectValue placeholder="Which stage actually happened?" />
+              <SelectValue placeholder={t("projects:stageOutcome.whichStageHappened")} />
             </SelectTrigger>
             <SelectContent>
               {allowedTransitions.map((s) => (
@@ -134,7 +136,7 @@ export function StageOutcomeSelector({
           </Select>
         )}
         <Button size="sm" onClick={handleDeclare} disabled={declaring || (allowedTransitions.length > 1 && !selectedStatusId)} className="rounded-button">
-          {declaring ? "Moving..." : "Move"}
+          {declaring ? t("projects:stageOutcome.moving") : t("projects:stageOutcome.move")}
         </Button>
       </div>
     </div>

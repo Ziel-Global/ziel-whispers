@@ -14,6 +14,7 @@
  *   - Month period control (“Aug 2026”) — product chose exact-day filter instead
  */
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -28,10 +29,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Download, Trash2 } from "lucide-react";
-import { format } from "date-fns";
-import { formatHours, MISC_PROJECT_ID, getProjectName, stripHtml } from "@/lib/utils";
+import { MISC_PROJECT_ID, getProjectName, stripHtml, cn } from "@/lib/utils";
+import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
 import { CATEGORIES } from "@/utils/logDateUtils";
-import { cn } from "@/lib/utils";
 
 export interface EmployeeWorkLogsTabProps {
   totalLoggedHours: number;
@@ -88,6 +88,7 @@ export function EmployeeWorkLogsTab({
   bulkDeleteLogOpen,
   handleBulkDeleteLogs,
 }: EmployeeWorkLogsTabProps) {
+  const { t } = useTranslation(["employees", "common"]);
   const stats = useMemo(() => {
     const count = workLogs.length;
     const hours = totalLoggedHours;
@@ -112,35 +113,54 @@ export function EmployeeWorkLogsTab({
       {/* KPI row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="bg-white border border-black/[0.08] rounded-[13px] p-[15px] min-w-0">
-          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">Filtered Hours</div>
+          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">
+            {t("employees:detail.workLogsTab.filteredHours")}
+          </div>
           <div className="text-[22px] font-bold tracking-[-0.45px] text-[#17171A] mt-1">
             {formatHours(stats.hours)}
           </div>
           <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug">
-            {stats.count} work-log entr{stats.count === 1 ? "y" : "ies"}
+            {t(
+              stats.count === 1
+                ? "employees:detail.workLogsTab.entries"
+                : "employees:detail.workLogsTab.entriesPlural",
+              { count: formatNumber(stats.count) }
+            )}
           </div>
         </div>
         <div className="bg-white border border-black/[0.08] rounded-[13px] p-[15px] min-w-0">
-          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">Avg. per Log</div>
+          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">
+            {t("employees:detail.workLogsTab.avgPerLog")}
+          </div>
           <div className="text-[22px] font-bold tracking-[-0.45px] text-[#17171A] mt-1">
             {stats.count > 0 ? formatHours(stats.avg) : "—"}
           </div>
-          <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug">Across filtered entries</div>
-        </div>
-        <div className="bg-white border border-black/[0.08] rounded-[13px] p-[15px] min-w-0">
-          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">Projects</div>
-          <div className="text-[22px] font-bold tracking-[-0.45px] text-[#17171A] mt-1">
-            {stats.projectCount}
+          <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug">
+            {t("employees:detail.workLogsTab.acrossFiltered")}
           </div>
-          <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug">With submitted work</div>
         </div>
         <div className="bg-white border border-black/[0.08] rounded-[13px] p-[15px] min-w-0">
-          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">Late Logs</div>
+          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">
+            {t("employees:detail.workLogsTab.projects")}
+          </div>
           <div className="text-[22px] font-bold tracking-[-0.45px] text-[#17171A] mt-1">
-            {stats.lateCount}
+            {formatNumber(stats.projectCount)}
           </div>
           <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug">
-            {stats.lateCount > 0 ? "Requires review" : "None late in filter"}
+            {t("employees:detail.workLogsTab.withSubmittedWork")}
+          </div>
+        </div>
+        <div className="bg-white border border-black/[0.08] rounded-[13px] p-[15px] min-w-0">
+          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">
+            {t("employees:detail.workLogsTab.lateLogs")}
+          </div>
+          <div className="text-[22px] font-bold tracking-[-0.45px] text-[#17171A] mt-1">
+            {formatNumber(stats.lateCount)}
+          </div>
+          <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug">
+            {stats.lateCount > 0
+              ? t("employees:detail.workLogsTab.requiresReview")
+              : t("employees:detail.workLogsTab.noneLate")}
           </div>
         </div>
       </div>
@@ -148,9 +168,11 @@ export function EmployeeWorkLogsTab({
       <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
         <div className="flex items-start justify-between gap-3.5 mb-3.5 flex-wrap">
           <div className="min-w-0">
-            <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Work Logs</div>
+            <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+              {t("employees:detail.workLogsTab.title")}
+            </div>
             <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-              Submitted time entries for this employee.
+              {t("employees:detail.workLogsTab.subtitle")}
             </div>
           </div>
           <Button
@@ -159,7 +181,7 @@ export function EmployeeWorkLogsTab({
             className="h-[38px] rounded-[9px] px-3.5 bg-[#17171A] hover:bg-[#2C2C31] text-white text-[12px] font-semibold gap-1.5 shrink-0"
           >
             <Download className="h-[13px] w-[13px]" />
-            Export CSV
+            {t("employees:detail.workLogsTab.exportCsv")}
           </Button>
         </div>
 
@@ -177,29 +199,29 @@ export function EmployeeWorkLogsTab({
               onClick={() => setLogDateFilter("")}
               className="h-9 px-3 text-[11px] text-[#66666D] border border-black/[0.08] rounded-[9px] bg-white hover:bg-[#F8F7F6]"
             >
-              Clear date
+              {t("employees:detail.workLogsTab.clearDate")}
             </button>
           )}
           <Select value={logProjectFilter} onValueChange={setLogProjectFilter}>
             <SelectTrigger className="h-9 w-[180px] text-[12px] rounded-[9px] border-black/10 bg-[#FBFBFA]">
-              <SelectValue placeholder="All Projects" />
+              <SelectValue placeholder={t("employees:detail.workLogsTab.allProjects")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Projects</SelectItem>
+              <SelectItem value="all">{t("employees:detail.workLogsTab.allProjects")}</SelectItem>
               {employeeProjects.map((p: any) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.name}
                 </SelectItem>
               ))}
-              <SelectItem value={MISC_PROJECT_ID}>Miscellaneous</SelectItem>
+              <SelectItem value={MISC_PROJECT_ID}>{t("employees:detail.workLogsTab.miscellaneous")}</SelectItem>
             </SelectContent>
           </Select>
           <Select value={logActivityFilter} onValueChange={setLogActivityFilter}>
             <SelectTrigger className="h-9 w-[180px] text-[12px] rounded-[9px] border-black/10 bg-[#FBFBFA]">
-              <SelectValue placeholder="All Activity Types" />
+              <SelectValue placeholder={t("employees:detail.workLogsTab.allActivityTypes")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Activity Types</SelectItem>
+              <SelectItem value="all">{t("employees:detail.workLogsTab.allActivityTypes")}</SelectItem>
               {CATEGORIES.map((c) => (
                 <SelectItem key={c} value={c}>
                   {categoryLabel(c)}
@@ -213,7 +235,12 @@ export function EmployeeWorkLogsTab({
         {selectedLogIds.size > 0 && (
           <div className="flex items-center justify-between px-3.5 py-2 mb-3 bg-[#EAF3FF] border border-[#C5DBF5] rounded-[11px]">
             <span className="text-[12px] text-[#1C6FC9] font-medium">
-              {selectedLogIds.size} log{selectedLogIds.size > 1 ? "s" : ""} selected
+              {t(
+                selectedLogIds.size === 1
+                  ? "employees:detail.workLogsTab.selectedCount"
+                  : "employees:detail.workLogsTab.selectedCountPlural",
+                { count: formatNumber(selectedLogIds.size) }
+              )}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -221,7 +248,7 @@ export function EmployeeWorkLogsTab({
                 onClick={() => setSelectedLogIds(new Set())}
                 className="h-8 px-3 text-[11px] text-[#55555C] border border-black/[0.08] rounded-lg bg-white hover:bg-[#F6F5F3]"
               >
-                Clear selection
+                {t("employees:list.clearSelection")}
               </button>
               <button
                 type="button"
@@ -229,7 +256,7 @@ export function EmployeeWorkLogsTab({
                 className="h-8 px-3 text-[11px] bg-[#C23A3A] text-white rounded-lg hover:bg-[#A83030] flex items-center gap-1 font-semibold"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete selected
+                {t("employees:list.deleteSelected")}
               </button>
             </div>
           </div>
@@ -237,8 +264,12 @@ export function EmployeeWorkLogsTab({
 
         {workLogs.length === 0 ? (
           <div className="py-10 px-4 text-center border border-dashed border-[#D8D8DD] rounded-xl bg-[#FCFCFD]">
-            <div className="text-[11px] font-bold text-[#66666D]">No logs found</div>
-            <div className="text-[10px] text-[#9A9AA0] mt-1">Try adjusting the date, project, or activity filters.</div>
+            <div className="text-[11px] font-bold text-[#66666D]">
+              {t("employees:detail.workLogsTab.noLogsTitle")}
+            </div>
+            <div className="text-[10px] text-[#9A9AA0] mt-1">
+              {t("employees:detail.workLogsTab.noLogsSub")}
+            </div>
           </div>
         ) : (
           <div className="border border-black/[0.08] rounded-xl overflow-hidden bg-white">
@@ -247,7 +278,7 @@ export function EmployeeWorkLogsTab({
                 <thead>
                   <tr>
                     {/* BEYOND MOCK: select-all */}
-                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-left text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07] w-10">
+                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-start text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07] w-10">
                       <input
                         type="checkbox"
                         className="h-3.5 w-3.5 rounded border-gray-300"
@@ -258,27 +289,27 @@ export function EmployeeWorkLogsTab({
                         }}
                       />
                     </th>
-                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-left text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
-                      PROJECT / WORK
+                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-start text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
+                      {t("employees:detail.workLogsTab.columns.projectWork")}
                     </th>
-                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-left text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
-                      DATE
+                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-start text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
+                      {t("employees:detail.workLogsTab.columns.date")}
                     </th>
-                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-left text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
-                      HOURS
+                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-start text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
+                      {t("employees:detail.workLogsTab.columns.hours")}
                     </th>
-                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-left text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
-                      ACTIVITY
+                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-start text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
+                      {t("employees:detail.workLogsTab.columns.activity")}
                     </th>
-                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-left text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
-                      SUBMITTED
+                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-start text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
+                      {t("employees:detail.workLogsTab.columns.submitted")}
                     </th>
-                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-left text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
-                      STATUS
+                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-start text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
+                      {t("employees:detail.workLogsTab.columns.status")}
                     </th>
                     {/* BEYOND MOCK: actions */}
-                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-right text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
-                      ACTIONS
+                    <th className="bg-[#F8F7F6] px-3 py-2.5 text-end text-[9.5px] font-bold text-[#A0A0A7] tracking-wider border-b border-black/[0.07]">
+                      {t("employees:detail.workLogsTab.columns.actions")}
                     </th>
                   </tr>
                 </thead>
@@ -310,7 +341,7 @@ export function EmployeeWorkLogsTab({
                           ) : null}
                         </td>
                         <td className="px-3 py-3 border-b border-black/[0.055] align-middle text-[11.5px] text-[#4B4B52] whitespace-nowrap">
-                          {format(new Date(log.log_date + "T00:00:00"), "MMM d, yyyy")}
+                          {formatDate(new Date(log.log_date + "T00:00:00"), "MMM d, yyyy")}
                         </td>
                         <td className="px-3 py-3 border-b border-black/[0.055] align-middle text-[11.5px] font-semibold text-[#4B4B52] whitespace-nowrap">
                           {formatHours(log.hours)}
@@ -321,7 +352,7 @@ export function EmployeeWorkLogsTab({
                           </span>
                         </td>
                         <td className="px-3 py-3 border-b border-black/[0.055] align-middle text-[11.5px] text-[#4B4B52] whitespace-nowrap">
-                          {log.submitted_at ? format(new Date(log.submitted_at), "h:mm a") : "—"}
+                          {log.submitted_at ? formatDate(new Date(log.submitted_at), "h:mm a") : "—"}
                         </td>
                         <td className="px-3 py-3 border-b border-black/[0.055] align-middle">
                           <span
@@ -330,15 +361,17 @@ export function EmployeeWorkLogsTab({
                               late ? "bg-[#FDF3E3] text-[#A9720B]" : "bg-[#DFF6E4] text-[#1B8A46]"
                             )}
                           >
-                            {late ? "Late" : "Submitted"}
+                            {late
+                              ? t("employees:detail.workLogsTab.late")
+                              : t("employees:detail.workLogsTab.submitted")}
                           </span>
                         </td>
-                        <td className="px-3 py-3 border-b border-black/[0.055] align-middle text-right">
+                        <td className="px-3 py-3 border-b border-black/[0.055] align-middle text-end">
                           <button
                             type="button"
                             onClick={() => setDeleteLogId(log.id)}
                             className="inline-flex w-7 h-7 items-center justify-center rounded-lg border border-black/[0.08] text-[#C23A3A] hover:bg-[#FDECEC]"
-                            title="Delete"
+                            title={t("common:delete")}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -356,19 +389,18 @@ export function EmployeeWorkLogsTab({
       <AlertDialog open={!!deleteLogId} onOpenChange={(open) => !open && setDeleteLogId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Are you sure you want to delete this log?</AlertDialogTitle>
+            <AlertDialogTitle>{t("employees:detail.workLogsTab.deleteTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              This action is permanent and cannot be undone. This log entry will be removed from the
-              employee's record.
+              {t("employees:detail.workLogsTab.deleteDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => deleteLogId && handleDeleteLog(deleteLogId)}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Yes, Delete
+              {t("employees:detail.workLogsTab.yesDelete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -378,20 +410,24 @@ export function EmployeeWorkLogsTab({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete {selectedLogIds.size} Log{selectedLogIds.size > 1 ? "s" : ""}?
+              {t(
+                selectedLogIds.size === 1
+                  ? "employees:detail.workLogsTab.bulkDeleteTitle"
+                  : "employees:detail.workLogsTab.bulkDeleteTitlePlural",
+                { count: formatNumber(selectedLogIds.size) }
+              )}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              This action is permanent and cannot be undone. These log entries will be removed from
-              the employee's record.
+              {t("employees:detail.workLogsTab.bulkDeleteDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleBulkDeleteLogs}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Delete all
+              {t("employees:list.bulkDelete.deleteAll")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -1,52 +1,157 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { TFunction } from "i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Card } from "@/components/ui/card";
-import { ArrowLeft, Mail } from "lucide-react";
 import { PasswordInput } from "@/components/ui/password-input";
 import { formatTime12h } from "@/hooks/useWorkSettings";
+import { EMP_TYPES, REMINDER_OPTIONS, type AppRole } from "@/lib/constants";
+import { useDepartments } from "@/hooks/useDepartments";
+import { AlertCircle, ArrowRight } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { formatNumber, toArabicDigits, toWesternDigits } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 
-import { DEPARTMENTS, EMP_TYPES, REMINDER_OPTIONS, type AppRole as RoleType } from "@/lib/constants";
+type PrimaryRole = "employee" | "manager" | "admin" | "client member";
+type ManagerSubRole = "hr_manager" | "project_manager";
 
-// ─── Schema for Admin / Manager / Employee ───────────────────────────────────
-const staffSchema = z.object({
-  full_name: z.string().min(3, "Name must be between 3 and 60 characters").max(60).regex(/^[a-zA-Z\s.'-]+$/, "Name must contain only letters"),
-  email: z.string().email("Please enter a valid email address").refine((v) => !/\s/.test(v), "No spaces allowed"),
-  phone: z.string().optional().refine((v) => !v || /^03\d{9}$/.test(v), "Please enter a valid Pakistani phone number (03XXXXXXXXX)"),
-  designation: z.string().min(1, "Designation is required").max(100),
-  department: z.string().min(1, "Department is required"),
-  join_date: z.string().min(1, "Join date is required").refine((v) => new Date(v) <= new Date(), "Cannot be a future date"),
-  employment_type: z.string().min(1, "Employment type is required"),
-  role: z.string().min(1, "Role is required"),
-  shift_start: z.string().min(1, "Shift start required"),
-  shift_end: z.string().min(1, "Shift end required"),
-  reminder_offset_minutes: z.number().min(1),
-  password: z.string().min(8, "Min 8 characters").regex(/[0-9]/, "Must contain a number").regex(/[^a-zA-Z0-9]/, "Must contain a special character"),
-  working_days: z.number().min(5).max(6),
-});
+const PRIMARY_ROLE_IDS: PrimaryRole[] = ["employee", "manager", "admin", "client member"];
+const MANAGER_SUB_ROLE_IDS: ManagerSubRole[] = ["hr_manager", "project_manager"];
 
-// ─── Schema for Client ────────────────────────────────────────────────────────
-const clientSchema = z.object({
-  full_name: z.string().min(3, "Name must be between 3 and 60 characters").max(60).regex(/^[a-zA-Z\s.'-]+$/, "Name must contain only letters"),
-  email: z.string().email("Please enter a valid email address").refine((v) => !/\s/.test(v), "No spaces allowed"),
-  password: z.string().min(8, "Min 8 characters").regex(/[0-9]/, "Must contain a number").regex(/[^a-zA-Z0-9]/, "Must contain a special character"),
-  project_ids: z.array(z.string()).optional(),
-});
+function buildCreateUserSchema(t: TFunction<"employees">) {
+  return z
+    .object({
+      role: z.string().min(1, t("create.validation.roleRequired")),
+      full_name: z
+        .string()
+        .min(3, t("create.validation.nameLength"))
+        .max(60, t("create.validation.nameLength"))
+        .regex(/^[\p{L}\s.'-]+$/u, t("create.validation.nameLetters")),
+      email: z
+        .string()
+        .email(t("create.validation.emailInvalid"))
+        .refine((v) => !/\s/.test(v), t("create.validation.noSpaces")),
+      password: z
+        .string()
+        .min(8, t("create.validation.minPassword"))
+        .regex(/[0-9]/, t("create.validation.needNumber"))
+        .regex(/[^a-zA-Z0-9]/, t("create.validation.needSpecial")),
+      phone: z.string().optional(),
+      designation: z.string().optional(),
+      department: z.string().optional(),
+      join_date: z.string().optional(),
+      employment_type: z.string().optional(),
+      shift_start: z.string().optional(),
+      shift_end: z.string().optional(),
+      reminder_offset_minutes: z.number().optional(),
+      working_days: z.number().optional(),
+      project_ids: z.array(z.string()).optional(),
+    })
+    .superRefine((data, ctx) => {
+      if (data.role === "client member") return;
 
-type StaffFormData = z.infer<typeof staffSchema>;
-type ClientFormData = z.infer<typeof clientSchema>;
+      if (data.phone && !/^03\d{9}$/.test(toWesternDigits(data.phone))) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["phone"],
+          message: t("create.validation.invalidPhone"),
+        });
+      }
+      if (!data.designation || !data.designation.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["designation"],
+          message: t("create.validation.designationRequired"),
+        });
+      } else if (data.designation.length > 100) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["designation"],
+          message: t("create.validation.designationMax"),
+        });
+      }
+      if (!data.department) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["department"],
+          message: t("create.validation.departmentRequired"),
+        });
+      }
+      if (!data.join_date) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["join_date"],
+          message: t("create.validation.joinDateRequired"),
+        });
+      } else if (new Date(data.join_date) > new Date()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["join_date"],
+          message: t("create.validation.futureDate"),
+        });
+      }
+      if (!data.employment_type) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["employment_type"],
+          message: t("create.validation.empTypeRequired"),
+        });
+      }
+      if (!data.shift_start) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["shift_start"],
+          message: t("create.validation.shiftStartRequired"),
+        });
+      }
+      if (!data.shift_end) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["shift_end"],
+          message: t("create.validation.shiftEndRequired"),
+        });
+      }
+      if (!data.reminder_offset_minutes || data.reminder_offset_minutes < 1) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["reminder_offset_minutes"],
+          message: t("create.validation.reminderRequired"),
+        });
+      }
+      if (!data.working_days || data.working_days < 5 || data.working_days > 6) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["working_days"],
+          message: t("create.validation.workingDaysRequired"),
+        });
+      }
+    });
+}
 
-// ─── Component: Multi-Project Selector ───────────────────────────────────────
+type CreateUserFormData = z.infer<ReturnType<typeof buildCreateUserSchema>>;
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "--";
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || "")
+    .join("");
+}
+
+// ─── Multi-Project Selector (Client Member) ──────────────────────────────────
 function MultiProjectSelector({
   projects,
   selectedIds,
@@ -56,6 +161,7 @@ function MultiProjectSelector({
   selectedIds: string[];
   onChange: (ids: string[]) => void;
 }) {
+  const { t } = useTranslation("employees");
   const toggleProject = (id: string) => {
     if (selectedIds.includes(id)) {
       onChange(selectedIds.filter((pId) => pId !== id));
@@ -70,36 +176,54 @@ function MultiProjectSelector({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <label className="text-sm font-medium">
-          Assign to Projects <span className="text-muted-foreground text-xs">(optional)</span>
+        <label className="text-sm font-medium text-foreground">
+          {t("create.assignToProjects")}{" "}
+          <span className="text-xs font-normal text-muted-foreground">{t("create.optional")}</span>
         </label>
         {projects.length > 0 && (
           <div className="flex items-center gap-2 text-xs">
-            <button type="button" onClick={selectAll} className="text-blue-600 hover:underline">Select All</button>
-            <span className="text-gray-300">|</span>
-            <button type="button" onClick={deselectAll} className="text-gray-500 hover:underline">Clear</button>
+            <button
+              type="button"
+              onClick={selectAll}
+              className="text-primary hover:underline font-medium"
+            >
+              {t("create.selectAll")}
+            </button>
+            <span className="text-border">|</span>
+            <button
+              type="button"
+              onClick={deselectAll}
+              className="text-muted-foreground hover:text-foreground hover:underline"
+            >
+              {t("create.clear")}
+            </button>
           </div>
         )}
       </div>
 
-      <div className="border rounded-md p-3 max-h-48 overflow-y-auto space-y-2 bg-background">
+      <div className="border border-border rounded-lg p-2.5 max-h-48 overflow-y-auto space-y-1 bg-background">
         {projects.length === 0 ? (
-          <p className="text-xs text-muted-foreground py-2 text-center">No active projects found</p>
+          <p className="text-xs text-muted-foreground py-3 text-center">
+            {t("create.noActiveProjects")}
+          </p>
         ) : (
           projects.map((p) => {
             const isSelected = selectedIds.includes(p.id);
             return (
               <label
                 key={p.id}
-                className={`flex items-center gap-2.5 p-2 rounded cursor-pointer transition-colors text-sm ${
-                  isSelected ? "bg-blue-50/70 text-blue-900 font-medium" : "hover:bg-muted/50 text-foreground"
-                }`}
+                className={cn(
+                  "flex items-center gap-2.5 px-2.5 py-2 rounded-md cursor-pointer transition-colors text-sm",
+                  isSelected
+                    ? "bg-primary/10 text-primary font-medium"
+                    : "hover:bg-muted/60 text-foreground"
+                )}
               >
                 <input
                   type="checkbox"
                   checked={isSelected}
                   onChange={() => toggleProject(p.id)}
-                  className="h-4 w-4 rounded border-gray-300 accent-blue-600 cursor-pointer"
+                  className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
                 />
                 <span className="truncate">{p.name}</span>
               </label>
@@ -107,102 +231,67 @@ function MultiProjectSelector({
           })
         )}
       </div>
+
       <p className="text-xs text-muted-foreground">
         {selectedIds.length === 0
-          ? "No projects selected. User will be created without project assignments."
-          : `Assigned to ${selectedIds.length} project${selectedIds.length > 1 ? "s" : ""}.`}
+          ? t("create.noProjectsSelected")
+          : t(selectedIds.length > 1 ? "create.assignedProjectsCountPlural" : "create.assignedProjectsCount", {
+              count: formatNumber(selectedIds.length) as any,
+            })}
       </p>
     </div>
   );
 }
 
-// ─── Step 1: Role Picker (Dropdown style) ─────────────────────────────────────
-function RolePicker({ onSelect }: { onSelect: (role: RoleType) => void }) {
-  const [primaryRole, setPrimaryRole] = useState<"admin" | "manager" | "employee" | "client member" | "">("");
-  const [managerType, setManagerType] = useState<"hr_manager" | "project_manager">("hr_manager");
-
-  const effectiveRole: RoleType | "" = primaryRole === "manager" ? managerType : primaryRole;
-
-  return (
-    <div className="max-w-md mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Add New User</h1>
-        <p className="text-muted-foreground mt-1">Select the type of user you want to create</p>
-      </div>
-
-      <Card className="p-6 space-y-5">
-        <div className="space-y-2">
-          <label className="text-sm font-medium">
-            Role <span className="text-destructive">*</span>
-          </label>
-          <Select
-            value={primaryRole}
-            onValueChange={(v) => {
-              setPrimaryRole(v as any);
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Select a role…" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="admin">Admin</SelectItem>
-              <SelectItem value="manager">Manager</SelectItem>
-              <SelectItem value="employee">Employee</SelectItem>
-              <SelectItem value="client member">Client Member</SelectItem>
-            </SelectContent>
-          </Select>
-          {primaryRole && primaryRole !== "manager" && (
-            <p className="text-xs text-muted-foreground pt-0.5">
-              {primaryRole === "admin" && "Full system access — manage users, settings & all data"}
-              {primaryRole === "employee" && "Standard employee — submit logs, apply for leave"}
-              {primaryRole === "client member" && "Member of the client's team — portal access to assigned projects"}
-            </p>
-          )}
-        </div>
-
-        {/* Sub-dropdown shown when Manager is selected */}
-        {primaryRole === "manager" && (
-          <div className="space-y-2 pt-1 border-t border-border/60">
-            <label className="text-sm font-medium">
-              Manager Type <span className="text-destructive">*</span>
-            </label>
-            <Select
-              value={managerType}
-              onValueChange={(v) => setManagerType(v as "hr_manager" | "project_manager")}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select manager type…" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="hr_manager">HR / Operational Manager</SelectItem>
-                <SelectItem value="project_manager">Project Manager</SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground pt-0.5">
-              {managerType === "hr_manager" && "Operations & People — attendance management, leave approvals, operational review"}
-              {managerType === "project_manager" && "Project Delivery — full control on projects, sprints, tasks, and team logs review"}
-            </p>
-          </div>
-        )}
-
-        <div className="flex justify-end">
-          <Button
-            className="rounded-button"
-            disabled={!effectiveRole}
-            onClick={() => effectiveRole && onSelect(effectiveRole)}
-          >
-            Continue
-          </Button>
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Step 2A: Staff Form (Admin / Manager / Employee) ─────────────────────────
-function StaffForm({ selectedRole, onBack }: { selectedRole: RoleType; onBack: () => void }) {
+// ─── Main Create User Page ────────────────────────────────────────────────────
+export default function EmployeeNewPage() {
   const navigate = useNavigate();
+  const { profile } = useAuth();
+  const features = useTenantFeatures();
+  const { t } = useTranslation("employees");
+
+  const [primaryRole, setPrimaryRole] = useState<PrimaryRole>("employee");
+  const [managerType, setManagerType] = useState<ManagerSubRole>("hr_manager");
   const [submitting, setSubmitting] = useState(false);
+
+  const schema = useMemo(() => buildCreateUserSchema(t), [t]);
+
+  const roleOptions = useMemo(
+    () =>
+      PRIMARY_ROLE_IDS.filter((id) => features.clients || id !== "client member").map((id) => ({
+        id,
+        label: t(`create.roles.${id}.label` as any),
+        description: t(`create.roles.${id}.desc` as any),
+      })),
+    [features.clients, t]
+  );
+
+  const managerSubRoles = useMemo(
+    () =>
+      MANAGER_SUB_ROLE_IDS.map((id) => ({
+        id,
+        label: t(`create.managerSubRoles.${id}.label` as any),
+        shortLabel: t(`create.managerSubRoles.${id}.short` as any),
+        description: t(`create.managerSubRoles.${id}.desc` as any),
+      })),
+    [t]
+  );
+
+  const availableRoles = roleOptions;
+
+  const effectiveRole: AppRole =
+    primaryRole === "manager" ? managerType : primaryRole;
+  const isClientMember = primaryRole === "client member";
+  const isAdmin = profile?.role === "admin";
+
+  const {
+    departmentNames,
+    hasDepartments,
+    isLoading: loadingDepartments,
+  } = useDepartments();
+
+  const missingDepartmentsForRole =
+    !isClientMember && !loadingDepartments && !hasDepartments;
 
   const { data: settings } = useQuery({
     queryKey: ["system-settings-defaults-new-emp"],
@@ -210,10 +299,29 @@ function StaffForm({ selectedRole, onBack }: { selectedRole: RoleType; onBack: (
       const { data } = await supabase
         .from("system_settings")
         .select("key, value")
-        .in("key", ["default_shift_start", "default_shift_end", "reminder_offset_minutes"]);
+        .in("key", [
+          "default_shift_start",
+          "default_shift_end",
+          "reminder_offset_minutes",
+        ]);
       const map: Record<string, string> = {};
-      (data || []).forEach((s) => { map[s.key] = s.value; });
+      (data || []).forEach((s) => {
+        map[s.key] = s.value;
+      });
       return map;
+    },
+  });
+
+  const { data: projects = [] } = useQuery({
+    queryKey: ["projects-list-for-client-member"],
+    enabled: features.clients,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("projects")
+        .select("id, name")
+        .in("status", ["active", "on_hold"])
+        .order("name");
+      return data || [];
     },
   });
 
@@ -221,498 +329,858 @@ function StaffForm({ selectedRole, onBack }: { selectedRole: RoleType; onBack: (
   const defaultShiftEnd = settings?.default_shift_end ?? "";
   const defaultReminder = Number(settings?.reminder_offset_minutes ?? 0);
 
-  const form = useForm<StaffFormData>({
-    resolver: zodResolver(staffSchema),
+  const form = useForm<CreateUserFormData>({
+    resolver: zodResolver(schema),
     defaultValues: {
-      full_name: "", email: "", phone: "", designation: "", department: "",
-      join_date: "", employment_type: "", role: selectedRole,
-      shift_start: "", shift_end: "", reminder_offset_minutes: 0,
-      password: "", working_days: 5,
+      role: "employee",
+      full_name: "",
+      email: "",
+      password: "",
+      phone: "",
+      designation: "",
+      department: "",
+      join_date: "",
+      employment_type: "",
+      shift_start: "",
+      shift_end: "",
+      reminder_offset_minutes: 0,
+      working_days: 5,
+      project_ids: [],
     },
   });
 
+  // Sync effective role into form state & clear irrelevant field errors
+  useEffect(() => {
+    form.setValue("role", effectiveRole);
+    form.clearErrors([
+      "phone",
+      "designation",
+      "department",
+      "join_date",
+      "employment_type",
+      "shift_start",
+      "shift_end",
+      "reminder_offset_minutes",
+      "working_days",
+      "project_ids",
+    ]);
+  }, [effectiveRole, form]);
+
+  // Populate shift & reminder defaults from system_settings
   useEffect(() => {
     if (settings) {
-      if (defaultShiftStart && !form.getValues("shift_start")) form.setValue("shift_start", defaultShiftStart);
-      if (defaultShiftEnd && !form.getValues("shift_end")) form.setValue("shift_end", defaultShiftEnd);
-      if (defaultReminder && !form.getValues("reminder_offset_minutes")) form.setValue("reminder_offset_minutes", defaultReminder);
+      if (defaultShiftStart && !form.getValues("shift_start")) {
+        form.setValue("shift_start", defaultShiftStart);
+      }
+      if (defaultShiftEnd && !form.getValues("shift_end")) {
+        form.setValue("shift_end", defaultShiftEnd);
+      }
+      if (defaultReminder && !form.getValues("reminder_offset_minutes")) {
+        form.setValue("reminder_offset_minutes", defaultReminder);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings]);
 
-  const onSubmit = async (data: StaffFormData) => {
-    if (!defaultShiftStart || !defaultShiftEnd || !defaultReminder) {
-      toast.error("System settings missing. Ask an admin to configure default shift times and reminder offset in Settings.");
+  const watchedName = form.watch("full_name");
+  const watchedEmail = form.watch("email");
+  const watchedDepartment = form.watch("department");
+  const watchedProjectIds = form.watch("project_ids") || [];
+
+  const activeRoleOption =
+    availableRoles.find((r) => r.id === primaryRole) || availableRoles[0];
+  const activeManagerOption =
+    managerSubRoles.find((m) => m.id === managerType) || managerSubRoles[0];
+
+  const previewRoleLabel =
+    primaryRole === "manager"
+      ? activeManagerOption.shortLabel
+      : activeRoleOption.label;
+
+  const handleCancel = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate("/employees");
+    }
+  };
+
+  const onSubmit = async (data: CreateUserFormData) => {
+    if (data.role === "client member") {
+      setSubmitting(true);
+      try {
+        const payload = {
+          full_name: data.full_name,
+          email: data.email,
+          password: data.password,
+          designation: "Client Member",
+          role: "client member",
+          department: "Other",
+          employment_type: "contract",
+          join_date: new Date().toISOString().split("T")[0],
+        };
+
+        const { data: result, error } = await supabase.functions.invoke(
+          "invite-user",
+          {
+            body: { ...payload, app_url: window.location.origin },
+          }
+        );
+        if (error) {
+          toast.error(translateError(error) || t("create.toasts.failedCreateClient"));
+          return;
+        }
+        const res = result as { ok?: boolean; user_id?: string; error?: string };
+        if (!res.ok) {
+          toast.error(translateError(res.error) || t("create.toasts.failedCreateClient"));
+          return;
+        }
+
+        const selectedProjectIds = data.project_ids || [];
+        if (selectedProjectIds.length > 0 && res.user_id) {
+          for (const projectId of selectedProjectIds) {
+            let roleId: string | null = null;
+            const { data: existingRole } = await supabase
+              .from("project_roles")
+              .select("id")
+              .eq("project_id", projectId)
+              .eq("name", "Client")
+              .maybeSingle();
+
+            if (existingRole) {
+              roleId = existingRole.id;
+            } else {
+              const { data: newRole } = await supabase
+                .from("project_roles")
+                .insert({ project_id: projectId, name: "Client" })
+                .select("id")
+                .single();
+              roleId = newRole?.id || null;
+            }
+
+            await supabase.from("project_members").insert({
+              project_id: projectId,
+              user_id: res.user_id,
+              project_role_id: roleId,
+            });
+
+            await supabase.from("audit_logs").insert({
+              actor_id: profile?.id,
+              action: "project.member_added",
+              target_entity: "project_members",
+              target_id: projectId,
+              metadata: { user_id: res.user_id, via: "client_member_creation" },
+            });
+          }
+        }
+
+        toast.success(t("create.toasts.clientCreated"));
+        navigate("/employees?tab=client-members");
+      } catch (err: any) {
+        toast.error(translateError(err));
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
+
+    // Staff creation (Employee / HR Manager / Project Manager / Admin)
+    if (!hasDepartments) {
+      toast.error(
+        isAdmin ? t("create.missingDeptsAdmin") : t("create.missingDeptsNonAdmin")
+      );
+      return;
+    }
+
+    if (!data.department || !departmentNames.includes(data.department)) {
+      toast.error(t("create.toasts.selectValidDept"));
+      return;
+    }
+
+    if (!defaultShiftStart || !defaultShiftEnd || !defaultReminder) {
+      toast.error(t("create.toasts.missingSettings"));
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const { data: result, error } = await supabase.functions.invoke("invite-user", { body: { ...data, app_url: window.location.origin } });
-      if (error) { toast.error(error.message || "Failed to create user"); setSubmitting(false); return; }
+      const { project_ids: _unused, ...staffPayload } = data;
+      const { data: result, error } = await supabase.functions.invoke(
+        "invite-user",
+        {
+          body: {
+            ...staffPayload,
+            phone: staffPayload.phone ? toWesternDigits(staffPayload.phone) : staffPayload.phone,
+            app_url: window.location.origin,
+          },
+        }
+      );
+      if (error) {
+        toast.error(translateError(error) || t("create.toasts.failedCreateUser"));
+        return;
+      }
       const res = result as { ok?: boolean; user_id?: string; error?: string };
-      if (!res.ok) { toast.error(res.error || "Failed to create user"); setSubmitting(false); return; }
-      toast.success(`${selectedRole.charAt(0).toUpperCase() + selectedRole.slice(1)} created successfully`);
+      if (!res.ok) {
+        toast.error(translateError(res.error) || t("create.toasts.failedCreateUser"));
+        return;
+      }
+      toast.success(t("create.toasts.userCreated", { role: previewRoleLabel }));
       navigate("/employees");
-    } catch (err: any) { toast.error(err.message || "Unexpected error"); }
-    finally { setSubmitting(false); }
+    } catch (err: any) {
+      toast.error(translateError(err));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const roleLabel = selectedRole.charAt(0).toUpperCase() + selectedRole.slice(1);
+  const today = new Date().toISOString().split("T")[0];
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={onBack}><ArrowLeft className="h-4 w-4" /></Button>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Add New {roleLabel}</h1>
-          <p className="text-muted-foreground mt-1">Fill in the details for the new {roleLabel.toLowerCase()} account</p>
-        </div>
-      </div>
+    <Form {...form}>
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        noValidate
+        autoComplete="off"
+        className="flex flex-col min-h-[calc(100vh-5rem)]"
+      >
+        <div className="w-full max-w-5xl mx-auto flex-1 space-y-5 pb-8">
+          {/* Breadcrumb & Heading */}
+          <div className="space-y-2">
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-2 text-xs text-muted-foreground"
+            >
+              <button
+                type="button"
+                onClick={() => navigate("/employees")}
+                className="font-medium text-muted-foreground hover:text-foreground transition-colors"
+              >
+                {t("create.breadcrumbUsers")}
+              </button>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page" className="text-foreground font-medium">
+                {t("create.title")}
+              </span>
+            </nav>
 
-      <Card className="p-6">
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <FormField control={form.control} name="full_name" render={({ field }) => (
-                <FormItem><FormLabel>Full Name <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} placeholder="John Doe" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="email" render={({ field }) => (
-                <FormItem><FormLabel>Email Address <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} type="email" placeholder="john@company.com" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="phone" render={({ field }) => (
-                <FormItem><FormLabel>Phone Number</FormLabel><FormControl><Input {...field} placeholder="03001234567" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="designation" render={({ field }) => (
-                <FormItem><FormLabel>Designation <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} placeholder="Software Engineer" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="department" render={({ field }) => (
-                <FormItem><FormLabel>Department <span className="text-destructive">*</span></FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Select department" /></SelectTrigger></FormControl>
-                    <SelectContent>{DEPARTMENTS.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
-                  </Select><FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="join_date" render={({ field }) => (
-                <FormItem><FormLabel>Join Date <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} type="date" max={new Date().toISOString().split("T")[0]} /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="employment_type" render={({ field }) => (
-                <FormItem><FormLabel>Employment Type <span className="text-destructive">*</span></FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Select type"><span className="capitalize">{field.value}</span></SelectValue></SelectTrigger></FormControl>
-                    <SelectContent>{EMP_TYPES.map((t) => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}</SelectContent>
-                  </Select><FormMessage />
-                </FormItem>
-              )} />
-              {/* Role is pre-set but shown as read-only */}
-              <FormField control={form.control} name="role" render={({ field }) => (
-                <FormItem><FormLabel>Role <span className="text-destructive">*</span></FormLabel>
-                  <FormControl>
-                    <Input {...field} readOnly className="bg-muted cursor-not-allowed capitalize" value={field.value} />
-                  </FormControl><FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="shift_start" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Shift Start</FormLabel>
-                  <FormControl><Input {...field} type="time" /></FormControl>
-                  {field.value && <p className="text-xs text-muted-foreground">Displayed as {formatTime12h(field.value)}</p>}
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="shift_end" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Shift End</FormLabel>
-                  <FormControl><Input {...field} type="time" /></FormControl>
-                  {field.value && <p className="text-xs text-muted-foreground">Displayed as {formatTime12h(field.value)}</p>}
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="reminder_offset_minutes" render={({ field }) => (
-                <FormItem><FormLabel>Reminder Offset</FormLabel>
-                  <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value || "")}><FormControl><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger></FormControl>
-                    <SelectContent>{REMINDER_OPTIONS.map((m) => <SelectItem key={m} value={String(m)}>{m} minutes</SelectItem>)}</SelectContent>
-                  </Select><FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="password" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Password <span className="text-destructive">*</span></FormLabel>
-                  <FormControl>
-                    <PasswordInput {...field} placeholder="Min 8 characters" showStrength />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="working_days" render={({ field }) => (
-                <FormItem><FormLabel>Working Days <span className="text-destructive">*</span></FormLabel>
-                  <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
-                    <FormControl><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger></FormControl>
-                    <SelectContent>
-                      <SelectItem value="5">5 Days (Mon-Fri)</SelectItem>
-                      <SelectItem value="6">6 Days (Mon-Sat)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                {t("create.title")}
+              </h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                {t("create.subtitle")}
+              </p>
             </div>
-            <div className="flex justify-end gap-3">
-              <Button type="button" variant="outline" onClick={onBack}>Back</Button>
-              <Button type="submit" disabled={submitting} className="rounded-button">
-                {submitting ? "Creating…" : `Create ${roleLabel}`}
-              </Button>
+          </div>
+
+          {/* Missing Departments Guard Banner (internal roles only) */}
+          {missingDepartmentsForRole && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-semibold text-amber-950">
+                    {t("create.missingDeptsTitle")}
+                  </p>
+                  <p className="text-xs text-amber-800 mt-0.5 leading-relaxed">
+                    {isAdmin ? t("create.missingDeptsAdmin") : t("create.missingDeptsNonAdmin")}
+                  </p>
+                </div>
+              </div>
+              {isAdmin && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => navigate("/settings?tab=global")}
+                  className="bg-[#EB5A1E] hover:bg-[#C64715] text-white shrink-0"
+                >
+                  {t("create.goToGlobalSettings")}
+                  <ArrowRight className="h-3.5 w-3.5 ms-1.5 rtl-flip" />
+                </Button>
+              )}
             </div>
-          </form>
-        </Form>
-      </Card>
-    </div>
-  );
-}
+          )}
 
-// ─── Step 2B: Client Form ──────────────────────────────────────────────────────
-function ClientForm({ onBack }: { onBack: () => void }) {
-  const navigate = useNavigate();
-  const { profile } = useAuth();
-  const [submitting, setSubmitting] = useState(false);
+          {/* Full-width User Role Card */}
+          <Card className="p-5 sm:p-6">
+            <fieldset className="space-y-3" aria-describedby="cu-role-note">
+              <legend className="text-sm font-semibold text-foreground">
+                {t("create.userRole")} <span className="text-destructive">*</span>
+              </legend>
 
-  const { data: projects = [] } = useQuery({
-    queryKey: ["projects-list-for-client"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("projects")
-        .select("id, name")
-        .in("status", ["active", "on_hold"])
-        .order("name");
-      return data || [];
-    },
-  });
+              <div
+                className={cn(
+                  "grid grid-cols-1 sm:grid-cols-2 gap-2.5",
+                  availableRoles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"
+                )}
+              >
+                {availableRoles.map((option) => {
+                  const selected = primaryRole === option.id;
+                  return (
+                    <label
+                      key={option.id}
+                      className={cn(
+                        "relative flex items-center justify-between gap-3 h-12 px-3.5 rounded-lg border cursor-pointer transition-colors select-none text-sm",
+                        selected
+                          ? "border-primary bg-primary/[0.06] text-primary font-semibold"
+                          : "border-border bg-card text-foreground font-medium hover:border-primary/40 hover:bg-muted/40"
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="primaryRole"
+                        value={option.id}
+                        checked={selected}
+                        onChange={() => setPrimaryRole(option.id)}
+                        className="sr-only"
+                      />
+                      <span className="truncate">{option.label}</span>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "h-4 w-4 rounded-full shrink-0 transition-all",
+                          selected
+                            ? "border-[4.5px] border-primary bg-background"
+                            : "border border-muted-foreground/50 bg-transparent"
+                        )}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
 
-  const form = useForm<ClientFormData>({
-    resolver: zodResolver(clientSchema),
-    defaultValues: { full_name: "", email: "", password: "", project_ids: [] },
-  });
+              <p
+                id="cu-role-note"
+                aria-live="polite"
+                className="text-xs text-muted-foreground"
+              >
+                {activeRoleOption.description}
+              </p>
 
-  const onSubmit = async (data: ClientFormData) => {
-    setSubmitting(true);
-    try {
-      const payload = {
-        full_name: data.full_name,
-        email: data.email,
-        password: data.password,
-        designation: "Client",
-        role: "client",
-        department: "Other",
-        employment_type: "contract",
-        join_date: new Date().toISOString().split("T")[0],
-      };
+              {/* Manager Type sub-selection */}
+              {primaryRole === "manager" && (
+                <div className="pt-4 mt-2 border-t border-border/70 space-y-2.5">
+                  <div className="text-xs font-semibold text-foreground">
+                    {t("create.managerType")} <span className="text-destructive">*</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {managerSubRoles.map((sub) => {
+                      const selected = managerType === sub.id;
+                      return (
+                        <label
+                          key={sub.id}
+                          className={cn(
+                            "flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border cursor-pointer transition-colors select-none text-sm",
+                            selected
+                              ? "border-primary bg-primary/[0.06] text-primary font-semibold"
+                              : "border-border bg-card text-foreground font-medium hover:border-primary/40 hover:bg-muted/40"
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            name="managerType"
+                            value={sub.id}
+                            checked={selected}
+                            onChange={() => setManagerType(sub.id)}
+                            className="sr-only"
+                          />
+                          <span className="truncate">{sub.label}</span>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "h-3.5 w-3.5 rounded-full shrink-0 transition-all",
+                              selected
+                                ? "border-[4px] border-primary bg-background"
+                                : "border border-muted-foreground/50 bg-transparent"
+                            )}
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {activeManagerOption.description}
+                  </p>
+                </div>
+              )}
+            </fieldset>
+          </Card>
 
-      const { data: result, error } = await supabase.functions.invoke("invite-user", { body: { ...payload, app_url: window.location.origin } });
-      if (error) { toast.error(error.message || "Failed to create client"); setSubmitting(false); return; }
-      const res = result as { ok?: boolean; user_id?: string; error?: string };
-      if (!res.ok) { toast.error(res.error || "Failed to create client"); setSubmitting(false); return; }
+          {/* Main 2-Column Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
+            {/* Primary Column: Details Cards */}
+            <div className="space-y-4 min-w-0">
+              {/* Personal Details */}
+              <Card className="p-5 sm:p-6 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {t("create.personalDetails")}
+                  </h2>
+                </div>
 
-      // Process all selected projects
-      const selectedProjectIds = data.project_ids || [];
-      if (selectedProjectIds.length > 0 && res.user_id) {
-        for (const projectId of selectedProjectIds) {
-          let roleId: string | null = null;
-          const { data: existingRole } = await supabase
-            .from("project_roles")
-            .select("id")
-            .eq("project_id", projectId)
-            .eq("name", "Client")
-            .maybeSingle();
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="full_name"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {t("create.fullName")} <span className="text-destructive">*</span>
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            placeholder={
+                              isClientMember ? t("create.fullNamePlaceholderClient") : t("create.fullNamePlaceholderStaff")
+                            }
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
 
-          if (existingRole) {
-            roleId = existingRole.id;
-          } else {
-            const { data: newRole } = await supabase
-              .from("project_roles")
-              .insert({ project_id: projectId, name: "Client" })
-              .select("id")
-              .single();
-            roleId = newRole?.id || null;
-          }
+                  <FormField
+                    control={form.control}
+                    name="email"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {t("create.emailAddress")} <span className="text-destructive">*</span>
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type="email"
+                            placeholder={
+                              isClientMember
+                                ? t("create.emailPlaceholderClient")
+                                : t("create.emailPlaceholderStaff")
+                            }
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
 
-          await supabase.from("project_members").insert({
-            project_id: projectId,
-            user_id: res.user_id,
-            project_role_id: roleId,
-          });
+                  {!isClientMember && (
+                    <FormField
+                      control={form.control}
+                      name="phone"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>
+                            {t("create.phoneNumber")}{" "}
+                            <span className="text-xs font-normal text-muted-foreground">
+                              {t("create.optional")}
+                            </span>
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              type="tel"
+                              placeholder={t("create.phonePlaceholder")}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+                </div>
+              </Card>
 
-          await supabase.from("audit_logs").insert({
-            actor_id: profile?.id,
-            action: "project.member_added",
-            target_entity: "project_members",
-            target_id: projectId,
-            metadata: { user_id: res.user_id, via: "client_creation" },
-          });
-        }
-      }
+              {/* Client Member: Project Assignment OR Staff: Employment Details */}
+              {isClientMember ? (
+                <Card className="p-5 sm:p-6 space-y-4">
+                  <div>
+                    <h2 className="text-sm font-semibold text-foreground">
+                      {t("create.projectAssignment")}
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {t("create.projectAssignmentSub")}
+                    </p>
+                  </div>
 
-      toast.success("Client created successfully. A welcome email with password setup link has been sent.");
-      navigate("/employees?tab=client-members");
-    } catch (err: any) { toast.error(err.message || "Unexpected error"); }
-    finally { setSubmitting(false); }
-  };
+                  <div className="p-3.5 rounded-lg bg-muted/60 border border-border text-xs text-muted-foreground space-y-1">
+                    <p className="font-semibold text-foreground">{t("create.welcomeEmailTitle")}</p>
+                    <p>{t("create.welcomeEmailDesc")}</p>
+                  </div>
 
-  return (
-    <div className="max-w-lg mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={onBack}><ArrowLeft className="h-4 w-4" /></Button>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Add New Client</h1>
-          <p className="text-muted-foreground mt-1">Create a client portal account</p>
-        </div>
-      </div>
+                  <FormField
+                    control={form.control}
+                    name="project_ids"
+                    render={({ field }) => (
+                      <FormItem>
+                        <MultiProjectSelector
+                          projects={projects}
+                          selectedIds={field.value || []}
+                          onChange={field.onChange}
+                        />
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </Card>
+              ) : (
+                <>
+                  {/* Employment Details */}
+                  <Card className="p-5 sm:p-6 space-y-4">
+                    <div>
+                      <h2 className="text-sm font-semibold text-foreground">
+                        {t("create.employmentDetails")}
+                      </h2>
+                    </div>
 
-      <Card className="p-6">
-        <div className="mb-6 p-4 rounded-lg bg-muted border border-border text-sm text-foreground">
-          <p className="font-semibold mb-1 flex items-center gap-1.5">
-            <Mail className="w-4 h-4 text-primary" /> Welcome Email
-          </p>
-          <p className="text-muted-foreground">The client will automatically receive a branded welcome email with a link to set their password and access the portal.</p>
-        </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <FormField
+                        control={form.control}
+                        name="designation"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {t("create.designation")}{" "}
+                              <span className="text-destructive">*</span>
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                placeholder={t("create.designationPlaceholder")}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
-            <FormField control={form.control} name="full_name" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Full Name <span className="text-destructive">*</span></FormLabel>
-                <FormControl><Input {...field} placeholder="e.g. Ahmed Khan" /></FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
+                      <FormField
+                        control={form.control}
+                        name="department"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {t("create.department")} <span className="text-destructive">*</span>
+                            </FormLabel>
+                            <Select
+                              onValueChange={field.onChange}
+                              value={field.value || ""}
+                              disabled={loadingDepartments || !hasDepartments}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue
+                                    placeholder={
+                                      loadingDepartments
+                                        ? t("create.loadingDepartments")
+                                        : hasDepartments
+                                          ? t("create.selectDepartment")
+                                          : t("create.noDepartmentsConfigured")
+                                    }
+                                  />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                {departmentNames.map((d) => (
+                                  <SelectItem key={d} value={d}>
+                                    {d}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            {missingDepartmentsForRole && (
+                              <p className="text-xs text-amber-700 mt-1">
+                                {isAdmin
+                                  ? t("create.addDeptsFirstAdmin")
+                                  : t("create.addDeptsFirstNonAdmin")}
+                              </p>
+                            )}
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
 
-            <FormField control={form.control} name="email" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Email Address <span className="text-destructive">*</span></FormLabel>
-                <FormControl><Input {...field} type="email" placeholder="client@company.com" /></FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
+                      <FormField
+                        control={form.control}
+                        name="join_date"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {t("create.joinDate")} <span className="text-destructive">*</span>
+                            </FormLabel>
+                            <FormControl>
+                              <Input {...field} type="date" max={today} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
 
-            <FormField control={form.control} name="password" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Password <span className="text-destructive">*</span></FormLabel>
-                <FormControl>
-                  <PasswordInput {...field} placeholder="Min 8 characters" showStrength />
-                </FormControl>
-                <p className="text-xs text-muted-foreground">The client will be prompted to change this via the welcome email link.</p>
-                <FormMessage />
-              </FormItem>
-            )} />
+                      <FormField
+                        control={form.control}
+                        name="employment_type"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {t("create.employmentType")}{" "}
+                              <span className="text-destructive">*</span>
+                            </FormLabel>
+                            <Select
+                              onValueChange={field.onChange}
+                              value={field.value || ""}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue placeholder={t("create.selectEmpType")}>
+                                    {field.value
+                                      ? t(`list.empTypes.${field.value}` as any, { defaultValue: field.value })
+                                      : null}
+                                  </SelectValue>
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                {EMP_TYPES.map((type) => (
+                                  <SelectItem key={type} value={type}>
+                                    {t(`list.empTypes.${type}` as any, { defaultValue: type })}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                  </Card>
 
-            <FormField control={form.control} name="project_ids" render={({ field }) => (
-              <FormItem>
-                <MultiProjectSelector
-                  projects={projects}
-                  selectedIds={field.value || []}
-                  onChange={field.onChange}
+                  {/* Work Schedule */}
+                  <Card className="p-5 sm:p-6 space-y-4">
+                    <div>
+                      <h2 className="text-sm font-semibold text-foreground">
+                        {t("create.workSchedule")}
+                      </h2>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {t("create.workScheduleSub")}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <FormField
+                        control={form.control}
+                        name="shift_start"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{t("create.shiftStart")}</FormLabel>
+                            <FormControl>
+                              <Input {...field} type="time" />
+                            </FormControl>
+                            {field.value && (
+                              <p className="text-xs text-muted-foreground">
+                                {t("create.displayedAs", { time: toArabicDigits(formatTime12h(field.value)) })}
+                              </p>
+                            )}
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name="shift_end"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{t("create.shiftEnd")}</FormLabel>
+                            <FormControl>
+                              <Input {...field} type="time" />
+                            </FormControl>
+                            {field.value && (
+                              <p className="text-xs text-muted-foreground">
+                                {t("create.displayedAs", { time: toArabicDigits(formatTime12h(field.value)) })}
+                              </p>
+                            )}
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name="working_days"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {t("create.workingDays")}{" "}
+                              <span className="text-destructive">*</span>
+                            </FormLabel>
+                            <Select
+                              onValueChange={(v) => field.onChange(Number(v))}
+                              value={String(field.value ?? 5)}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue placeholder={t("create.selectWorkingDays")} />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="5">{t("create.days5")}</SelectItem>
+                                <SelectItem value="6">{t("create.days6")}</SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name="reminder_offset_minutes"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{t("create.reminderOffset")}</FormLabel>
+                            <Select
+                              onValueChange={(v) => field.onChange(Number(v))}
+                              value={String(field.value || "")}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue placeholder={t("create.selectReminderOffset")} />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                {REMINDER_OPTIONS.map((m) => (
+                                  <SelectItem key={m} value={String(m)}>
+                                    {t("create.minutes", { count: formatNumber(m) as any })}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                  </Card>
+                </>
+              )}
+            </div>
+
+            {/* Secondary Column: Sign-in Details + Account Preview */}
+            <div className="space-y-4 min-w-0 lg:sticky lg:top-6">
+              {/* Sign-in Details */}
+              <Card className="p-5 sm:p-6 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {t("create.signInDetails")}
+                  </h2>
+                </div>
+
+                <FormField
+                  control={form.control}
+                  name="password"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {t("create.password")} <span className="text-destructive">*</span>
+                      </FormLabel>
+                      <FormControl>
+                        <PasswordInput
+                          {...field}
+                          placeholder={t("create.passwordPlaceholder")}
+                          autoComplete="new-password"
+                          showStrength
+                        />
+                      </FormControl>
+                      <p className="text-xs text-muted-foreground">
+                        {isClientMember
+                          ? t("create.passwordHintClient")
+                          : t("create.passwordHintStaff")}
+                      </p>
+                      <FormMessage />
+                    </FormItem>
+                  )}
                 />
-                <FormMessage />
-              </FormItem>
-            )} />
+              </Card>
 
-            <div className="flex justify-end gap-3 pt-2">
-              <Button type="button" variant="outline" onClick={onBack}>Back</Button>
-              <Button type="submit" disabled={submitting} className="rounded-button">
-                {submitting ? "Creating…" : "Create Client"}
-              </Button>
+              {/* Live Account Preview */}
+              <Card className="p-5 sm:p-6 space-y-4">
+                <h2 className="text-sm font-semibold text-foreground">
+                  {t("create.accountPreview")}
+                </h2>
+
+                <div className="flex items-center gap-3 pb-4 border-b border-border/70">
+                  <div
+                    aria-hidden="true"
+                    className="h-10 w-10 rounded-lg bg-primary/10 text-primary font-semibold text-xs flex items-center justify-center shrink-0 tracking-wide"
+                  >
+                    {getInitials(watchedName || "")}
+                  </div>
+                  <div className="min-w-0">
+                    <p
+                      className="text-sm font-semibold text-foreground truncate"
+                      title={watchedName?.trim() || t("create.newUser")}
+                    >
+                      {watchedName?.trim() || t("create.newUser")}
+                    </p>
+                    <p
+                      className="text-xs text-muted-foreground truncate"
+                      title={watchedEmail?.trim() || t("create.emailAddress")}
+                    >
+                      {watchedEmail?.trim() || t("create.emailAddress")}
+                    </p>
+                  </div>
+                </div>
+
+                <dl className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">{t("create.role")}</dt>
+                    <dd className="font-semibold text-foreground text-end truncate">
+                      {previewRoleLabel}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">
+                      {isClientMember ? t("create.projects") : t("create.department")}
+                    </dt>
+                    <dd className="font-semibold text-foreground text-end truncate">
+                      {isClientMember
+                        ? watchedProjectIds.length > 0
+                          ? t("create.selectedCount", { count: formatNumber(watchedProjectIds.length) as any })
+                          : "—"
+                        : watchedDepartment || "—"}
+                    </dd>
+                  </div>
+                </dl>
+              </Card>
             </div>
-          </form>
-        </Form>
-      </Card>
-    </div>
-  );
-}
-
-// ─── Step 2C: Client Member Form ────────────────────────────────────────────────
-function ClientMemberForm({ onBack }: { onBack: () => void }) {
-  const navigate = useNavigate();
-  const { profile } = useAuth();
-  const [submitting, setSubmitting] = useState(false);
-
-  const { data: projects = [] } = useQuery({
-    queryKey: ["projects-list-for-client-member"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("projects")
-        .select("id, name")
-        .in("status", ["active", "on_hold"])
-        .order("name");
-      return data || [];
-    },
-  });
-
-  const form = useForm<ClientFormData>({
-    resolver: zodResolver(clientSchema),
-    defaultValues: { full_name: "", email: "", password: "", project_ids: [] },
-  });
-
-  const onSubmit = async (data: ClientFormData) => {
-    setSubmitting(true);
-    try {
-      const payload = {
-        full_name: data.full_name,
-        email: data.email,
-        password: data.password,
-        designation: "Client Member",
-        role: "client member",
-        department: "Other",
-        employment_type: "contract",
-        join_date: new Date().toISOString().split("T")[0],
-      };
-
-      const { data: result, error } = await supabase.functions.invoke("invite-user", { body: { ...payload, app_url: window.location.origin } });
-      if (error) { toast.error(error.message || "Failed to create client member"); setSubmitting(false); return; }
-      const res = result as { ok?: boolean; user_id?: string; error?: string };
-      if (!res.ok) { toast.error(res.error || "Failed to create client member"); setSubmitting(false); return; }
-
-      // Process all selected projects
-      const selectedProjectIds = data.project_ids || [];
-      if (selectedProjectIds.length > 0 && res.user_id) {
-        for (const projectId of selectedProjectIds) {
-          let roleId: string | null = null;
-          const { data: existingRole } = await supabase
-            .from("project_roles")
-            .select("id")
-            .eq("project_id", projectId)
-            .eq("name", "Client")
-            .maybeSingle();
-
-          if (existingRole) {
-            roleId = existingRole.id;
-          } else {
-            const { data: newRole } = await supabase
-              .from("project_roles")
-              .insert({ project_id: projectId, name: "Client" })
-              .select("id")
-              .single();
-            roleId = newRole?.id || null;
-          }
-
-          await supabase.from("project_members").insert({
-            project_id: projectId,
-            user_id: res.user_id,
-            project_role_id: roleId,
-          });
-
-          await supabase.from("audit_logs").insert({
-            actor_id: profile?.id,
-            action: "project.member_added",
-            target_entity: "project_members",
-            target_id: projectId,
-            metadata: { user_id: res.user_id, via: "client_member_creation" },
-          });
-        }
-      }
-
-      toast.success("Client Member created successfully. A welcome email with password setup link has been sent.");
-      navigate("/employees?tab=client-members");
-    } catch (err: any) { toast.error(err.message || "Unexpected error"); }
-    finally { setSubmitting(false); }
-  };
-
-  return (
-    <div className="max-w-lg mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={onBack}><ArrowLeft className="h-4 w-4" /></Button>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Add New Client Member</h1>
-          <p className="text-muted-foreground mt-1">Create an account for a member of the client's team</p>
-        </div>
-      </div>
-
-      <Card className="p-6">
-        <div className="mb-6 p-4 rounded-lg bg-muted border border-border text-sm text-foreground">
-          <p className="font-semibold mb-1 flex items-center gap-1.5">
-            <Mail className="w-4 h-4 text-primary" /> Welcome Email
-          </p>
-          <p className="text-muted-foreground">The client member will automatically receive a branded welcome email with a link to set their password and access the portal.</p>
+          </div>
         </div>
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
-            <FormField control={form.control} name="full_name" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Full Name <span className="text-destructive">*</span></FormLabel>
-                <FormControl><Input {...field} placeholder="e.g. Sara Ahmed" /></FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
-
-            <FormField control={form.control} name="email" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Email Address <span className="text-destructive">*</span></FormLabel>
-                <FormControl><Input {...field} type="email" placeholder="member@client-company.com" /></FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
-
-            <FormField control={form.control} name="password" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Password <span className="text-destructive">*</span></FormLabel>
-                <FormControl>
-                  <PasswordInput {...field} placeholder="Min 8 characters" showStrength />
-                </FormControl>
-                <p className="text-xs text-muted-foreground">The client member will be prompted to change this via the welcome email link.</p>
-                <FormMessage />
-              </FormItem>
-            )} />
-
-            <FormField control={form.control} name="project_ids" render={({ field }) => (
-              <FormItem>
-                <MultiProjectSelector
-                  projects={projects}
-                  selectedIds={field.value || []}
-                  onChange={field.onChange}
-                />
-                <FormMessage />
-              </FormItem>
-            )} />
-
-            <div className="flex justify-end gap-3 pt-2">
-              <Button type="button" variant="outline" onClick={onBack}>Back</Button>
-              <Button type="submit" disabled={submitting} className="rounded-button">
-                {submitting ? "Creating…" : "Create Client Member"}
+        {/* Sticky Bottom Footer Bar */}
+        <div className="sticky bottom-0 z-10 mt-auto -mx-4 sm:-mx-6 px-4 sm:px-6 py-3.5 bg-background/95 backdrop-blur border-t border-border">
+          <div className="w-full max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground">
+              <span className="text-destructive font-medium">*</span> {t("create.requiredFields")}
+            </p>
+            <div className="flex items-center gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCancel}
+                disabled={submitting}
+              >
+                {t("create.cancel")}
+              </Button>
+              <Button
+                type="submit"
+                disabled={submitting || missingDepartmentsForRole}
+                className="rounded-button"
+              >
+                {submitting ? t("create.creating") : t("create.createUser")}
               </Button>
             </div>
-          </form>
-        </Form>
-      </Card>
-    </div>
+          </div>
+        </div>
+      </form>
+    </Form>
   );
-}
-
-// ─── Main Page: Orchestrates the 2-step flow ───────────────────────────────────
-export default function EmployeeNewPage() {
-  const navigate = useNavigate();
-  const [selectedRole, setSelectedRole] = useState<RoleType | null>(null);
-
-  const handleBack = () => setSelectedRole(null);
-
-  // Step 1: No role selected — show the role picker
-  if (!selectedRole) {
-    return (
-      <div className="space-y-6">
-        <Button variant="ghost" size="icon" onClick={() => { if (window.history.length > 1) navigate(-1); else navigate("/employees"); }}>
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
-        <RolePicker onSelect={setSelectedRole} />
-      </div>
-    );
-  }
-
-  // Step 2B: Client selected
-  if (selectedRole === "client") {
-    return <ClientForm onBack={handleBack} />;
-  }
-
-  // Step 2C: Client Member selected
-  if (selectedRole === "client member") {
-    return <ClientMemberForm onBack={handleBack} />;
-  }
-
-  // Step 2A: Admin / Manager / Employee
-  return <StaffForm selectedRole={selectedRole} onBack={handleBack} />;
 }

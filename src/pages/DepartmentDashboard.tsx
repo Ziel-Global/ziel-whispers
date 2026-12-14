@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { GlobalFilterBar } from "@/components/analytics/GlobalFilterBar";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
 import { DepartmentKpiGrid } from "@/components/department/DepartmentKpiGrid";
@@ -13,6 +14,7 @@ import { Building2, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function DepartmentDashboardPage() {
+  const { t } = useTranslation("analytics");
   const {
     selectedDepartment,
     setSelectedDepartment,
@@ -27,12 +29,12 @@ export default function DepartmentDashboardPage() {
 
   const copyShareableUrl = () => {
     navigator.clipboard.writeText(window.location.href);
-    toast.success("Shareable URL copied to clipboard!");
+    toast.success(t("executive.shareCopied"));
   };
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", href: "/analytics" },
-    { label: "Departments", level: "department" },
+    { label: t("executive.title"), href: "/analytics" },
+    { label: t("department.departmentsBreadcrumb"), level: "department" },
     { label: selectedDepartment, level: "department" },
   ];
 
@@ -44,7 +46,7 @@ export default function DepartmentDashboardPage() {
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Department Performance Hub
+              {t("department.title")}
             </h1>
             {/* Department Selector */}
             <div className="w-[180px]">
@@ -52,7 +54,7 @@ export default function DepartmentDashboardPage() {
                 <SelectTrigger className="h-8 text-xs font-semibold bg-background">
                   <div className="flex items-center gap-1.5 truncate">
                     <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                    <SelectValue placeholder="Select Department" />
+                    <SelectValue placeholder={t("department.selectDepartment")} />
                   </div>
                 </SelectTrigger>
                 <SelectContent>
@@ -66,7 +68,7 @@ export default function DepartmentDashboardPage() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Capacity management, team member pacing, project dedication, and operational health
+            {t("department.subtitle")}
           </p>
         </div>
 
@@ -78,7 +80,7 @@ export default function DepartmentDashboardPage() {
             className="text-xs h-8 gap-1.5"
           >
             <Share2 className="h-3.5 w-3.5" />
-            Share View
+            {t("executive.shareView")}
           </Button>
         </div>
       </div>

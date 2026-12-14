@@ -1,4 +1,5 @@
 import React, { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader as ShadcnTableHeader, TableRow } from "@/components/ui/table";
 import { Label } from "@/components/ui/label";
+import { formatNumber, toArabicDigits } from "@/lib/formatters";
 
 export interface LeaveAdminModalsProps {
   showBalanceDialog: boolean;
@@ -88,6 +90,7 @@ export function LeaveAdminModals({
   setShowBulkDisableConfirm,
   handleBulkDisable,
 }: LeaveAdminModalsProps) {
+  const { t } = useTranslation(["leave", "common"]);
   const anyModalOpen = Boolean(
     showBalanceDialog ||
       actionModal ||
@@ -117,28 +120,28 @@ export function LeaveAdminModals({
       <Dialog open={showBalanceDialog} onOpenChange={setShowBalanceDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Employee Leave Balance</DialogTitle>
+            <DialogTitle>{t("leave:admin.modals.balanceTitle")}</DialogTitle>
           </DialogHeader>
           <div className="max-h-[400px] overflow-y-auto">
             <Table>
               <ShadcnTableHeader>
                 <TableRow>
-                  <TableHead>Employee Name</TableHead>
-                  <TableHead className="text-right">Remaining Leave Days</TableHead>
+                  <TableHead>{t("leave:admin.modals.employeeName")}</TableHead>
+                  <TableHead className="text-end">{t("leave:admin.modals.remainingLeaveDays")}</TableHead>
                 </TableRow>
               </ShadcnTableHeader>
               <TableBody>
                 {employeeBalanceData.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={2} className="text-center py-8 text-muted-foreground">
-                      No employees found
+                      {t("leave:admin.modals.noEmployees")}
                     </TableCell>
                   </TableRow>
                 ) : (
                   employeeBalanceData.map((emp) => (
                     <TableRow key={emp.id}>
                       <TableCell>{emp.name}</TableCell>
-                      <TableCell className="text-right font-medium">{emp.remaining}</TableCell>
+                      <TableCell className="text-end font-medium">{formatNumber(emp.remaining)}</TableCell>
                     </TableRow>
                   ))
                 )}
@@ -152,21 +155,36 @@ export function LeaveAdminModals({
       <Dialog open={!!actionModal} onOpenChange={(o) => !o && setActionModal(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{actionModal?.type === "approve" ? "Approve" : "Reject"} Leave Request</DialogTitle>
+            <DialogTitle>
+              {actionModal?.type === "approve"
+                ? t("leave:admin.modals.approveTitle")
+                : t("leave:admin.modals.rejectTitle")}
+            </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <p className="text-sm">
-              <strong>{actionModal?.request?.users?.full_name}</strong> — {actionModal?.request?.leave_types?.name} (
-              {actionModal?.request?.days_count} days)
+              <strong>{actionModal?.request?.users?.full_name}</strong> —{" "}
+              {actionModal?.request?.leave_types?.name
+                ? t(`leave:categories.${actionModal.request.leave_types.name}`, {
+                    defaultValue: actionModal.request.leave_types.name,
+                  })
+                : ""}{" "}
+              {t("leave:admin.modals.daysInParens", {
+                count: formatNumber(actionModal?.request?.days_count ?? 0),
+              })}
             </p>
             <div className="space-y-1">
-              <Label>{actionModal?.type === "reject" ? "Rejection Reason *" : "Comment (optional)"}</Label>
+              <Label>
+                {actionModal?.type === "reject"
+                  ? t("leave:admin.modals.rejectionReason")
+                  : t("leave:admin.modals.commentOptional")}
+              </Label>
               <Textarea value={adminComment} onChange={(e) => setAdminComment(e.target.value)} rows={2} />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setActionModal(null)}>
-              Cancel
+              {t("common:cancel")}
             </Button>
             <Button
               onClick={handleAction}
@@ -177,7 +195,11 @@ export function LeaveAdminModals({
                   : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
               }
             >
-              {processing ? "Processing…" : actionModal?.type === "approve" ? "Approve" : "Reject"}
+              {processing
+                ? t("common:processing")
+                : actionModal?.type === "approve"
+                  ? t("leave:admin.requests.approve")
+                  : t("leave:admin.requests.reject")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -187,17 +209,18 @@ export function LeaveAdminModals({
       <AlertDialog open={showBulkEnableConfirm} onOpenChange={setShowBulkEnableConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Enable Remote Access for All Users?</AlertDialogTitle>
+            <AlertDialogTitle>{t("leave:admin.modals.bulkEnableTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              This will enable remote access for all non-admin users from <strong>{bulkRemoteFrom || "—"}</strong> to{" "}
-              <strong>{bulkRemoteTo || bulkRemoteFrom || "—"}</strong>. Users who already have individual remote access
-              settings will not be affected.
+              {t("leave:admin.modals.bulkEnableDesc", {
+                from: toArabicDigits(bulkRemoteFrom || "—"),
+                to: toArabicDigits(bulkRemoteTo || bulkRemoteFrom || "—"),
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={bulkRemoteSubmitting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={bulkRemoteSubmitting}>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction onClick={handleBulkEnable} disabled={bulkRemoteSubmitting}>
-              {bulkRemoteSubmitting ? "Enabling…" : "Enable"}
+              {bulkRemoteSubmitting ? t("leave:admin.modals.enabling") : t("leave:admin.modals.enable")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -207,16 +230,15 @@ export function LeaveAdminModals({
       <AlertDialog open={showBulkDisableConfirm} onOpenChange={setShowBulkDisableConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Disable Bulk Remote Access?</AlertDialogTitle>
+            <AlertDialogTitle>{t("leave:admin.modals.bulkDisableTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              This will disable remote access for all non-admin users who were previously enabled via the bulk action.
-              Users with individual remote access settings will not be affected.
+              {t("leave:admin.modals.bulkDisableDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={bulkRemoteSubmitting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={bulkRemoteSubmitting}>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction onClick={handleBulkDisable} disabled={bulkRemoteSubmitting}>
-              {bulkRemoteSubmitting ? "Disabling…" : "Disable"}
+              {bulkRemoteSubmitting ? t("leave:admin.modals.disabling") : t("leave:admin.modals.disable")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -226,19 +248,19 @@ export function LeaveAdminModals({
       <AlertDialog open={!!deleteId} onOpenChange={(o) => !o && setDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Leave Request?</AlertDialogTitle>
+            <AlertDialogTitle>{t("leave:admin.modals.deleteLeaveTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to permanently delete this leave request? This action cannot be undone.
+              {t("leave:admin.modals.deleteLeaveDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDelete}
               disabled={deleting}
               className="bg-destructive hover:bg-destructive/90"
             >
-              {deleting ? "Deleting..." : "Delete"}
+              {deleting ? t("leave:admin.modals.deleting") : t("common:delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -248,19 +270,19 @@ export function LeaveAdminModals({
       <AlertDialog open={!!wfhDeleteId} onOpenChange={(o) => !o && setWfhDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Remote Work Request?</AlertDialogTitle>
+            <AlertDialogTitle>{t("leave:admin.modals.deleteWfhTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to permanently delete this remote work request? This action cannot be undone.
+              {t("leave:admin.modals.deleteWfhDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={wfhDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={wfhDeleting}>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleWfhDelete}
               disabled={wfhDeleting}
               className="bg-destructive hover:bg-destructive/90"
             >
-              {wfhDeleting ? "Deleting..." : "Delete"}
+              {wfhDeleting ? t("leave:admin.modals.deleting") : t("common:delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -271,21 +293,30 @@ export function LeaveAdminModals({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete {selectedLeaveIds.size} Leave Request{selectedLeaveIds.size > 1 ? "s" : ""}?
+              {t(
+                selectedLeaveIds.size === 1
+                  ? "leave:admin.modals.bulkDeleteLeaveTitle"
+                  : "leave:admin.modals.bulkDeleteLeaveTitlePlural",
+                { count: formatNumber(selectedLeaveIds.size) }
+              )}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to permanently delete {selectedLeaveIds.size} leave request
-              {selectedLeaveIds.size > 1 ? "s" : ""}? This action cannot be undone.
+              {t(
+                selectedLeaveIds.size === 1
+                  ? "leave:admin.modals.bulkDeleteLeaveDesc"
+                  : "leave:admin.modals.bulkDeleteLeaveDescPlural",
+                { count: formatNumber(selectedLeaveIds.size) }
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleBulkDeleteLeave}
               disabled={deleting}
               className="bg-destructive hover:bg-destructive/90"
             >
-              {deleting ? "Deleting..." : "Delete all"}
+              {deleting ? t("leave:admin.modals.deleting") : t("leave:admin.modals.deleteAll")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -296,21 +327,30 @@ export function LeaveAdminModals({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete {selectedWfhIds.size} Remote Work Request{selectedWfhIds.size > 1 ? "s" : ""}?
+              {t(
+                selectedWfhIds.size === 1
+                  ? "leave:admin.modals.bulkDeleteWfhTitle"
+                  : "leave:admin.modals.bulkDeleteWfhTitlePlural",
+                { count: formatNumber(selectedWfhIds.size) }
+              )}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to permanently delete {selectedWfhIds.size} remote work request
-              {selectedWfhIds.size > 1 ? "s" : ""}? This action cannot be undone.
+              {t(
+                selectedWfhIds.size === 1
+                  ? "leave:admin.modals.bulkDeleteWfhDesc"
+                  : "leave:admin.modals.bulkDeleteWfhDescPlural",
+                { count: formatNumber(selectedWfhIds.size) }
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={wfhDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={wfhDeleting}>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleBulkDeleteWfh}
               disabled={wfhDeleting}
               className="bg-destructive hover:bg-destructive/90"
             >
-              {wfhDeleting ? "Deleting..." : "Delete all"}
+              {wfhDeleting ? t("leave:admin.modals.deleting") : t("leave:admin.modals.deleteAll")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

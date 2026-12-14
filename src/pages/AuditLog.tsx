@@ -1,4 +1,6 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatNumber } from "@/lib/formatters";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -18,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Download, Search, Shield, FileText, MoreHorizontal, Eye } from "lucide-react";
-import { format, formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
 
 const ACTION_LABELS: Record<string, string> = {
   "user.created": "User Created",
@@ -92,7 +94,10 @@ const formatMetadata = (metadata: any, userMap?: Record<string, string>): string
 const PAGE_SIZE = 25;
 
 export default function AuditLogPage() {
+  const { t } = useTranslation(["communication", "common"]);
   const { profile, isSSA } = useAuth();
+  const getActionLabel = (action: string) =>
+    t(`communication:audit.actions.${action}`, { defaultValue: ACTION_LABELS[action] || action });
   const [search, setSearch] = useState("");
   const [actionFilter, setActionFilter] = useState("all");
   const [selectedTenantId, setSelectedTenantId] = useState("all");
@@ -151,11 +156,12 @@ export default function AuditLogPage() {
     if (!logs) return [];
     return logs.filter((l) => {
       const q = search.toLowerCase();
-      const actorName = ((l as any).users?.full_name || "System").toLowerCase();
-      const actionLabel = (ACTION_LABELS[l.action] || l.action).toLowerCase();
-      return !q || actorName.includes(q) || actionLabel.includes(q) || l.action.includes(q);
+      const actorName = ((l as any).users?.full_name || t("communication:audit.system")).toLowerCase();
+      const actionLabel = getActionLabel(l.action).toLowerCase();
+      const englishActionLabel = (ACTION_LABELS[l.action] || l.action).toLowerCase();
+      return !q || actorName.includes(q) || actionLabel.includes(q) || englishActionLabel.includes(q) || l.action.includes(q);
     });
-  }, [logs, search]);
+  }, [logs, search, t]);
 
   const actionTypes = useMemo(() => {
     return Object.keys(ACTION_LABELS).sort();
@@ -177,7 +183,7 @@ export default function AuditLogPage() {
   };
 
   const getActionBadge = (action: string) => {
-    const label = ACTION_LABELS[action] || action;
+    const label = getActionLabel(action);
     if (action.includes("login") || action.includes("clock") || action.includes("approved") || action.includes("reactivated") || action.includes("created")) {
       return <span className="inline-block bg-[#DFF6E4] text-[#1B8A46] font-bold text-[11.5px] px-2.5 py-0.5 rounded-full capitalize">{label}</span>;
     }
@@ -197,8 +203,8 @@ export default function AuditLogPage() {
     <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       {/* Header */}
       <PageHeader
-        title="Audit Log"
-        subtitle="Immutable record of all system events"
+        title={t("communication:audit.title")}
+        subtitle={t("communication:audit.subtitle")}
         actions={
           <button
             type="button"
@@ -206,7 +212,7 @@ export default function AuditLogPage() {
             className="flex items-center gap-2 bg-white border border-black/[0.08] hover:bg-[#F6F5F3] text-[#4B4B52] font-semibold rounded-[10px] px-4 py-2 text-[13px] transition-colors shadow-sm whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5 text-[#4B4B52]" />
-            Export CSV
+            {t("communication:audit.exportCsv")}
           </button>
         }
       />
@@ -214,7 +220,7 @@ export default function AuditLogPage() {
       {/* Toolbar */}
       <div className="flex flex-wrap gap-2.5 items-center shrink-0">
         <SearchInput
-          placeholder="Search by actor or action…"
+          placeholder={t("communication:audit.searchPlaceholder")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -228,13 +234,13 @@ export default function AuditLogPage() {
             }}
           >
             <SelectTrigger className="w-[220px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-              <SelectValue placeholder="All Workspaces" />
+              <SelectValue placeholder={t("communication:audit.allWorkspaces")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Workspaces ({tenantsList.length})</SelectItem>
-              {tenantsList.map((t: any) => (
-                <SelectItem key={t.id} value={t.id}>
-                  {t.name}
+              <SelectItem value="all">{t("communication:audit.allWorkspacesCount", { count: formatNumber(tenantsList.length) })}</SelectItem>
+              {tenantsList.map((tItem: any) => (
+                <SelectItem key={tItem.id} value={tItem.id}>
+                  {tItem.name}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -243,13 +249,13 @@ export default function AuditLogPage() {
 
         <Select value={actionFilter} onValueChange={setActionFilter}>
           <SelectTrigger className="w-[180px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-            <SelectValue placeholder="All Actions" />
+            <SelectValue placeholder={t("communication:audit.allActions")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Actions</SelectItem>
+            <SelectItem value="all">{t("communication:audit.allActions")}</SelectItem>
             {actionTypes.map((a) => (
               <SelectItem key={a} value={a}>
-                {ACTION_LABELS[a] || a}
+                {getActionLabel(a)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -259,27 +265,27 @@ export default function AuditLogPage() {
       {/* Table Container */}
       <div className="flex-1 min-h-0 bg-white border border-black/[0.08] rounded-[14px] overflow-hidden shadow-sm font-sans flex flex-col">
         {isLoading ? (
-          <EmptyState variant="inline" isLoading message="Loading audit logs…" />
+          <EmptyState variant="inline" isLoading message={t("communication:audit.loading")} />
         ) : filtered.length === 0 ? (
           <EmptyState
             variant="inline"
             icon={<Shield className="h-6 w-6 text-[#8B8B92]" />}
-            title="No audit logs found"
-            description="System events will appear here"
+            title={t("communication:audit.emptyTitle")}
+            description={t("communication:audit.emptyDescription")}
           />
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto">
             <div className="sticky top-0 z-10 bg-white grid grid-cols-[1.1fr_1.4fr_1.4fr_1fr_1.4fr_0.4fr] gap-2 px-5 py-3 border-b border-black/[0.06] text-[11px] font-bold text-[#B0B0B6] tracking-[0.05em] uppercase">
-              <span>TIMESTAMP</span>
-              <span>ACTOR</span>
-              <span>ACTION</span>
-              <span>TARGET</span>
-              <span>DETAILS</span>
-              <span className="text-right pr-2">ACTIONS</span>
+              <span>{t("communication:audit.columns.timestamp")}</span>
+              <span>{t("communication:audit.columns.actor")}</span>
+              <span>{t("communication:audit.columns.action")}</span>
+              <span>{t("communication:audit.columns.target")}</span>
+              <span>{t("communication:audit.columns.details")}</span>
+              <span className="text-end pe-2">{t("communication:audit.columns.actions")}</span>
             </div>
 
             {filtered.map((l) => {
-              const actorName = (l as any).users?.full_name || "System";
+              const actorName = (l as any).users?.full_name || t("communication:audit.system");
               const initials = getInitials(actorName);
               const metadataStr = formatMetadata(l.metadata, userNamesMap);
 
@@ -291,9 +297,9 @@ export default function AuditLogPage() {
                   {/* TIMESTAMP */}
                   <div>
                     <p className="text-[13px] font-bold text-[#17171A] whitespace-nowrap">
-                      {format(new Date(l.created_at), "MMM d, yyyy")}
+                      {formatDate(l.created_at, "MMM d, yyyy")}
                     </p>
-                    <p className="text-[11.5px] text-[#8B8B92]">{format(new Date(l.created_at), "h:mm:ss a")}</p>
+                    <p className="text-[11.5px] text-[#8B8B92]">{formatDate(l.created_at, "h:mm:ss a")}</p>
                   </div>
 
                   {/* ACTOR */}
@@ -305,7 +311,7 @@ export default function AuditLogPage() {
                       <TruncatedTitle text={actorName} className="text-[13px] font-bold text-[#17171A] truncate block" />
                       {isSSA && (l as any).tenant_id && (
                         <TruncatedTitle
-                          text={tenantMap.get((l as any).tenant_id) || "Tenant"}
+                          text={tenantMap.get((l as any).tenant_id) || t("communication:audit.tenant")}
                           className="text-[10.5px] font-medium text-primary/80 truncate block"
                         />
                       )}
@@ -336,7 +342,7 @@ export default function AuditLogPage() {
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="font-sans">
                         <DropdownMenuItem onClick={() => setSelectedLog(l)} className="text-[12.5px] cursor-pointer">
-                          <Eye className="mr-2 h-3.5 w-3.5 text-[#4B4B52]" /> View Details
+                          <Eye className="me-2 h-3.5 w-3.5 text-[#4B4B52]" /> {t("communication:audit.viewDetails")}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -356,7 +362,7 @@ export default function AuditLogPage() {
             onClick={() => setPage(page - 1)}
             className="bg-white border border-black/[0.08] hover:bg-[#F6F5F3] text-[#4B4B52] font-semibold rounded-[8px] px-3.5 py-1.5 text-[12.5px] transition-colors shadow-sm"
           >
-            Previous
+            {t("communication:audit.previous")}
           </button>
         )}
         {logs && logs.length === PAGE_SIZE && (
@@ -365,7 +371,7 @@ export default function AuditLogPage() {
             onClick={() => setPage(page + 1)}
             className="bg-white border border-black/[0.08] hover:bg-[#F6F5F3] text-[#4B4B52] font-semibold rounded-[8px] px-3.5 py-1.5 text-[12.5px] transition-colors shadow-sm"
           >
-            Next
+            {t("communication:audit.next")}
           </button>
         )}
       </div>
@@ -374,28 +380,28 @@ export default function AuditLogPage() {
       <Dialog open={!!selectedLog} onOpenChange={(open) => !open && setSelectedLog(null)}>
         <DialogContent className="font-sans sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle className="text-[16px] font-bold text-[#17171A]">Audit Log Details</DialogTitle>
+            <DialogTitle className="text-[16px] font-bold text-[#17171A]">{t("communication:audit.dialog.title")}</DialogTitle>
           </DialogHeader>
           <div className="py-2 space-y-5">
             <div className="space-y-3">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#8B8B92] border-b border-black/[0.06] pb-1.5">
-                Actor Information
+                {t("communication:audit.dialog.actorInfo")}
               </h3>
               <div className="grid grid-cols-2 gap-3 text-[13px]">
                 <div>
-                  <p className="text-[11.5px] text-[#8B8B92]">Full Name</p>
-                  <p className="font-bold text-[#17171A]">{selectedLog?.users?.full_name || "System"}</p>
+                  <p className="text-[11.5px] text-[#8B8B92]">{t("communication:audit.dialog.fullName")}</p>
+                  <p className="font-bold text-[#17171A]">{selectedLog?.users?.full_name || t("communication:audit.system")}</p>
                 </div>
                 <div>
-                  <p className="text-[11.5px] text-[#8B8B92]">Designation</p>
+                  <p className="text-[11.5px] text-[#8B8B92]">{t("communication:audit.dialog.designation")}</p>
                   <p className="text-[#4B4B52]">{selectedLog?.users?.designation || "—"}</p>
                 </div>
                 <div>
-                  <p className="text-[11.5px] text-[#8B8B92]">Department</p>
+                  <p className="text-[11.5px] text-[#8B8B92]">{t("communication:audit.dialog.department")}</p>
                   <p className="text-[#4B4B52]">{selectedLog?.users?.department || "—"}</p>
                 </div>
                 <div>
-                  <p className="text-[11.5px] text-[#8B8B92]">Role</p>
+                  <p className="text-[11.5px] text-[#8B8B92]">{t("communication:audit.dialog.role")}</p>
                   <span className="inline-block bg-[#F6F5F3] text-[#4B4B52] text-[10.5px] font-bold px-2 py-0.5 rounded-full capitalize">
                     {selectedLog?.users?.role || "—"}
                   </span>
@@ -405,38 +411,38 @@ export default function AuditLogPage() {
 
             <div className="space-y-3">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#8B8B92] border-b border-black/[0.06] pb-1.5">
-                Action Details
+                {t("communication:audit.dialog.actionDetails")}
               </h3>
               <div className="grid grid-cols-2 gap-3 text-[13px]">
                 <div>
-                  <p className="text-[11.5px] text-[#8B8B92]">Action Type</p>
+                  <p className="text-[11.5px] text-[#8B8B92]">{t("communication:audit.dialog.actionType")}</p>
                   <p className="font-bold text-[#17171A]">
-                    {selectedLog ? ACTION_LABELS[selectedLog.action] || selectedLog.action : "—"}
+                    {selectedLog ? getActionLabel(selectedLog.action) : "—"}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[11.5px] text-[#8B8B92]">Target Entity</p>
+                  <p className="text-[11.5px] text-[#8B8B92]">{t("communication:audit.dialog.targetEntity")}</p>
                   <p className="text-[#4B4B52] font-mono">{selectedLog?.target_entity || "—"}</p>
                 </div>
                 <div>
-                  <p className="text-[11.5px] text-[#8B8B92]">Target ID</p>
+                  <p className="text-[11.5px] text-[#8B8B92]">{t("communication:audit.dialog.targetId")}</p>
                   <p className="text-[#8B8B92] font-mono truncate" title={selectedLog?.target_id}>
                     {selectedLog?.target_id || "—"}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[11.5px] text-[#8B8B92]">Timestamp</p>
-                  <p className="text-[#4B4B52]">{selectedLog ? format(new Date(selectedLog.created_at), "PPpp") : "—"}</p>
+                  <p className="text-[11.5px] text-[#8B8B92]">{t("communication:audit.dialog.timestamp")}</p>
+                  <p className="text-[#4B4B52]">{selectedLog ? formatDate(selectedLog.created_at, "PPpp") : "—"}</p>
                 </div>
               </div>
             </div>
 
             <div className="space-y-2">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#8B8B92] border-b border-black/[0.06] pb-1.5">
-                Metadata Detail
+                {t("communication:audit.dialog.metadataDetail")}
               </h3>
               {selectedLog?.metadata ? (
-                <div className="bg-[#F9F9FB] p-3.5 rounded-[10px] overflow-auto text-[12px] max-h-[220px] border border-black/[0.06]">
+                <div dir="ltr" className="bg-[#F9F9FB] p-3.5 rounded-[10px] overflow-auto text-[12px] max-h-[220px] border border-black/[0.06] text-start">
                   <pre className="whitespace-pre-wrap font-mono text-[#4B4B52]">
                     {JSON.stringify(selectedLog.metadata, (key, value) => {
                       if (userNamesMap && userNamesMap[value]) return `${userNamesMap[value]} (${value})`;
@@ -445,7 +451,7 @@ export default function AuditLogPage() {
                   </pre>
                 </div>
               ) : (
-                <p className="text-[12px] text-[#8B8B92] italic">No additional metadata available.</p>
+                <p className="text-[12px] text-[#8B8B92] italic">{t("communication:audit.dialog.noMetadata")}</p>
               )}
             </div>
           </div>

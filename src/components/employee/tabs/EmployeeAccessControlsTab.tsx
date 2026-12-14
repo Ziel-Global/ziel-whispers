@@ -11,9 +11,11 @@
  *   - Overtime Logging badge ← Profile → Work Schedule (overtime_enabled)
  *   - Historical Log Editing badge ← Log Edit Days tab (log_edit_days)
  */
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { formatNumber } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 export interface EmployeeAccessControlsTabProps {
@@ -74,8 +76,8 @@ function UdToggle({
     >
       <span
         className={cn(
-          "absolute top-[3px] w-4 h-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,.16)] transition-[left] duration-150",
-          on ? "left-[19px]" : "left-[3px]"
+          "absolute top-[3px] w-4 h-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,.16)] transition-all duration-150",
+          on ? "start-[19px]" : "start-[3px]"
         )}
       />
     </button>
@@ -121,8 +123,13 @@ export function EmployeeAccessControlsTab({
   settingPassword = false,
   handleUpdatePassword,
 }: EmployeeAccessControlsTabProps) {
+  const { t } = useTranslation(["employees", "common"]);
   const otAllowed = !!employee?.overtime_enabled;
   const effectiveEditDays = logEditDays === "" ? 1 : Number(logEditDays) || 0;
+  const tRole = (r?: string | null) =>
+    r ? t(`employees:list.roles.${r}`, { defaultValue: roleLabel(r) }) : "—";
+  const tStatus = (s?: string | null) =>
+    s ? t(`employees:list.statuses.${s}`, { defaultValue: statusLabel(s) }) : "—";
 
   return (
     <div className="grid grid-cols-1 min-[1100px]:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start w-full min-w-0">
@@ -130,9 +137,11 @@ export function EmployeeAccessControlsTab({
         <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
           <div className="flex items-start justify-between gap-3.5 mb-[17px] flex-wrap">
             <div className="min-w-0">
-              <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Access Controls</div>
+              <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+                {t("employees:detail.accessControlsTab.title")}
+              </div>
               <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-                Employee-specific attendance, leave and account permissions.
+                {t("employees:detail.accessControlsTab.subtitle")}
               </div>
             </div>
             <Button
@@ -141,7 +150,7 @@ export function EmployeeAccessControlsTab({
               disabled={savingAccessControls}
               className="h-[38px] rounded-[9px] px-3.5 bg-[#EB5A1E] hover:bg-[#C64715] text-white text-[12px] font-semibold shrink-0"
             >
-              {savingAccessControls ? "Saving…" : "Save Changes"}
+              {savingAccessControls ? t("common:saving") : t("employees:detail.profileTab.saveChanges")}
             </Button>
           </div>
 
@@ -150,21 +159,25 @@ export function EmployeeAccessControlsTab({
             <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white">
               <div className="flex items-center justify-between gap-3.5">
                 <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-[#252529]">Remote Access</div>
+                  <div className="text-[12px] font-semibold text-[#252529]">
+                    {t("employees:detail.accessControlsTab.remoteAccess")}
+                  </div>
                   <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
-                    Allow remote clock-in and clock-out for approved periods.
+                    {t("employees:detail.accessControlsTab.remoteAccessDesc")}
                   </div>
                 </div>
                 <UdToggle
                   on={employeeRemoteAccess}
-                  aria-label="Remote access"
+                  aria-label={t("employees:detail.accessControlsTab.remoteAccess")}
                   onClick={() => setEmployeeRemoteAccess(!employeeRemoteAccess)}
                 />
               </div>
               {employeeRemoteAccess && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                   <div>
-                    <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">From</div>
+                    <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
+                      {t("employees:detail.accessControlsTab.from")}
+                    </div>
                     <Input
                       type="date"
                       value={employeeRemoteAccessFrom}
@@ -173,7 +186,9 @@ export function EmployeeAccessControlsTab({
                     />
                   </div>
                   <div>
-                    <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">To</div>
+                    <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
+                      {t("employees:detail.accessControlsTab.to")}
+                    </div>
                     <Input
                       type="date"
                       value={employeeRemoteAccessTo}
@@ -189,21 +204,25 @@ export function EmployeeAccessControlsTab({
             <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white">
               <div className="flex items-center justify-between gap-3.5">
                 <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-[#252529]">Mark as On Leave</div>
+                  <div className="text-[12px] font-semibold text-[#252529]">
+                    {t("employees:detail.accessControlsTab.markOnLeave")}
+                  </div>
                   <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
-                    Exclude this employee from attendance and log expectations for the configured period.
+                    {t("employees:detail.accessControlsTab.markOnLeaveDesc")}
                   </div>
                 </div>
                 <UdToggle
                   on={employeeIsOnLeave}
-                  aria-label="On leave"
+                  aria-label={t("employees:detail.accessControlsTab.markOnLeave")}
                   onClick={() => setEmployeeIsOnLeave(!employeeIsOnLeave)}
                 />
               </div>
               {employeeIsOnLeave && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                   <div>
-                    <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">From</div>
+                    <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
+                      {t("employees:detail.accessControlsTab.from")}
+                    </div>
                     <Input
                       type="date"
                       value={employeeIsOnLeaveFrom}
@@ -212,7 +231,9 @@ export function EmployeeAccessControlsTab({
                     />
                   </div>
                   <div>
-                    <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">To</div>
+                    <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
+                      {t("employees:detail.accessControlsTab.to")}
+                    </div>
                     <Input
                       type="date"
                       value={employeeIsOnLeaveTo}
@@ -228,14 +249,16 @@ export function EmployeeAccessControlsTab({
             {["employee", "project_manager", "hr_manager", "manager"].includes(employee?.role ?? "") && setEmployeeRestrictLogs && (
               <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white flex items-center justify-between gap-3.5">
                 <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-[#252529]">Require Assigned Tasks</div>
+                  <div className="text-[12px] font-semibold text-[#252529]">
+                    {t("employees:detail.accessControlsTab.requireAssignedTasks")}
+                  </div>
                   <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
-                    When enabled, the user must log against an assigned task and cannot choose &ldquo;Other&rdquo;. When disabled, they can log against &ldquo;Other&rdquo; if no task is assigned.
+                    {t("employees:detail.accessControlsTab.requireAssignedTasksDesc")}
                   </div>
                 </div>
                 <UdToggle
                   on={employeeRestrictLogs}
-                  aria-label="Require Assigned Tasks"
+                  aria-label={t("employees:detail.accessControlsTab.requireAssignedTasks")}
                   onClick={() => setEmployeeRestrictLogs(!employeeRestrictLogs)}
                 />
               </div>
@@ -244,9 +267,11 @@ export function EmployeeAccessControlsTab({
             {/* Overtime — read-only */}
             <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white flex items-center justify-between gap-3.5">
               <div className="min-w-0">
-                <div className="text-[12px] font-semibold text-[#252529]">Overtime Logging</div>
+                <div className="text-[12px] font-semibold text-[#252529]">
+                  {t("employees:detail.accessControlsTab.overtimeLogging")}
+                </div>
                 <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
-                  Permit weekend logs and hours above the normal working-day threshold. Edit on Profile → Work Schedule.
+                  {t("employees:detail.accessControlsTab.overtimeLoggingDesc")}
                 </div>
               </div>
               <span
@@ -255,21 +280,26 @@ export function EmployeeAccessControlsTab({
                   otAllowed ? "bg-[#DFF6E4] text-[#1B8A46]" : "bg-[#F1F1F3] text-[#66666D]"
                 )}
               >
-                {otAllowed ? "Allowed" : "Disabled"}
+                {otAllowed
+                  ? t("employees:detail.accessControlsTab.allowed")
+                  : t("employees:detail.accessControlsTab.disabled")}
               </span>
             </div>
 
             {/* Historical log editing — read-only */}
             <div className="px-[15px] py-3.5 bg-white flex items-center justify-between gap-3.5">
               <div className="min-w-0">
-                <div className="text-[12px] font-semibold text-[#252529]">Historical Log Editing</div>
+                <div className="text-[12px] font-semibold text-[#252529]">
+                  {t("employees:detail.accessControlsTab.historicalLogEditing")}
+                </div>
                 <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
-                  Edit today plus {effectiveEditDays} past day{effectiveEditDays === 1 ? "" : "s"}, with full audit
-                  history. Configure on Log Edit Days.
+                  {t("employees:detail.accessControlsTab.historicalLogEditingDesc", {
+                    days: formatNumber(effectiveEditDays),
+                  })}
                 </div>
               </div>
               <span className="inline-flex items-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold bg-[#F1F1F3] text-[#66666D] whitespace-nowrap shrink-0">
-                Configured
+                {t("employees:detail.accessControlsTab.configured")}
               </span>
             </div>
           </div>
@@ -278,30 +308,34 @@ export function EmployeeAccessControlsTab({
         {showPasswordCard && setAdminNewPassword && setAdminConfirmPassword && handleUpdatePassword && (
           <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
             <div className="mb-[17px]">
-              <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Security & Password</div>
+              <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+                {t("employees:detail.profileTab.securityTitle")}
+              </div>
               <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-                Reset credentials without exposing the current password.
+                {t("employees:detail.profileTab.securitySub")}
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">New Password</div>
+                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
+                  {t("employees:detail.profileTab.newPassword")}
+                </div>
                 <PasswordInput
                   value={adminNewPassword}
                   onChange={(e) => setAdminNewPassword(e.target.value)}
-                  placeholder="Enter new password"
+                  placeholder={t("employees:detail.profileTab.newPasswordPlaceholder")}
                   showStrength
                   className="h-9 rounded-[9px] border-black/10 bg-[#FBFBFA] text-[12.5px]"
                 />
               </div>
               <div>
                 <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
-                  Confirm Password
+                  {t("employees:detail.profileTab.confirmPassword")}
                 </div>
                 <PasswordInput
                   value={adminConfirmPassword}
                   onChange={(e) => setAdminConfirmPassword(e.target.value)}
-                  placeholder="Confirm new password"
+                  placeholder={t("employees:detail.profileTab.confirmPasswordPlaceholder")}
                   className="h-9 rounded-[9px] border-black/10 bg-[#FBFBFA] text-[12.5px]"
                 />
               </div>
@@ -316,7 +350,9 @@ export function EmployeeAccessControlsTab({
                 disabled={settingPassword}
                 className="h-[38px] rounded-[9px] px-3.5 bg-[#17171A] hover:bg-[#2C2C31] text-white text-[12px] font-semibold"
               >
-                {settingPassword ? "Updating…" : "Update Password"}
+                {settingPassword
+                  ? t("employees:detail.profileTab.updating")
+                  : t("employees:detail.profileTab.updatePassword")}
               </Button>
             </div>
           </section>
@@ -325,47 +361,66 @@ export function EmployeeAccessControlsTab({
 
       <div className="flex flex-col gap-4 min-w-0">
         <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px]">
-          <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Access Summary</div>
+          <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+            {t("employees:detail.accessControlsTab.summaryTitle")}
+          </div>
           <div className="mt-3.5 flex flex-col">
             <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
-              <span className="text-[11px] text-[#8B8B92]">Account status</span>
-              <span className="text-[11.5px] font-semibold text-[#4B4B52]">{statusLabel(employee?.status)}</span>
+              <span className="text-[11px] text-[#8B8B92]">
+                {t("employees:detail.accessControlsTab.accountStatus")}
+              </span>
+              <span className="text-[11.5px] font-semibold text-[#4B4B52]">{tStatus(employee?.status)}</span>
             </div>
             <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
-              <span className="text-[11px] text-[#8B8B92]">App role</span>
-              <span className="text-[11.5px] font-semibold text-[#4B4B52]">{roleLabel(employee?.role)}</span>
+              <span className="text-[11px] text-[#8B8B92]">
+                {t("employees:detail.accessControlsTab.appRole")}
+              </span>
+              <span className="text-[11.5px] font-semibold text-[#4B4B52]">{tRole(employee?.role)}</span>
             </div>
             <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
-              <span className="text-[11px] text-[#8B8B92]">Remote</span>
+              <span className="text-[11px] text-[#8B8B92]">
+                {t("employees:detail.accessControlsTab.remote")}
+              </span>
               <span className="text-[11.5px] font-semibold text-[#4B4B52]">
-                {employeeRemoteAccess ? "Enabled" : "Disabled"}
+                {employeeRemoteAccess
+                  ? t("employees:detail.accessControlsTab.enabled")
+                  : t("employees:detail.accessControlsTab.disabled")}
               </span>
             </div>
             {["employee", "project_manager", "hr_manager", "manager"].includes(employee?.role ?? "") && (
               <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
-                <span className="text-[11px] text-[#8B8B92]">Require assigned tasks</span>
+                <span className="text-[11px] text-[#8B8B92]">
+                  {t("employees:detail.accessControlsTab.requireAssignedTasks")}
+                </span>
                 <span className="text-[11.5px] font-semibold text-[#4B4B52]">
-                  {employeeRestrictLogs ? "Enabled" : "Disabled"}
+                  {employeeRestrictLogs
+                    ? t("employees:detail.accessControlsTab.enabled")
+                    : t("employees:detail.accessControlsTab.disabled")}
                 </span>
               </div>
             )}
             <div className="flex items-center justify-between gap-3 py-2.5">
-              <span className="text-[11px] text-[#8B8B92]">Leave override</span>
+              <span className="text-[11px] text-[#8B8B92]">
+                {t("employees:detail.accessControlsTab.leaveOverride")}
+              </span>
               <span className="text-[11.5px] font-semibold text-[#4B4B52]">
-                {employeeIsOnLeave ? "On leave" : "Working"}
+                {employeeIsOnLeave
+                  ? t("employees:detail.accessControlsTab.onLeave")
+                  : t("employees:detail.accessControlsTab.working")}
               </span>
             </div>
           </div>
         </section>
 
         <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px]">
-          <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Governance</div>
+          <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+            {t("employees:detail.accessControlsTab.governanceTitle")}
+          </div>
           <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-            High-impact changes should remain permission-controlled and auditable.
+            {t("employees:detail.accessControlsTab.governanceSub")}
           </div>
           <div className="mt-[13px] rounded-[11px] border border-[#F2C9B7] bg-[#FFF9F6] px-3.5 py-3 text-[11px] text-[#9C7768] leading-snug">
-            Deactivation preserves existing project assignments, attendance records, work logs and audit history. It
-            only blocks future access.
+            {t("employees:detail.accessControlsTab.governanceNotice")}
           </div>
         </section>
       </div>

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
@@ -13,15 +14,15 @@ import {
   Wrench,
   AlertTriangle,
   UserCheck,
-  Briefcase,
   Sparkles,
   ShieldAlert,
-  ArrowRight,
   CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatNumber, formatPercent } from "@/lib/formatters";
 
 export default function SkillsStaffingDashboardPage() {
+  const { t } = useTranslation("analytics");
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
 
   // 1. Fetch Skills Dictionary
@@ -87,13 +88,13 @@ export default function SkillsStaffingDashboardPage() {
   }, [allSkills, employeeSkills, users, projectRequirements]);
 
   // Use the recommendation engine from useSkillMetricsData for the selected project
-  const { recommendations, projectRequirements: activeReqs } = useSkillMetricsData({
+  const { recommendations } = useSkillMetricsData({
     projectId: activeProjectId,
   });
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", href: "/analytics" },
-    { label: "Skills Matching & Bench Staffing", level: "company" },
+    { label: t("executive.title"), href: "/analytics" },
+    { label: t("skills.breadcrumb"), level: "company" },
   ];
 
   return (
@@ -103,16 +104,16 @@ export default function SkillsStaffingDashboardPage() {
         <div className="space-y-1">
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Skills-Based Staffing & Bench Matcher
+            {t("skills.title")}
           </h1>
           <p className="text-xs text-muted-foreground">
-            Algorithmic resource matching, bench utilization, and Single Point of Failure (SPOF) mitigation
+            {t("skills.subtitle")}
           </p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <Badge variant="outline" className="text-xs font-semibold py-1 px-2.5">
-            {allSkills.length} Verified Skills in Taxonomy
+            {t("skills.verifiedSkillsBadge", { count: formatNumber(allSkills.length) })}
           </Badge>
         </div>
       </div>
@@ -122,14 +123,16 @@ export default function SkillsStaffingDashboardPage() {
         <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
-              Tracked Skills
+              {t("skills.trackedSkills")}
             </span>
             <div className="flex items-baseline gap-1 my-1">
               <span className="text-2xl font-bold tracking-tight text-foreground">
-                {allSkills.length}
+                {formatNumber(allSkills.length)}
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground font-medium">Technical, Tools & Domain</p>
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {t("skills.trackedSkillsDesc")}
+            </p>
           </div>
           <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
             <Wrench className="h-5 w-5" />
@@ -139,14 +142,16 @@ export default function SkillsStaffingDashboardPage() {
         <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold tracking-tight uppercase text-rose-600 dark:text-rose-400">
-              SPOF Vulnerabilities
+              {t("skills.spofVulnerabilities")}
             </span>
             <div className="flex items-baseline gap-1 my-1">
               <span className="text-2xl font-bold tracking-tight text-rose-600 dark:text-rose-400">
-                {spofAlerts.length}
+                {formatNumber(spofAlerts.length)}
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground font-medium">Critical skills with 1 expert</p>
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {t("skills.spofVulnerabilitiesDesc")}
+            </p>
           </div>
           <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400">
             <ShieldAlert className="h-5 w-5" />
@@ -156,14 +161,16 @@ export default function SkillsStaffingDashboardPage() {
         <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold tracking-tight uppercase text-emerald-600 dark:text-emerald-400">
-              Active Staff Pool
+              {t("skills.activeStaffPool")}
             </span>
             <div className="flex items-baseline gap-1 my-1">
               <span className="text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
-                {users.length}
+                {formatNumber(users.length)}
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground font-medium">Available for assignment</p>
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {t("skills.activeStaffPoolDesc")}
+            </p>
           </div>
           <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
             <UserCheck className="h-5 w-5" />
@@ -180,16 +187,16 @@ export default function SkillsStaffingDashboardPage() {
             </div>
             <div>
               <h3 className="text-sm font-bold text-foreground tracking-tight">
-                Single Point of Failure (SPOF) Risk Registry
+                {t("skills.spofTitle")}
               </h3>
               <p className="text-xs text-muted-foreground">
-                Critical capabilities possessed by only 1 employee with suggested cross-training partners
+                {t("skills.spofSubtitle")}
               </p>
             </div>
           </div>
 
           <Badge variant={spofAlerts.length > 0 ? "destructive" : "outline"} className="text-xs font-semibold">
-            {spofAlerts.length} Identified
+            {t("skills.identifiedBadge", { count: formatNumber(spofAlerts.length) })}
           </Badge>
         </div>
 
@@ -198,9 +205,9 @@ export default function SkillsStaffingDashboardPage() {
             <div className="mx-auto w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <CheckCircle2 className="h-5 w-5" />
             </div>
-            <p className="text-xs font-semibold text-foreground">Zero SPOF Vulnerabilities</p>
+            <p className="text-xs font-semibold text-foreground">{t("skills.zeroSpofTitle")}</p>
             <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
-              Every critical skill has at least 2 qualified practitioners for operational redundancy.
+              {t("skills.zeroSpofDesc")}
             </p>
           </div>
         ) : (
@@ -213,17 +220,17 @@ export default function SkillsStaffingDashboardPage() {
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-foreground text-xs">{spof.skillName}</span>
                   <Badge variant="outline" className="text-[9px] uppercase font-bold text-rose-600 border-rose-300">
-                    Level {spof.proficiencyLevel} Sole Expert
+                    {t("skills.soleExpertBadge", { level: formatNumber(spof.proficiencyLevel) })}
                   </Badge>
                 </div>
 
                 <div className="text-[11px] text-muted-foreground space-y-1">
                   <p>
-                    Sole Practitioner: <strong className="text-foreground">{spof.soleExpertName}</strong>
+                    {t("skills.solePractitioner")} <strong className="text-foreground">{spof.soleExpertName}</strong>
                   </p>
                   {spof.activeProjectsAffected.length > 0 && (
                     <p>
-                      Projects at Risk:{" "}
+                      {t("skills.projectsAtRisk")}{" "}
                       <span className="text-rose-600 font-semibold">
                         {spof.activeProjectsAffected.join(", ")}
                       </span>
@@ -232,7 +239,7 @@ export default function SkillsStaffingDashboardPage() {
                 </div>
 
                 <div className="pt-2 border-t border-rose-200/50 dark:border-rose-900/30 flex items-center justify-between text-[11px]">
-                  <span className="text-muted-foreground">Cross-Train Candidates:</span>
+                  <span className="text-muted-foreground">{t("skills.crossTrainCandidates")}</span>
                   <span className="font-medium text-foreground">
                     {spof.recommendedCrossTrainUsers.map((u) => u.fullName).join(", ")}
                   </span>
@@ -252,10 +259,10 @@ export default function SkillsStaffingDashboardPage() {
             </div>
             <div>
               <h3 className="text-sm font-bold text-foreground tracking-tight">
-                Smart Staffing & Bench Matcher
+                {t("skills.matcherTitle")}
               </h3>
               <p className="text-xs text-muted-foreground">
-                Matches project skill requirements with available bench candidates (60% Skill + 30% Bandwidth + 10% Role)
+                {t("skills.matcherSubtitle")}
               </p>
             </div>
           </div>
@@ -263,7 +270,7 @@ export default function SkillsStaffingDashboardPage() {
           <div className="w-56">
             <Select value={activeProjectId} onValueChange={setSelectedProjectId}>
               <SelectTrigger className="h-8 text-xs font-semibold bg-background">
-                <SelectValue placeholder="Select Project" />
+                <SelectValue placeholder={t("skills.selectProject")} />
               </SelectTrigger>
               <SelectContent>
                 {projects.map((p) => (
@@ -278,7 +285,7 @@ export default function SkillsStaffingDashboardPage() {
 
         {recommendations.length === 0 ? (
           <div className="py-8 text-center text-xs text-muted-foreground">
-            No specific skill requirements configured for this project yet.
+            {t("skills.noRequirements")}
           </div>
         ) : (
           <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
@@ -289,7 +296,7 @@ export default function SkillsStaffingDashboardPage() {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="font-mono text-xs font-bold text-muted-foreground w-6">
-                    #{idx + 1}
+                    #{formatNumber(idx + 1)}
                   </div>
                   <Avatar className="h-8 w-8 text-xs">
                     <AvatarImage src={rec.avatarUrl || undefined} alt={rec.fullName} />
@@ -305,30 +312,36 @@ export default function SkillsStaffingDashboardPage() {
                       </Badge>
                     </div>
                     <p className="text-[11px] text-muted-foreground">
-                      {rec.matchedSkills.length} skills matched • {rec.activeProjectsCount} active assignments
+                      {t("skills.matchedSummary", {
+                        skills: formatNumber(rec.matchedSkills.length),
+                        projects: formatNumber(rec.activeProjectsCount),
+                      })}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3 self-end sm:self-auto shrink-0">
-                  <div className="text-right">
+                  <div className="text-end">
                     <div className="flex items-baseline gap-1 justify-end">
                       <span className="text-base font-bold font-mono text-primary">
-                        {rec.compositeMatchScore}%
+                        {formatPercent(rec.compositeMatchScore)}
                       </span>
-                      <span className="text-[10px] text-muted-foreground">fit</span>
+                      <span className="text-[10px] text-muted-foreground">{t("skills.fit")}</span>
                     </div>
                     <p className="text-[10px] text-muted-foreground">
-                      Skill: {rec.skillMatchScore}% | Bandwidth: {rec.bandwidthScore}%
+                      {t("skills.skillBandwidth", {
+                        skill: formatPercent(rec.skillMatchScore),
+                        bandwidth: formatPercent(rec.bandwidthScore),
+                      })}
                     </p>
                   </div>
 
                   <Button
                     size="sm"
-                    onClick={() => toast.success(`Allocation request initiated for ${rec.fullName}`)}
+                    onClick={() => toast.success(t("skills.allocationInitiated", { name: rec.fullName }))}
                     className="h-7 text-xs font-semibold px-2.5"
                   >
-                    Assign Staff
+                    {t("skills.assignStaff")}
                   </Button>
                 </div>
               </div>

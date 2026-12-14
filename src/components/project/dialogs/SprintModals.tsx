@@ -1,4 +1,6 @@
 import { getStatusDisplay, getStatusColor } from "@/lib/workflow";
+import { useTranslation } from "react-i18next";
+import { formatHours, formatNumber } from "@/lib/formatters";
 import { Command, CommandInput, CommandItem, CommandList, CommandEmpty, CommandGroup } from "@/components/ui/command";
 import React from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -42,6 +44,7 @@ export interface SprintModalsProps {
 }
 
 export function SprintModals(props: SprintModalsProps) {
+  const { t } = useTranslation(["projectModals", "common"]);
   const statusColor = (statusId: string | null) => {
     if (!statusId) return "";
     return getStatusColor(props.workflowStatuses || [], statusId);
@@ -68,22 +71,22 @@ export function SprintModals(props: SprintModalsProps) {
     <>
       <Dialog open={sprintTasksOpen} onOpenChange={setSprintTasksOpen}>
         <DialogContent>
-          <DialogHeader><DialogTitle>{selectedSprint?.name} — Tasks</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("sprint.tasksTitle", { name: selectedSprint?.name || "" })}</DialogTitle></DialogHeader>
           {(() => {
-            const sprintTasks = (tasks || []).filter((t: any) => t.sprint_id === selectedSprint?.id);
-            if (sprintTasks.length === 0) return <p className="text-sm text-muted-foreground py-4">No tasks assigned to this sprint.</p>;
+            const sprintTasks = (tasks || []).filter((task: any) => task.sprint_id === selectedSprint?.id);
+            if (sprintTasks.length === 0) return <p className="text-sm text-muted-foreground py-4">{t("sprint.noTasks")}</p>;
             return (
               <div className="space-y-2 max-h-80 overflow-y-auto">
-                {sprintTasks.map((t: any) => (
-                  <div key={t.id} className="flex items-center justify-between p-3 border rounded-md">
+                {sprintTasks.map((task: any) => (
+                  <div key={task.id} className="flex items-center justify-between p-3 border rounded-md">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-sm font-medium">{t.title}</span>
+                      <span className="text-sm font-medium">{task.title}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <Badge className={statusColor(t.status_id) || ""}>{getStatusDisplay(workflowStatuses || [], t.status_id).name}</Badge>
-                      {(t as any).users?.full_name && <Badge variant="secondary" className="text-xs">{(t as any).users?.full_name}</Badge>}
-                      {t.estimated_hours && <Badge variant="secondary" className="text-xs">{t.estimated_hours}h</Badge>}
-                      <Badge className={PRIORITY_COLORS[t.priority] || ""}>{t.priority}</Badge>
+                      <Badge className={statusColor(task.status_id) || ""}>{getStatusDisplay(workflowStatuses || [], task.status_id).name}</Badge>
+                      {(task as any).users?.full_name && <Badge variant="secondary" className="text-xs">{(task as any).users?.full_name}</Badge>}
+                      {task.estimated_hours && <Badge variant="secondary" className="text-xs">{formatHours(Number(task.estimated_hours))}</Badge>}
+                      <Badge className={PRIORITY_COLORS[task.priority] || ""}>{t(`common:priorities.${task.priority}`, { defaultValue: task.priority })}</Badge>
                     </div>
                   </div>
                 ))}
@@ -96,16 +99,16 @@ export function SprintModals(props: SprintModalsProps) {
       {/* Add Sprint Dialog */}
       <Dialog open={addSprintOpen} onOpenChange={(open) => { setAddSprintOpen(open); if (!open) { setSprintTaskIds([]); } }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Add Sprint</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("sprint.addTitle")}</DialogTitle></DialogHeader>
           <form onSubmit={createSprint} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Sprint Name *</label>
-              <Input value={sprintName} onChange={(e) => setSprintName(e.target.value)} placeholder="e.g. Sprint 1" required />
+              <label className="text-sm font-medium">{t("sprint.sprintName")}</label>
+              <Input value={sprintName} onChange={(e) => setSprintName(e.target.value)} placeholder={t("sprint.sprintNamePlaceholder")} required />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Phase</label>
+              <label className="text-sm font-medium">{t("sprint.phase")}</label>
               <Select value={sprintPhaseId} onValueChange={setSprintPhaseId}>
-                <SelectTrigger><SelectValue placeholder="Select phase" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t("sprint.selectPhase")} /></SelectTrigger>
                 <SelectContent>
                   {(phases || []).map((p: any) => (
                     <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
@@ -114,23 +117,23 @@ export function SprintModals(props: SprintModalsProps) {
               </Select>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Start Date *</label>
+              <label className="text-sm font-medium">{t("sprint.startDateRequired")}</label>
               <Input type="date" value={sprintStartDate} onChange={(e) => setSprintStartDate(e.target.value)} required max={sprintEndDate || undefined} />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">End Date *</label>
+              <label className="text-sm font-medium">{t("sprint.endDateRequired")}</label>
               <Input type="date" value={sprintEndDate} onChange={(e) => setSprintEndDate(e.target.value)} required min={sprintStartDate || undefined} />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Tasks {sprintTaskIds.length > 0 && `(${sprintTaskIds.length} selected)`}</label>
+              <label className="text-sm font-medium">{t("sprint.tasks")} {sprintTaskIds.length > 0 && t("sprint.selectedCount", { count: formatNumber(sprintTaskIds.length) })}</label>
               {sprintTaskIds.length > 0 && (
                 <div className="flex flex-wrap gap-1 mb-2 max-h-24 overflow-y-auto p-1.5 border rounded-md bg-muted/20">
                   {sprintTaskIds.map((tid) => {
-                    const task = (tasks || []).find((t: any) => t.id === tid);
+                    const task = (tasks || []).find((tk: any) => tk.id === tid);
                     return task ? (
                       <Badge key={tid} variant="secondary" className="text-xs gap-1">
                         {task.title}
-                        <button type="button" onClick={() => setSprintTaskIds((prev) => prev.filter((id) => id !== tid))} className="ml-0.5 hover:text-destructive">
+                        <button type="button" onClick={() => setSprintTaskIds((prev) => prev.filter((id) => id !== tid))} className="ms-0.5 hover:text-destructive">
                           <X className="h-3 w-3" />
                         </button>
                       </Badge>
@@ -141,33 +144,33 @@ export function SprintModals(props: SprintModalsProps) {
               <Popover>
                 <PopoverTrigger asChild>
                   <Button type="button" variant="outline" className="w-full justify-start text-sm font-normal text-muted-foreground">
-                    <Search className="mr-2 h-4 w-4 shrink-0" />
-                    Select tasks...
+                    <Search className="me-2 h-4 w-4 shrink-0" />
+                    {t("sprint.selectTasks")}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start" onPointerDownOutside={(e) => e.preventDefault()}>
                   <Command>
-                    <CommandInput placeholder="Search tasks..." className="h-9" />
+                    <CommandInput placeholder={t("sprint.searchTasks")} className="h-9" />
                     <CommandList className="max-h-[220px] overflow-y-auto" onWheel={(e) => e.stopPropagation()}>
-                      <CommandEmpty>No tasks found.</CommandEmpty>
+                      <CommandEmpty>{t("sprint.noTasksFound")}</CommandEmpty>
                       <CommandGroup>
-                        {(tasks || []).map((t: any) => {
-                          const isSelected = sprintTaskIds.includes(t.id);
-                          const isAssignedToSprint = !!t.sprint_id;
-                          const isComplete = !!(t.status_id && doneStatusIds.has(t.status_id));
+                        {(tasks || []).map((task: any) => {
+                          const isSelected = sprintTaskIds.includes(task.id);
+                          const isAssignedToSprint = !!task.sprint_id;
+                          const isComplete = !!(task.status_id && doneStatusIds.has(task.status_id));
                           const disabled = isAssignedToSprint || isComplete;
                           return (
                             <CommandItem
-                              key={t.id}
+                              key={task.id}
                               disabled={disabled}
-                              onSelect={() => { if (!disabled) setSprintTaskIds((prev) => prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]); }}
+                              onSelect={() => { if (!disabled) setSprintTaskIds((prev) => prev.includes(task.id) ? prev.filter((id) => id !== task.id) : [...prev, task.id]); }}
                               className="flex items-center gap-2"
                             >
                               <Checkbox checked={isSelected} disabled={disabled} className="pointer-events-none" />
-                              <TruncatedTitle text={t.title} className="flex-1 truncate font-medium" />
-                              <Badge variant="secondary" className="text-[10px] shrink-0">{t.users?.full_name || "Unassigned"}</Badge>
-                              <Badge className={`text-[10px] shrink-0 ${statusColor(t.status_id) || ""}`}>{getStatusDisplay(workflowStatuses || [], t.status_id).name}</Badge>
-                              {isAssignedToSprint && <span className="text-[10px] text-amber-600 shrink-0 whitespace-nowrap">In: {sprintMap[t.sprint_id] || "Sprint"}</span>}
+                              <TruncatedTitle text={task.title} className="flex-1 truncate font-medium" />
+                              <Badge variant="secondary" className="text-[10px] shrink-0">{task.users?.full_name || t("common.unassigned")}</Badge>
+                              <Badge className={`text-[10px] shrink-0 ${statusColor(task.status_id) || ""}`}>{getStatusDisplay(workflowStatuses || [], task.status_id).name}</Badge>
+                              {isAssignedToSprint && <span className="text-[10px] text-amber-600 shrink-0 whitespace-nowrap">{t("sprint.inSprint", { sprint: sprintMap[task.sprint_id] || t("sprint.defaultSprint") })}</span>}
                             </CommandItem>
                           );
                         })}
@@ -177,7 +180,7 @@ export function SprintModals(props: SprintModalsProps) {
                 </PopoverContent>
               </Popover>
             </div>
-            <Button type="submit" className="rounded-button w-full">Create Sprint</Button>
+            <Button type="submit" className="rounded-button w-full">{t("sprint.createButton")}</Button>
           </form>
         </DialogContent>
       </Dialog>
@@ -185,16 +188,16 @@ export function SprintModals(props: SprintModalsProps) {
       {/* Edit Sprint Dialog */}
       <Dialog open={editSprintOpen} onOpenChange={(open) => { if (!open) { setEditSprintOpen(false); setEditSprintId(null); setEditSprintTaskIds([]); } }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Edit Sprint</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("sprint.editTitle")}</DialogTitle></DialogHeader>
           <form onSubmit={handleEditSprintSave} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Sprint Name *</label>
-              <Input value={editSprintName} onChange={(e) => setEditSprintName(e.target.value)} placeholder="Sprint name" required />
+              <label className="text-sm font-medium">{t("sprint.sprintName")}</label>
+              <Input value={editSprintName} onChange={(e) => setEditSprintName(e.target.value)} placeholder={t("sprint.editSprintNamePlaceholder")} required />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Phase *</label>
+              <label className="text-sm font-medium">{t("sprint.phaseRequired")}</label>
               <Select value={editSprintPhaseId} onValueChange={setEditSprintPhaseId}>
-                <SelectTrigger><SelectValue placeholder="Select phase" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t("sprint.selectPhase")} /></SelectTrigger>
                 <SelectContent>
                   {(phases || []).map((p: any) => (
                     <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
@@ -203,23 +206,23 @@ export function SprintModals(props: SprintModalsProps) {
               </Select>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Start Date *</label>
+              <label className="text-sm font-medium">{t("sprint.startDateRequired")}</label>
               <Input type="date" value={editSprintStartDate} onChange={(e) => setEditSprintStartDate(e.target.value)} required max={editSprintEndDate || undefined} />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">End Date *</label>
+              <label className="text-sm font-medium">{t("sprint.endDateRequired")}</label>
               <Input type="date" value={editSprintEndDate} onChange={(e) => setEditSprintEndDate(e.target.value)} required min={editSprintStartDate || undefined} />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Tasks {editSprintTaskIds.length > 0 && `(${editSprintTaskIds.length} selected)`}</label>
+              <label className="text-sm font-medium">{t("sprint.tasks")} {editSprintTaskIds.length > 0 && t("sprint.selectedCount", { count: formatNumber(editSprintTaskIds.length) })}</label>
               {editSprintTaskIds.length > 0 && (
                 <div className="flex flex-wrap gap-1 mb-2 max-h-24 overflow-y-auto p-1.5 border rounded-md bg-muted/20">
                   {editSprintTaskIds.map((tid) => {
-                    const task = (tasks || []).find((t: any) => t.id === tid);
+                    const task = (tasks || []).find((tk: any) => tk.id === tid);
                     return task ? (
                       <Badge key={tid} variant="secondary" className="text-xs gap-1">
                         {task.title}
-                        <button type="button" onClick={() => setEditSprintTaskIds((prev) => prev.filter((id) => id !== tid))} className="ml-0.5 hover:text-destructive">
+                        <button type="button" onClick={() => setEditSprintTaskIds((prev) => prev.filter((id) => id !== tid))} className="ms-0.5 hover:text-destructive">
                           <X className="h-3 w-3" />
                         </button>
                       </Badge>
@@ -230,33 +233,33 @@ export function SprintModals(props: SprintModalsProps) {
               <Popover>
                 <PopoverTrigger asChild>
                   <Button type="button" variant="outline" className="w-full justify-start text-sm font-normal text-muted-foreground">
-                    <Search className="mr-2 h-4 w-4 shrink-0" />
-                    Select tasks...
+                    <Search className="me-2 h-4 w-4 shrink-0" />
+                    {t("sprint.selectTasks")}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start" onPointerDownOutside={(e) => e.preventDefault()}>
                   <Command>
-                    <CommandInput placeholder="Search tasks..." className="h-9" />
+                    <CommandInput placeholder={t("sprint.searchTasks")} className="h-9" />
                     <CommandList className="max-h-[220px] overflow-y-auto" onWheel={(e) => e.stopPropagation()}>
-                      <CommandEmpty>No tasks found.</CommandEmpty>
+                      <CommandEmpty>{t("sprint.noTasksFound")}</CommandEmpty>
                       <CommandGroup>
-                        {(tasks || []).map((t: any) => {
-                          const isSelected = editSprintTaskIds.includes(t.id);
-                          const isAssignedToOtherSprint = !!t.sprint_id && t.sprint_id !== editSprintId;
-                          const isComplete = !!(t.status_id && doneStatusIds.has(t.status_id));
+                        {(tasks || []).map((task: any) => {
+                          const isSelected = editSprintTaskIds.includes(task.id);
+                          const isAssignedToOtherSprint = !!task.sprint_id && task.sprint_id !== editSprintId;
+                          const isComplete = !!(task.status_id && doneStatusIds.has(task.status_id));
                           const disabled = isAssignedToOtherSprint || isComplete;
                           return (
                             <CommandItem
-                              key={t.id}
+                              key={task.id}
                               disabled={disabled}
-                              onSelect={() => { if (!disabled) setEditSprintTaskIds((prev) => prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]); }}
+                              onSelect={() => { if (!disabled) setEditSprintTaskIds((prev) => prev.includes(task.id) ? prev.filter((id) => id !== task.id) : [...prev, task.id]); }}
                               className="flex items-center gap-2"
                             >
                               <Checkbox checked={isSelected} disabled={disabled} className="pointer-events-none" />
-                              <TruncatedTitle text={t.title} className="flex-1 truncate font-medium" />
-                              <Badge variant="secondary" className="text-[10px] shrink-0">{t.users?.full_name || "Unassigned"}</Badge>
-                              <Badge className={`text-[10px] shrink-0 ${statusColor(t.status_id) || ""}`}>{getStatusDisplay(workflowStatuses || [], t.status_id).name}</Badge>
-                              {isAssignedToOtherSprint && <span className="text-[10px] text-amber-600 shrink-0 whitespace-nowrap">In: {sprintMap[t.sprint_id] || "Sprint"}</span>}
+                              <TruncatedTitle text={task.title} className="flex-1 truncate font-medium" />
+                              <Badge variant="secondary" className="text-[10px] shrink-0">{task.users?.full_name || t("common.unassigned")}</Badge>
+                              <Badge className={`text-[10px] shrink-0 ${statusColor(task.status_id) || ""}`}>{getStatusDisplay(workflowStatuses || [], task.status_id).name}</Badge>
+                              {isAssignedToOtherSprint && <span className="text-[10px] text-amber-600 shrink-0 whitespace-nowrap">{t("sprint.inSprint", { sprint: sprintMap[task.sprint_id] || t("sprint.defaultSprint") })}</span>}
                             </CommandItem>
                           );
                         })}
@@ -267,19 +270,19 @@ export function SprintModals(props: SprintModalsProps) {
               </Popover>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Status</label>
+              <label className="text-sm font-medium">{t("common:status")}</label>
               <Select value={editSprintStatus} onValueChange={setEditSprintStatus}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="planned">Planned</SelectItem>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
+                  <SelectItem value="planned">{t("sprint.statuses.planned")}</SelectItem>
+                  <SelectItem value="active">{t("sprint.statuses.active")}</SelectItem>
+                  <SelectItem value="completed">{t("sprint.statuses.completed")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => { setEditSprintOpen(false); setEditSprintId(null); }}>Cancel</Button>
-              <Button type="submit">Save</Button>
+              <Button type="button" variant="outline" onClick={() => { setEditSprintOpen(false); setEditSprintId(null); }}>{t("common:cancel")}</Button>
+              <Button type="submit">{t("common:save")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

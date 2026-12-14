@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
   Cell,
   Line,
@@ -9,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { formatPercent } from "@/lib/formatters";
 
 const CHART_COLORS = ["#EB5A1E", "#4C57D9", "#1B8A46", "#A9720B", "#7B4DB8", "#1C6FC9", "#E5484D", "#6B6B72"];
 
@@ -18,18 +20,19 @@ type Props = {
 };
 
 export function AdminTimePanel({ categoryBreakdown, weeklyLogs }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   return (
     <div className="space-y-5">
       <div className="mb-0">
-        <div className="text-[18px] font-bold text-[#17171A]">Time</div>
-        <div className="text-[12.5px] text-[#8B8B92] mt-1">Estimated vs logged time</div>
+        <div className="text-[18px] font-bold text-[#17171A]">{t("insights.time")}</div>
+        <div className="text-[12.5px] text-[#8B8B92] mt-1">{t("insights.timeSubtitle")}</div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-5">
-          <div className="text-[15px] font-bold text-[#17171A] mb-4">Hours by Category</div>
+          <div className="text-[15px] font-bold text-[#17171A] mb-4">{t("insights.hoursByCategory")}</div>
           {categoryBreakdown.length === 0 ? (
-            <p className="text-[13px] text-[#8B8B92]">No logged hours yet.</p>
+            <p className="text-[13px] text-[#8B8B92]">{t("common.noLoggedHours")}</p>
           ) : (
             <div className="h-[250px]">
               <ResponsiveContainer width="100%" height="100%">
@@ -41,7 +44,7 @@ export function AdminTimePanel({ categoryBreakdown, weeklyLogs }: Props) {
                     cx="50%"
                     cy="50%"
                     outerRadius={80}
-                    label={({ name, percent }: any) => `${name} ${(percent * 100).toFixed(0)}%`}
+                    label={({ name, percent }: any) => `${name} ${formatPercent(Math.round(percent * 100))}`}
                   >
                     {categoryBreakdown.map((_: any, i: number) => (
                       <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
@@ -57,9 +60,9 @@ export function AdminTimePanel({ categoryBreakdown, weeklyLogs }: Props) {
         </div>
 
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-5">
-          <div className="text-[15px] font-bold text-[#17171A] mb-4">Weekly Hours Trend</div>
+          <div className="text-[15px] font-bold text-[#17171A] mb-4">{t("insights.weeklyHoursTrend")}</div>
           {weeklyLogs.length === 0 ? (
-            <p className="text-[13px] text-[#8B8B92]">No logged hours yet.</p>
+            <p className="text-[13px] text-[#8B8B92]">{t("common.noLoggedHours")}</p>
           ) : (
             <div className="h-[250px]">
               <ResponsiveContainer width="100%" height="100%">
@@ -85,7 +88,7 @@ export function AdminTimePanel({ categoryBreakdown, weeklyLogs }: Props) {
                     stroke="#EB5A1E"
                     strokeWidth={2.5}
                     dot={{ r: 3, fill: "#EB5A1E" }}
-                    name="Hours"
+                    name={t("common.hours")}
                   />
                 </LineChart>
               </ResponsiveContainer>

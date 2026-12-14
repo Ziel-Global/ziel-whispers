@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { AnalyticsChartCard } from "@/components/analytics/AnalyticsChartCard";
 import {
   ResponsiveContainer,
@@ -9,6 +10,7 @@ import {
   Tooltip as RechartsTooltip,
   Cell,
 } from "recharts";
+import { formatNumber, formatPercent, isArabicActive, toArabicDigits } from "@/lib/formatters";
 
 interface UtilizationHistogramProps {
   histogram: {
@@ -19,27 +21,45 @@ interface UtilizationHistogramProps {
 }
 
 export function UtilizationHistogram({ histogram }: UtilizationHistogramProps) {
+  const { t } = useTranslation(["executive", "common"]);
+
+  const formatBand = (band: string) => {
+    const localized = toArabicDigits(band);
+    return isArabicActive() ? localized.replace(/%/g, "٪") : localized;
+  };
+
+  const localizedHistogram = histogram.map((h) => ({
+    ...h,
+    band: formatBand(h.band),
+  }));
+
   return (
     <AnalyticsChartCard
-      question="What proportion of team members are over or under utilized?"
-      title="Utilization Distribution Histogram"
-      subtitle="Headcount grouped into 5 capacity load categories"
-      formula="Count of active members grouped by utilization rate bracket"
-      target="Bell Curve centered on 80%"
+      question={t("executive:workforce.histogram.question")}
+      title={t("executive:workforce.histogram.title")}
+      subtitle={t("executive:workforce.histogram.subtitle", { count: formatNumber(5) })}
+      formula={t("executive:workforce.histogram.formula")}
+      target={t("executive:workforce.histogram.target", { pct: formatPercent(80) })}
       targetMet={true}
       tableContent={
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b text-left text-muted-foreground">
-              <th className="py-1.5 font-medium">Band</th>
-              <th className="py-1.5 font-medium text-right">Team Members</th>
+            <tr className="border-b text-start text-muted-foreground">
+              <th className="py-1.5 font-medium text-start">
+                {t("executive:workforce.histogram.colBand")}
+              </th>
+              <th className="py-1.5 font-medium text-end">
+                {t("executive:workforce.histogram.colTeamMembers")}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-black/[0.04]">
-            {histogram.map((h, i) => (
+            {localizedHistogram.map((h, i) => (
               <tr key={i}>
                 <td className="py-1.5 font-semibold">{h.band}</td>
-                <td className="py-1.5 text-right">{h.count} members</td>
+                <td className="py-1.5 text-end">
+                  {t("executive:workforce.histogram.membersCount", { count: formatNumber(h.count) })}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -48,12 +68,21 @@ export function UtilizationHistogram({ histogram }: UtilizationHistogramProps) {
     >
       <div className="h-56 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={histogram} margin={{ top: 10, right: 15, left: -15, bottom: 5 }}>
+          <BarChart data={localizedHistogram} margin={{ top: 10, right: 15, left: -15, bottom: 5 }}>
             <XAxis dataKey="band" tick={{ fontSize: 11 }} />
-            <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-            <RechartsTooltip formatter={(val: any) => [`${val} staff`, "Headcount"]} />
+            <YAxis
+              allowDecimals={false}
+              tick={{ fontSize: 11 }}
+              tickFormatter={(v: number) => formatNumber(v)}
+            />
+            <RechartsTooltip
+              formatter={(val: any) => [
+                t("executive:workforce.histogram.staffTooltip", { count: formatNumber(Number(val)) }),
+                t("executive:workforce.histogram.headcountLabel"),
+              ]}
+            />
             <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-              {histogram.map((entry, index) => (
+              {localizedHistogram.map((entry, index) => (
                 <Cell key={`cell-hist-${index}`} fill={entry.color} />
               ))}
             </Bar>

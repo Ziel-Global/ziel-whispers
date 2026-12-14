@@ -1,16 +1,8 @@
 import React from "react";
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { Calendar, Pencil, Plus, Trash2 } from "lucide-react";
-import {
-  DataRow,
-  RowPrimary,
-  RowSecondary,
-  RowDataItem,
-  RowBadgeItem,
-  TableHeader,
-} from "@/components/ui/data-row";
-import { Badge } from "@/components/ui/badge";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
+import { formatDate, formatNumber } from "@/lib/formatters";
 
 export interface ProjectSprintsTabProps {
   tasks: any[];
@@ -53,18 +45,19 @@ function SprintCard({
   onDelete: () => void;
   showActions: boolean;
 }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const st = statusStyle(sprint.status);
   const pct = Math.round(progress || 0);
   const dateLabel =
     sprint.start_date && sprint.end_date
-      ? `${format(new Date(sprint.start_date + "T00:00:00"), "MMM d")} – ${format(new Date(sprint.end_date + "T00:00:00"), "MMM d")}`
-      : "Dates TBD";
+      ? `${formatDate(new Date(sprint.start_date + "T00:00:00"), "MMM d")} – ${formatDate(new Date(sprint.end_date + "T00:00:00"), "MMM d")}`
+      : t("common.datesTbd");
 
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] text-left min-w-0 hover:border-[#EB5A1E]/35 transition-colors"
+      className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] text-start min-w-0 hover:border-[#EB5A1E]/35 transition-colors"
     >
       <div className="flex items-center justify-between gap-2 mb-2.5">
         <TruncatedTitle as="div" text={sprint.name} className="text-[15px] font-bold text-[#17171A] truncate min-w-0" />
@@ -72,7 +65,7 @@ function SprintCard({
           className="text-[11px] font-bold px-[9px] py-[3px] rounded-full whitespace-nowrap shrink-0 capitalize"
           style={{ background: st.bg, color: st.color }}
         >
-          {st.label}
+          {t(`sprints.statuses.${sprint.status || "planned"}`, st.label)}
         </span>
       </div>
       <div className="flex items-center gap-1.5 text-[12.5px] text-[#8B8B92] mb-3.5">
@@ -87,7 +80,7 @@ function SprintCard({
       </div>
       <div className="flex items-center justify-between">
         <div className="text-xs text-[#4B4B52] font-semibold">
-          {taskCount} task{taskCount === 1 ? "" : "s"}
+          {t("common.taskCount", { count: taskCount }).replace(String(taskCount), formatNumber(taskCount))}
         </div>
         {showActions && (
           <div className="flex items-center gap-1.5">
@@ -105,7 +98,7 @@ function SprintCard({
                 }
               }}
               className="w-[26px] h-[26px] rounded-lg bg-[#FDECE3] flex items-center justify-center"
-              title="Edit Sprint"
+              title={t("sprints.editSprint")}
             >
               <Pencil className="h-3 w-3 text-[#EB5A1E]" strokeWidth={2} />
             </span>
@@ -123,7 +116,7 @@ function SprintCard({
                 }
               }}
               className="w-[26px] h-[26px] rounded-lg bg-[#FDECEC] flex items-center justify-center"
-              title="Delete Sprint"
+              title={t("sprints.deleteSprint")}
             >
               <Trash2 className="h-3 w-3 text-[#E5484D]" strokeWidth={2} />
             </span>
@@ -145,6 +138,7 @@ export function ProjectSprintsTab({
   deleteSprint,
   openSprintTasks,
 }: ProjectSprintsTabProps) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const phaseGroups = (phases || []).filter((p: any) =>
     sprints.some((s: any) => s.phase_id === p.id)
   );
@@ -153,7 +147,7 @@ export function ProjectSprintsTab({
   return (
     <div>
       <div className="flex items-center justify-between mb-[18px] flex-wrap gap-2.5">
-        <div className="text-[18px] font-bold text-[#17171A]">Sprints</div>
+        <div className="text-[18px] font-bold text-[#17171A]">{t("sprints.title")}</div>
         {isAdmin && (
           <button
             type="button"
@@ -161,13 +155,13 @@ export function ProjectSprintsTab({
             className="inline-flex items-center gap-[7px] bg-[#EB5A1E] text-white font-semibold text-[13px] px-4 py-[9px] rounded-[10px] hover:bg-[#d64f18] transition-colors"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-            Add Sprint
+            {t("sprints.addSprint")}
           </button>
         )}
       </div>
 
       {sprints.length === 0 ? (
-        <p className="text-[13px] text-[#8B8B92] py-8 text-center">No sprints yet.</p>
+        <p className="text-[13px] text-[#8B8B92] py-8 text-center">{t("sprints.noSprints")}</p>
       ) : (
         <div className="space-y-[26px]">
           {phaseGroups.map((phase: any) => {
@@ -177,7 +171,7 @@ export function ProjectSprintsTab({
                 <div className="flex items-center gap-2.5 mb-3.5">
                   <div className="text-[14.5px] font-bold text-[#17171A]">{phase.title}</div>
                   <span className="bg-[#F6F5F3] text-[#4B4B52] text-[11px] font-bold px-[9px] py-[3px] rounded-full">
-                    {phaseSprints.length} sprint{phaseSprints.length === 1 ? "" : "s"}
+                    {t("common.sprintCount", { count: phaseSprints.length }).replace(String(phaseSprints.length), formatNumber(phaseSprints.length))}
                   </span>
                 </div>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
@@ -201,9 +195,9 @@ export function ProjectSprintsTab({
           {unassigned.length > 0 && (
             <div>
               <div className="flex items-center gap-2.5 mb-3.5">
-                <div className="text-[14.5px] font-bold text-[#17171A]">Unassigned</div>
+                <div className="text-[14.5px] font-bold text-[#17171A]">{t("sprints.unassigned")}</div>
                 <span className="bg-[#F6F5F3] text-[#4B4B52] text-[11px] font-bold px-[9px] py-[3px] rounded-full">
-                  {unassigned.length} sprint{unassigned.length === 1 ? "" : "s"}
+                  {t("common.sprintCount", { count: unassigned.length }).replace(String(unassigned.length), formatNumber(unassigned.length))}
                 </span>
               </div>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">

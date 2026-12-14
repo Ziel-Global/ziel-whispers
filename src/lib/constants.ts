@@ -1,19 +1,6 @@
 export const APP_VERSION = "v1.1.0";
 
-export const DEPARTMENTS = [
-  "Engineering",
-  "Design",
-  "HR",
-  "Marketing",
-  "Operations",
-  "Finance",
-  "SQA",
-  "Management",
-  "Sales",
-  "Other",
-] as const;
-
-export type Department = typeof DEPARTMENTS[number];
+export type Department = string;
 
 export const EMP_TYPES = ["full-time", "part-time", "contract"] as const;
 export type EmploymentType = typeof EMP_TYPES[number];

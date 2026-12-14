@@ -1,4 +1,4 @@
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import {
   Area,
   Bar,
@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { computeBurndownData } from "@/lib/projectBurndown";
+import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
 
 type Props = {
   project: any;
@@ -49,6 +50,7 @@ export function AdminDeliveryPanel({
   projectBlockers,
   PRIORITY_COLORS,
 }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const burndown = computeBurndownData({
     burndownScope,
     phases,
@@ -76,7 +78,7 @@ export function AdminDeliveryPanel({
   const blockersByMonth = Object.entries(
     (projectBlockers || []).reduce((acc: Record<string, number>, b: any) => {
       if (!b.raised_at) return acc;
-      const month = format(new Date(b.raised_at), "MMM yyyy");
+      const month = formatDate(new Date(b.raised_at), "MMM yyyy");
       acc[month] = (acc[month] || 0) + 1;
       return acc;
     }, {})
@@ -87,24 +89,24 @@ export function AdminDeliveryPanel({
   return (
     <div className="space-y-5">
       <div>
-        <div className="text-[18px] font-bold text-[#17171A]">Delivery</div>
+        <div className="text-[18px] font-bold text-[#17171A]">{t("insights.delivery")}</div>
         <div className="text-[12.5px] text-[#8B8B92] mt-1">
-          On-time completion and schedule health
+          {t("insights.deliverySubtitle")}
         </div>
       </div>
 
       {/* Burndown */}
       <div className={cardClass + " p-6"}>
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2.5">
-          <div className="text-[15px] font-bold text-[#17171A] mb-0">Burndown</div>
+          <div className="text-[15px] font-bold text-[#17171A] mb-0">{t("overview.burndown")}</div>
           <div className="flex items-center gap-2 text-[13px] text-[#4B4B52]">
-            Scope:
+            {t("overview.scope")}
             <Select value={burndownScope} onValueChange={setBurndownScope}>
               <SelectTrigger className="h-auto w-auto min-w-[120px] border border-black/10 rounded-[9px] px-3 py-[7px] font-semibold text-[13px] gap-1.5 shadow-none">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="project">Project</SelectItem>
+                <SelectItem value="project">{t("common.project")}</SelectItem>
                 {(phases || []).map((p: any) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.title || p.name}
@@ -120,13 +122,16 @@ export function AdminDeliveryPanel({
           <>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-[#8B8B92] mb-3">
               <span>
-                Total: <b className="text-[#4B4B52]">{burndown.totalTasks} tasks</b>
+                {t("insights.total")}{" "}
+                <b className="text-[#4B4B52]">
+                  {t("common.taskCount", { count: burndown.totalTasks }).replace(String(burndown.totalTasks), formatNumber(burndown.totalTasks))}
+                </b>
               </span>
               <span>
-                Completed: <b className="text-[#4B4B52]">{burndown.completedTasks}</b>
+                {t("overview.completed")} <b className="text-[#4B4B52]">{formatNumber(burndown.completedTasks)}</b>
               </span>
               <span>
-                Remaining: <b className="text-[#4B4B52]">{burndown.remainingTasks}</b>
+                {t("overview.remaining")} <b className="text-[#4B4B52]">{formatNumber(burndown.remainingTasks)}</b>
               </span>
             </div>
             <div className="h-[250px] w-full">
@@ -157,7 +162,7 @@ export function AdminDeliveryPanel({
                     strokeWidth={2}
                     strokeDasharray="5 5"
                     dot={false}
-                    name="Ideal pace"
+                    name={t("overview.idealPace")}
                   />
                   <Line
                     type="monotone"
@@ -167,7 +172,7 @@ export function AdminDeliveryPanel({
                     strokeLinecap="round"
                     connectNulls={false}
                     dot={{ r: 4, fill: "#EB5A1E", stroke: "#fff", strokeWidth: 2 }}
-                    name="Remaining tasks"
+                    name={t("overview.remainingTasks")}
                   />
                   {burndown.burndownData.length > 5 && (
                     <Brush
@@ -187,30 +192,33 @@ export function AdminDeliveryPanel({
 
       {/* Overdue Tasks */}
       <div className={cardClass}>
-        <div className={titleClass}>Overdue Tasks</div>
+        <div className={titleClass}>{t("insights.overdueTasks")}</div>
         {overdueTasks.length === 0 ? (
-          <p className={mutedClass}>No overdue tasks.</p>
+          <p className={mutedClass}>{t("insights.noOverdueTasks")}</p>
         ) : (
           <div className="space-y-2 max-h-48 overflow-y-auto overscroll-contain">
-            {overdueTasks.map((t: any) => (
+            {overdueTasks.map((task: any) => (
               <div
-                key={t.id}
+                key={task.id}
                 className="flex items-center justify-between bg-[#FDECEC] rounded-[10px] px-3 py-2.5 gap-2"
               >
                 <div className="min-w-0">
-                  <span className="text-[13px] font-semibold text-[#17171A]">{t.title}</span>
-                  <span className="text-[12px] text-[#8B8B92] ml-2">
-                    Due {format(new Date(t.due_date + "T00:00:00"), "MMM d")}
-                    {t.estimated_hours != null && ` · ${t.estimated_hours}h est.`}
+                  <span className="text-[13px] font-semibold text-[#17171A]">{task.title}</span>
+                  <span className="text-[12px] text-[#8B8B92] ms-2">
+                    {t("common.due", { date: formatDate(new Date(task.due_date + "T00:00:00"), "MMM d") })}
+                    {task.estimated_hours != null &&
+                      ` · ${t("common.estHours", {
+                        hours: formatHours(Number(task.estimated_hours), Number(task.estimated_hours) % 1 === 0 ? 0 : 1),
+                      })}`}
                   </span>
                 </div>
-                {t.priority && (
+                {task.priority && (
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                      PRIORITY_COLORS[t.priority] || "bg-[#F6F5F3] text-[#6B6B72]"
+                      PRIORITY_COLORS[task.priority] || "bg-[#F6F5F3] text-[#6B6B72]"
                     }`}
                   >
-                    {t.priority}
+                    {t(`common:priorities.${task.priority}`, task.priority)}
                   </span>
                 )}
               </div>
@@ -221,24 +229,26 @@ export function AdminDeliveryPanel({
 
       {/* Blocker Summary */}
       <div className={cardClass}>
-        <div className={titleClass}>Blocker Summary</div>
+        <div className={titleClass}>{t("insights.blockerSummary")}</div>
         {(projectBlockers || []).length === 0 ? (
-          <p className={mutedClass}>No blockers reported.</p>
+          <p className={mutedClass}>{t("insights.noBlockersReported")}</p>
         ) : (
           <div className="space-y-4">
             <div className="flex items-center gap-6 text-[13px]">
               <div>
-                <span className="text-[11px] font-semibold text-[#8B8B92] block">Open</span>
-                <span className="font-bold text-[#17171A]">{openBlockers.length}</span>
+                <span className="text-[11px] font-semibold text-[#8B8B92] block">{t("insights.open")}</span>
+                <span className="font-bold text-[#17171A]">{formatNumber(openBlockers.length)}</span>
               </div>
               <div>
-                <span className="text-[11px] font-semibold text-[#8B8B92] block">Resolved</span>
-                <span className="font-bold text-[#17171A]">{resolvedBlockers.length}</span>
+                <span className="text-[11px] font-semibold text-[#8B8B92] block">{t("insights.resolved")}</span>
+                <span className="font-bold text-[#17171A]">{formatNumber(resolvedBlockers.length)}</span>
               </div>
               <div>
-                <span className="text-[11px] font-semibold text-[#8B8B92] block">Avg resolution</span>
+                <span className="text-[11px] font-semibold text-[#8B8B92] block">{t("insights.avgResolution")}</span>
                 <span className="font-bold text-[#17171A]">
-                  {avgResolutionDays !== null ? `${avgResolutionDays.toFixed(1)}d` : "—"}
+                  {avgResolutionDays !== null
+                    ? t("common.daysShort", { count: formatNumber(avgResolutionDays, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })
+                    : "—"}
                 </span>
               </div>
             </div>

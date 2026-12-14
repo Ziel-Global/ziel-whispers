@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber } from "@/lib/formatters";
 import { GlobalFilterBar } from "@/components/analytics/GlobalFilterBar";
 import { ExecutiveOverviewTab } from "@/components/executive/overview/ExecutiveOverviewTab";
 import { ExecutiveWorkforceTab } from "@/components/executive/workforce/ExecutiveWorkforceTab";
@@ -28,6 +30,7 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 export default function ExecutiveDashboardPage() {
+  const { t } = useTranslation(["analytics", "common"]);
   const analyticsData = useExecutiveAnalyticsData();
   const projectDeliveryData = useProjectAndDeliveryData();
   const complianceData = useComplianceAndClientData();
@@ -38,32 +41,32 @@ export default function ExecutiveDashboardPage() {
 
   const copyShareableUrl = () => {
     navigator.clipboard.writeText(window.location.href);
-    toast.success("Shareable URL copied to clipboard!");
+    toast.success(t("analytics:executive.shareCopied"));
   };
 
   const getTabLabel = (tab: string) => {
     switch (tab) {
       case "overview":
-        return "Overview";
+        return t("analytics:executive.tabs.overview");
       case "workforce":
-        return "Workforce & Skills";
+        return t("analytics:executive.tabs.workforce");
       case "projects":
-        return "Projects & Financials";
+        return t("analytics:executive.tabs.projects");
       case "delivery":
-        return "Delivery & SLAs";
+        return t("analytics:executive.tabs.delivery");
       case "compliance":
-        return "Discipline & Compliance";
+        return t("analytics:executive.tabs.compliance");
       case "alerts":
-        return "Alerts & Exceptions";
+        return t("analytics:executive.tabs.alerts");
       case "clients_targets":
-        return "Clients & Targets";
+        return t("analytics:executive.tabs.clientsTargets");
       default:
-        return "Overview";
+        return t("analytics:executive.tabs.overview");
     }
   };
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", level: "company" },
+    { label: t("analytics:executive.title"), level: "company" },
     { label: getTabLabel(activeTab), level: "department" },
   ];
 
@@ -74,10 +77,10 @@ export default function ExecutiveDashboardPage() {
         <div className="space-y-1">
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Executive Control Room
+            {t("analytics:executive.title")}
           </h1>
           <p className="text-xs text-muted-foreground">
-            Enterprise portfolio health, cross-functional utilization pacing, and compliance audit
+            {t("analytics:executive.subtitle")}
           </p>
         </div>
 
@@ -89,7 +92,7 @@ export default function ExecutiveDashboardPage() {
             className="h-8 text-xs font-semibold gap-1.5 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/40 hover:bg-rose-50"
           >
             <AlertCircle className="h-3.5 w-3.5" />
-            Alerts & Rules
+            {t("analytics:executive.alertsAndRules")}
           </Button>
 
           <Button
@@ -99,7 +102,7 @@ export default function ExecutiveDashboardPage() {
             className="h-8 text-xs font-semibold gap-1.5"
           >
             <Sliders className="h-3.5 w-3.5 text-primary" />
-            KPI Targets
+            {t("analytics:executive.kpiTargets")}
           </Button>
 
           <Button
@@ -108,7 +111,7 @@ export default function ExecutiveDashboardPage() {
             className="h-8 text-xs font-semibold gap-1.5"
             onClick={copyShareableUrl}
           >
-            <Share2 className="h-3.5 w-3.5" /> Share View
+            <Share2 className="h-3.5 w-3.5" /> {t("analytics:executive.shareView")}
           </Button>
         </div>
       </div>
@@ -128,13 +131,13 @@ export default function ExecutiveDashboardPage() {
       {/* 3. Executive Tabs Navigation */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1 min-h-0 gap-4">
         <div className="shrink-0 border-b border-black/[0.08] dark:border-white/[0.08] overflow-x-auto">
-          <TabsList className="bg-transparent h-10 p-0 space-x-1 flex justify-start">
+          <TabsList className="bg-transparent h-10 p-0 gap-1 flex justify-start">
             <TabsTrigger
               value="overview"
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <BarChart3 className="h-3.5 w-3.5" />
-              Overview
+              {t("analytics:executive.tabs.overview")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -142,7 +145,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <Users className="h-3.5 w-3.5" />
-              Workforce & Skills
+              {t("analytics:executive.tabs.workforce")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -150,7 +153,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <FolderKanban className="h-3.5 w-3.5" />
-              Projects & Financials
+              {t("analytics:executive.tabs.projects")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -158,7 +161,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <CheckSquare className="h-3.5 w-3.5" />
-              Delivery & SLAs
+              {t("analytics:executive.tabs.delivery")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -166,7 +169,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              Discipline & Compliance
+              {t("analytics:executive.tabs.compliance")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -174,7 +177,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <AlertCircle className="h-3.5 w-3.5 text-rose-500" />
-              Alerts & Exceptions
+              {t("analytics:executive.tabs.alerts")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -182,7 +185,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <Briefcase className="h-3.5 w-3.5" />
-              Clients & KPI Targets
+              {t("analytics:executive.tabs.clientsKpiTargets")}
             </TabsTrigger>
           </TabsList>
         </div>
@@ -235,11 +238,14 @@ export default function ExecutiveDashboardPage() {
           <DialogHeader>
             <DialogTitle className="text-base font-bold">{drilldownModalTitle}</DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Detailed audit trail and aggregated data view for the active date range.
+              {t("analytics:executive.drilldownDesc")}
             </DialogDescription>
           </DialogHeader>
           <div className="py-4 text-xs text-muted-foreground">
-            Displaying filtered operational metrics for {analyticsData.summary.activeProjectsCount} active projects across {analyticsData.departmentBreakdown.length} departments.
+            {t("analytics:executive.drilldownBody", {
+              projects: formatNumber(analyticsData.summary.activeProjectsCount),
+              departments: formatNumber(analyticsData.departmentBreakdown.length),
+            })}
           </div>
         </DialogContent>
       </Dialog>

@@ -1,4 +1,6 @@
+import { useTranslation } from "react-i18next";
 import { buildProjectActivityFeed } from "@/lib/projectActivityFeed";
+import { toArabicDigits } from "@/lib/formatters";
 
 type Props = {
   tasks: any[];
@@ -19,6 +21,7 @@ export function AdminProjectActivityPanel({
   resourceMembers,
   scheduleEvents = [],
 }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const feed = buildProjectActivityFeed({
     tasks,
     workflowStatuses,
@@ -32,15 +35,15 @@ export function AdminProjectActivityPanel({
   return (
     <div>
       <div className="mb-[18px]">
-        <div className="text-[18px] font-bold text-[#17171A]">Project Activity</div>
+        <div className="text-[18px] font-bold text-[#17171A]">{t("activity.title")}</div>
         <div className="text-[12.5px] text-[#8B8B92] mt-1">
-          Milestones, approvals, delays, and team changes
+          {t("activity.subtitle")}
         </div>
       </div>
 
       <div className="bg-white border border-black/[0.08] rounded-[14px] overflow-hidden">
         {feed.length === 0 ? (
-          <p className="text-[13px] text-[#8B8B92] py-6 text-center px-[22px]">No project activity yet.</p>
+          <p className="text-[13px] text-[#8B8B92] py-6 text-center px-[22px]">{t("activity.empty")}</p>
         ) : (
           <div className="max-h-[min(520px,calc(100vh-360px))] overflow-y-auto overscroll-contain p-[22px]">
             <div className="flex flex-col">
@@ -58,7 +61,7 @@ export function AdminProjectActivityPanel({
                   <div className="flex-1 min-w-0 pt-0.5">
                     <div className="text-[13.5px] text-[#17171A] leading-snug">{m.text}</div>
                     {m.time && (
-                      <div className="text-xs text-[#B0B0B6] mt-1">{m.time}</div>
+                      <div className="text-xs text-[#B0B0B6] mt-1">{toArabicDigits(m.time)}</div>
                     )}
                   </div>
                 </div>

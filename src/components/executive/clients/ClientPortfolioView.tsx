@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { AnalyticsChartCard } from "@/components/analytics/AnalyticsChartCard";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -16,12 +17,14 @@ import {
 import { Briefcase, AlertTriangle, ExternalLink } from "lucide-react";
 import { ClientPortfolioItem } from "@/hooks/useComplianceAndClientData";
 import { useNavigate } from "react-router-dom";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 interface ClientPortfolioViewProps {
   clients: ClientPortfolioItem[];
 }
 
 export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
+  const { t } = useTranslation(["executive", "common"]);
   const navigate = useNavigate();
 
   // Pareto Concentration Data
@@ -33,6 +36,7 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
   }));
 
   const hasHighConcentrationRisk = clients.some((c) => c.isHighConcentration);
+  const pct25 = formatPercent(25);
 
   return (
     <div className="space-y-4">
@@ -42,42 +46,45 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
             <span>
-              <strong>Client Concentration Risk:</strong> One or more clients account for &gt;25% of company logged hours. Diversification recommended.
+              <strong>{t("executive:clients.concentrationRiskLabel")}</strong>{" "}
+              {t("executive:clients.concentrationRiskDesc", { pct: pct25 })}
             </span>
           </div>
           <Badge variant="outline" className="border-amber-300 text-amber-800 font-semibold text-[10px]">
-            Pareto Threshold Breached
+            {t("executive:clients.paretoThresholdBreached")}
           </Badge>
         </div>
       )}
 
       {/* 1. Client Concentration Pareto Chart */}
       <AnalyticsChartCard
-        question="How dependent is our organization on our top client accounts?"
-        title="Client Concentration & Revenue Dependency (Pareto View)"
-        subtitle="Share of total company logged hours by client account against 25% dependency threshold"
-        formula="(Client Logged Hours / Total Company Logged Hours) × 100"
-        target="No single client > 25%"
+        question={t("executive:clients.pareto.question")}
+        title={t("executive:clients.pareto.title")}
+        subtitle={t("executive:clients.pareto.subtitle", { pct: pct25 })}
+        formula={t("executive:clients.pareto.formula")}
+        target={t("executive:clients.pareto.target", { pct: pct25 })}
         targetMet={!hasHighConcentrationRisk}
         tableContent={
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-1.5 font-medium">Client</th>
-                <th className="py-1.5 font-medium text-right">Logged Hours</th>
-                <th className="py-1.5 font-medium text-right">Company Share</th>
-                <th className="py-1.5 font-medium text-center">Status</th>
+              <tr className="border-b text-start text-muted-foreground">
+                <th className="py-1.5 font-medium text-start">{t("executive:clients.directory.colClient")}</th>
+                <th className="py-1.5 font-medium text-end">{t("executive:clients.directory.colHoursLogged")}</th>
+                <th className="py-1.5 font-medium text-end">{t("executive:clients.pareto.companyShare")}</th>
+                <th className="py-1.5 font-medium text-center">{t("executive:clients.directory.colStatus")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04]">
               {clients.map((c) => (
                 <tr key={c.id}>
                   <td className="py-1.5 font-semibold">{c.name}</td>
-                  <td className="py-1.5 text-right font-mono">{c.periodHours}h</td>
-                  <td className="py-1.5 text-right font-bold">{c.concentrationPercent}%</td>
+                  <td className="py-1.5 text-end font-mono">{formatHours(c.periodHours, c.periodHours % 1 === 0 ? 0 : 1)}</td>
+                  <td className="py-1.5 text-end font-bold">{formatPercent(c.concentrationPercent)}</td>
                   <td className="py-1.5 text-center">
                     <span className={c.isHighConcentration ? "text-rose-600 font-bold" : "text-emerald-600"}>
-                      {c.isHighConcentration ? "> 25% Concentration" : "Balanced"}
+                      {c.isHighConcentration
+                        ? t("executive:clients.pareto.highConcentration", { pct: pct25 })
+                        : t("executive:clients.pareto.balanced")}
                     </span>
                   </td>
                 </tr>
@@ -89,19 +96,33 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
         <div className="h-56 w-full">
           {paretoData.length === 0 ? (
             <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
-              No client hours recorded in this period
+              {t("executive:clients.pareto.empty")}
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={paretoData} margin={{ top: 15, right: 20, bottom: 5, left: -10 }}>
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 11 }} />
-                <RechartsTooltip formatter={(val: any) => [`${val}%`, "Company Share"]} />
+                <YAxis
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11 }}
+                  tickFormatter={(val: number) => formatPercent(val)}
+                />
+                <RechartsTooltip
+                  formatter={(val: any) => [
+                    formatPercent(Number(val)),
+                    t("executive:clients.pareto.companyShare"),
+                  ]}
+                />
                 <ReferenceLine
                   y={25}
                   stroke="#ef4444"
                   strokeDasharray="3 3"
-                  label={{ value: "Max Cap (25%)", fill: "#ef4444", fontSize: 10, position: "top" }}
+                  label={{
+                    value: t("executive:clients.pareto.maxCap", { pct: pct25 }),
+                    fill: "#ef4444",
+                    fontSize: 10,
+                    position: "top",
+                  }}
                 />
                 <Bar dataKey="concentration" radius={[4, 4, 0, 0]}>
                   {paretoData.map((entry, index) => (
@@ -122,35 +143,35 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
               <Briefcase className="h-4 w-4" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-foreground">Client Portfolio Directory</h4>
+              <h4 className="text-xs font-bold text-foreground">{t("executive:clients.directory.title")}</h4>
               <p className="text-[11px] text-muted-foreground">
-                Active client accounts, total hours delivered, and open collaboration items
+                {t("executive:clients.directory.subtitle")}
               </p>
             </div>
           </div>
           <Badge variant="secondary" className="text-[10px]">
-            {clients.length} Clients
+            {t("executive:clients.directory.clientsCount", { count: formatNumber(clients.length) })}
           </Badge>
         </div>
 
         <div className="mt-2 overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2.5 font-medium">Client Account</th>
-                <th className="py-2.5 font-medium text-center">Status</th>
-                <th className="py-2.5 font-medium text-right">Active Projects</th>
-                <th className="py-2.5 font-medium text-right">Hours Logged</th>
-                <th className="py-2.5 font-medium text-right">Portfolio Share</th>
-                <th className="py-2.5 font-medium text-right">Pending Action Items</th>
-                <th className="py-2.5 font-medium text-right pr-1">Action</th>
+              <tr className="border-b text-start text-muted-foreground">
+                <th className="py-2.5 font-medium text-start">{t("executive:clients.directory.colClientAccount")}</th>
+                <th className="py-2.5 font-medium text-center">{t("executive:clients.directory.colStatus")}</th>
+                <th className="py-2.5 font-medium text-end">{t("executive:clients.directory.colActiveProjects")}</th>
+                <th className="py-2.5 font-medium text-end">{t("executive:clients.directory.colHoursLogged")}</th>
+                <th className="py-2.5 font-medium text-end">{t("executive:clients.directory.colPortfolioShare")}</th>
+                <th className="py-2.5 font-medium text-end">{t("executive:clients.directory.colPendingActions")}</th>
+                <th className="py-2.5 font-medium text-end pe-1">{t("executive:clients.directory.colAction")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
               {clients.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-muted-foreground">
-                    No clients configured in database.
+                    {t("executive:clients.directory.empty")}
                   </td>
                 </tr>
               ) : (
@@ -159,31 +180,36 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
                     <td className="py-2.5 font-semibold text-foreground">{c.name}</td>
                     <td className="py-2.5 text-center">
                       <Badge variant="outline" className="text-[9.5px] uppercase">
-                        {c.status}
+                        {t(`common:statuses.${c.status}`, { defaultValue: c.status })}
                       </Badge>
                     </td>
-                    <td className="py-2.5 text-right font-medium">{c.activeProjectsCount}</td>
-                    <td className="py-2.5 text-right font-mono font-semibold text-foreground">{c.periodHours}h</td>
-                    <td className="py-2.5 text-right font-bold">
+                    <td className="py-2.5 text-end font-medium">{formatNumber(c.activeProjectsCount)}</td>
+                    <td className="py-2.5 text-end font-mono font-semibold text-foreground">
+                      {formatHours(c.periodHours, c.periodHours % 1 === 0 ? 0 : 1)}
+                    </td>
+                    <td className="py-2.5 text-end font-bold">
                       <span className={c.isHighConcentration ? "text-rose-600" : "text-primary"}>
-                        {c.concentrationPercent}%
+                        {formatPercent(c.concentrationPercent)}
                       </span>
                     </td>
-                    <td className="py-2.5 text-right font-medium">
+                    <td className="py-2.5 text-end font-medium">
                       {c.pendingActionItems > 0 ? (
-                        <span className="text-amber-600 font-semibold">{c.pendingActionItems} open</span>
+                        <span className="text-amber-600 font-semibold">
+                          {t("executive:clients.directory.openCount", { count: formatNumber(c.pendingActionItems) })}
+                        </span>
                       ) : (
-                        <span className="text-muted-foreground">0</span>
+                        <span className="text-muted-foreground">{formatNumber(0)}</span>
                       )}
                     </td>
-                    <td className="py-2.5 text-right pr-1">
+                    <td className="py-2.5 text-end pe-1">
                       <Button
                         variant="ghost"
                         size="sm"
                         className="h-7 px-2 text-xs text-primary font-medium"
                         onClick={() => navigate("/clients")}
                       >
-                        View Account <ExternalLink className="h-3 w-3 ml-1" />
+                        {t("executive:clients.directory.viewAccount")}{" "}
+                        <ExternalLink className="h-3 w-3 ms-1 rtl-flip" />
                       </Button>
                     </td>
                   </tr>

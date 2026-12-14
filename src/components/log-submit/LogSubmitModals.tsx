@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import {
   AlertDialog,
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Send, AlertCircle, Loader2 } from "lucide-react";
 import { getStatusDisplay, getStatusColor } from "@/lib/workflow";
+import { formatNumber } from "@/lib/formatters";
 
 export interface LogSubmitModalsProps {
   showSubmitConfirm: boolean;
@@ -46,6 +48,8 @@ export function LogSubmitModals({
   selectedDraftIds,
   handleBulkDeleteDrafts,
 }: LogSubmitModalsProps) {
+  const { t } = useTranslation(["logs", "common"]);
+
   return (
     <>
       {/* Final Submission Confirmation Dialog */}
@@ -58,23 +62,23 @@ export function LogSubmitModals({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2 text-primary">
-              <Send className="h-5 w-5" /> Final Submission
+              <Send className="h-5 w-5" /> {t("logs:submit.modals.finalTitle")}
             </AlertDialogTitle>
             <AlertDialogDescription className="space-y-3 pt-2">
               {submitting ? (
                 <div className="bg-primary/10 border border-primary/20 p-4 rounded-lg flex items-center gap-3 text-primary">
                   <Loader2 className="h-6 w-6 animate-spin shrink-0 text-primary" />
                   <div className="space-y-1">
-                    <p className="font-semibold text-sm">Submitting your logs...</p>
+                    <p className="font-semibold text-sm">{t("logs:submit.modals.submittingTitle")}</p>
                     <p className="text-xs text-muted-foreground">
-                      Please wait and <strong>do not close or leave this page</strong> until submission is complete.
+                      {t("logs:submit.modals.submittingDesc")}
                     </p>
                   </div>
                 </div>
               ) : (
                 <>
                   <p className="font-semibold text-foreground">
-                    Are you sure you want to submit all {pendingLogs.length} logs?
+                    {t("logs:submit.modals.confirmAll", { count: formatNumber(pendingLogs.length) })}
                   </p>
                   {declaredMoves.length > 0 && (
                     <div className="bg-blue-50 border border-blue-200 p-3 rounded-md text-blue-900 text-xs flex gap-3">
@@ -82,8 +86,8 @@ export function LogSubmitModals({
                       <div className="space-y-1">
                         <p className="font-semibold">
                           {declaredMoves.length === 1
-                            ? "This will also move the task to its next stage:"
-                            : `This will also move ${declaredMoves.length} tasks to their next stages:`}
+                            ? t("logs:submit.modals.movesOne")
+                            : t("logs:submit.modals.movesMany", { count: formatNumber(declaredMoves.length) })}
                         </p>
                         {declaredMoves.map((m: any) => (
                           <p key={m.taskId}>
@@ -91,7 +95,7 @@ export function LogSubmitModals({
                             <Badge className={getStatusColor(m.statuses, m.fromStatusId)}>
                               {getStatusDisplay(m.statuses, m.fromStatusId).name}
                             </Badge>{" "}
-                            →{" "}
+                            <span className="rtl:inline-block rtl:rotate-180">→</span>{" "}
                             <Badge className={getStatusColor(m.statuses, m.toStatusId)}>
                               {getStatusDisplay(m.statuses, m.toStatusId).name}
                             </Badge>
@@ -105,11 +109,9 @@ export function LogSubmitModals({
                       <AlertCircle className="h-5 w-5 shrink-0" />
                       <div className="space-y-1">
                         <p>
-                          <strong>Warning:</strong> This action is irreversible.
+                          <strong>{t("logs:submit.modals.warningLabel")}</strong> {t("logs:submit.modals.irreversible")}
                         </p>
-                        <p>
-                          You will be automatically clocked out from your current attendance session when these logs are submitted.
-                        </p>
+                        <p>{t("logs:submit.modals.autoClockoutNotice")}</p>
                       </div>
                     </div>
                   )}
@@ -118,7 +120,7 @@ export function LogSubmitModals({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={submitting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={submitting}>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction
               disabled={submitting}
               onClick={(e) => {
@@ -130,10 +132,10 @@ export function LogSubmitModals({
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Submitting...
+                  {t("logs:submit.pending.submitting")}
                 </>
               ) : (
-                "Confirm"
+                t("common:confirm")
               )}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -144,16 +146,16 @@ export function LogSubmitModals({
       <AlertDialog open={!!deleteConfirmId} onOpenChange={(open) => !open && setDeleteConfirmId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-            <AlertDialogDescription>This unsubmitted log will be removed from your list.</AlertDialogDescription>
+            <AlertDialogTitle>{t("logs:submit.modals.deleteDraftTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("logs:submit.modals.deleteDraftDesc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => deleteConfirmId && removePendingLog(deleteConfirmId)}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Delete
+              {t("common:delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -164,17 +166,22 @@ export function LogSubmitModals({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete {selectedDraftIds.size} Draft Log{selectedDraftIds.size > 1 ? "s" : ""}?
+              {t(
+                selectedDraftIds.size === 1
+                  ? "logs:submit.modals.bulkDeleteTitle"
+                  : "logs:submit.modals.bulkDeleteTitlePlural",
+                { count: formatNumber(selectedDraftIds.size) }
+              )}
             </AlertDialogTitle>
-            <AlertDialogDescription>This unsubmitted log will be removed from your list.</AlertDialogDescription>
+            <AlertDialogDescription>{t("logs:submit.modals.deleteDraftDesc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleBulkDeleteDrafts}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Delete all
+              {t("logs:submit.modals.deleteAll")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

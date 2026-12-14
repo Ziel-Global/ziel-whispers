@@ -6,6 +6,9 @@ import { getPKTDateString, useWorkSettings } from "@/hooks/useWorkSettings";
 import { createNotification } from "@/lib/notification-helpers";
 import { toast } from "sonner";
 import { format, subDays, isWeekend } from "date-fns";
+import i18n from "@/i18n";
+import { translateError } from "@/lib/errorTranslator";
+import { formatNumber } from "@/lib/formatters";
 
 export interface TeamMemberLiveStatus {
   id: string;
@@ -359,10 +362,10 @@ export function useTeamLeadData() {
       });
     },
     onSuccess: (_, vars) => {
-      toast.success(`Nudge reminder sent to ${vars.memberName}`);
+      toast.success(i18n.t("analytics:teamLead.toasts.nudgeSent", { name: vars.memberName }));
     },
     onError: (err) => {
-      toast.error(`Failed to send reminder: ${(err as any).message}`);
+      toast.error(i18n.t("analytics:teamLead.toasts.nudgeFailed", { error: translateError(err) }));
     },
   });
 
@@ -370,7 +373,7 @@ export function useTeamLeadData() {
   const nudgeAllMissing = async () => {
     const missingMembers = liveTeamStatuses.filter((m) => !m.hasLoggedYesterday);
     if (missingMembers.length === 0) {
-      toast.info("Everyone has submitted yesterday's log!");
+      toast.info(i18n.t("analytics:teamLead.toasts.everyoneSubmitted"));
       return;
     }
 
@@ -383,9 +386,9 @@ export function useTeamLeadData() {
           message: `Hi ${m.fullName}, your daily work log for yesterday (${yesterdayStr}) is pending. Please log your hours to keep sprint velocity accurate.`,
         });
       }
-      toast.success(`Nudge sent to ${missingMembers.length} team members!`);
+      toast.success(i18n.t("analytics:teamLead.toasts.nudgeAllSent", { count: formatNumber(missingMembers.length) }));
     } catch (err: any) {
-      toast.error(`Error sending nudges: ${err.message}`);
+      toast.error(i18n.t("analytics:teamLead.toasts.nudgeAllError", { error: translateError(err) }));
     }
   };
 

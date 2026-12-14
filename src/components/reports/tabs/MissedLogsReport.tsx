@@ -1,4 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -29,7 +32,7 @@ import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { DEPARTMENTS } from "@/lib/constants";
+import { useFilterDepartments } from "@/hooks/useDepartments";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -43,9 +46,11 @@ import {
 } from "./legacyReportHelpers";
 
 export function MissedLogsReport() {
+  const { t } = useTranslation(["reports", "common"]);
   const [startDate, setStartDate] = useState(format(subDays(new Date(getPKTDateString()), 30), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(getPKTDateString());
   const [dept, setDept] = useState("all");
+  const { filterDepartments } = useFilterDepartments();
   const [repeatFilter, setRepeatFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [remindingId, setRemindingId] = useState<string | null>(null);
@@ -186,7 +191,7 @@ export function MissedLogsReport() {
       repeatMisses,
       topDeptName: topDept?.[0] || "—",
       topDeptCount: topDept?.[1] || 0,
-      cutoffDisplay,
+      cutoffDisplay: toArabicDigits(cutoffDisplay),
     };
   }, [filteredMissed, baseMissed, todayStr, cutoffSetting]);
 
@@ -217,7 +222,7 @@ export function MissedLogsReport() {
     });
     return days.map((d) => {
       const dateStr = format(d, "yyyy-MM-dd");
-      return { date: d, dateStr, label: format(d, "MMM d"), count: counts[dateStr] || 0 };
+      return { date: d, dateStr, label: formatDate(d, "MMM d"), count: counts[dateStr] || 0 };
     });
   }, [filteredMissed, endDate]);
 
@@ -245,9 +250,9 @@ export function MissedLogsReport() {
         status: "pending",
       });
       if (error) throw error;
-      toast.success("Reminder queued");
+      toast.success(t("reports:missedLogs.reminderQueued"));
     } catch (e: any) {
-      toast.error(e?.message || "Failed to send reminder");
+      toast.error(translateError(e) || t("reports:missedLogs.reminderFailed"));
     } finally {
       setRemindingId(null);
     }
@@ -258,14 +263,14 @@ export function MissedLogsReport() {
       {/* KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
         {[
-          { label: "Missed Logs Today", value: String(kpis.todayCount), sub: "Detected after cutoff" },
-          { label: "Repeat Misses", value: String(kpis.repeatMisses), sub: "More than once this month" },
+          { label: t("reports:missedLogs.kpis.missedToday"), value: formatNumber(kpis.todayCount), sub: t("reports:missedLogs.kpis.detectedAfterCutoff") },
+          { label: t("reports:missedLogs.kpis.repeatMisses"), value: formatNumber(kpis.repeatMisses), sub: t("reports:missedLogs.kpis.moreThanOnce") },
           {
-            label: kpis.topDeptName === "—" ? "Top Department" : kpis.topDeptName,
-            value: String(kpis.topDeptCount),
-            sub: "Largest affected department",
+            label: kpis.topDeptName === "—" ? t("reports:missedLogs.kpis.topDepartment") : kpis.topDeptName,
+            value: formatNumber(kpis.topDeptCount),
+            sub: t("reports:missedLogs.kpis.largestAffected"),
           },
-          { label: "Cutoff", value: kpis.cutoffDisplay, sub: "Default daily detection time" },
+          { label: t("reports:missedLogs.kpis.cutoff"), value: kpis.cutoffDisplay, sub: t("reports:missedLogs.kpis.defaultCutoff") },
         ].map((k) => (
           <MetricCard key={k.label} label={k.label} value={k.value} sub={k.sub} />
         ))}
@@ -275,32 +280,32 @@ export function MissedLogsReport() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-2.5 min-w-0">
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Start</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.start")}</div>
             <Input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[180px] min-w-[180px] text-[12px]"
             />
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">End</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.end")}</div>
             <Input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[180px] min-w-[180px] text-[12px]"
             />
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Department</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.department")}</div>
             <Select value={dept} onValueChange={setDept}>
               <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                <SelectValue placeholder="All Departments" />
+                <SelectValue placeholder={t("reports:missedLogs.filters.allDepartments")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Departments</SelectItem>
-                {DEPARTMENTS.map((d) => (
+                <SelectItem value="all">{t("reports:missedLogs.filters.allDepartments")}</SelectItem>
+                {filterDepartments.map((d) => (
                   <SelectItem key={d} value={d}>
                     {d}
                   </SelectItem>
@@ -309,28 +314,28 @@ export function MissedLogsReport() {
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Repeat Misses</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.repeatMisses")}</div>
             <Select value={repeatFilter} onValueChange={setRepeatFilter}>
               <SelectTrigger className="h-9 w-[160px] min-w-[160px] text-[12px]">
-                <SelectValue placeholder="All Employees" />
+                <SelectValue placeholder={t("reports:missedLogs.filters.allEmployees")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Employees</SelectItem>
-                <SelectItem value="1">1 miss</SelectItem>
-                <SelectItem value="2+">2+ misses</SelectItem>
-                <SelectItem value="3+">3+ misses</SelectItem>
+                <SelectItem value="all">{t("reports:missedLogs.filters.allEmployees")}</SelectItem>
+                <SelectItem value="1">{t("reports:missedLogs.filters.oneMiss")}</SelectItem>
+                <SelectItem value="2+">{t("reports:missedLogs.filters.twoPlusMisses")}</SelectItem>
+                <SelectItem value="3+">{t("reports:missedLogs.filters.threePlusMisses")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Search employee</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.searchEmployee")}</div>
             <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8B8B92]" />
+              <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8B8B92]" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search employee..."
-                className="h-9 w-[220px] min-w-[220px] pl-8 text-[12px]"
+                placeholder={t("reports:missedLogs.filters.searchPlaceholder")}
+                className="h-9 w-[220px] min-w-[220px] ps-8 text-[12px]"
               />
             </div>
           </div>
@@ -352,8 +357,8 @@ export function MissedLogsReport() {
             )
           }
         >
-          <Download className="h-3.5 w-3.5 mr-1.5" />
-          CSV Export
+          <Download className="h-3.5 w-3.5 me-1.5" />
+          {t("reports:missedLogs.csvExport")}
         </Button>
       </div>
 
@@ -361,12 +366,14 @@ export function MissedLogsReport() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
           <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">Missed Logs by Department</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">Where missing submissions are concentrated</div>
+            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:missedLogs.byDeptTitle")}</div>
+            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:missedLogs.byDeptSub")}</div>
           </div>
-          <div className="text-[8px] text-[#9A9AA0] mb-2 pl-[120px]">Missed logs →</div>
+          <div className="text-[8px] text-[#9A9AA0] mb-2 ps-[120px]">
+            {t("reports:missedLogs.byDeptAxis")} <span className="rtl:inline-block rtl:rotate-180">→</span>
+          </div>
           {deptRows.length === 0 ? (
-            <p className="text-[12px] text-[#8B8B92] py-8 text-center">No department data</p>
+            <p className="text-[12px] text-[#8B8B92] py-8 text-center">{t("reports:missedLogs.noDeptData")}</p>
           ) : (
             <div className="space-y-2.5">
               {deptRows.map((row) => (
@@ -380,7 +387,7 @@ export function MissedLogsReport() {
                       style={{ width: `${Math.min(100, row.pct)}%` }}
                     />
                   </div>
-                  <div className="w-10 text-right text-[11px] font-semibold text-[#333338]">{row.value}</div>
+                  <div className="w-10 text-end text-[11px] font-semibold text-[#333338]">{formatNumber(row.value)}</div>
                 </div>
               ))}
             </div>
@@ -389,8 +396,8 @@ export function MissedLogsReport() {
 
         <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
           <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">7-Day Missed Log Trend</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">Daily missed-log detections over the last week</div>
+            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:missedLogs.trendTitle")}</div>
+            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:missedLogs.trendSub")}</div>
           </div>
           <div className="h-[180px]">
             <svg viewBox="0 0 700 180" preserveAspectRatio="none" className="w-full h-full overflow-visible">
@@ -403,10 +410,10 @@ export function MissedLogsReport() {
               <line x1="48" y1="20" x2="48" y2="145" stroke="#CFCFD5" strokeWidth="1" />
               <line x1="48" y1="145" x2="680" y2="145" stroke="#CFCFD5" strokeWidth="1" />
               <g fill="#A0A0A7" fontSize="9">
-                <text x="40" y="139" textAnchor="end">0</text>
-                <text x="40" y="102" textAnchor="end">{Math.round(trendYMax / 3)}</text>
-                <text x="40" y="65" textAnchor="end">{Math.round((trendYMax * 2) / 3)}</text>
-                <text x="40" y="28" textAnchor="end">{trendYMax}</text>
+                <text x="40" y="139" textAnchor="end">{formatNumber(0)}</text>
+                <text x="40" y="102" textAnchor="end">{formatNumber(Math.round(trendYMax / 3))}</text>
+                <text x="40" y="65" textAnchor="end">{formatNumber(Math.round((trendYMax * 2) / 3))}</text>
+                <text x="40" y="28" textAnchor="end">{formatNumber(trendYMax)}</text>
               </g>
               <text
                 x="14"
@@ -416,7 +423,7 @@ export function MissedLogsReport() {
                 transform="rotate(-90 14 88)"
                 textAnchor="middle"
               >
-                Missed logs
+                {t("reports:missedLogs.trendAxis")}
               </text>
               {(() => {
                 const n = trend7.length;
@@ -470,15 +477,15 @@ export function MissedLogsReport() {
                 className="sticky top-0 z-10 grid items-center gap-3 bg-[#F8F7F6] border-b border-black/[0.07] min-h-[38px] px-[13px] text-[9px] font-bold text-[#A0A0A7] tracking-[0.055em]"
                 style={{ gridTemplateColumns: "minmax(180px,1fr) 140px 125px 110px 120px 120px" }}
               >
-                <div>EMPLOYEE</div>
-                <div>DEPARTMENT</div>
-                <div>DATE</div>
-                <div>DETECTED</div>
-                <div className="text-center">MISSES</div>
-                <div className="text-center">ACTION</div>
+                <div>{t("reports:missedLogs.columns.employee")}</div>
+                <div>{t("reports:missedLogs.columns.department")}</div>
+                <div>{t("reports:missedLogs.columns.date")}</div>
+                <div>{t("reports:missedLogs.columns.detected")}</div>
+                <div className="text-center">{t("reports:missedLogs.columns.misses")}</div>
+                <div className="text-center">{t("reports:missedLogs.columns.action")}</div>
               </div>
               {filteredMissed.length === 0 ? (
-                <div className="text-center text-[12px] text-[#8B8B92] py-8">No missed logs match the current filters</div>
+                <div className="text-center text-[12px] text-[#8B8B92] py-8">{t("reports:missedLogs.empty")}</div>
               ) : (
                 filteredMissed.map((m) => {
                   const missCount = m.user_id ? missCountByUser[m.user_id] || 1 : 1;
@@ -492,13 +499,15 @@ export function MissedLogsReport() {
                         {(m.users as any)?.full_name || "—"}
                       </div>
                       <div className="min-w-0 whitespace-nowrap overflow-hidden text-ellipsis">
-                        {(m.users as any)?.department || "Other"}
+                        {(m.users as any)?.department || "—"}
                       </div>
-                      <div>{format(parseISO(m.log_date), "MMM d, yyyy")}</div>
-                      <div className="text-[#8B8B92]">{formatPKTTime(m.detected_at)}</div>
+                      <div>{formatDate(parseISO(m.log_date), "MMM d, yyyy")}</div>
+                      <div className="text-[#8B8B92]">{toArabicDigits(formatPKTTime(m.detected_at))}</div>
                       <div className="flex justify-center">
                         <span className="inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold bg-[#FDF3E3] text-[#A9720B] whitespace-nowrap">
-                          {missCount} {missCount === 1 ? "miss" : "misses"}
+                          {missCount === 1
+                            ? t("reports:missedLogs.missSingular", { count: formatNumber(missCount) })
+                            : t("reports:missedLogs.missPlural", { count: formatNumber(missCount) })}
                         </span>
                       </div>
                       <div className="flex justify-center">
@@ -509,7 +518,7 @@ export function MissedLogsReport() {
                           disabled={!m.user_id || remindingId === m.id}
                           onClick={() => sendReminder(m)}
                         >
-                          {remindingId === m.id ? "…" : "Remind"}
+                          {remindingId === m.id ? "…" : t("reports:missedLogs.remind")}
                         </Button>
                       </div>
                     </div>

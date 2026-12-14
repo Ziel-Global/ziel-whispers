@@ -1,9 +1,10 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { AlertCircle, Eye, CheckCircle2, AlertTriangle, Clock } from "lucide-react";
 import { ReviewOrBlockedTask } from "@/hooks/useTeamLeadData";
+import { formatDate, formatNumber } from "@/lib/formatters";
 
 interface BlockedAndReviewQueueProps {
   tasks: ReviewOrBlockedTask[];
@@ -11,8 +12,14 @@ interface BlockedAndReviewQueueProps {
 }
 
 export function BlockedAndReviewQueue({ tasks, onTaskClick }: BlockedAndReviewQueueProps) {
+  const { t } = useTranslation("analytics");
   const blockedTasks = tasks.filter((t) => t.isFlagged);
   const reviewTasks = tasks.filter((t) => !t.isFlagged);
+
+  const getPriorityLabel = (priority: string) => {
+    const key = priority.toLowerCase();
+    return t(`teamLead.todayBoard.priority.${key}`, { defaultValue: priority });
+  };
 
   return (
     <Card className="p-5 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm">
@@ -23,10 +30,10 @@ export function BlockedAndReviewQueue({ tasks, onTaskClick }: BlockedAndReviewQu
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground tracking-tight">
-              Action Queue: Blockers & Code Reviews
+              {t("teamLead.queue.title")}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Items requiring team lead decision, PR approval, or impediment clearing
+              {t("teamLead.queue.subtitle")}
             </p>
           </div>
         </div>
@@ -34,11 +41,11 @@ export function BlockedAndReviewQueue({ tasks, onTaskClick }: BlockedAndReviewQu
         <div className="flex items-center gap-2">
           {blockedTasks.length > 0 && (
             <Badge variant="destructive" className="text-xs font-semibold">
-              {blockedTasks.length} Blocked
+              {t("teamLead.queue.blockedBadge", { count: formatNumber(blockedTasks.length) })}
             </Badge>
           )}
           <Badge variant="outline" className="text-xs font-semibold">
-            {reviewTasks.length} In Review
+            {t("teamLead.queue.inReviewBadge", { count: formatNumber(reviewTasks.length) })}
           </Badge>
         </div>
       </div>
@@ -48,9 +55,9 @@ export function BlockedAndReviewQueue({ tasks, onTaskClick }: BlockedAndReviewQu
           <div className="mx-auto w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
             <CheckCircle2 className="h-5 w-5" />
           </div>
-          <p className="text-xs font-semibold text-foreground">Zero Blockers or Bottlenecks</p>
+          <p className="text-xs font-semibold text-foreground">{t("teamLead.queue.emptyTitle")}</p>
           <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
-            All team sprint tasks are moving cleanly with no review pile-up or active escalations.
+            {t("teamLead.queue.emptyDesc")}
           </p>
         </div>
       ) : (
@@ -85,11 +92,11 @@ export function BlockedAndReviewQueue({ tasks, onTaskClick }: BlockedAndReviewQu
                   </div>
                   <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-0.5">
                     <span>
-                      Assignee: <strong className="text-foreground">{task.assigneeName}</strong>
+                      {t("teamLead.queue.assignee")} <strong className="text-foreground">{task.assigneeName}</strong>
                     </span>
                     {task.dueDate && (
                       <span className="flex items-center gap-1">
-                        <Clock className="h-3 w-3" /> Due {task.dueDate}
+                        <Clock className="h-3 w-3" /> {t("teamLead.queue.due", { date: formatDate(task.dueDate) })}
                       </span>
                     )}
                   </div>
@@ -105,14 +112,14 @@ export function BlockedAndReviewQueue({ tasks, onTaskClick }: BlockedAndReviewQu
                       : "text-blue-600 border-blue-300"
                   }`}
                 >
-                  {task.priority}
+                  {getPriorityLabel(task.priority)}
                 </Badge>
 
                 <Badge
                   variant={task.isFlagged ? "destructive" : "secondary"}
                   className="text-[11px] font-medium"
                 >
-                  {task.isFlagged ? "Blocked" : task.status}
+                  {task.isFlagged ? t("teamLead.queue.blocked") : task.status}
                 </Badge>
               </div>
             </div>

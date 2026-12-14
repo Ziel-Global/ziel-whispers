@@ -1,9 +1,11 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Flame, Clock, AlertTriangle } from "lucide-react";
+import { Flame, Clock } from "lucide-react";
 import { getInitials } from "@/lib/utils";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 interface OverUnderListsProps {
   overUtilized: {
@@ -27,6 +29,10 @@ interface OverUnderListsProps {
 }
 
 export function OverUnderUtilizedLists({ overUtilized, underUtilized }: OverUnderListsProps) {
+  const { t } = useTranslation(["executive", "common"]);
+  const pct85 = formatPercent(85);
+  const pct70 = formatPercent(70);
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {/* Over-Utilized List (Burnout Alert) */}
@@ -38,22 +44,22 @@ export function OverUnderUtilizedLists({ overUtilized, underUtilized }: OverUnde
             </div>
             <div>
               <h4 className="text-xs font-bold text-foreground">
-                High Utilization & Overtime Watch (&gt; 85%)
+                {t("executive:workforce.overUnder.overTitle", { pct: pct85 })}
               </h4>
               <p className="text-[11px] text-muted-foreground">
-                Sustained load risking delivery burnout or attrition
+                {t("executive:workforce.overUnder.overSubtitle")}
               </p>
             </div>
           </div>
           <Badge variant="outline" className="text-rose-600 border-rose-200 text-[10px]">
-            {overUtilized.length} Staff
+            {t("executive:workforce.overUnder.staffCount", { count: formatNumber(overUtilized.length) })}
           </Badge>
         </div>
 
         <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04] mt-1 max-h-64 overflow-y-auto">
           {overUtilized.length === 0 ? (
             <div className="py-6 text-center text-xs text-muted-foreground">
-              No staff members exceeding 85% utilization threshold
+              {t("executive:workforce.overUnder.overEmpty", { pct: pct85 })}
             </div>
           ) : (
             overUtilized.map((u) => (
@@ -68,9 +74,11 @@ export function OverUnderUtilizedLists({ overUtilized, underUtilized }: OverUnde
                     <p className="text-[10px] text-muted-foreground truncate">{u.department}</p>
                   </div>
                 </div>
-                <div className="text-right shrink-0">
-                  <span className="font-bold text-rose-600">{u.utilizationRate}%</span>
-                  <span className="text-[10px] text-muted-foreground block">{u.loggedHours}h / {u.netCapacity}h</span>
+                <div className="text-end shrink-0">
+                  <span className="font-bold text-rose-600">{formatPercent(u.utilizationRate)}</span>
+                  <span className="text-[10px] text-muted-foreground block">
+                    {formatHours(u.loggedHours, 0)} / {formatHours(u.netCapacity, 0)}
+                  </span>
                 </div>
               </div>
             ))
@@ -87,22 +95,22 @@ export function OverUnderUtilizedLists({ overUtilized, underUtilized }: OverUnde
             </div>
             <div>
               <h4 className="text-xs font-bold text-foreground">
-                Low Utilization & Available Bench (&lt; 70%)
+                {t("executive:workforce.overUnder.underTitle", { pct: pct70 })}
               </h4>
               <p className="text-[11px] text-muted-foreground">
-                Available capacity ready for project reassignment
+                {t("executive:workforce.overUnder.underSubtitle")}
               </p>
             </div>
           </div>
           <Badge variant="outline" className="text-amber-600 border-amber-200 text-[10px]">
-            {underUtilized.length} Staff
+            {t("executive:workforce.overUnder.staffCount", { count: formatNumber(underUtilized.length) })}
           </Badge>
         </div>
 
         <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04] mt-1 max-h-64 overflow-y-auto">
           {underUtilized.length === 0 ? (
             <div className="py-6 text-center text-xs text-muted-foreground">
-              No staff members under 70% utilization threshold
+              {t("executive:workforce.overUnder.underEmpty", { pct: pct70 })}
             </div>
           ) : (
             underUtilized.map((u) => (
@@ -117,9 +125,11 @@ export function OverUnderUtilizedLists({ overUtilized, underUtilized }: OverUnde
                     <p className="text-[10px] text-muted-foreground truncate">{u.department}</p>
                   </div>
                 </div>
-                <div className="text-right shrink-0">
-                  <span className="font-bold text-amber-600">{u.utilizationRate}%</span>
-                  <span className="text-[10px] text-muted-foreground block">{u.loggedHours}h / {u.netCapacity}h</span>
+                <div className="text-end shrink-0">
+                  <span className="font-bold text-amber-600">{formatPercent(u.utilizationRate)}</span>
+                  <span className="text-[10px] text-muted-foreground block">
+                    {formatHours(u.loggedHours, 0)} / {formatHours(u.netCapacity, 0)}
+                  </span>
                 </div>
               </div>
             ))

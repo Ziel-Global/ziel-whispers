@@ -1,16 +1,14 @@
 import React from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { useEmployeeDashboardData } from "@/hooks/useEmployeeDashboardData";
+import { EmployeeDashboardHero } from "./EmployeeDashboardHero";
 import { EmployeeDailyStrip } from "./EmployeeDailyStrip";
 import { PersonalKpiCards } from "./PersonalKpiCards";
 import { MyTasksKanbanWidget } from "./MyTasksKanbanWidget";
 import { PersonalTimeBreakdownWidget } from "./PersonalTimeBreakdownWidget";
 import { MyProjectsWidget } from "./MyProjectsWidget";
-import { PersonalAppraisalSummaryModal } from "./PersonalAppraisalSummaryModal";
-import { useNavigate } from "react-router-dom";
-import { Sparkles, Calendar, FileText, CheckCircle2, Clock } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { toSlug } from "@/lib/utils";
 
 export interface EmployeeDashboardProps {
@@ -18,63 +16,48 @@ export interface EmployeeDashboardProps {
 }
 
 export function EmployeeDashboard({ teamStatus = [] }: EmployeeDashboardProps) {
-  const { profile } = useAuth();
+  const { profile, isSSA } = useAuth();
   const features = useTenantFeatures();
   const navigate = useNavigate();
   const data = useEmployeeDashboardData();
 
+  const isClient =
+    profile?.role === "client" ||
+    profile?.role === "client member" ||
+    profile?.designation === "Client" ||
+    profile?.designation === "Client Member";
+  const isEmployeePortal = !isSSA && !isClient && profile?.role === "employee";
+
+  const completedTasksCount = data.myTasks.filter(
+    (t: any) => t.workflow_statuses?.category === "done"
+  ).length;
+
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full pb-10">
-      {/* Employee Greeting & Header Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            Welcome back, {profile?.full_name?.split(" ")[0] || "there"}
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {features.isAttendanceOnly
-              ? "Your personal attendance and shift overview."
-              : "Your personal command center for daily logging, shift hygiene, and sprint focus."}
-          </p>
-        </div>
+    <div className="flex flex-col gap-5 w-full pb-6">
+      {/* 1. Split Hero: Greeting + Appraisal/Log Work + Dark Today's Shift Card */}
+      <EmployeeDashboardHero
+        profile={profile}
+        todayAttendance={data.todayAttendance}
+        todayApprovedLeave={data.todayApprovedLeave}
+        shiftStart={data.shiftStart}
+        shiftEnd={data.shiftEnd}
+        shiftHours={data.shiftHours}
+        attendanceOnly={features.isAttendanceOnly}
+        isEmployeePortal={isEmployeePortal}
+        appraisalProps={{
+          monthUtilizationPct: data.monthUtilizationPct,
+          monthLoggedHours: data.monthLoggedHours,
+          netMonthCapacity: data.netMonthCapacity,
+          attendanceRate: data.attendanceRate,
+          punctualityRate: data.punctualityRate,
+          completedTasksCount,
+          onTimeDeliveryRate: data.onTimeDeliveryRate,
+          estimateAccuracy: data.estimateAccuracy,
+          projectsCount: data.myProjects.length,
+        }}
+      />
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          {features.isAttendanceOnly ? (
-            <Button
-              size="sm"
-              className="h-8 text-xs font-semibold px-3 bg-[#EB5A1E] hover:bg-[#EB5A1E]/90 text-white"
-              onClick={() => navigate("/attendance/my")}
-            >
-              <Clock className="h-3.5 w-3.5 mr-1" /> My Attendance
-            </Button>
-          ) : (
-            <>
-              <PersonalAppraisalSummaryModal
-                profile={profile}
-                monthUtilizationPct={data.monthUtilizationPct}
-                monthLoggedHours={data.monthLoggedHours}
-                netMonthCapacity={data.netMonthCapacity}
-                attendanceRate={data.attendanceRate}
-                punctualityRate={data.punctualityRate}
-                completedTasksCount={data.myTasks.filter((t: any) => t.workflow_statuses?.category === "done").length}
-                onTimeDeliveryRate={data.onTimeDeliveryRate}
-                estimateAccuracy={data.estimateAccuracy}
-                projectsCount={data.myProjects.length}
-              />
-
-              <Button
-                size="sm"
-                className="h-8 text-xs font-semibold px-3 bg-[#EB5A1E] hover:bg-[#EB5A1E]/90 text-white"
-                onClick={() => navigate("/logs/submit")}
-              >
-                <FileText className="h-3.5 w-3.5 mr-1" /> Log Work
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* 1. Daily Action Strip */}
+      {/* 2. Daily Action Row (3 cards: Work Logging, Daily Standup, Team Today) */}
       <EmployeeDailyStrip
         todayAttendance={data.todayAttendance}
         todayApprovedLeave={data.todayApprovedLeave}
@@ -95,7 +78,7 @@ export function EmployeeDashboard({ teamStatus = [] }: EmployeeDashboardProps) {
         attendanceOnly={features.isAttendanceOnly}
       />
 
-      {/* 2. Personal KPI Cards */}
+      {/* 3. Personal KPI Cards (All 8 full cards preserved & restyled) */}
       <PersonalKpiCards
         monthUtilizationPct={data.monthUtilizationPct}
         utilizationColors={data.utilizationColors}
@@ -121,18 +104,20 @@ export function EmployeeDashboard({ teamStatus = [] }: EmployeeDashboardProps) {
         onNavigateToLeave={() => navigate("/leave/my")}
       />
 
-      {/* 3. Personal Tasks Kanban Board */}
+      {/* 4. Personal Tasks Kanban Board (with Project & Stage filters) */}
       {features.projects && <MyTasksKanbanWidget tasks={data.myTasks} />}
 
-      {/* 4. Time Breakdown by Project and Category */}
+      {/* 5. Recent 7-Workday Logs + Time Breakdown (Project Donut & Category Bar) */}
       {features.logs && (
         <PersonalTimeBreakdownWidget
           hoursByProject={data.hoursByProject}
           hoursByCategory={data.hoursByCategory}
+          recentDailyHours={data.recentDailyHours}
+          shiftHours={data.shiftHours}
         />
       )}
 
-      {/* 5. Assigned Projects */}
+      {/* 6. My Active Projects */}
       {features.projects && <MyProjectsWidget projects={data.myProjects} />}
     </div>
   );

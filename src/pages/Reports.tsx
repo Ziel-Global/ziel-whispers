@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber } from "@/lib/formatters";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Calendar, FileText, Download } from "lucide-react";
@@ -19,25 +21,24 @@ import { MissedLogsReport } from "@/components/reports/tabs/MissedLogsReport";
 import { ScheduledReportsModal } from "@/components/reports/ScheduledReportsModal";
 import { ReportGeneratorModal } from "@/components/reports/ReportGeneratorModal";
 
-const REPORT_TABS = [
-  { value: "catalog", label: "Report Library (13)" },
-  { value: "utilization", label: "Utilization" },
-  { value: "heatmap", label: "Heatmap" },
-  { value: "monthly", label: "Monthly Summary" },
-  { value: "attendance", label: "Attendance Trends" },
-  { value: "logs", label: "Daily Logs" },
-  { value: "leave", label: "Leave Report" },
-  { value: "missed", label: "Missed Logs" },
-] as const;
-
 export default function ReportsPage() {
+  const { t } = useTranslation(["reports", "common"]);
   const features = useTenantFeatures();
   const visibleTabs = features.attendanceReportsOnly
     ? [
-        { value: "attendance", label: "Attendance Trends" },
-        { value: "catalog", label: "Report Library (1)" },
+        { value: "attendance", label: t("reports:tabs.attendance") },
+        { value: "catalog", label: t("reports:tabs.catalog", { count: formatNumber(1) }) },
       ]
-    : REPORT_TABS;
+    : [
+        { value: "catalog", label: t("reports:tabs.catalog", { count: formatNumber(13) }) },
+        { value: "utilization", label: t("reports:tabs.utilization") },
+        { value: "heatmap", label: t("reports:tabs.heatmap") },
+        { value: "monthly", label: t("reports:tabs.monthly") },
+        { value: "attendance", label: t("reports:tabs.attendance") },
+        { value: "logs", label: t("reports:tabs.logs") },
+        { value: "leave", label: t("reports:tabs.leave") },
+        { value: "missed", label: t("reports:tabs.missed") },
+      ];
 
   const [tab, setTab] = useState<string>(features.attendanceReportsOnly ? "attendance" : "catalog");
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
@@ -68,12 +69,12 @@ export default function ReportsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
         <div>
           <h1 className="text-[26px] font-bold tracking-[-0.55px] leading-[1.15] text-[#17171A]">
-            Reports & Intelligence Hub
+            {t("reports:title")}
           </h1>
           <p className="text-[12px] text-[#8B8B92] mt-[5px] leading-relaxed">
             {features.attendanceReportsOnly
-              ? "Attendance trends, punctuality analytics, and exportable attendance reports"
-              : "13 scheduled and on-demand blueprints, workforce capacity, attendance, and compliance audits"}
+              ? t("reports:subtitleAttendanceOnly")
+              : t("reports:subtitleFull")}
           </p>
         </div>
 
@@ -85,7 +86,7 @@ export default function ReportsPage() {
             className="text-xs h-8 gap-1.5 font-semibold"
           >
             <Calendar className="h-3.5 w-3.5 text-primary" />
-            Scheduled Deliveries
+            {t("reports:scheduledDeliveries")}
           </Button>
 
           <Button
@@ -94,7 +95,7 @@ export default function ReportsPage() {
             className="text-xs h-8 gap-1.5 font-semibold bg-rose-600 hover:bg-rose-700 text-white"
           >
             <Download className="h-3.5 w-3.5" />
-            {features.attendanceReportsOnly ? "Export Attendance Report (PDF / XLSX)" : "Export Any Report (PDF / XLSX)"}
+            {features.attendanceReportsOnly ? t("reports:exportAttendance") : t("reports:exportAny")}
           </Button>
         </div>
       </div>

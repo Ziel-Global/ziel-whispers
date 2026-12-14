@@ -1,4 +1,6 @@
 import { useId, useMemo, useState, type Ref } from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber } from "@/lib/formatters";
 import type { WorkflowStatus, WorkflowTransition } from "@/lib/workflow";
 
 type CardSide = "left" | "right" | "top" | "bottom";
@@ -302,6 +304,7 @@ export function WorkflowPathPreview({
   transitions: WorkflowTransition[];
   svgRef?: Ref<SVGSVGElement>;
 }) {
+  const { t } = useTranslation(["projects", "common"]);
   const reactId = useId().replace(/:/g, "");
   const markerId = `workflow-arrow-${reactId}`;
   const shadowId = `flow-node-shadow-${reactId}`;
@@ -328,7 +331,7 @@ export function WorkflowPathPreview({
     return (
       <div className="workflow-path-preview min-w-0 overflow-auto rounded-xl border border-[#e7e9ee] bg-[#fcfcfd] px-3.5 pb-2 pt-3">
         <div className="grid min-h-[180px] place-items-center text-xs text-[#6f7785]">
-          Add a status to start building the workflow.
+          {t("projects:workflow.preview.empty")}
         </div>
       </div>
     );
@@ -338,7 +341,7 @@ export function WorkflowPathPreview({
     <div className="workflow-path-preview grid min-w-0 gap-2.5 overflow-auto rounded-xl border border-[#e7e9ee] bg-[#fcfcfd] px-3.5 pb-2 pt-3">
       <div className="flex min-h-7 flex-wrap items-center gap-3.5 text-[11px] text-[#6f7785]">
         <span className="text-[#9098a5]">
-          Hover a stage to focus only its incoming and outgoing transitions
+          {t("projects:workflow.preview.hoverHint")}
         </span>
       </div>
 
@@ -351,7 +354,7 @@ export function WorkflowPathPreview({
           width={layout.width}
           height={layout.height}
           role="img"
-          aria-label="Workflow transition flowchart"
+          aria-label={t("projects:workflow.preview.ariaLabel")}
         >
           <style>{`
             .workflow-edge { fill: none; stroke: #a8b0bd; stroke-width: 2; stroke-dasharray: 1 7; stroke-linecap: round; stroke-linejoin: round; opacity: .58; }
@@ -409,7 +412,7 @@ export function WorkflowPathPreview({
               const isLinked = linkedIds.has(status.id) && !isFocused;
               const displayName =
                 status.name.length > 21 ? `${status.name.slice(0, 21)}…` : status.name;
-              const state = categoryLabel(status.category);
+              const state = t(`common:statuses.${status.category}`, { defaultValue: categoryLabel(status.category) });
 
               return (
                 <g
@@ -444,7 +447,7 @@ export function WorkflowPathPreview({
                     textAnchor="middle"
                     className="workflow-index-text"
                   >
-                    {index + 1}
+                    {formatNumber(index + 1)}
                   </text>
                   <rect
                     x={pos.x + 96}
@@ -466,7 +469,7 @@ export function WorkflowPathPreview({
                     {displayName}
                   </text>
                   <text x={pos.x + 14} y={pos.y + 66} className="workflow-node-meta">
-                    {status.is_initial ? "Initial stage" : "Stage"}
+                    {status.is_initial ? t("projects:workflow.preview.initialStage") : t("projects:workflow.preview.stage")}
                   </text>
                 </g>
               );

@@ -12,20 +12,21 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/lib/notifications";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
-import { formatDistanceToNow } from "date-fns";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { formatRelativeTime, toArabicDigits } from "@/lib/formatters";
+import { translateNotificationTitle, translateNotificationMessage } from "@/lib/notificationTranslator";
 
 export function NotificationBell() {
   const { profile } = useAuth();
   const { notifications, isLoading, unreadCount, markAsRead, markAllAsRead } = useNotifications();
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
+  const { t } = useTranslation("shell");
 
   const getNotificationIcon = (type: string) => {
     switch (type) {
@@ -77,15 +78,15 @@ export function NotificationBell() {
         >
           <Bell className="h-5 w-5" />
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs font-medium text-white">
-              {unreadCount > 8 ? "8+" : unreadCount}
+            <span className="absolute -top-1 -end-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs font-medium text-white">
+              {unreadCount > 8 ? toArabicDigits("8+") : toArabicDigits(unreadCount)}
             </span>
           )}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 p-0" sideOffset={5}>
         <div className="flex items-center justify-between border-b p-4">
-          <h3 className="font-semibold">Notifications</h3>
+          <h3 className="font-semibold">{t("notifications.title")}</h3>
           {notifications && notifications.length > 0 && (
             <Button
               variant="ghost"
@@ -93,28 +94,40 @@ export function NotificationBell() {
               onClick={() => markAllAsRead()}
               className="h-auto p-0 text-sm font-normal text-muted-foreground hover:text-foreground"
             >
-              Mark all as read
+              {t("notifications.markAllRead")}
             </Button>
           )}
         </div>
         <div className="max-h-[300px] overflow-y-auto divide-y">
           {isLoading ? (
-            <div className="p-8 text-center text-sm text-muted-foreground">Loading...</div>
+            <div className="p-8 text-center text-sm text-muted-foreground">{t("notifications.loading")}</div>
           ) : notifications && notifications.length > 0 ? (
             (notifications.slice(0, 7)).map((notification) => {
               const meta = notification.metadata as { title?: string; message?: string; project_id?: string; leave_type?: string; days?: number };
               const fallbackTitle =
                 notification.type === "leave.approved"
-                  ? "Leave Request Approved"
+                  ? t("notifications.leaveApprovedTitle")
                   : notification.type === "leave.rejected"
-                  ? "Leave Request Rejected"
+                  ? t("notifications.leaveRejectedTitle")
                   : notification.type === "leave.balance_exhausted"
-                  ? "Leave Balance Exhausted"
+                  ? t("notifications.leaveExhaustedTitle")
                   : notification.type;
+              const daysPart = meta?.days
+                ? t(meta.days === 1 ? "notifications.daysPart" : "notifications.daysPartPlural", {
+                    count: toArabicDigits(meta.days) as any,
+                  })
+                : "";
               const fallbackMessage =
                 !meta?.message && (notification.type === "leave.approved" || notification.type === "leave.rejected")
-                  ? `Your ${meta?.leave_type || "leave"} request${meta?.days ? ` (${meta.days} day${meta.days === 1 ? "" : "s"})` : ""} was ${notification.type.endsWith("approved") ? "approved" : "rejected"}`
-                  : meta?.message || "";
+                  ? t("notifications.leaveFallback", {
+                      type: meta?.leave_type || "leave",
+                      daysPart,
+                      outcome: notification.type.endsWith("approved")
+                        ? t("notifications.approved")
+                        : t("notifications.rejected"),
+                    })
+                  : translateNotificationMessage(meta?.message || "");
+              const displayTitle = translateNotificationTitle(meta?.title || fallbackTitle, notification.type);
               return (
                 <div
                   key={notification.id}
@@ -130,16 +143,16 @@ export function NotificationBell() {
                       <div className="flex items-center justify-between">
                         <TruncatedTitle
                           as="p"
-                          text={meta?.title || fallbackTitle}
+                          text={displayTitle}
                           className={`text-sm font-medium truncate ${!notification.read ? "text-foreground" : "text-muted-foreground"}`}
                         />
-                        <p className="text-xs text-muted-foreground whitespace-nowrap ml-2">
-                          {formatDistanceToNow(new Date(notification.triggered_at), { addSuffix: true })}
+                        <p className="text-xs text-muted-foreground whitespace-nowrap ms-2">
+                          {formatRelativeTime(notification.triggered_at)}
                         </p>
                       </div>
                       <p className="text-sm text-muted-foreground line-clamp-2 break-words">{formatMessage(fallbackMessage)}</p>
                       {meta?.project_id && (
-                        <span className="text-xs text-blue-600">Project notification</span>
+                        <span className="text-xs text-blue-600">{t("notifications.projectNotification")}</span>
                       )}
                     </div>
                   </div>
@@ -147,7 +160,7 @@ export function NotificationBell() {
               );
             })
           ) : (
-            <div className="p-8 text-center text-sm text-muted-foreground">No notifications</div>
+            <div className="p-8 text-center text-sm text-muted-foreground">{t("notifications.empty")}</div>
           )}
         </div>
         <div className="border-t p-2">
@@ -157,7 +170,7 @@ export function NotificationBell() {
             className="w-full justify-center text-sm"
             onClick={() => { setIsOpen(false); navigate("/notifications"); }}
           >
-            Show all
+            {t("notifications.showAll")}
           </Button>
         </div>
       </PopoverContent>

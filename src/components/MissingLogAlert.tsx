@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -9,11 +10,13 @@ import { useNavigate } from "react-router-dom";
 import { useWorkSettings } from "@/hooks/useWorkSettings";
 import { getPreviousWorkingDay } from "@/utils/logDateUtils";
 import { addDaysToDateStr, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
+import { formatHours, toArabicDigits } from "@/lib/formatters";
 
 export function MissingLogAlert() {
   const { user, profile } = useAuth();
   const { expectedDailyHours, shiftStart, shiftEnd, breakMinutes } = useWorkSettings();
   const navigate = useNavigate();
+  const { t } = useTranslation("shell");
   const [open, setOpen] = useState(false);
 
   // 1. Determine the previous working day in PKT
@@ -101,11 +104,11 @@ export function MissingLogAlert() {
   const { totalLogged, expectedHours } = logsData;
   const missingHours = Math.max(0, expectedHours - totalLogged);
   
-  let dateLabel = "yesterday";
-  if (workingDays === 5 && dayOfWeek === 1) dateLabel = "Friday";
-  else if (workingDays === 6 && dayOfWeek === 1) dateLabel = "Saturday";
-  else if (targetDayOfWeek === 5) dateLabel = "Friday";
-  else if (targetDayOfWeek === 6) dateLabel = "Saturday";
+  let dateLabel = t("alerts.missingLog.yesterday");
+  if (workingDays === 5 && dayOfWeek === 1) dateLabel = t("alerts.missingLog.friday");
+  else if (workingDays === 6 && dayOfWeek === 1) dateLabel = t("alerts.missingLog.saturday");
+  else if (targetDayOfWeek === 5) dateLabel = t("alerts.missingLog.friday");
+  else if (targetDayOfWeek === 6) dateLabel = t("alerts.missingLog.saturday");
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -113,47 +116,50 @@ export function MissingLogAlert() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-red-600">
             <AlertCircle className="h-5 w-5" />
-            Missing Work Log
+            {t("alerts.missingLog.title")}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <p className="text-sm text-muted-foreground">
-            Our records show that your work logs for {dateLabel} (<strong>{targetDateStr}</strong>) are incomplete.
+            {t("alerts.missingLog.intro", { dayLabel: dateLabel, date: toArabicDigits(targetDateStr) })}
           </p>
-          
+
           <div className="bg-red-50 p-4 rounded-lg border border-red-100 space-y-2">
             <div className="flex justify-between items-center">
-              <span className="text-sm text-red-700 font-medium">Status</span>
+              <span className="text-sm text-red-700 font-medium">{t("alerts.missingLog.status")}</span>
               <span className="text-xs bg-red-200 text-red-800 px-2 py-0.5 rounded-full font-bold uppercase">
-                {totalLogged === 0 ? "Incomplete" : "Partial"}
+                {totalLogged === 0 ? t("alerts.missingLog.incomplete") : t("alerts.missingLog.partial")}
               </span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-sm text-red-700">Missing Hours</span>
-              <span className="text-lg font-bold text-red-800">{missingHours.toFixed(1)}h</span>
+              <span className="text-sm text-red-700">{t("alerts.missingLog.missingHours")}</span>
+              <span className="text-lg font-bold text-red-800">{formatHours(missingHours, 1)}</span>
             </div>
             <p className="text-xs text-red-600 mt-2">
-              {totalLogged === 0 
-                ? `You missed ${dateLabel}'s log entirely.`
-                : `You logged ${totalLogged.toFixed(1)}h out of the expected ${expectedHours}h.`}
+              {totalLogged === 0
+                ? t("alerts.missingLog.missedEntirely", { dayLabel: dateLabel })
+                : t("alerts.missingLog.loggedPartial", {
+                    logged: formatHours(totalLogged, 1),
+                    expected: formatHours(expectedHours, 1),
+                  })}
             </p>
           </div>
 
           <p className="text-sm text-muted-foreground">
-            Please update your logs as soon as possible to ensure accurate attendance and performance tracking.
+            {t("alerts.missingLog.reminder")}
           </p>
         </div>
         <DialogFooter className="flex flex-col sm:flex-row gap-2">
           <Button onClick={handleGoToLogs} className="w-full sm:flex-1 rounded-button bg-primary hover:bg-primary/90">
-            Submit Logs Now
-            <ArrowRight className="ml-2 h-4 w-4" />
+            {t("alerts.missingLog.submitNow")}
+            <ArrowRight className="ms-2 h-4 w-4 rtl-flip" />
           </Button>
           <Button
             type="button"
             onClick={handleClose}
             className="w-full sm:flex-1 rounded-[10px] btn-secondary-outline text-[13px] h-10"
           >
-            Dismiss
+            {t("alerts.missingLog.dismiss")}
           </Button>
         </DialogFooter>
       </DialogContent>

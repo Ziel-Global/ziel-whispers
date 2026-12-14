@@ -1,5 +1,7 @@
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
+import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkSettings, getPKTDateString } from "@/hooks/useWorkSettings";
 import { useAnalyticsFilters, ResolvedDateRange } from "@/hooks/useAnalyticsFilters";
@@ -42,6 +44,7 @@ export interface NeedsAttentionItem {
 }
 
 export function useExecutiveAnalyticsData() {
+  const { t, i18n } = useTranslation("analytics");
   const filterHook = useAnalyticsFilters();
   const { filters, resolvedRange } = filterHook;
   const today = getPKTDateString();
@@ -337,117 +340,130 @@ export function useExecutiveAnalyticsData() {
     return [
       {
         id: "active_employees",
-        title: "Active Headcount",
+        title: t("hookKpis.exec.activeHeadcountTitle"),
         value: activeEmployees.length,
-        unit: "staff",
-        subValue: `${scopedUsers.length} total users`,
-        target: "Full Staff",
+        unit: t("hookKpis.units.staff"),
+        subValue: t("hookKpis.exec.activeHeadcountSub", { total: formatNumber(scopedUsers.length) }),
+        target: t("hookKpis.exec.activeHeadcountTarget"),
         targetMet: true,
         status: "neutral",
-        formula: "Count of all active profiles matching current department/role filters",
+        formula: t("hookKpis.exec.activeHeadcountFormula"),
       },
       {
         id: "company_utilization",
-        title: "Company Utilization",
+        title: t("hookKpis.exec.companyUtilTitle"),
         value: companyUtilization,
-        unit: "%",
-        subValue: `${Math.round(totalLoggedHours)}h logged / ${Math.round(totalNetCapacity)}h net cap`,
+        unit: t("hookKpis.units.percent"),
+        subValue: t("hookKpis.exec.companyUtilSub", {
+          logged: formatHours(Math.round(totalLoggedHours), 0),
+          cap: formatHours(Math.round(totalNetCapacity), 0),
+        }),
         deltaPercent: utilizationDelta,
-        target: "75% – 85%",
+        target: t("hookKpis.exec.companyUtilTarget"),
         targetMet: companyUtilization >= 75 && companyUtilization <= 85,
         status: companyUtilization >= 75 && companyUtilization <= 85 ? "success" : companyUtilization > 85 ? "danger" : "warning",
-        formula: "(Total Logged Hours / Net Working Capacity) × 100",
+        formula: t("hookKpis.exec.companyUtilFormula"),
       },
       {
         id: "billable_utilization",
-        title: "Billable Utilization",
+        title: t("hookKpis.exec.billableUtilTitle"),
         value: billableUtilization,
-        unit: "%",
-        subValue: `${Math.round(totalBillableHours)}h billable hours`,
-        target: "65% – 75%",
+        unit: t("hookKpis.units.percent"),
+        subValue: t("hookKpis.exec.billableUtilSub", { hours: formatHours(Math.round(totalBillableHours), 0) }),
+        target: t("hookKpis.exec.billableUtilTarget"),
         targetMet: billableUtilization >= 65 && billableUtilization <= 75,
         status: billableUtilization >= 65 ? "success" : "warning",
-        formula: "(Billable Logged Hours / Net Working Capacity) × 100",
+        formula: t("hookKpis.exec.billableUtilFormula"),
       },
       {
         id: "active_projects",
-        title: "Active Projects",
+        title: t("hookKpis.exec.activeProjectsTitle"),
         value: activeProjectsCount,
-        unit: "projects",
-        subValue: `${healthyProjectsCount} on track`,
-        target: "Portfolio",
+        unit: t("hookKpis.units.projects"),
+        subValue: t("hookKpis.exec.activeProjectsSub", { count: formatNumber(healthyProjectsCount) }),
+        target: t("hookKpis.exec.activeProjectsTarget"),
         targetMet: true,
         status: "neutral",
-        formula: "Count of non-archived projects with active status",
+        formula: t("hookKpis.exec.activeProjectsFormula"),
       },
       {
         id: "projects_at_risk",
-        title: "Projects At Risk",
+        title: t("hookKpis.exec.projectsAtRiskTitle"),
         value: delayedProjectsCount,
-        unit: "projects",
-        subValue: `${activeProjectsCount > 0 ? Math.round((delayedProjectsCount / activeProjectsCount) * 100) : 0}% of portfolio`,
-        target: "< 15% of active",
+        unit: t("hookKpis.units.projects"),
+        subValue: t("hookKpis.exec.projectsAtRiskSub", {
+          pct: formatPercent(activeProjectsCount > 0 ? Math.round((delayedProjectsCount / activeProjectsCount) * 100) : 0),
+        }),
+        target: t("hookKpis.exec.projectsAtRiskTarget"),
         targetMet: delayedProjectsCount === 0,
         status: delayedProjectsCount === 0 ? "success" : "danger",
-        formula: "Projects past baseline end date or exceeding total allocated budget hours",
+        formula: t("hookKpis.exec.projectsAtRiskFormula"),
       },
       {
         id: "today_attendance",
-        title: "Today's Attendance",
+        title: t("hookKpis.exec.todayAttendanceTitle"),
         value: attendanceRateToday,
-        unit: "%",
-        subValue: `${clockedInCount} present (${onsiteCount} onsite, ${remoteCount} WFH)`,
-        target: "> 90%",
+        unit: t("hookKpis.units.percent"),
+        subValue: t("hookKpis.exec.todayAttendanceSub", {
+          present: formatNumber(clockedInCount),
+          onsite: formatNumber(onsiteCount),
+          remote: formatNumber(remoteCount),
+        }),
+        target: t("hookKpis.exec.todayAttendanceTarget"),
         targetMet: attendanceRateToday >= 90,
         status: attendanceRateToday >= 90 ? "success" : "warning",
-        formula: "(Clocked-in Employees / Active Employees) × 100 on current PKT date",
+        formula: t("hookKpis.exec.todayAttendanceFormula"),
       },
       {
         id: "log_compliance",
-        title: "Log Compliance",
+        title: t("hookKpis.exec.logComplianceTitle"),
         value: logComplianceRate,
-        unit: "%",
-        subValue: `${Math.round(totalLoggedHours)}h submitted`,
-        target: "> 95%",
+        unit: t("hookKpis.units.percent"),
+        subValue: t("hookKpis.exec.logComplianceSub", { hours: formatHours(Math.round(totalLoggedHours), 0) }),
+        target: t("hookKpis.exec.logComplianceTarget"),
         targetMet: logComplianceRate >= 95,
         status: logComplianceRate >= 95 ? "success" : "warning",
-        formula: "(Total Submitted Log Hours / Expected Shift Hours) × 100",
+        formula: t("hookKpis.exec.logComplianceFormula"),
       },
       {
         id: "on_time_delivery",
-        title: "On-Time Delivery",
+        title: t("hookKpis.exec.onTimeDeliveryTitle"),
         value: onTimeRate,
-        unit: "%",
-        subValue: `${completedTasksCount} completed tasks`,
-        target: "> 85%",
+        unit: t("hookKpis.units.percent"),
+        subValue: t("hookKpis.exec.onTimeDeliverySub", { count: formatNumber(completedTasksCount) }),
+        target: t("hookKpis.exec.onTimeDeliveryTarget"),
         targetMet: onTimeRate >= 85,
         status: onTimeRate >= 85 ? "success" : "warning",
-        formula: "(Completed Tasks on/before Due Date / Total Completed Tasks) × 100",
+        formula: t("hookKpis.exec.onTimeDeliveryFormula"),
       },
       {
         id: "open_blockers",
-        title: "Open Blockers",
+        title: t("hookKpis.exec.openBlockersTitle"),
         value: openBlockersCount,
-        unit: "tasks",
-        subValue: `${staleBlockersCount} stale (> 3 days)`,
-        target: "0 stale (> 3d)",
+        unit: t("hookKpis.units.tasks"),
+        subValue: t("hookKpis.exec.openBlockersSub", { count: formatNumber(staleBlockersCount) }),
+        target: t("hookKpis.exec.openBlockersTarget"),
         targetMet: staleBlockersCount === 0,
         status: staleBlockersCount === 0 ? "success" : "danger",
-        formula: "Tasks flagged as blocked; stale if flag age ≥ 72 hours",
+        formula: t("hookKpis.exec.openBlockersFormula"),
       },
       {
         id: "bench_hours",
-        title: "Bench Hours",
+        title: t("hookKpis.exec.benchHoursTitle"),
         value: Math.round(benchHours),
-        unit: "hrs",
-        subValue: `${totalNetCapacity > 0 ? Math.round((benchHours / totalNetCapacity) * 100) : 0}% unutilized capacity`,
-        target: "< 5% of net capacity",
+        unit: t("hookKpis.units.hrs"),
+        subValue: t("hookKpis.exec.benchHoursSub", {
+          pct: formatPercent(totalNetCapacity > 0 ? Math.round((benchHours / totalNetCapacity) * 100) : 0),
+        }),
+        target: t("hookKpis.exec.benchHoursTarget"),
         targetMet: totalNetCapacity > 0 && (benchHours / totalNetCapacity) <= 0.05,
         status: (benchHours / (totalNetCapacity || 1)) <= 0.1 ? "success" : "warning",
-        formula: "Net Working Capacity − Total Logged Hours",
+        formula: t("hookKpis.exec.benchHoursFormula"),
       },
     ];
   }, [
+    t,
+    i18n.language,
     activeEmployees.length,
     scopedUsers.length,
     companyUtilization,
@@ -482,8 +498,8 @@ export function useExecutiveAnalyticsData() {
           id: `proj-${p.id}`,
           type: "project_at_risk",
           title: p.name,
-          subtitle: `Past baseline due date (${p.baseline_end_date})`,
-          metric: "Delayed",
+          subtitle: t("hookKpis.exec.pastBaselineSub", { date: formatDate(p.baseline_end_date) }),
+          metric: t("hookKpis.exec.delayedMetric"),
           severity: "danger",
           linkUrl: `/projects/${p.code || p.id}`,
         });
@@ -491,16 +507,16 @@ export function useExecutiveAnalyticsData() {
     });
 
     // 2. Stale Blockers
-    tasks.forEach((t) => {
-      if (t.is_flagged) {
-        const daysOld = t.created_at ? differenceInDays(new Date(), parseISO(t.created_at)) : 1;
+    tasks.forEach((tTask) => {
+      if (tTask.is_flagged) {
+        const daysOld = tTask.created_at ? differenceInDays(new Date(), parseISO(tTask.created_at)) : 1;
         if (daysOld >= 3) {
           list.push({
-            id: `task-${t.id}`,
+            id: `task-${tTask.id}`,
             type: "stale_blocker",
-            title: t.title,
-            subtitle: `Blocked for ${daysOld} days without resolution`,
-            metric: `${daysOld}d stale`,
+            title: tTask.title,
+            subtitle: t("hookKpis.exec.blockedDaysSub", { days: formatNumber(daysOld) }),
+            metric: t("hookKpis.exec.staleDaysMetric", { days: formatNumber(daysOld) }),
             severity: "danger",
           });
         }
@@ -508,7 +524,7 @@ export function useExecutiveAnalyticsData() {
     });
 
     return list.slice(0, 6);
-  }, [projects, tasks, today]);
+  }, [projects, tasks, today, t, i18n.language]);
 
   // Chart Data Collections
   const clientHoursDistribution = useMemo(() => {

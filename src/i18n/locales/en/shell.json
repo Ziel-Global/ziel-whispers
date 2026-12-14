@@ -1,0 +1,142 @@
+{
+  "topbar": {
+    "myProfile": "My Profile",
+    "signOut": "Sign Out"
+  },
+  "sidebar": {
+    "portals": {
+      "client": "Client Portal",
+      "admin": "Admin Console",
+      "hr": "HR Console",
+      "pm": "PM Console",
+      "employee": "Employee Portal"
+    },
+    "sections": {
+      "overview": "OVERVIEW",
+      "management": "MANAGEMENT",
+      "analyticsBi": "ANALYTICS & BI",
+      "tools": "TOOLS",
+      "system": "SYSTEM",
+      "myWorkspace": "MY WORKSPACE",
+      "portal": "PORTAL",
+      "mainMenu": "MAIN MENU"
+    },
+    "items": {
+      "dashboard": "Dashboard",
+      "activeUsers": "Active Users",
+      "attendanceAdmin": "Attendance Admin",
+      "employeesDailyLog": "Employees Daily Log",
+      "logsReview": "Logs Review",
+      "leaveApprovals": "Leave Approvals",
+      "projects": "Projects",
+      "myProjects": "My Projects",
+      "clients": "Clients",
+      "executiveControlRoom": "Executive Control Room",
+      "departmentHub": "Department Hub",
+      "teamOperationsDeck": "Team Operations Deck",
+      "analytics": "Analytics",
+      "reports": "Reports",
+      "announcements": "Announcements",
+      "notifications": "Notifications",
+      "settings": "Settings",
+      "workflow": "Workflow",
+      "auditLog": "Audit Log",
+      "profile": "Profile",
+      "clockInOut": "Clock In/Out",
+      "submitLog": "Submit Log",
+      "myLogs": "My Logs",
+      "myAttendance": "My Attendance",
+      "leaveAndRequests": "Leave & Requests"
+    },
+    "clientGroups": {
+      "project": "Project",
+      "work": "Work",
+      "collaboration": "Collaboration",
+      "overview": "Overview",
+      "phaseProgress": "Phase Progress",
+      "tasks": "Tasks",
+      "blockers": "Blockers",
+      "actionItems": "Action Items",
+      "projectUpdates": "Project Updates",
+      "resources": "Resources",
+      "noProjects": "No projects available",
+      "noClient": "No Client",
+      "projectFallback": "Project"
+    }
+  },
+  "notifications": {
+    "title": "Notifications",
+    "markAllRead": "Mark all as read",
+    "loading": "Loading…",
+    "empty": "No notifications",
+    "showAll": "Show all",
+    "projectNotification": "Project notification",
+    "leaveApprovedTitle": "Leave Request Approved",
+    "leaveRejectedTitle": "Leave Request Rejected",
+    "leaveExhaustedTitle": "Leave Balance Exhausted",
+    "leaveFallback": "Your {{type}} request{{daysPart}} was {{outcome}}",
+    "daysPart": " ({{count}} day)",
+    "daysPartPlural": " ({{count}} days)",
+    "approved": "approved",
+    "rejected": "rejected"
+  },
+  "alerts": {
+    "autoClockout": {
+      "title": "Missed Clock-Out",
+      "headsUp": "Heads up",
+      "body": "You forgot to clock out on {{date}}, so the system automatically clocked you out at {{time}}.",
+      "reminder": "Please make it a habit to clock out at the end of your shift. Repeated occurrences may be noted in your attendance record.",
+      "thanks": "Thank you for your understanding.",
+      "more": "You have {{count}} more missed clock-out to acknowledge.",
+      "morePlural": "You have {{count}} more missed clock-outs to acknowledge.",
+      "acknowledge": "I Understand",
+      "ackError": "Couldn't save your acknowledgement. Please try again."
+    },
+    "missingLog": {
+      "title": "Missing Work Log",
+      "yesterday": "yesterday",
+      "friday": "Friday",
+      "saturday": "Saturday",
+      "intro": "Our records show that your work logs for {{dayLabel}} ({{date}}) are incomplete.",
+      "status": "Status",
+      "incomplete": "Incomplete",
+      "partial": "Partial",
+      "missingHours": "Missing Hours",
+      "missedEntirely": "You missed {{dayLabel}}'s log entirely.",
+      "loggedPartial": "You logged {{logged}} out of the expected {{expected}}.",
+      "reminder": "Please update your logs as soon as possible to ensure accurate attendance and performance tracking.",
+      "submitNow": "Submit Logs Now",
+      "dismiss": "Dismiss"
+    }
+  },
+  "suspended": {
+    "title": "Workspace Suspended",
+    "body": "The workspace \"{{name}}\" has been temporarily suspended by the platform administrator.",
+    "yourOrg": "your organization",
+    "needAssistance": "Need assistance?",
+    "contactNote": "Please contact your organization's administrator or the platform support team to resolve this suspension.",
+    "signOut": "Sign Out"
+  },
+  "setPassword": {
+    "title": "Set Your Password",
+    "subtitle": "Please choose a new password to continue",
+    "newPassword": "New Password",
+    "newPasswordPlaceholder": "Min 8 characters",
+    "confirmPassword": "Confirm Password",
+    "confirmPasswordPlaceholder": "Re-enter password",
+    "submit": "Set Password",
+    "updating": "Updating…",
+    "tooShort": "Password must be at least 8 characters",
+    "needNumber": "Password must contain at least one number",
+    "needSpecial": "Password must contain at least one special character",
+    "mismatch": "Passwords do not match",
+    "sessionExpired": "Session expired. Please log in again.",
+    "success": "Password set successfully! Welcome to the portal.",
+    "failed": "Failed to update password"
+  },
+  "notFound": {
+    "code": "404",
+    "title": "Oops! Page not found",
+    "returnHome": "Return to Home"
+  }
+}

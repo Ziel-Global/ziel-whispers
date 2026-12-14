@@ -1,5 +1,6 @@
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
+import { formatDate } from "@/lib/formatters";
 
 type RunRow = {
   id: string;
@@ -13,12 +14,12 @@ type Props = {
   runs: RunRow[];
 };
 
-function resultPill(result: string) {
-  if (result === "success") return { label: "Success", bg: "#DFF6E4", color: "#1B8A46" };
-  if (result === "failed") return { label: "Failed", bg: "#FDECEC", color: "#E5484D" };
-  if (result === "skipped") return { label: "Skipped", bg: "#F6F5F3", color: "#6B6B72" };
+function resultPill(result: string, t: any) {
+  if (result === "success") return { label: t("automation.results.success"), bg: "#DFF6E4", color: "#1B8A46" };
+  if (result === "failed") return { label: t("automation.results.failed"), bg: "#FDECEC", color: "#E5484D" };
+  if (result === "skipped") return { label: t("automation.results.skipped"), bg: "#F6F5F3", color: "#6B6B72" };
   if (result === "condition_not_met")
-    return { label: "Condition not met", bg: "#FDF3E3", color: "#A9720B" };
+    return { label: t("automation.results.condition_not_met"), bg: "#FDF3E3", color: "#A9720B" };
   return {
     label: result.replace(/_/g, " "),
     bg: "#F6F5F3",
@@ -27,25 +28,26 @@ function resultPill(result: string) {
 }
 
 export function AdminAutomationRunHistoryPanel({ runs }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   return (
     <div>
       <div className="mb-[18px]">
-        <div className="text-[18px] font-bold text-[#17171A]">Run History</div>
+        <div className="text-[18px] font-bold text-[#17171A]">{t("automation.runHistory")}</div>
         <div className="text-[12.5px] text-[#8B8B92] mt-1">
-          Recent automation executions for this project
+          {t("automation.runHistorySubtitle")}
         </div>
       </div>
 
       <div className="bg-white border border-black/[0.08] rounded-[14px] overflow-hidden">
         {(runs || []).length === 0 ? (
-          <p className="text-[13px] text-[#8B8B92] py-10 text-center m-0">No runs yet.</p>
+          <p className="text-[13px] text-[#8B8B92] py-10 text-center m-0">{t("automation.noRuns")}</p>
         ) : (
           <div className="max-h-[min(520px,calc(100vh-360px))] overflow-y-auto overscroll-contain">
             {(runs || []).map((run) => {
-              const pill = resultPill(run.result);
-              const name = run.automation_rules?.name || "Unknown rule";
+              const pill = resultPill(run.result, t);
+              const name = run.automation_rules?.name || t("automation.unknownRule");
               const time = run.triggered_at
-                ? format(new Date(run.triggered_at), "MMM d, yyyy · h:mm a")
+                ? formatDate(new Date(run.triggered_at), "MMM d, yyyy · h:mm a")
                 : "—";
               return (
                 <div

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useTaskCollaborators } from "@/hooks/useTaskCollaborators";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ export function TaskCollaboratorsSection({
   primaryOwnerId,
   readOnly = false,
 }: TaskCollaboratorsSectionProps) {
+  const { t } = useTranslation(["projects", "common"]);
   const { collaborators, loading, addCollaborator, removeCollaborator } = useTaskCollaborators(taskId);
   const [adding, setAdding] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string>("");
@@ -55,17 +57,17 @@ export function TaskCollaboratorsSection({
   return (
     <div className="space-y-3">
       <h4 className="text-sm font-semibold flex items-center gap-2">
-        <Users className="h-4 w-4" /> Collaborators
+        <Users className="h-4 w-4" /> {t("projects:collaborators.title")}
       </h4>
 
       {loading ? (
-        <p className="text-xs text-muted-foreground">Loading...</p>
+        <p className="text-xs text-muted-foreground">{t("common:loading")}</p>
       ) : collaborators.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No collaborators added yet.</p>
+        <p className="text-xs text-muted-foreground">{t("projects:collaborators.empty")}</p>
       ) : (
         <div className="flex flex-wrap gap-2 items-center max-h-32 overflow-y-auto p-1 border rounded-md bg-muted/20">
           {collaborators.map((collab) => {
-            const userName = collab.user?.full_name || "Team Member";
+            const userName = collab.user?.full_name || t("projects:collaborators.teamMemberFallback");
             const avatarUrl = collab.user?.avatar_url || getAvatarUrl(userName);
             return (
               <Badge
@@ -82,8 +84,8 @@ export function TaskCollaboratorsSection({
                 <button
                   type="button"
                   onClick={() => removeCollaborator(collab.user_id)}
-                  className="ml-1 text-muted-foreground hover:text-destructive transition-colors rounded-full p-0.5"
-                  title={`Remove ${userName}`}
+                  className="ms-1 text-muted-foreground hover:text-destructive transition-colors rounded-full p-0.5"
+                  title={t("projects:collaborators.removeTitle", { name: userName })}
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -97,14 +99,14 @@ export function TaskCollaboratorsSection({
       {!readOnly && (adding ? (
         <div className="space-y-2 border rounded-md p-3">
           <div className="space-y-2">
-            <label className="text-xs font-medium">Select Collaborator</label>
+            <label className="text-xs font-medium">{t("projects:collaborators.selectLabel")}</label>
             <Select value={selectedUserId} onValueChange={setSelectedUserId}>
               <SelectTrigger className="w-full h-9 text-sm">
-                <SelectValue placeholder="Select team member..." />
+                <SelectValue placeholder={t("projects:collaborators.selectPlaceholder")} />
               </SelectTrigger>
               <SelectContent>
                 {availableMembers.map((m: any) => {
-                  const name = (m as any).users?.full_name || "Unknown";
+                  const name = (m as any).users?.full_name || t("projects:collaborators.unknown");
                   const designation = (m as any).users?.designation;
                   return (
                     <SelectItem key={m.user_id} value={m.user_id}>
@@ -125,7 +127,7 @@ export function TaskCollaboratorsSection({
               onClick={handleAddSubmit}
               disabled={!selectedUserId || submitting}
             >
-              {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null} Add
+              {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin me-1" /> : null} {t("common:add")}
             </Button>
             <Button
               type="button"
@@ -136,7 +138,7 @@ export function TaskCollaboratorsSection({
                 setSelectedUserId("");
               }}
             >
-              Cancel
+              {t("common:cancel")}
             </Button>
           </div>
         </div>
@@ -148,7 +150,7 @@ export function TaskCollaboratorsSection({
           onClick={() => setAdding(true)}
           className="w-full"
         >
-          <Plus className="h-3.5 w-3.5 mr-1" /> Add Collaborator
+          <Plus className="h-3.5 w-3.5 me-1" /> {t("projects:collaborators.addCollaborator")}
         </Button>
       ))}
     </div>

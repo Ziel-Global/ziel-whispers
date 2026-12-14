@@ -1,4 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber, formatPercent, formatRelativeTime } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -12,16 +15,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Plus, Trash2, Pencil } from "lucide-react";
-import { format, formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
 import { cn, getPlainTextLength } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { MetricCard } from "@/components/ui/metric-card";
-import { DEPARTMENTS } from "@/lib/constants";
+import { useDepartments, mergeDepartmentOptions } from "@/hooks/useDepartments";
+import { EmployeeAnnouncementsView } from "@/components/employee/announcements/EmployeeAnnouncementsView";
 
 const PILL_FILTERS = [
-  { value: "all", label: "All" },
-  { value: "urgent", label: "Urgent" },
-  { value: "hr", label: "HR" },
+  { value: "all", labelKey: "communication:announcements.filters.all" },
+  { value: "urgent", labelKey: "communication:announcements.filters.urgent" },
+  { value: "hr", labelKey: "communication:announcements.filters.hr" },
 ] as const;
 
 interface AnnouncementForm {
@@ -34,12 +38,11 @@ interface AnnouncementForm {
 
 const emptyForm: AnnouncementForm = { title: "", body: "", priority: "normal", audience: "all", publish_at: "" };
 
-function audienceLabel(audience: string) {
-  return audience === "all" ? "Company-wide" : audience;
-}
-
 export default function AnnouncementsPage() {
+  const { t } = useTranslation(["communication", "common"]);
   const { profile, user } = useAuth();
+  const audienceLabel = (audience: string) =>
+    audience === "all" ? t("communication:announcements.companyWide") : audience;
   const queryClient = useQueryClient();
   const isAdmin = profile?.role === "admin" || profile?.role === "hr_manager";
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -81,6 +84,16 @@ export default function AnnouncementsPage() {
     },
     enabled: isAdmin,
   });
+
+  const { departmentNames } = useDepartments();
+  const filterDepartments = useMemo(
+    () =>
+      mergeDepartmentOptions(
+        departmentNames,
+        activeUsers?.map((u) => u.department)
+      ),
+    [departmentNames, activeUsers]
+  );
 
   useEffect(() => {
     if (!announcements || !user?.id) return;
@@ -167,11 +180,11 @@ export default function AnnouncementsPage() {
 
   const handleSave = async () => {
     if (!form.title.trim()) {
-      toast.error("Title is required");
+      toast.error(t("communication:announcements.toasts.titleRequired"));
       return;
     }
     if (getPlainTextLength(form.body) < 10) {
-      toast.error("Body must be at least 10 characters");
+      toast.error(t("communication:announcements.toasts.bodyMinLength"));
       return;
     }
     setSaving(true);
@@ -192,7 +205,7 @@ export default function AnnouncementsPage() {
           target_entity: "announcements",
           target_id: editId,
         });
-        toast.success("Announcement updated");
+        toast.success(t("communication:announcements.toasts.updated"));
       } else {
         const { data: inserted, error } = await supabase
           .from("announcements")
@@ -206,13 +219,13 @@ export default function AnnouncementsPage() {
           target_entity: "announcements",
           target_id: inserted.id,
         });
-        toast.success("Announcement published");
+        toast.success(t("communication:announcements.toasts.published"));
       }
       queryClient.invalidateQueries({ queryKey: ["announcements"] });
       queryClient.invalidateQueries({ queryKey: ["unread-announcements"] });
       setDialogOpen(false);
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     } finally {
       setSaving(false);
     }
@@ -222,7 +235,7 @@ export default function AnnouncementsPage() {
     if (!deleteId) return;
     const { error } = await supabase.from("announcements").delete().eq("id", deleteId);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
     await supabase.from("audit_logs").insert({
@@ -231,7 +244,7 @@ export default function AnnouncementsPage() {
       target_entity: "announcements",
       target_id: deleteId,
     });
-    toast.success("Announcement deleted");
+    toast.success(t("communication:announcements.toasts.deleted"));
     setDeleteId(null);
     queryClient.invalidateQueries({ queryKey: ["announcements"] });
   };
@@ -241,7 +254,7 @@ export default function AnnouncementsPage() {
     if (!ids.length) return;
     const { error } = await supabase.from("announcements").delete().in("id", ids);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
     for (const id of ids) {
@@ -252,7 +265,11 @@ export default function AnnouncementsPage() {
         target_id: id,
       });
     }
-    toast.success(`${ids.length} announcement${ids.length > 1 ? "s" : ""} deleted`);
+    toast.success(
+      ids.length > 1
+        ? t("communication:announcements.toasts.bulkDeletedPlural", { count: formatNumber(ids.length) })
+        : t("communication:announcements.toasts.bulkDeleted", { count: formatNumber(ids.length) })
+    );
     setSelectedAnnouncementIds(new Set());
     setBulkDeleteAnnouncementOpen(false);
     queryClient.invalidateQueries({ queryKey: ["announcements"] });
@@ -265,15 +282,26 @@ export default function AnnouncementsPage() {
     setSelectedAnnouncementIds(next);
   };
 
+  const isEmployeePortal = profile?.role === "employee";
+
+  if (isEmployeePortal) {
+    return (
+      <EmployeeAnnouncementsView
+        announcements={filteredAnnouncements}
+        isLoading={isLoading}
+      />
+    );
+  }
+
   return (
     <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-3.5 overflow-hidden">
       {/* Header */}
       <PageHeader
-        title="Announcements"
+        title={t("communication:announcements.title")}
         subtitle={
           isAdmin
-            ? "Create, target and manage company-wide communications"
-            : "Stay updated with company news"
+            ? t("communication:announcements.subtitleAdmin")
+            : t("communication:announcements.subtitleUser")
         }
         actions={
           isAdmin && (
@@ -281,8 +309,8 @@ export default function AnnouncementsPage() {
               onClick={openAdd}
               className="h-9 rounded-[10px] bg-[#EB5A1E] hover:bg-[#C64715] text-white hover:text-white text-[12px] font-semibold shadow-sm [&_svg]:!text-white [&_svg]:!stroke-white"
             >
-              <Plus className="h-4 w-4 mr-1.5 text-white" stroke="currentColor" />
-              New Announcement
+              <Plus className="h-4 w-4 me-1.5 text-white" stroke="currentColor" />
+              {t("communication:announcements.newAnnouncement")}
             </Button>
           )
         }
@@ -292,10 +320,10 @@ export default function AnnouncementsPage() {
       {isAdmin && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
           {[
-            { label: "Published", value: String(kpis.published), sub: "Currently visible announcements" },
-            { label: "Urgent", value: String(kpis.urgent), sub: "High-priority communications" },
-            { label: "Audience", value: String(kpis.audienceCount), sub: "Active users can receive notices" },
-            { label: "Read Rate", value: `${kpis.readRate}%`, sub: "Across recent announcements" },
+            { label: t("communication:announcements.kpis.published"), value: formatNumber(kpis.published), sub: t("communication:announcements.kpis.publishedSub") },
+            { label: t("communication:announcements.kpis.urgent"), value: formatNumber(kpis.urgent), sub: t("communication:announcements.kpis.urgentSub") },
+            { label: t("communication:announcements.kpis.audience"), value: formatNumber(kpis.audienceCount), sub: t("communication:announcements.kpis.audienceSub") },
+            { label: t("communication:announcements.kpis.readRate"), value: formatPercent(kpis.readRate), sub: t("communication:announcements.kpis.readRateSub") },
           ].map((k) => (
             <MetricCard key={k.label} label={k.label} value={k.value} sub={k.sub} />
           ))}
@@ -318,20 +346,20 @@ export default function AnnouncementsPage() {
                     : "bg-transparent text-[#7D7D84] hover:text-[#3F3F45]"
                 )}
               >
-                {f.label}
+                {t(f.labelKey)}
               </button>
             ))}
           </div>
           <div className="flex flex-wrap items-end gap-2.5">
             <div>
-              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Audience</div>
+              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.filters.audience")}</div>
               <Select value={audienceFilter} onValueChange={setAudienceFilter}>
                 <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                  <SelectValue placeholder="All Employees" />
+                  <SelectValue placeholder={t("communication:announcements.filters.allEmployees")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Employees</SelectItem>
-                  {DEPARTMENTS.map((d) => (
+                  <SelectItem value="all">{t("communication:announcements.filters.allEmployees")}</SelectItem>
+                  {filterDepartments.map((d) => (
                     <SelectItem key={d} value={d}>
                       {d}
                     </SelectItem>
@@ -340,15 +368,15 @@ export default function AnnouncementsPage() {
               </Select>
             </div>
             <div>
-              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Status</div>
+              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.filters.status")}</div>
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="h-9 w-[160px] min-w-[160px] text-[12px]">
-                  <SelectValue placeholder="All Statuses" />
+                  <SelectValue placeholder={t("communication:announcements.filters.allStatuses")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  <SelectItem value="published">Published</SelectItem>
-                  <SelectItem value="scheduled">Scheduled</SelectItem>
+                  <SelectItem value="all">{t("communication:announcements.filters.allStatuses")}</SelectItem>
+                  <SelectItem value="published">{t("communication:announcements.filters.published")}</SelectItem>
+                  <SelectItem value="scheduled">{t("communication:announcements.filters.scheduled")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -359,7 +387,9 @@ export default function AnnouncementsPage() {
       {selectedAnnouncementIds.size > 0 && (
         <div className="flex items-center justify-between px-4 py-2 bg-[#EAF3FF] border border-[#C5DBF5] rounded-[11px]">
           <span className="text-[12px] text-[#1C6FC9] font-medium">
-            {selectedAnnouncementIds.size} announcement{selectedAnnouncementIds.size > 1 ? "s" : ""} selected
+            {selectedAnnouncementIds.size > 1
+              ? t("communication:announcements.selectedCountPlural", { count: formatNumber(selectedAnnouncementIds.size) })
+              : t("communication:announcements.selectedCount", { count: formatNumber(selectedAnnouncementIds.size) })}
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -367,7 +397,7 @@ export default function AnnouncementsPage() {
               onClick={() => setSelectedAnnouncementIds(new Set())}
               className="h-8 px-3 text-[11px] text-[#55555C] border border-black/[0.08] rounded-lg bg-white hover:bg-[#F6F5F3]"
             >
-              Clear selection
+              {t("communication:announcements.clearSelection")}
             </button>
             <button
               type="button"
@@ -375,7 +405,7 @@ export default function AnnouncementsPage() {
               className="h-8 px-3 text-[11px] bg-[#C23A3A] text-white rounded-lg hover:bg-[#A83030] flex items-center gap-1 font-semibold"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Delete selected
+              {t("communication:announcements.deleteSelected")}
             </button>
           </div>
         </div>
@@ -383,7 +413,7 @@ export default function AnnouncementsPage() {
 
       {/* Scrolling list — padding/negative margin keeps the selected-card ring from being clipped */}
       <div className="flex-1 min-h-0 overflow-y-auto -m-[3px] p-[3px] space-y-3.5">
-      {isLoading && <p className="text-[12px] text-[#8B8B92] py-6 text-center">Loading…</p>}
+      {isLoading && <p className="text-[12px] text-[#8B8B92] py-6 text-center">{t("common:loading")}</p>}
 
       {/* Cards */}
       <div className="space-y-2.5">
@@ -419,14 +449,14 @@ export default function AnnouncementsPage() {
                         : "bg-[#F1F1F3] text-[#66666D]"
                     )}
                   >
-                    {a.priority === "urgent" ? "Urgent" : "Normal"}
+                    {a.priority === "urgent" ? t("communication:announcements.priority.urgent") : t("communication:announcements.priority.normal")}
                   </span>
                   <span className="inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold whitespace-nowrap bg-[#EAF3FF] text-[#1C6FC9]">
                     {audienceLabel(a.audience)}
                   </span>
                   {isScheduled && isAdmin && (
                     <span className="inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold whitespace-nowrap bg-[#FDF3E3] text-[#A9720B]">
-                      Scheduled
+                      {t("communication:announcements.badges.scheduled")}
                     </span>
                   )}
                 </div>
@@ -439,13 +469,13 @@ export default function AnnouncementsPage() {
                   />
                 </div>
                 <div className="flex items-center gap-[9px] mt-[7px] text-[8.5px] text-[#9A9AA0] flex-wrap">
-                  <span>{formatDistanceToNow(new Date(a.publish_at), { addSuffix: true })}</span>
+                  <span>{formatRelativeTime(a.publish_at)}</span>
                   <span>•</span>
                   <span>{audienceLabel(a.audience)}</span>
                   {pct !== null && (
                     <>
                       <span>•</span>
-                      <span>{pct}% read</span>
+                      <span>{t("communication:announcements.readPct", { pct: formatPercent(pct) })}</span>
                     </>
                   )}
                 </div>
@@ -456,7 +486,7 @@ export default function AnnouncementsPage() {
                     type="button"
                     onClick={() => openEdit(a)}
                     className="w-[31px] h-[31px] border border-black/[0.08] bg-white rounded-lg flex items-center justify-center text-[#66666D] hover:bg-[#F6F5F3]"
-                    title="Edit"
+                    title={t("common:edit")}
                   >
                     <Pencil className="h-[13px] w-[13px]" />
                   </button>
@@ -464,7 +494,7 @@ export default function AnnouncementsPage() {
                     type="button"
                     onClick={() => setDeleteId(a.id)}
                     className="w-[31px] h-[31px] border border-black/[0.08] bg-white rounded-lg flex items-center justify-center text-[#C23A3A] hover:bg-[#FDECEC]"
-                    title="Delete"
+                    title={t("common:delete")}
                   >
                     <Trash2 className="h-[13px] w-[13px]" />
                   </button>
@@ -474,7 +504,7 @@ export default function AnnouncementsPage() {
           );
         })}
         {!isLoading && filteredAnnouncements.length === 0 && (
-          <p className="text-center text-[12px] text-[#8B8B92] py-10">No announcements match the current filters</p>
+          <p className="text-center text-[12px] text-[#8B8B92] py-10">{t("communication:announcements.empty")}</p>
         )}
       </div>
 
@@ -482,11 +512,11 @@ export default function AnnouncementsPage() {
         <div className="flex justify-center gap-2">
           {page > 0 && (
             <Button variant="outline" size="sm" className="h-9 text-[12px]" onClick={() => setPage(page - 1)}>
-              Previous
+              {t("communication:announcements.previous")}
             </Button>
           )}
           <Button variant="outline" size="sm" className="h-9 text-[12px]" onClick={() => setPage(page + 1)}>
-            Load More
+            {t("communication:announcements.loadMore")}
           </Button>
         </div>
       )}
@@ -496,54 +526,54 @@ export default function AnnouncementsPage() {
         <DialogContent className="flex flex-col sm:max-w-[520px] max-h-[85vh] rounded-[13px] border-black/[0.075] p-0 gap-0 overflow-hidden">
           <DialogHeader className="px-5 py-4 border-b border-black/[0.06] shrink-0">
             <DialogTitle className="text-[15px] font-bold text-[#17171A]">
-              {editId ? "Edit Announcement" : "New Announcement"}
+              {editId ? t("communication:announcements.dialog.editTitle") : t("communication:announcements.dialog.newTitle")}
             </DialogTitle>
           </DialogHeader>
           <div className="px-5 py-4 space-y-3.5 flex-1 min-h-0 overflow-y-auto">
             <div>
               <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
-                Title <span className="normal-case text-[#C8C8CE]">({form.title.length}/120)</span>
+                {t("communication:announcements.dialog.titleLabel")} <span className="normal-case text-[#C8C8CE]">({formatNumber(form.title.length)}/{formatNumber(120)})</span>
               </div>
               <Input
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value.slice(0, 120) })}
-                placeholder="Announcement title"
+                placeholder={t("communication:announcements.dialog.titlePlaceholder")}
                 className="h-9 text-[12px]"
               />
             </div>
             <div>
-              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Message</div>
+              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.dialog.messageLabel")}</div>
               <ClassicEditor
                 value={form.body}
                 onChange={(v) => setForm({ ...form, body: v })}
-                placeholder="Write the announcement message"
+                placeholder={t("communication:announcements.dialog.messagePlaceholder")}
                 variant="full"
                 rows={4}
               />
-              <p className="text-[9px] text-[#A0A0A7] mt-1">{getPlainTextLength(form.body)} chars (min 10)</p>
+              <p className="text-[9px] text-[#A0A0A7] mt-1">{t("communication:announcements.dialog.charsMin", { count: formatNumber(getPlainTextLength(form.body)), min: formatNumber(10) })}</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Priority</div>
+                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.dialog.priorityLabel")}</div>
                 <Select value={form.priority} onValueChange={(v) => setForm({ ...form, priority: v })}>
                   <SelectTrigger className="h-9 text-[12px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="normal">Normal</SelectItem>
-                    <SelectItem value="urgent">Urgent</SelectItem>
+                    <SelectItem value="normal">{t("communication:announcements.priority.normal")}</SelectItem>
+                    <SelectItem value="urgent">{t("communication:announcements.priority.urgent")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div>
-                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Audience</div>
+                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.dialog.audienceLabel")}</div>
                 <Select value={form.audience} onValueChange={(v) => setForm({ ...form, audience: v })}>
                   <SelectTrigger className="h-9 text-[12px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All Employees</SelectItem>
-                    {DEPARTMENTS.map((d) => (
+                    <SelectItem value="all">{t("communication:announcements.filters.allEmployees")}</SelectItem>
+                    {departmentNames.map((d) => (
                       <SelectItem key={d} value={d}>
                         {d}
                       </SelectItem>
@@ -555,7 +585,7 @@ export default function AnnouncementsPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
-                  Publish Date
+                  {t("communication:announcements.dialog.publishDateLabel")}
                 </div>
                 <Input
                   type="datetime-local"
@@ -563,24 +593,24 @@ export default function AnnouncementsPage() {
                   onChange={(e) => setForm({ ...form, publish_at: e.target.value })}
                   className="h-9 text-[12px]"
                 />
-                <p className="text-[9px] text-[#A0A0A7] mt-1">Leave blank to publish immediately</p>
+                <p className="text-[9px] text-[#A0A0A7] mt-1">{t("communication:announcements.dialog.publishDateHint")}</p>
               </div>
             </div>
           </div>
-          <DialogFooter className="px-5 py-3.5 border-t border-black/[0.06] sm:justify-end gap-2 shrink-0">
+          <DialogFooter className="px-5 py-3.5 border-t border-black/[0.06] gap-2 shrink-0">
             <Button
               variant="outline"
               onClick={() => setDialogOpen(false)}
               className="h-9 text-[12px]"
             >
-              Cancel
+              {t("common:cancel")}
             </Button>
             <Button
               onClick={handleSave}
               disabled={saving}
               className="h-9 text-[12px] rounded-[10px] bg-[#EB5A1E] hover:bg-[#C64715] text-white"
             >
-              {saving ? "Saving…" : editId ? "Update" : "Publish"}
+              {saving ? t("common:saving") : editId ? t("communication:announcements.dialog.update") : t("communication:announcements.dialog.publish")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -589,18 +619,26 @@ export default function AnnouncementsPage() {
       <ConfirmDialog
         open={!!deleteId}
         onOpenChange={(o) => !o && setDeleteId(null)}
-        title="Delete Announcement?"
-        description="This action cannot be undone."
-        confirmLabel="Delete"
+        title={t("communication:announcements.deleteDialog.title")}
+        description={t("communication:announcements.deleteDialog.description")}
+        confirmLabel={t("common:delete")}
         onConfirm={handleDelete}
       />
 
       <ConfirmDialog
         open={bulkDeleteAnnouncementOpen}
         onOpenChange={setBulkDeleteAnnouncementOpen}
-        title={`Delete ${selectedAnnouncementIds.size} Announcement${selectedAnnouncementIds.size > 1 ? "s" : ""}?’`}
-        description={`Are you sure you want to delete ${selectedAnnouncementIds.size} announcement${selectedAnnouncementIds.size > 1 ? "s" : ""}? This action cannot be undone.`}
-        confirmLabel="Delete all"
+        title={
+          selectedAnnouncementIds.size > 1
+            ? t("communication:announcements.deleteDialog.bulkTitlePlural", { count: formatNumber(selectedAnnouncementIds.size) })
+            : t("communication:announcements.deleteDialog.bulkTitle", { count: formatNumber(selectedAnnouncementIds.size) })
+        }
+        description={
+          selectedAnnouncementIds.size > 1
+            ? t("communication:announcements.deleteDialog.bulkDescriptionPlural", { count: formatNumber(selectedAnnouncementIds.size) })
+            : t("communication:announcements.deleteDialog.bulkDescription", { count: formatNumber(selectedAnnouncementIds.size) })
+        }
+        confirmLabel={t("communication:announcements.deleteDialog.deleteAll")}
         onConfirm={handleBulkDeleteAnnouncements}
       />
     </div>

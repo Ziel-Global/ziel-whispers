@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
 import { YesterdayLoggingStrip } from "@/components/team-lead/YesterdayLoggingStrip";
 import { TodayTeamBoard } from "@/components/team-lead/TodayTeamBoard";
@@ -7,10 +8,11 @@ import { OneOnOnePrepModal } from "@/components/team-lead/OneOnOnePrepModal";
 import { useTeamLeadData, MemberPerformancePack } from "@/hooks/useTeamLeadData";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Users2, Share2, Sparkles } from "lucide-react";
+import { Users2, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function TeamLeadDashboardPage() {
+  const { t } = useTranslation("analytics");
   const {
     todayStr,
     yesterdayStr,
@@ -41,13 +43,13 @@ export default function TeamLeadDashboardPage() {
 
   const copyShareableUrl = () => {
     navigator.clipboard.writeText(window.location.href);
-    toast.success("Team view URL copied to clipboard!");
+    toast.success(t("teamLead.shareCopied"));
   };
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", href: "/analytics" },
-    { label: "Department", href: "/analytics/department" },
-    { label: `Team Lead Deck (${selectedDepartment})`, level: "team" },
+    { label: t("executive.title"), href: "/analytics" },
+    { label: t("teamLead.departmentBreadcrumb"), href: "/analytics/department" },
+    { label: t("teamLead.deckBreadcrumb", { dept: selectedDepartment }), level: "team" },
   ];
 
   return (
@@ -58,7 +60,7 @@ export default function TeamLeadDashboardPage() {
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Team Lead Operations Deck
+              {t("teamLead.title")}
             </h1>
             {/* Squad / Department Selector */}
             <div className="w-[180px]">
@@ -66,7 +68,7 @@ export default function TeamLeadDashboardPage() {
                 <SelectTrigger className="h-8 text-xs font-semibold bg-background">
                   <div className="flex items-center gap-1.5 truncate">
                     <Users2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                    <SelectValue placeholder="Select Squad" />
+                    <SelectValue placeholder={t("teamLead.selectSquad")} />
                   </div>
                 </SelectTrigger>
                 <SelectContent>
@@ -80,7 +82,7 @@ export default function TeamLeadDashboardPage() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Daily team presence, standup completion, code reviews, blockers, and 1:1 coaching dossiers
+            {t("teamLead.subtitle")}
           </p>
         </div>
 
@@ -92,7 +94,7 @@ export default function TeamLeadDashboardPage() {
             className="text-xs h-8 gap-1.5"
           >
             <Share2 className="h-3.5 w-3.5" />
-            Share View
+            {t("teamLead.shareView")}
           </Button>
         </div>
       </div>

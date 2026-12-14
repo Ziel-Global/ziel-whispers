@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber } from "@/lib/formatters";
 import {
   Dialog,
   DialogContent,
@@ -26,6 +28,7 @@ export function ReportGeneratorModal({
   onClose,
   initialReportId = "REPORT_01_EXEC_WEEKLY",
 }: ReportGeneratorModalProps) {
+  const { t } = useTranslation(["reports", "common"]);
   const features = useTenantFeatures();
   const availableReports = features.attendanceReportsOnly
     ? BLUEPRINT_REPORTS_REGISTRY.filter((r) => r.id === "REPORT_08_ATTENDANCE")
@@ -94,6 +97,9 @@ export function ReportGeneratorModal({
     }
   }, [report.id]);
 
+  const reportTitle = t(`reports:blueprints.${report.id}.title`, { defaultValue: report.title });
+  const reportDescription = t(`reports:blueprints.${report.id}.description`, { defaultValue: report.description });
+
   const handleExportPDF = () => {
     exportToPDF({
       title: report.title,
@@ -102,7 +108,7 @@ export function ReportGeneratorModal({
       rows: mockRows,
       filename: `${report.code.toLowerCase()}-${Date.now()}.pdf`,
     });
-    toast.success(`PDF generated for ${report.title}`);
+    toast.success(t("reports:generator.toastPdf", { title: reportTitle }));
   };
 
   const handleExportCSV = () => {
@@ -115,7 +121,7 @@ export function ReportGeneratorModal({
     });
 
     exportToCSV(formattedRows, `${report.code.toLowerCase()}-${Date.now()}.csv`);
-    toast.success(`CSV exported for ${report.title}`);
+    toast.success(t("reports:generator.toastCsv", { title: reportTitle }));
   };
 
   const handleExportXLSX = () => {
@@ -129,24 +135,24 @@ export function ReportGeneratorModal({
       ],
       `${report.code.toLowerCase()}-${Date.now()}.xls`
     );
-    toast.success(`Excel spreadsheet exported for ${report.title}`);
+    toast.success(t("reports:generator.toastXlsx", { title: reportTitle }));
   };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-4xl max-h-[85vh] overflow-hidden flex flex-col">
         <DialogHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="p-1.5 rounded-lg bg-primary/10 text-primary">
                 <FileText className="h-4 w-4" />
               </div>
               <div>
                 <DialogTitle className="text-lg font-bold">
-                  On-Demand Multi-Format Report Generator
+                  {t("reports:generator.title")}
                 </DialogTitle>
                 <DialogDescription className="text-xs">
-                  Generate branded PDF dossiers, Excel spreadsheets, or streaming CSV files
+                  {t("reports:generator.description")}
                 </DialogDescription>
               </div>
             </div>
@@ -154,12 +160,12 @@ export function ReportGeneratorModal({
             <div className="w-64">
               <Select value={selectedReportId} onValueChange={setSelectedReportId}>
                 <SelectTrigger className="h-8 text-xs font-semibold">
-                  <SelectValue placeholder="Select Report" />
+                  <SelectValue placeholder={t("reports:generator.selectReport")} />
                 </SelectTrigger>
                 <SelectContent>
                   {availableReports.map((r) => (
                     <SelectItem key={r.id} value={r.id} className="text-xs">
-                      {r.code} • {r.title}
+                      {r.code} • {t(`reports:blueprints.${r.id}.title`, { defaultValue: r.title })}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -168,36 +174,42 @@ export function ReportGeneratorModal({
           </div>
         </DialogHeader>
 
-        <div className="space-y-4 pt-1 flex-1 overflow-y-auto pr-1">
+        <div className="space-y-4 pt-1 flex-1 overflow-y-auto pe-1">
           {/* Metadata Card */}
           <div className="p-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-muted/20 text-xs space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
-                <span className="font-bold text-foreground text-sm">{report.title}</span>
+                <span className="font-bold text-foreground text-sm">{reportTitle}</span>
                 <Badge variant="outline" className="text-[10px] font-mono">
                   {report.code}
                 </Badge>
                 <Badge variant="secondary" className="text-[10px] uppercase">
-                  {report.category}
+                  {t(`reports:categories.${report.category}`, { defaultValue: report.category })}
                 </Badge>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-muted-foreground">Default:</span>
+                <span className="text-[11px] text-muted-foreground">{t("reports:generator.defaultLabel")}</span>
                 <Badge variant="default" className="text-[10px] uppercase font-bold">
                   {report.defaultFormat}
                 </Badge>
               </div>
             </div>
 
-            <p className="text-muted-foreground text-xs">{report.description}</p>
+            <p className="text-muted-foreground text-xs">{reportDescription}</p>
 
             <div className="pt-2 flex items-center justify-between gap-2 border-t border-black/[0.04] dark:border-white/[0.04] text-[11px] text-muted-foreground">
               <span>
-                Audience: <strong className="text-foreground">{report.audienceRoles.join(", ")}</strong>
+                {t("reports:generator.audienceLabel")}{" "}
+                <strong className="text-foreground">
+                  {report.audienceRoles.map((role) => t(`reports:roles.${role}`, { defaultValue: role })).join(", ")}
+                </strong>
               </span>
               <span>
-                Cadence: <strong className="text-foreground">{report.cadence.toUpperCase()}</strong>
+                {t("reports:generator.cadenceLabel")}{" "}
+                <strong className="text-foreground">
+                  {t(`reports:cadences.${report.cadence}`, { defaultValue: report.cadence.toUpperCase() })}
+                </strong>
               </span>
             </div>
           </div>
@@ -205,16 +217,16 @@ export function ReportGeneratorModal({
           {/* Data Preview Table */}
           <div className="border border-black/[0.08] dark:border-white/[0.08] rounded-xl overflow-hidden bg-card">
             <div className="p-2.5 bg-muted/40 border-b border-black/[0.06] text-xs font-semibold text-foreground flex items-center justify-between">
-              <span>Report Data Preview</span>
+              <span>{t("reports:generator.previewTitle")}</span>
               <span className="text-muted-foreground font-normal text-[11px]">
-                {mockRows.length} records generated
+                {t("reports:generator.recordsGenerated", { count: formatNumber(mockRows.length) })}
               </span>
             </div>
 
             <div className="overflow-x-auto max-h-60">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b bg-muted/20 text-muted-foreground text-left">
+                  <tr className="border-b bg-muted/20 text-muted-foreground text-start">
                     {report.columns.map((c) => (
                       <th key={c.key} className="py-2 px-3 font-semibold whitespace-nowrap">
                         {c.header}
@@ -238,7 +250,7 @@ export function ReportGeneratorModal({
           </div>
 
           {/* Export Action Buttons */}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
+          <div className="flex items-center justify-end rtl:justify-start gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
             <Button
               variant="outline"
               size="sm"
@@ -246,7 +258,7 @@ export function ReportGeneratorModal({
               className="text-xs h-8 gap-1.5 font-semibold"
             >
               <FileCode className="h-3.5 w-3.5 text-blue-600" />
-              Download CSV
+              {t("reports:generator.downloadCsv")}
             </Button>
 
             <Button
@@ -256,7 +268,7 @@ export function ReportGeneratorModal({
               className="text-xs h-8 gap-1.5 font-semibold"
             >
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-              Download Excel (XLSX)
+              {t("reports:generator.downloadXlsx")}
             </Button>
 
             <Button
@@ -265,7 +277,7 @@ export function ReportGeneratorModal({
               className="text-xs h-8 gap-1.5 font-semibold bg-rose-600 hover:bg-rose-700 text-white"
             >
               <Download className="h-3.5 w-3.5" />
-              Download Branded PDF
+              {t("reports:generator.downloadPdf")}
             </Button>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { AnalyticsChartCard } from "@/components/analytics/AnalyticsChartCard";
 import {
   ResponsiveContainer,
@@ -9,6 +10,7 @@ import {
   Tooltip as RechartsTooltip,
   ReferenceLine,
 } from "recharts";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 interface DepartmentUtilizationChartProps {
   departments: {
@@ -21,33 +23,50 @@ interface DepartmentUtilizationChartProps {
 }
 
 export function DepartmentUtilizationChart({ departments }: DepartmentUtilizationChartProps) {
+  const { t } = useTranslation(["executive", "common"]);
+
   return (
     <AnalyticsChartCard
-      question="Which departments are operating below or above target capacity?"
-      title="Utilization Rate by Department"
-      subtitle="Percentage of working capacity logged against standard 80% baseline"
-      formula="(Department Logged Hours / Department Net Capacity) × 100"
-      target="Target: 75% – 85%"
+      question={t("executive:workforce.departmentChart.question")}
+      title={t("executive:workforce.departmentChart.title")}
+      subtitle={t("executive:workforce.departmentChart.subtitle", { pct: formatPercent(80) })}
+      formula={t("executive:workforce.departmentChart.formula")}
+      target={t("executive:workforce.departmentChart.target", {
+        min: formatPercent(75),
+        max: formatPercent(85),
+      })}
       targetMet={departments.every((d) => d.utilizationRate >= 70 && d.utilizationRate <= 90)}
       tableContent={
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b text-left text-muted-foreground">
-              <th className="py-1.5 font-medium">Department</th>
-              <th className="py-1.5 font-medium text-right">Headcount</th>
-              <th className="py-1.5 font-medium text-right">Logged</th>
-              <th className="py-1.5 font-medium text-right">Capacity</th>
-              <th className="py-1.5 font-medium text-right">Rate</th>
+            <tr className="border-b text-start text-muted-foreground">
+              <th className="py-1.5 font-medium text-start">
+                {t("executive:workforce.departmentChart.colDepartment")}
+              </th>
+              <th className="py-1.5 font-medium text-end">
+                {t("executive:workforce.departmentChart.colHeadcount")}
+              </th>
+              <th className="py-1.5 font-medium text-end">
+                {t("executive:workforce.departmentChart.colLogged")}
+              </th>
+              <th className="py-1.5 font-medium text-end">
+                {t("executive:workforce.departmentChart.colCapacity")}
+              </th>
+              <th className="py-1.5 font-medium text-end">
+                {t("executive:workforce.departmentChart.colRate")}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-black/[0.04]">
             {departments.map((d, i) => (
               <tr key={i}>
                 <td className="py-1.5 font-semibold">{d.department}</td>
-                <td className="py-1.5 text-right">{d.staffCount}</td>
-                <td className="py-1.5 text-right">{d.loggedHours}h</td>
-                <td className="py-1.5 text-right">{d.capacityHours}h</td>
-                <td className="py-1.5 text-right font-bold text-primary">{d.utilizationRate}%</td>
+                <td className="py-1.5 text-end">{formatNumber(d.staffCount)}</td>
+                <td className="py-1.5 text-end">{formatHours(d.loggedHours, 0)}</td>
+                <td className="py-1.5 text-end">{formatHours(d.capacityHours, 0)}</td>
+                <td className="py-1.5 text-end font-bold text-primary">
+                  {formatPercent(d.utilizationRate)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -57,7 +76,7 @@ export function DepartmentUtilizationChart({ departments }: DepartmentUtilizatio
       <div className="h-56 w-full">
         {departments.length === 0 ? (
           <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
-            No departmental data recorded
+            {t("executive:workforce.departmentChart.empty")}
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
@@ -66,10 +85,30 @@ export function DepartmentUtilizationChart({ departments }: DepartmentUtilizatio
               layout="vertical"
               margin={{ top: 10, right: 30, left: 20, bottom: 5 }}
             >
-              <XAxis type="number" domain={[0, 120]} unit="%" tick={{ fontSize: 11 }} />
+              <XAxis
+                type="number"
+                domain={[0, 120]}
+                tick={{ fontSize: 11 }}
+                tickFormatter={(v: number) => formatPercent(v)}
+              />
               <YAxis dataKey="department" type="category" width={110} tick={{ fontSize: 11 }} />
-              <RechartsTooltip formatter={(val: any) => [`${val}%`, "Utilization"]} />
-              <ReferenceLine x={80} stroke="#10b981" strokeDasharray="3 3" label={{ value: "Target (80%)", fill: "#10b981", fontSize: 10, position: "top" }} />
+              <RechartsTooltip
+                formatter={(val: any) => [
+                  formatPercent(Number(val)),
+                  t("executive:workforce.departmentChart.utilizationLabel"),
+                ]}
+              />
+              <ReferenceLine
+                x={80}
+                stroke="#10b981"
+                strokeDasharray="3 3"
+                label={{
+                  value: t("executive:workforce.departmentChart.targetRef", { pct: formatPercent(80) }),
+                  fill: "#10b981",
+                  fontSize: 10,
+                  position: "top",
+                }}
+              />
               <Bar dataKey="utilizationRate" fill="#3b82f6" radius={[0, 4, 4, 0]} />
             </BarChart>
           </ResponsiveContainer>

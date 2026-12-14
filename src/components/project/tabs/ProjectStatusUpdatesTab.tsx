@@ -1,6 +1,7 @@
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
+import { formatDate } from "@/lib/formatters";
 
 interface ProjectStatusUpdatesTabProps {
   statusUpdates: any[];
@@ -13,16 +14,17 @@ export function ProjectStatusUpdatesTab({
   statusUpdatesLoading,
   getAvatarUrl,
 }: ProjectStatusUpdatesTabProps) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   return (
     <div>
-      <h3 className="client-section-title">Project Updates</h3>
+      <h3 className="client-section-title">{t("statusUpdates.title")}</h3>
       {statusUpdatesLoading ? (
-        <div className="client-empty-state">Loading…</div>
+        <div className="client-empty-state">{t("common:loading")}</div>
       ) : statusUpdates.length === 0 ? (
         <div className="client-empty-state">
-          <div className="text-[12px] font-semibold text-[#3F3F45] mb-1">No status updates yet</div>
+          <div className="text-[12px] font-semibold text-[#3F3F45] mb-1">{t("statusUpdates.emptyTitle")}</div>
           <p className="text-[9.5px] max-w-[360px] mx-auto leading-relaxed">
-            Project updates from the team will appear here when posted.
+            {t("statusUpdates.emptyDesc")}
           </p>
         </div>
       ) : (
@@ -41,10 +43,10 @@ export function ProjectStatusUpdatesTab({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[12px] font-semibold text-[#17171A]">
-                    {u.author?.full_name || (u.author_type === "ai" ? "AI" : "Unknown")}
+                    {u.author?.full_name || (u.author_type === "ai" ? t("common.ai") : t("common.unknown"))}
                   </span>
                   <span className="text-[10px] text-[#8B8B92]">
-                    {format(new Date(u.created_at), "MMM d, h:mm a")}
+                    {formatDate(new Date(u.created_at), "MMM d, h:mm a")}
                   </span>
                 </div>
                 <RichTextDisplay

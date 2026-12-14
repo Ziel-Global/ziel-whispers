@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { BarChart2, ChartGantt, ChevronRight, Circle, Flag, Info, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { cn, truncateWords } from "@/lib/utils";
 import { getStatusDisplay } from "@/lib/workflow";
+import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import {
   AdminWorkFilters,
@@ -74,6 +75,7 @@ export function AdminTasksPanel({
   filters: propFilters,
   setFilters: propSetFilters,
 }: Props) {
+  const { t: tr } = useTranslation(["projectDetail", "common"]);
   const gridCols = isAdmin ? ADMIN_GRID_COLS : EMP_GRID_COLS;
   const [internalFilters, setInternalFilters] = useState<AdminWorkFilterState>(DEFAULT_ADMIN_WORK_FILTERS);
   const filters = propFilters ?? internalFilters;
@@ -225,9 +227,9 @@ export function AdminTasksPanel({
         }
         onKeyDown={undefined}
         className={cn(
-          "relative grid gap-2.5 items-center py-[13px] pr-[22px]",
-          isParent && "bg-primary/10 cursor-pointer pl-[22px]",
-          isSubtask && "bg-muted pl-[22px]",
+          "relative grid gap-2.5 items-center py-[13px] pe-[22px]",
+          isParent && "bg-primary/10 cursor-pointer ps-[22px]",
+          isSubtask && "bg-muted ps-[22px]",
           kind === "standalone" && "px-[22px] border-b border-border/60 last:border-b-0",
           (isParent || isSubtask) && showBottomDivider && "border-b border-border/50"
         )}
@@ -235,7 +237,7 @@ export function AdminTasksPanel({
       >
         {/* Continuous group accent bar */}
         {(isParent || isSubtask) && (
-          <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary pointer-events-none" aria-hidden />
+          <div className="absolute start-0 top-0 bottom-0 w-1 bg-primary pointer-events-none" aria-hidden />
         )}
 
         {/* Tree connectors for subtasks — end under the chevron/checkbox column */}
@@ -246,12 +248,12 @@ export function AdminTasksPanel({
                 "absolute w-px bg-border pointer-events-none",
                 isLastSubtask ? "top-0 h-1/2" : "top-0 bottom-0"
               )}
-              style={{ left: 42 }}
+              style={{ insetInlineStart: 42 }}
               aria-hidden
             />
             <div
               className="absolute h-px w-[14px] bg-border pointer-events-none"
-              style={{ left: 42, top: "50%" }}
+              style={{ insetInlineStart: 42, top: "50%" }}
               aria-hidden
             />
           </>
@@ -282,11 +284,11 @@ export function AdminTasksPanel({
                 }}
                 className="w-4 h-4 shrink-0 inline-flex items-center justify-center rounded bg-white border border-black/[0.08] text-muted-foreground hover:bg-white"
                 aria-expanded={expanded}
-                aria-label={expanded ? "Collapse subtasks" : "Expand subtasks"}
+                aria-label={expanded ? tr("tasks.collapseSubtasks") : tr("tasks.expandSubtasks")}
               >
                 <ChevronRight
                   className={cn(
-                    "h-4 w-4 transition-transform duration-150",
+                    "h-4 w-4 transition-transform duration-150 rtl-flip",
                     expanded && "rotate-90"
                   )}
                 />
@@ -317,16 +319,16 @@ export function AdminTasksPanel({
             {isParent && (
               <>
                 <span className="text-[11px] leading-none px-[7px] py-px rounded-[6px] whitespace-nowrap shrink-0 bg-primary/20 text-primary">
-                  Parent
+                  {tr("tasks.parent")}
                 </span>
                 <span className="text-[11px] leading-none px-[7px] py-px rounded-[6px] whitespace-nowrap shrink-0 bg-muted text-muted-foreground border border-border">
-                  {childCount} {childCount === 1 ? "subtask" : "subtasks"}
+                  {tr("common.subtaskCount", { count: childCount }).replace(String(childCount), formatNumber(childCount))}
                 </span>
               </>
             )}
             {isSubtask && (
               <span className="text-[11px] leading-none px-[7px] py-px rounded-[6px] whitespace-nowrap shrink-0 bg-muted text-muted-foreground border border-border">
-                Sub
+                {tr("tasks.sub")}
               </span>
             )}
             {sprint && (
@@ -336,11 +338,11 @@ export function AdminTasksPanel({
             )}
             {criticalTaskIds.has(t.id) && (
               <span className="bg-purple-100 text-purple-800 text-[10px] font-bold px-2 py-0.5 rounded-xl whitespace-nowrap shrink-0">
-                Critical
+                {tr("tasks.critical")}
               </span>
             )}
           </div>
-          <div className="text-xs text-muted-foreground truncate max-w-[260px] ml-4">
+          <div className="text-xs text-muted-foreground truncate max-w-[260px] ms-4">
             {truncateWords(t.description, 8) || "—"}
           </div>
         </div>
@@ -365,7 +367,7 @@ export function AdminTasksPanel({
           style={{ color: pColor }}
         >
           <BarChart2 className="h-[13px] w-[13px] shrink-0" strokeWidth={2} />
-          {t.priority || "—"}
+          {t.priority ? tr(`common:priorities.${t.priority}`, t.priority) : "—"}
         </div>
         <div
           className="flex items-center gap-1.5 text-[12.5px] font-semibold capitalize"
@@ -378,13 +380,13 @@ export function AdminTasksPanel({
           <div className="flex-1 h-1.5 rounded bg-[#F3E9E3] overflow-hidden max-w-[70px]">
             <div className="h-full rounded bg-[#1FAA59]" style={{ width: `${pct}%` }} />
           </div>
-          <span className="text-xs text-[#4B4B52] font-semibold shrink-0">{pct}%</span>
+          <span className="text-xs text-[#4B4B52] font-semibold shrink-0">{formatPercent(pct)}</span>
         </div>
         <div className="text-[13px] text-[#4B4B52]">
-          {t.estimated_hours != null ? `${t.estimated_hours}h` : "—"}
+          {t.estimated_hours != null ? formatHours(Number(t.estimated_hours), Number(t.estimated_hours) % 1 === 0 ? 0 : 1) : "—"}
         </div>
         <div className="text-[13px] text-[#4B4B52]">
-          {t.due_date ? format(new Date(t.due_date + "T00:00:00"), "MMM d") : "—"}
+          {t.due_date ? formatDate(new Date(t.due_date + "T00:00:00"), "MMM d") : "—"}
         </div>
         <div className="text-[13px] text-muted-foreground">
           {t.is_flagged ? <Flag className="h-3.5 w-3.5 text-[#E5484D]" /> : "—"}
@@ -401,7 +403,7 @@ export function AdminTasksPanel({
               "w-[26px] h-[26px] rounded-[7px] flex items-center justify-center",
               isParent ? "bg-white border border-black/[0.08]" : "bg-[#FDECE3]"
             )}
-            title="View"
+            title={tr("tasks.view")}
           >
             <Info className="h-3 w-3 text-[#EB5A1E]" strokeWidth={2} />
           </button>
@@ -413,8 +415,8 @@ export function AdminTasksPanel({
                 "w-[26px] h-[26px] rounded-[7px] flex items-center justify-center",
                 isParent ? "bg-white border border-black/[0.08]" : "bg-[#FDECE3]"
               )}
-              title="Open in Timeline"
-              aria-label="Open in Timeline"
+              title={tr("tasks.openInTimeline")}
+              aria-label={tr("tasks.openInTimeline")}
             >
               <ChartGantt className="h-3 w-3 text-[#EB5A1E]" strokeWidth={2} />
             </button>
@@ -427,7 +429,7 @@ export function AdminTasksPanel({
                 "w-[26px] h-[26px] rounded-[7px] flex items-center justify-center",
                 isParent ? "bg-white border border-black/[0.08]" : "bg-[#FDECE3]"
               )}
-              title="Edit"
+              title={tr("common:edit")}
             >
               <Pencil className="h-3 w-3 text-[#EB5A1E]" strokeWidth={2} />
             </button>
@@ -440,7 +442,7 @@ export function AdminTasksPanel({
                 "w-[26px] h-[26px] rounded-[7px] flex items-center justify-center",
                 isParent ? "bg-white border border-black/[0.08]" : "bg-[#FDECEC]"
               )}
-              title="Delete"
+              title={tr("common:delete")}
             >
               <Trash2 className="h-3 w-3 text-[#E5484D]" strokeWidth={2} />
             </button>
@@ -453,7 +455,7 @@ export function AdminTasksPanel({
   return (
     <div>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2.5">
-        <div className="text-[18px] font-bold text-[#17171A]">{isAdmin ? "Tasks" : "My Tasks"}</div>
+        <div className="text-[18px] font-bold text-[#17171A]">{isAdmin ? tr("tasks.title") : tr("tasks.myTasks")}</div>
         {isAdmin && (
           <div className="flex items-center gap-2">
             <button
@@ -462,7 +464,7 @@ export function AdminTasksPanel({
               className="inline-flex items-center gap-1.5 bg-white border border-black/[0.08] text-[#4B4B52] font-semibold text-[13px] px-4 py-2.5 rounded-[10px] hover:bg-[#F6F5F3] transition-colors"
             >
               <Upload className="h-3.5 w-3.5" />
-              Bulk Add
+              {tr("tasks.bulkAdd")}
             </button>
             <button
               type="button"
@@ -470,7 +472,7 @@ export function AdminTasksPanel({
               className="inline-flex items-center gap-1.5 bg-white border border-black/[0.08] text-[#4B4B52] font-semibold text-[13px] px-4 py-2.5 rounded-[10px] hover:bg-[#F6F5F3] transition-colors"
             >
               <Plus className="h-3.5 w-3.5" />
-              Add Parent Task
+              {tr("tasks.addParentTask")}
             </button>
             <button
               type="button"
@@ -478,7 +480,7 @@ export function AdminTasksPanel({
               className="inline-flex items-center gap-1.5 bg-[#EB5A1E] text-white font-semibold text-[13px] px-4 py-2.5 rounded-[10px] hover:bg-[#d64f18] transition-colors"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-              Add Task
+              {tr("tasks.addTask")}
             </button>
           </div>
         )}
@@ -495,27 +497,27 @@ export function AdminTasksPanel({
 
       {isAdmin && selectedTaskIds.size > 0 && (
         <div className="flex items-center gap-3 bg-[#F6F5F3] rounded-[10px] px-4 py-2 mb-3">
-          <span className="text-sm font-medium text-[#17171A]">{selectedTaskIds.size} selected</span>
+          <span className="text-sm font-medium text-[#17171A]">{tr("tasks.selectedCount", { count: formatNumber(selectedTaskIds.size) })}</span>
           <button
             type="button"
             onClick={() => setBulkTaskDeleteOpen(true)}
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#E5484D]"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            Delete Selected
+            {tr("tasks.deleteSelected")}
           </button>
           <button
             type="button"
             onClick={() => setSelectedTaskIds(new Set())}
             className="text-[13px] font-medium text-[#8B8B92]"
           >
-            Clear
+            {tr("common.clear")}
           </button>
         </div>
       )}
 
       {topLevelRows.length === 0 ? (
-        <p className="text-[13px] text-[#8B8B92] py-8 text-center">No tasks match these filters.</p>
+        <p className="text-[13px] text-[#8B8B92] py-8 text-center">{tr("tasks.noTasksMatch")}</p>
       ) : (
         <div className="bg-card border border-border rounded-[14px] overflow-hidden">
           <div className="overflow-x-auto">
@@ -537,15 +539,15 @@ export function AdminTasksPanel({
                     />
                   </div>
                 )}
-                <div>TASK</div>
-                <div className="text-center">ASSIGNED TO</div>
-                <div>PRIORITY</div>
-                <div>STATUS</div>
-                <div>PROGRESS</div>
-                <div>EST. HOURS</div>
-                <div>DUE DATE</div>
-                <div>FLAGGED</div>
-                <div className="text-right">ACTIONS</div>
+                <div>{tr("tasks.colTask")}</div>
+                <div className="text-center">{tr("tasks.colAssignedTo")}</div>
+                <div>{tr("tasks.colPriority")}</div>
+                <div>{tr("tasks.colStatus")}</div>
+                <div>{tr("tasks.colProgress")}</div>
+                <div>{tr("tasks.colEstHours")}</div>
+                <div>{tr("tasks.colDueDate")}</div>
+                <div>{tr("tasks.colFlagged")}</div>
+                <div className="text-end">{tr("tasks.colActions")}</div>
               </div>
               <div className="max-h-[calc(6*4rem)] overflow-y-auto overscroll-contain">
                 {topLevelRows.map((parent) => {

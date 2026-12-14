@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString } from "@/hooks/useWorkSettings";
@@ -43,6 +45,7 @@ export interface DepartmentMemberRow {
 }
 
 export function useDepartmentAnalyticsData() {
+  const { t, i18n } = useTranslation("analytics");
   const { user } = useAuth();
   const { resolvedRange } = useAnalyticsFilters();
   const today = getPKTDateString();
@@ -282,91 +285,106 @@ export function useDepartmentAnalyticsData() {
     return [
       {
         id: "dept_utilization",
-        title: "Dept Utilization",
+        title: t("hookKpis.dept.utilizationTitle"),
         value: deptUtilization,
-        unit: "%",
-        subValue: `${Math.round(totalLoggedHours)}h logged / ${Math.round(departmentNetCapacity)}h net cap`,
-        target: "Target: 75% – 85%",
+        unit: t("hookKpis.units.percent"),
+        subValue: t("hookKpis.dept.utilizationSub", {
+          logged: formatHours(Math.round(totalLoggedHours), 0),
+          cap: formatHours(Math.round(departmentNetCapacity), 0),
+        }),
+        target: t("hookKpis.dept.utilizationTarget"),
         targetMet: deptUtilization >= 75 && deptUtilization <= 85,
         status: deptUtilization > 95 ? "danger" : deptUtilization >= 75 ? "success" : "warning",
-        formula: "(Total Dept Logged Hours / Net Dept Capacity) × 100",
+        formula: t("hookKpis.dept.utilizationFormula"),
       },
       {
         id: "billable_share",
-        title: "Billable Share",
+        title: t("hookKpis.dept.billableTitle"),
         value: billableShare,
-        unit: "%",
-        subValue: `${Math.round(totalBillableHours)}h billable hours`,
-        target: "Target: ≥ 65%",
+        unit: t("hookKpis.units.percent"),
+        subValue: t("hookKpis.dept.billableSub", { hours: formatHours(Math.round(totalBillableHours), 0) }),
+        target: t("hookKpis.dept.billableTarget"),
         targetMet: billableShare >= 65,
         status: billableShare >= 65 ? "success" : "warning",
-        formula: "(Billable Logged Hours / Total Logged Hours) × 100",
+        formula: t("hookKpis.dept.billableFormula"),
       },
       {
         id: "headcount",
-        title: "Headcount & Capacity",
+        title: t("hookKpis.dept.headcountTitle"),
         value: deptMembers.length,
-        unit: "staff",
-        subValue: `${Math.round(departmentNetCapacity)}h total monthly cap`,
+        unit: t("hookKpis.units.staff"),
+        subValue: t("hookKpis.dept.headcountSub", { cap: formatHours(Math.round(departmentNetCapacity), 0) }),
         targetMet: true,
         status: "neutral",
-        formula: "Active employees in department",
+        formula: t("hookKpis.dept.headcountFormula"),
       },
       {
         id: "punctuality",
-        title: "Punctuality Rate",
+        title: t("hookKpis.dept.punctualityTitle"),
         value: onTimeRate,
-        unit: "%",
-        subValue: avgMinutesLate > 0 ? `Avg ${avgMinutesLate}m late when delayed` : "0 minutes late",
-        target: "Target: ≥ 90%",
+        unit: t("hookKpis.units.percent"),
+        subValue:
+          avgMinutesLate > 0
+            ? t("hookKpis.dept.punctualitySubLate", { mins: formatNumber(avgMinutesLate) })
+            : t("hookKpis.dept.punctualitySubOnTime"),
+        target: t("hookKpis.dept.punctualityTarget"),
         targetMet: onTimeRate >= 90,
         status: onTimeRate >= 90 ? "success" : "warning",
-        formula: "(On-time Attendance Sessions / Total Sessions) × 100",
+        formula: t("hookKpis.dept.punctualityFormula"),
       },
       {
         id: "log_compliance",
-        title: "Log Compliance",
+        title: t("hookKpis.dept.complianceTitle"),
         value: logComplianceRate,
-        unit: "%",
-        subValue: `${Math.max(0, Math.round(departmentNetCapacity - totalLoggedHours))}h unlogged`,
-        target: "Target: ≥ 95%",
+        unit: t("hookKpis.units.percent"),
+        subValue: t("hookKpis.dept.complianceSub", {
+          hours: formatHours(Math.max(0, Math.round(departmentNetCapacity - totalLoggedHours)), 0),
+        }),
+        target: t("hookKpis.dept.complianceTarget"),
         targetMet: logComplianceRate >= 95,
         status: logComplianceRate >= 95 ? "success" : "danger",
-        formula: "(Logged Hours / Expected Net Capacity) × 100",
+        formula: t("hookKpis.dept.complianceFormula"),
       },
       {
         id: "leave_hours",
-        title: "Leave Taken",
+        title: t("hookKpis.dept.leaveTitle"),
         value: departmentLeaveHours,
-        unit: "hrs",
-        subValue: `${(departmentLeaveHours / shiftHours).toFixed(1)} days off taken`,
+        unit: t("hookKpis.units.hrs"),
+        subValue: t("hookKpis.dept.leaveSub", {
+          days: formatNumber(Number((departmentLeaveHours / shiftHours).toFixed(1)), {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+          }),
+        }),
         targetMet: true,
         status: "neutral",
-        formula: "Sum of approved leave hours in period",
+        formula: t("hookKpis.dept.leaveFormula"),
       },
       {
         id: "projects_supported",
-        title: "Projects Supported",
+        title: t("hookKpis.dept.projectsTitle"),
         value: projectsSupportedCount,
-        unit: "projects",
-        subValue: "Active allocations & contributions",
+        unit: t("hookKpis.units.projects"),
+        subValue: t("hookKpis.dept.projectsSub"),
         targetMet: projectsSupportedCount > 0,
         status: "success",
-        formula: "Distinct projects with department members assigned",
+        formula: t("hookKpis.dept.projectsFormula"),
       },
       {
         id: "estimate_accuracy",
-        title: "Estimate Accuracy",
+        title: t("hookKpis.dept.estimateTitle"),
         value: estimateAccuracyRate,
-        unit: "%",
-        subValue: "Based on sprint task delivery",
-        target: "Target: ≥ 85%",
+        unit: t("hookKpis.units.percent"),
+        subValue: t("hookKpis.dept.estimateSub"),
+        target: t("hookKpis.dept.estimateTarget"),
         targetMet: estimateAccuracyRate >= 85,
         status: "success",
-        formula: "(1 - |Actual - Estimated| / Estimated) × 100",
+        formula: t("hookKpis.dept.estimateFormula"),
       },
     ];
   }, [
+    t,
+    i18n.language,
     deptUtilization,
     totalLoggedHours,
     departmentNetCapacity,
@@ -470,23 +488,34 @@ export function useDepartmentAnalyticsData() {
         alerts.push({
           id: `burnout-${r.id}`,
           type: "burnout",
-          title: `${r.fullName} Over-utilized (${r.utilizationRate}%)`,
-          subtitle: `${r.loggedHours}h logged vs ${r.netCapacity}h monthly capacity`,
+          title: t("hookKpis.dept.watchlistOverTitle", {
+            name: r.fullName,
+            pct: formatPercent(r.utilizationRate),
+          }),
+          subtitle: t("hookKpis.dept.watchlistOverSub", {
+            logged: formatHours(r.loggedHours, 0),
+            cap: formatHours(r.netCapacity, 0),
+          }),
           severity: "danger",
         });
       } else if (r.utilizationRate < 60) {
         alerts.push({
           id: `under-${r.id}`,
           type: "underutilized",
-          title: `${r.fullName} Under-utilized (${r.utilizationRate}%)`,
-          subtitle: `${r.loggedHours}h logged — Available for project assignment`,
+          title: t("hookKpis.dept.watchlistUnderTitle", {
+            name: r.fullName,
+            pct: formatPercent(r.utilizationRate),
+          }),
+          subtitle: t("hookKpis.dept.watchlistUnderSub", {
+            logged: formatHours(r.loggedHours, 0),
+          }),
           severity: "warning",
         });
       }
     });
 
     return alerts;
-  }, [rosterRows]);
+  }, [rosterRows, t, i18n.language]);
 
   return {
     selectedDepartment: activeDepartment,

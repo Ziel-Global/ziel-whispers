@@ -3,20 +3,18 @@
  * UI + behaviour ported from the management prototype (Downloads/Z-logs/Ziel One - Timeline.html),
  * running on real project data. Spec: Project-Timeline-Dev-Note.md.
  *
- * Saves only schedule fields (start_date, due_date, progress) directly. Add / Edit task open the
- * portal's own task dialogs so their rules (blockers, notifications, completed-task lock) still apply.
+ * Read-only view (PM change 2026-12-14): no start date. Bars show tracked work = time in an
+ * "In progress" status, office hours only, against the task's estimated hours. Add / Edit task
+ * open the portal's own task dialogs (estimate and due date are set there).
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
-import { useScheduleEvents, type ScheduleEvent } from "@/hooks/useProjectSchedule";
+import type { TFunction } from "i18next";
 import {
   COMPACT_WIDTH, GROUP_ROW, TASK_ROW, ZOOM,
-  changeText, countLabel, dateRangeLabel, dependencyPath, fmtDay, fmtFullDay, outsideSprint, summarise,
-  taskDateRangeProblem, taskDates, taskDisplayName, timelineAxis, toDay, toIso, weekday,
-  type BarGeometry, type TimelineModel, type TimelineTask, type Zoom, type ZoomKey,
+  countLabel, dateRangeLabel, dependencyPath, fmtDay, fmtFullDay, fmtHours, outsideSprint, plannedEnd, summarise,
+  taskDates, taskDisplayName, timelineAxis, weekday,
+  type BarGeometry, type StatusChange, type TimelineModel, type TimelineTask, type Zoom, type ZoomKey,
 } from "@/lib/projectTimeline";
 import { translateError } from "@/lib/errorTranslator";
 import { formatDate, formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
@@ -88,61 +86,23 @@ const UNASSIGNED = "__unassigned";
 const NO_SPRINT = "__no_sprint";
 const NO_GROUP = "__none";
 
-type Commit = (id: string, apply: (task: TimelineTask) => TimelineTask) => void;
-type TimelineEvent = ScheduleEvent;
+type T = TFunction<readonly ["projectDetail", "common"]>;
 
-// ── Panel: Start / Due form ────────────────────────────────────────────────
-function TimelineDates({ task, commit, editable }: { task: TimelineTask; commit: Commit; editable: boolean }) {
-  const { t } = useTranslation(["projectDetail", "common"]);
-  const [startDate, setStart] = useState(task.startDate);
-  const [dueDate, setDue] = useState(task.dueDate);
-  const [error, setError] = useState("");
-  const dirty = startDate !== task.startDate || dueDate !== task.dueDate;
-  return (
-    <form
-      className="tl-dates"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const problem = taskDateRangeProblem(startDate, dueDate);
-        if (problem) { setError(translateError(problem)); return; }
-        setError("");
-        commit(task.id, (tk) => ({ ...tk, startDate, dueDate }));
-      }}
-    >
-      <div className="tl-date-grid">
-        <label className="tl-field"><span>{t("timeline.start")}</span>
-          <input type="date" min="1900-01-01" max="2100-12-31" value={startDate} disabled={!editable}
-            onChange={(e) => { setStart(e.target.value); setError(""); }} />
-        </label>
-        <label className="tl-field"><span>{t("timeline.due")}</span>
-          <input type="date" min="1900-01-01" max="2100-12-31" value={dueDate} disabled={!editable}
-            onChange={(e) => { setDue(e.target.value); setError(""); }} />
-        </label>
-      </div>
-      {error && <p className="tl-error" role="alert">{error}</p>}
-      {dirty && editable && <button className="tl-button tl-primary" type="submit">{t("timeline.saveDates")}</button>}
-    </form>
-  );
-}
+/** "6h / 10h" or "6h / ? h" or "Not tracked". */
+const hoursLabel = (task: TimelineTask, t: T) =>
+  !task.tracked.known ? t("timeline.track.notTracked")
+    : toArabicDigits(fmtHours(task.tracked.minutes) + " / " + (task.hours ? task.hours + "h" : "? h"));
 
 // ── Panel ──────────────────────────────────────────────────────────────────
-function TimelinePanel({ selection, model, tasks, events, sprintById, onSelect, onClose, onBack, onStep, position, commit, onEdit,
-  previewProgress, canEdit }: {
-  selection: string | null; model: TimelineModel; tasks: TimelineTask[]; events: TimelineEvent[]; sprintById: Map<string, any>;
+function TimelinePanel({ selection, model, tasks, history, statusNames, sprintById, onSelect, onClose, onBack, onStep, position, onEdit, canEdit }: {
+  selection: string | null; model: TimelineModel; tasks: TimelineTask[]; history: StatusChange[]; statusNames: Map<string, string>;
+  sprintById: Map<string, any>;
   onSelect: (id: string | null, jump?: boolean) => void; onClose: () => void; onBack: () => void;
-  onStep: (offset: number) => void; position: { index: number; total: number }; commit: Commit;
-  onEdit: (id: string) => void; previewProgress: (p: { id: string; value: number } | null) => void; canEdit: boolean;
+  onStep: (offset: number) => void; position: { index: number; total: number };
+  onEdit: (id: string) => void; canEdit: boolean;
 }) {
   const { t } = useTranslation(["projectDetail", "common"]);
   const task = selection ? model.byId.get(selection) : undefined;
-  const pendingProgress = useRef<number | null>(null);
-  const saveProgress = () => {
-    if (pendingProgress.current === null || !task) return;
-    const value = pendingProgress.current;
-    pendingProgress.current = null;
-    previewProgress(null);
-    commit(task.id, (current) => ({ ...current, progress: value }));
-  };
   const heading = (
     <div className="tl-panel-header">
       {selection ? <TlButton text={t("timeline.scheduleSummary")} onClick={onBack} icon="left" className="tl-text-button" />
@@ -152,17 +112,17 @@ function TimelinePanel({ selection, model, tasks, events, sprintById, onSelect, 
   );
 
   if (!task) {
-    const conflictTasks = model.attention.filter((tk) => model.issues.get(tk.id)!.conflicts.length);
-    const overdueTasks = model.attention.filter((tk) => model.issues.get(tk.id)!.overdue);
-    const issueSection = (label: string, items: TimelineTask[], conflict: boolean) => items.length > 0 && (
+    const conflictTasks = model.attention.filter((t) => model.issues.get(t.id)!.conflicts.length);
+    const overdueTasks = model.attention.filter((t) => model.issues.get(t.id)!.overdue);
+    const overTasks = model.attention.filter((t) => model.issues.get(t.id)!.over);
+    const issueSection = (label: string, items: TimelineTask[], conflict: boolean, over = false) => items.length > 0 && (
       <section className="tl-summary-section">
         <h4>{label}<span>{formatNumber(items.length)}</span></h4>
         <div className="tl-panel-list">
           {items.map((item) => {
             const problem = model.issues.get(item.id)!.conflicts[0];
-            const description = conflict
-              ? t("timeline.earliestStart", { date: toArabicDigits(fmtDay(problem.earliest)) })
-              : t("common.due", { date: toArabicDigits(fmtDay(taskDates(item).due!)) });
+            const description = conflict ? t("timeline.track.startedBefore", { name: taskDisplayName(problem.predecessor, tasks) })
+              : over ? hoursLabel(item, t) : t("common.due", { date: toArabicDigits(fmtDay(taskDates(item).due!)) });
             return (
               <button key={item.id} type="button" className={"tl-issue-link" + (conflict ? " tl-conflict-link" : " tl-overdue-link")}
                 onClick={() => onSelect(item.id, true)}>
@@ -187,7 +147,8 @@ function TimelinePanel({ selection, model, tasks, events, sprintById, onSelect, 
           </p>
           {issueSection(t("timeline.dependencyConflicts"), conflictTasks, true)}
           {issueSection(t("timeline.overdueTasks"), overdueTasks, false)}
-          {!model.attention.length && <p className="tl-panel-empty">{t("timeline.noIssues")}</p>}
+          {issueSection(t("timeline.track.overEstimate"), overTasks, false, true)}
+          {!model.attention.length && <p className="tl-panel-empty">{t("timeline.track.noIssues")}</p>}
         </div>
       </aside>
     );
@@ -195,28 +156,21 @@ function TimelinePanel({ selection, model, tasks, events, sprintById, onSelect, 
 
   const editable = canEdit && !task.done;
   const sprintNote = task.sprintId ? outsideSprint(task, sprintById.get(task.sprintId)) : null;
-  const { start, due } = taskDates(task);
+  const { start, end, due } = taskDates(task);
   const issue = model.issues.get(task.id)!;
   const dependencies = task.dependsOn.map((id) => model.byId.get(id)).filter(Boolean) as TimelineTask[];
   const successors = tasks.filter((other) => other.dependsOn.includes(task.id));
-  const taskEvents = events.filter((e) => e.taskId === task.id).slice(0, 5);
+  const taskHistory = history.filter((h) => h.task_id === task.id).slice(-6).reverse();
   const statusText = issue.conflicts.length ? t("timeline.dependencyConflict") : issue.overdue ? t("timeline.overdue")
-    : due === null ? t("timeline.unscheduled") : start === null ? t("timeline.dueDateOnly") : t("timeline.scheduled");
+    : task.done ? t("timeline.track.done") : !task.tracked.known ? t("timeline.track.notTracked")
+      : start === null ? t("timeline.track.notStarted") : t("timeline.track.inProgress");
   const dependencyLinks = (items: TimelineTask[], incoming: boolean) => items.map((other) => {
     const conflict = incoming ? issue.conflicts.find((c) => c.predecessor.id === other.id) : undefined;
     const details = taskDates(other);
     const description = conflict
-      ? t("timeline.earliestStartMove", {
-          date: toArabicDigits(fmtDay(conflict.earliest)),
-          days: t("common.dayCount", { count: conflict.days }).replace(String(conflict.days), formatNumber(conflict.days)),
-        })
-      : incoming && details.due === null ? t("timeline.prereqNoDueDate")
-        : incoming && start === null ? t("timeline.setStartToCheck")
-          : incoming ? t("timeline.dueStatus", {
-              date: toArabicDigits(fmtDay(details.due!)),
-              status: other.done ? t("timeline.complete") : t("timeline.waitingCompletion"),
-            })
-            : details.due === null ? other.stage : t("timeline.stageDue", { stage: other.stage, date: toArabicDigits(fmtDay(details.due)) });
+      ? t("timeline.track.stillOpen")
+      : incoming ? other.stage + " · " + (other.done ? t("timeline.complete") : t("timeline.waitingCompletion"))
+        : details.due === null ? other.stage : t("timeline.stageDue", { stage: other.stage, date: toArabicDigits(fmtDay(details.due)) });
     return (
       <button key={other.id} type="button" onClick={() => onSelect(other.id, true)}
         className={"tl-issue-link" + (conflict ? "" : " tl-neutral-link")}>
@@ -247,23 +201,18 @@ function TimelinePanel({ selection, model, tasks, events, sprintById, onSelect, 
         <div className="tl-task-badges">
           <span className={"tl-badge " + (issue.conflicts.length ? "tl-badge-red" : issue.overdue ? "tl-badge-amber" : "tl-badge-neutral")}>{statusText}</span>
           {issue.conflicts.length > 0 && issue.overdue && <span className="tl-badge tl-badge-amber">{t("timeline.overdue")}</span>}
+          {issue.over && <span className={"tl-badge " + (issue.over === "red" ? "tl-badge-red" : "tl-badge-amber")}>{t("timeline.track.overEstimate")}</span>}
           {sprintNote && <span className="tl-badge tl-badge-amber">{t("timeline.outsideSprint")}</span>}
         </div>
         {task.sub && <p className="tl-description">{task.sub}</p>}
-        {sprintNote && <p className="tl-panel-empty">{t("timeline.outsideSprintNote", { note: toArabicDigits(sprintNote) })}</p>}
+        {sprintNote && <p className="tl-panel-empty">{t("timeline.track.outsideSprintNote", { note: toArabicDigits(sprintNote) })}</p>}
         {issue.conflicts.length > 0 && (
           <div className="tl-conflict-callout">
             <Icon name="warning" />
             <div>
-              <strong>{t("timeline.startDateAttention")}</strong>
+              <strong>{t("timeline.track.startedBeforePrereq")}</strong>
               {issue.conflicts.map((p) => (
-                <p key={p.predecessor.id}>
-                  {t("timeline.conflictDetail", {
-                    name: taskDisplayName(p.predecessor, tasks),
-                    due: toArabicDigits(fmtDay(taskDates(p.predecessor).due!)),
-                    earliest: toArabicDigits(fmtDay(p.earliest)),
-                  })}
-                </p>
+                <p key={p.predecessor.id}>{t("timeline.track.stillInStage", { name: taskDisplayName(p.predecessor, tasks), stage: p.predecessor.stage })}</p>
               ))}
             </div>
           </div>
@@ -276,25 +225,20 @@ function TimelinePanel({ selection, model, tasks, events, sprintById, onSelect, 
             [t("timeline.metaSprint"), task.sprintName || t("timeline.noSprint")],
             [t("timeline.metaPriority"), t(`common:priorities.${task.priority}`, task.priority.charAt(0).toUpperCase() + task.priority.slice(1))],
             [t("timeline.metaEstHours"), task.hours ? formatHours(Number(task.hours), Number(task.hours) % 1 === 0 ? 0 : 1) : t("timeline.unestimated")],
+            [t("timeline.dueDate"), due === null ? t("timeline.noDueDate") : toArabicDigits(fmtFullDay(due))],
           ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
         <section className="tl-panel-section">
-          <h4>{t("timeline.schedule")}</h4>
-          <TimelineDates key={task.id + ":" + task.startDate + ":" + task.dueDate} task={task} commit={commit} editable={editable} />
+          <h4>{t("timeline.track.trackedWork")}</h4>
+          <div className="tl-progress-control">
+            <span><strong>{hoursLabel(task, t)}</strong><output>{formatPercent(task.progress)}</output></span>
+            <progress value={task.progress} max={100} aria-label={t("timeline.taskProgress")} />
+          </div>
           <p className="tl-duration">
-            {start !== null && due !== null
-              ? t("common.calendarDay", { count: due - start + 1 }).replace(String(due - start + 1), formatNumber(due - start + 1))
-              : due !== null ? t("timeline.setStartForBar") : t("timeline.setDueForTimeline")}
+            {!task.tracked.known ? t("timeline.track.noHistory")
+              : start === null ? (task.done ? t("timeline.track.doneWithoutProgress") : t("timeline.track.startsWhenInProgress"))
+                : t(task.done ? "timeline.track.workedDone" : "timeline.track.workedOpen", { range: toArabicDigits(dateRangeLabel(start, end!)) })}
           </p>
-        </section>
-        <section className="tl-panel-section">
-          <label className="tl-progress-control">
-            <span><strong>{t("timeline.progress")}</strong><output>{formatPercent(task.progress)}</output></span>
-            <input type="range" min={0} max={100} step={1} value={task.progress} aria-label={t("timeline.taskProgress")} disabled={!editable}
-              onChange={(e) => { pendingProgress.current = Number(e.target.value); previewProgress({ id: task.id, value: pendingProgress.current }); }}
-              onPointerUp={saveProgress} onPointerCancel={saveProgress} onBlur={saveProgress}
-              onKeyUp={(e) => { if (["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) saveProgress(); }} />
-          </label>
         </section>
         <section className="tl-panel-section">
           <h4>{t("timeline.dependsOn")}<span>{formatNumber(dependencies.length)}</span></h4>
@@ -303,16 +247,16 @@ function TimelinePanel({ selection, model, tasks, events, sprintById, onSelect, 
           {successors.length ? dependencyLinks(successors, false) : <p>{t("timeline.noDependentTasks")}</p>}
         </section>
         <section className="tl-panel-section">
-          <h4>{t("timeline.taskActivity")}</h4>
-          {taskEvents.length ? (
+          <h4>{t("timeline.track.statusChanges")}</h4>
+          {taskHistory.length ? (
             <ul className="tl-event-list">
-              {taskEvents.map((e) => (
-                <li key={e.id}><span>{e.text}</span>
-                  <time dateTime={e.at}>{formatDate(new Date(e.at), "MMM d, yyyy, h:mm a")}</time>
+              {taskHistory.map((e, i) => (
+                <li key={e.changed_at + i}><span>{t("timeline.track.movedTo", { status: statusNames.get(e.to_status_id || "") || t("timeline.track.aStatus") })}</span>
+                  <time dateTime={e.changed_at}>{formatDate(new Date(e.changed_at), "MMM d, yyyy, h:mm a")}</time>
                 </li>
               ))}
             </ul>
-          ) : <p>{t("timeline.noTaskChanges")}</p>}
+          ) : <p>{t("timeline.track.noStatusChanges")}</p>}
         </section>
       </div>
     </aside>
@@ -321,18 +265,13 @@ function TimelinePanel({ selection, model, tasks, events, sprintById, onSelect, 
 
 // ── Chart ──────────────────────────────────────────────────────────────────
 type Row = { key: string; group: true; label: string; count: number | string } | { key: string; group: false; item: TimelineTask };
-type DragPreview = { id: string; start: number; due: number } | null;
-
 function TimelineChart({ rows, allTasks, model, sprintById, selection, select, collapsed, onCollapse, anchor, zoom, today, scroller,
-  onDragStart, onDragMove, onDragEnd, dragPreview, suppressClick, rangeVisible, openAdd, clear, emptyProject, onScroll,
-  taskCount, schedule, canEdit }: {
+  rangeVisible, openAdd, clear, emptyProject, onScroll, taskCount, dayHours }: {
   rows: Row[]; allTasks: TimelineTask[]; model: TimelineModel; sprintById: Map<string, any>; selection: string | null;
   select: (id: string | null, jump?: boolean) => void; collapsed: Record<string, boolean>; onCollapse: (key: string) => void;
   anchor: number; zoom: Zoom; today: number; scroller: React.RefObject<HTMLDivElement>;
-  onDragStart: (e: React.PointerEvent, task: TimelineTask, mode: "move" | "start" | "due") => void;
-  onDragMove: (e: React.PointerEvent) => void; onDragEnd: (e: React.PointerEvent) => void; dragPreview: DragPreview;
-  suppressClick: React.MutableRefObject<boolean>; rangeVisible: boolean; openAdd?: () => void; clear: () => void;
-  emptyProject: boolean; onScroll: () => void; taskCount: number; schedule: (id: string) => void; canEdit: boolean;
+  rangeVisible: boolean; openAdd?: () => void; clear: () => void;
+  emptyProject: boolean; onScroll: () => void; taskCount: number; dayHours: number;
 }) {
   const { t } = useTranslation(["projectDetail", "common"]);
   const start = anchor - zoom.lead;
@@ -364,71 +303,69 @@ function TimelineChart({ rows, allTasks, model, sprintById, selection, select, c
     const item = row.item;
     const name = taskDisplayName(item, allTasks);
     const dates = taskDates(item);
-    const activeDrag = dragPreview?.id === item.id;
-    if (activeDrag) { dates.start = dragPreview!.start; dates.due = dragPreview!.due; }
     const selected = selection === item.id;
     const issue = model.issues.get(item.id);
     const conflict = Boolean(issue?.conflicts.length);
     const overdue = Boolean(issue?.overdue);
-    const editable = canEdit && !item.done;
     const sprintNote = item.sprintId ? outsideSprint(item, sprintById.get(item.sprintId)) : null;
-    const inWindow = dates.due !== null && dates.due >= start && (dates.start ?? dates.due) < end;
-    const startX = dates.start === null ? (dates.due! - start + 0.5) * zoom.cell : (dates.start - start) * zoom.cell + 3;
-    const finishX = dates.start === null ? startX : (dates.due! - start + 1) * zoom.cell - 3;
-    const title = dates.due === null ? name + " · " + t("timeline.unscheduled")
-      : name + " · " + (dates.start === null ? t("common.duePrefix") + " " : toArabicDigits(fmtDay(dates.start)) + " – ") + toArabicDigits(fmtFullDay(dates.due));
-    const left = Math.min(width - 17, Math.max(3, startX));
-    const position = { left, width: Math.max(14, Math.min(width - 3, finishX) - left) };
-    if (inWindow) {
-      geometry.set(item.id, {
-        start: position.left,
-        finish: dates.start === null ? Math.min(width - 1, finishX + 13) : position.left + position.width,
-        startVisible: dates.start !== null && startX >= 0,
-        finishVisible: finishX < width,
-        y: rowCentre,
-      });
-    }
-    const original = taskDates(item);
+    const xOf = (day: number) => (day - start) * zoom.cell;
+    const hours = hoursLabel(item, t);
     const choose = () => select(item.id, false);
     let mark: React.ReactNode = null;
-    if ((inWindow || activeDrag) && dates.start !== null) {
-      const barTitle = t("timeline.completeTitle", { title, pct: formatPercent(item.progress) });
+    let note: string | null = null;
+    if (dates.start !== null && dates.end !== null && dates.end >= start && dates.start < end) {
+      const left = Math.max(3, xOf(dates.start) + 3);
+      const right = Math.min(width - 3, xOf(dates.end + 1) - 3);
+      const position = { left, width: Math.max(14, right - left) };
+      geometry.set(item.id, { start: left, finish: left + position.width, startVisible: xOf(dates.start) >= 0, finishVisible: xOf(dates.end + 1) <= width, y: rowCentre });
+      const planned = item.hours ? plannedEnd(dates.start, item.hours, dayHours) : null;
+      const ghost = planned !== null && !item.done
+        ? { left, width: Math.max(14, Math.min(width - 3, xOf(planned + 1) - 3) - left) } : null;
+      const title = name + " · " + toArabicDigits(dateRangeLabel(dates.start, dates.end)) + " · " + hours + " · " + formatPercent(item.progress);
       mark = (
-        <div className={"tl-bar" + (conflict ? " tl-bar-alert" : "") + (activeDrag ? " tl-bar-dragging" : "")} style={position}
-          onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd}>
-          <button type="button" className="tl-bar-main" title={barTitle}
-            aria-label={barTitle} style={editable ? undefined : { cursor: "pointer" }}
-            onPointerDown={editable ? (e) => onDragStart(e, item, "move") : undefined}
-            onClick={() => { if (!suppressClick.current) choose(); }}>
-            <span className="tl-bar-fill" style={{ width: item.progress + "%" }} />
-            {position.width >= 92 && <span className="tl-bar-title">{activeDrag ? toArabicDigits(dateRangeLabel(dates.start, dates.due!)) : name}</span>}
-            {!activeDrag && position.width >= 42 && <span className="tl-bar-progress">{formatPercent(item.progress)}</span>}
-          </button>
-          {editable && original.start !== null && original.start >= start && (
-            <span className="tl-resize tl-resize-start" title={t("timeline.dragStart")} onPointerDown={(e) => onDragStart(e, item, "start")} />
-          )}
-          {editable && original.due !== null && original.due < end && (
-            <span className="tl-resize tl-resize-due" title={t("timeline.dragDue")} onPointerDown={(e) => onDragStart(e, item, "due")} />
-          )}
-        </div>
+        <>
+          {ghost && <span className="tl-bar-planned" style={ghost} title={t("timeline.track.planned", { hours: formatNumber(Number(item.hours)) })} />}
+          <div className={"tl-bar" + (conflict ? " tl-bar-alert" : "") + (issue?.over ? " tl-bar-over-" + issue.over : "") + (item.done ? " tl-bar-done" : "")} style={position}>
+            <button type="button" className="tl-bar-main" title={title} aria-label={title} style={{ cursor: "pointer" }} onClick={choose}>
+              <span className="tl-bar-fill" style={{ width: item.progress + "%" }} />
+              {position.width >= 92 && <span className="tl-bar-title">{name}</span>}
+              {position.width >= 42 && <span className="tl-bar-progress">{position.width >= 120 ? hours : formatPercent(item.progress)}</span>}
+            </button>
+          </div>
+        </>
       );
-    } else if (inWindow) {
+    } else if (dates.start === null && dates.due !== null && dates.due >= start && dates.due < end) {
+      const title = name + " · " + t("common.due", { date: toArabicDigits(fmtFullDay(dates.due)) }) + " · " + hours;
+      const x = xOf(dates.due) + zoom.cell / 2;
+      geometry.set(item.id, { start: x, finish: Math.min(width - 1, x + 13), startVisible: false, finishVisible: true, y: rowCentre });
       mark = (
-        <button type="button" title={title} aria-label={title} onClick={choose} style={{ left: startX }}
+        <button type="button" title={title} aria-label={title} onClick={choose} style={{ left: x }}
           className={"tl-date-marker tl-due-marker" + (conflict || overdue ? " tl-marker-alert" : "")}>
           <Icon name="calendar" />
         </button>
       );
     }
+    if (dates.start === null) {
+      note = !item.tracked.known ? t("timeline.track.notTracked")
+        : item.done ? t("timeline.track.doneZero")
+          : t("timeline.track.notStarted") + " · " + (item.hours
+            ? t("timeline.track.hoursEst", { hours: formatNumber(Number(item.hours)) })
+            : t("timeline.track.noEstimate"));
+    }
+    const rowTitle = name + " · " + hours + (dates.due === null ? "" : " · " + t("common.due", { date: toArabicDigits(fmtFullDay(dates.due)) }));
     return (
       <div key={row.key} className={"tl-chart-row" + (selected ? " tl-row-selected" : "")} data-timeline-row={item.id}>
         <div className="tl-row-label">
-          <button type="button" className="tl-task-row-button" onClick={() => select(item.id, true)} title={title}
+          <button type="button" className="tl-task-row-button" onClick={() => select(item.id, true)} title={rowTitle}
             aria-label={t("timeline.openTask", { name })} aria-pressed={selected}>
             <span className="tl-row-name"><strong>{name}</strong><small>{item.assigneeId ? item.assigneeName : t("common.unassigned")}</small></span>
             {conflict || overdue ? (
               <span className={"tl-row-alert" + (conflict ? "" : " tl-row-overdue")} title={conflict ? t("timeline.dependencyConflict") : t("timeline.overdue")}>
                 <Icon name={conflict ? "warning" : "clock"} />
+              </span>
+            ) : issue?.over ? (
+              <span className={"tl-row-alert" + (issue.over === "red" ? "" : " tl-row-overdue")} title={t("timeline.track.overEstimate") + " · " + hours}>
+                <Icon name="clock" />
               </span>
             ) : sprintNote ? (
               <span className="tl-row-alert tl-row-overdue" title={t("timeline.outsideSprint") + " · " + toArabicDigits(sprintNote)}>
@@ -442,11 +379,7 @@ function TimelineChart({ rows, allTasks, model, sprintById, selection, select, c
         </div>
         <div className="tl-row-plot">
           {mark}
-          {dates.due === null && editable && (
-            <button type="button" className="tl-no-date" aria-label={t("timeline.scheduleTask", { name })} onClick={() => schedule(item.id)}>
-              <Icon name="calendar" />{t("timeline.addDates")}
-            </button>
-          )}
+          {note && <span className="tl-row-note">{note}</span>}
         </div>
       </div>
     );
@@ -454,7 +387,7 @@ function TimelineChart({ rows, allTasks, model, sprintById, selection, select, c
 
   // Arrows: red dashed when the panel/badge reports a conflict for that pair (same rule everywhere).
   const lines: Record<"default" | "selected" | "risk", React.ReactNode[]> = { default: [], selected: [], risk: [] };
-  const activeTask = dragPreview?.id ?? selection;
+  const activeTask = selection;
   model.byId.forEach((task) => {
     const target = geometry.get(task.id);
     if (!target?.startVisible) return;
@@ -526,7 +459,7 @@ function TimelineChart({ rows, allTasks, model, sprintById, selection, select, c
         </div>
       )}
       {rows.length > 0 && !rangeVisible && (
-        <div className="tl-window-note">{t("timeline.noDatesInRange")}</div>
+        <div className="tl-window-note">{t("timeline.track.noWorkInRange")}</div>
       )}
     </div>
   );
@@ -538,25 +471,22 @@ export interface ProjectTimelineTabProps {
   /** Raw task rows (for opening the portal's edit dialog). */
   rawTasks: any[];
   /** Shared schedule from useProjectSchedule (same numbers as header / Overview). */
-  schedule: { tasks: TimelineTask[]; today: number };
+  schedule: { tasks: TimelineTask[]; today: number; history: StatusChange[]; dayHours: number };
+  workflowStatuses: any[];
   sprints: any[];
   phases: any[];
   members: any[];
   canEdit: boolean;
-  actorId?: string;
   onAddTask: () => void;
   onEditTask: (rawTask: any) => void;
   initialSelection?: string | null;
   initialFilter?: string;
 }
 
-export function ProjectTimelineTab({ projectId, rawTasks, schedule, sprints, phases, members,
-  canEdit, actorId, onAddTask, onEditTask, initialSelection = null, initialFilter = "all" }: ProjectTimelineTabProps) {
-  const { t } = useTranslation(["projectDetail", "common"]);
-  const queryClient = useQueryClient();
-  const { tasks, today } = schedule;
-
-  const { data: events = [] } = useScheduleEvents(projectId);
+export function ProjectTimelineTab({ rawTasks, schedule, workflowStatuses, sprints, phases, members,
+  canEdit, onAddTask, onEditTask, initialSelection = null, initialFilter = "all" }: ProjectTimelineTabProps) {
+  const { tasks, today, history, dayHours } = schedule;
+  const statusNames = useMemo(() => new Map(workflowStatuses.map((s: any) => [s.id as string, s.name as string])), [workflowStatuses]);
 
   const assignees = useMemo(() => {
     const m = new Map<string, string>();
@@ -566,57 +496,6 @@ export function ProjectTimelineTab({ projectId, rawTasks, schedule, sprints, pha
   }, [members, tasks]);
   const sortedSprints = useMemo(() => [...sprints].sort((a: any, b: any) => String(a.start_date || "").localeCompare(String(b.start_date || ""))), [sprints]);
 
-  // ── Saving (schedule fields only) + session undo ──
-  const [history, setHistory] = useState<{ id: string; before: { start_date: string | null; due_date: string | null; progress: number } }[]>([]);
-  const [feedback, setFeedback] = useState("");
-
-  const save = async (task: TimelineTask, patch: { start_date?: string | null; due_date?: string | null; progress?: number }, text: string) => {
-    queryClient.setQueryData(["project-tasks", projectId], (old: any[] | undefined) =>
-      (old || []).map((t) => (t.id === task.id ? { ...t, ...patch } : t)));
-    const { error } = await supabase.from("tasks").update(patch).eq("id", task.id);
-    if (error) {
-      toast.error(translateError(error));
-      queryClient.invalidateQueries({ queryKey: ["project-tasks", projectId] });
-      return false;
-    }
-    setFeedback(text);
-    await supabase.from("audit_logs").insert({
-      actor_id: actorId || null,
-      action: "task.schedule_updated",
-      target_entity: "tasks",
-      target_id: task.id,
-      metadata: {
-        project_id: projectId, text,
-        before: { start_date: task.startDate || null, due_date: task.dueDate || null, progress: task.progress },
-        after: patch,
-      },
-    });
-    queryClient.invalidateQueries({ queryKey: ["project-timeline-events", projectId] });
-    return true;
-  };
-
-  const commit: Commit = async (id, apply) => {
-    const current = tasks.find((t) => t.id === id);
-    if (!current || !canEdit || current.done) return;
-    const revised = apply(current);
-    const patch: { start_date?: string | null; due_date?: string | null; progress?: number } = {};
-    if (revised.startDate !== current.startDate) patch.start_date = revised.startDate || null;
-    if (revised.dueDate !== current.dueDate) patch.due_date = revised.dueDate || null;
-    if (revised.progress !== current.progress) patch.progress = revised.progress;
-    if (!Object.keys(patch).length) return;
-    if (await save(current, patch, changeText(current, revised, tasks))) {
-      setHistory((h) => [...h.slice(-24), { id, before: { start_date: current.startDate || null, due_date: current.dueDate || null, progress: current.progress } }]);
-    }
-  };
-
-  const undo = async () => {
-    const last = history[history.length - 1];
-    const current = last && tasks.find((t) => t.id === last.id);
-    if (!last || !current) return;
-    setHistory((h) => h.slice(0, -1));
-    await save(current, last.before, t("timeline.undidChange", { name: taskDisplayName(current, tasks) }));
-  };
-
   const requestEdit = (id: string) => {
     const raw = rawTasks.find((t) => t.id === id);
     if (raw) onEditTask(raw);
@@ -624,20 +503,19 @@ export function ProjectTimelineTab({ projectId, rawTasks, schedule, sprints, pha
 
   return (
     <ProjectTimeline
-      tasks={tasks} events={events} phases={phases} sprints={sortedSprints} assignees={assignees} today={today}
-      commit={commit} requestAdd={canEdit ? onAddTask : undefined} requestEdit={requestEdit} canEdit={canEdit}
-      canUndo={history.length > 0} undo={undo} feedback={feedback}
+      tasks={tasks} history={history} statusNames={statusNames} dayHours={dayHours} phases={phases} sprints={sortedSprints}
+      assignees={assignees} today={today} requestAdd={canEdit ? onAddTask : undefined} requestEdit={requestEdit} canEdit={canEdit}
       initialSelection={initialSelection} initialFilter={initialFilter}
     />
   );
 }
 
 // ── Timeline shell (toolbar, filters, chart, panel, footer) ────────────────
-function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, commit, requestAdd, requestEdit, canEdit,
-  canUndo, undo, feedback, initialSelection, initialFilter }: {
-  tasks: TimelineTask[]; events: TimelineEvent[]; phases: any[]; sprints: any[]; assignees: [string, string][]; today: number;
-  commit: Commit; requestAdd?: () => void; requestEdit: (id: string) => void; canEdit: boolean;
-  canUndo: boolean; undo: () => void; feedback: string; initialSelection: string | null; initialFilter: string;
+function ProjectTimeline({ tasks, history, statusNames, dayHours, phases, sprints, assignees, today, requestAdd, requestEdit, canEdit,
+  initialSelection, initialFilter }: {
+  tasks: TimelineTask[]; history: StatusChange[]; statusNames: Map<string, string>; dayHours: number; phases: any[]; sprints: any[];
+  assignees: [string, string][]; today: number; requestAdd?: () => void; requestEdit: (id: string) => void; canEdit: boolean;
+  initialSelection: string | null; initialFilter: string;
 }) {
   const { t } = useTranslation(["projectDetail", "common"]);
   const startingDay = () => {
@@ -658,17 +536,12 @@ function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, com
   const [scale, setScale] = useState<ZoomKey>("Week");
   const [anchor, setAnchor] = useState(startingDay);
   const [rangeRequest, setRangeRequest] = useState<{ day: number; row: string | null }>(() => ({ day: startingDay(), row: initialSelection }));
-  const [preview, setPreview] = useState<{ id: string; value: number } | null>(null);
-  const [dragPreview, setDragPreview] = useState<DragPreview>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
-  const scheduleFocus = useRef<string | null>(null);
-  const drag = useRef<{ id: string; mode: "move" | "start" | "due"; pointer: number; x: number; scrollLeft: number; start: number; due: number; delta: number; moved: boolean } | null>(null);
-  const suppressClick = useRef(false);
   const zoom = ZOOM[scale];
   const sprintById = useMemo(() => new Map(sprints.map((s: any) => [s.id, s])), [sprints]);
 
-  const allTasks = preview ? tasks.map((t) => (t.id === preview.id ? { ...t, progress: preview.value } : t)) : tasks;
+  const allTasks = tasks;
   const model = summarise(allTasks, today);
   const query = search.trim().toLowerCase();
   const filtersActive = Boolean(query) || assignee !== "all" || sprint !== "all" || health !== "all";
@@ -679,7 +552,7 @@ function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, com
       (sprint === "all" || (t.sprintId || NO_SPRINT) === sprint) &&
       (health === "all" || (health === "attention" && (issue.overdue || issue.conflicts.length > 0)) ||
         (health === "conflicts" && issue.conflicts.length > 0) || (health === "overdue" && issue.overdue) ||
-        (health === "unscheduled" && taskDates(t).due === null));
+        (health === "over" && issue.over !== null) || (health === "notStarted" && !t.done && t.tracked.first === null));
   });
 
   // Groups keyed by phase / sprint id (spec 2.5: never mix same-named sprints).
@@ -697,8 +570,9 @@ function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, com
     const showEmptySprint = grouping === "Sprint" && gid !== NO_GROUP && !filtersActive;
     if (!group.items.length && !showEmptySprint) return [];
     const key = grouping + ":" + gid;
-    const items = group.items.slice().sort((a, b) => (taskDates(a).due ?? Infinity) - (taskDates(b).due ?? Infinity));
-    const dated = items.some((tk) => tk.dueDate);
+    const sortDay = (t: TimelineTask) => taskDates(t).start ?? taskDates(t).due ?? Infinity;
+    const items = group.items.slice().sort((a, b) => sortDay(a) - sortDay(b));
+    const dated = items.some((t) => t.dueDate || t.tracked.first !== null);
     return [{ key, group: true as const, label: group.label, count: showEmptySprint && !dated ? t("timeline.empty") : items.length },
       ...(collapsed[key] ? [] : items.map((item) => ({ key: item.id, group: false as const, item })))];
   });
@@ -706,13 +580,13 @@ function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, com
   const start = anchor - zoom.lead;
   const rangeVisible = visibleTasks.some((t) => {
     const d = taskDates(t);
-    return d.due !== null && d.due >= start && (d.start ?? d.due) < start + zoom.days;
+    const inRange = (a: number | null, b: number | null) => a !== null && b !== null && b >= start && a < start + zoom.days;
+    return inRange(d.start, d.end) || inRange(d.due, d.due);
   });
 
   const clear = () => { setSearch(""); setAssignee("all"); setSprint("all"); setHealth("all"); };
   const focusDate = (day: number, row: string | null = null) => { setAnchor(day); setRangeRequest({ day, row }); };
   const choose = (id: string | null, jump = false) => {
-    if (selection !== id) setPreview(null);
     setSelection(id);
     setPanel(true);
     const shouldFocusDates = jump || (!panel && !compact && id !== null);
@@ -734,15 +608,6 @@ function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, com
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSelection]);
   useEffect(() => { if (initialFilter) setHealth(initialFilter); }, [initialFilter]);
-
-  const focusSchedule = () => workspace.current?.querySelector<HTMLInputElement>('.tl-panel .tl-dates input[type="date"]')?.focus();
-  const schedule = (id: string) => {
-    if (selection === id && panel) focusSchedule();
-    else { scheduleFocus.current = id; choose(id); }
-  };
-  useEffect(() => {
-    if (panel && scheduleFocus.current === selection && selection !== null) { scheduleFocus.current = null; focusSchedule(); }
-  }, [selection, panel]);
 
   const readVisibleDates = () => {
     const viewport = scroller.current;
@@ -786,44 +651,6 @@ function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, com
   };
   const navIndex = visibleTasks.findIndex((t) => t.id === selection);
 
-  const startDrag = (event: React.PointerEvent, task: TimelineTask, mode: "move" | "start" | "due") => {
-    const d = taskDates(task);
-    if (event.button !== 0 || !event.isPrimary || d.start === null || d.due === null || !scroller.current) return;
-    drag.current = { id: task.id, mode, pointer: event.pointerId, x: event.clientX, scrollLeft: scroller.current.scrollLeft,
-      start: d.start, due: d.due, delta: 0, moved: false };
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-  };
-  const moveDrag = (event: React.PointerEvent) => {
-    const g = drag.current;
-    if (!g || g.pointer !== event.pointerId || !scroller.current) return;
-    const distance = event.clientX - g.x + scroller.current.scrollLeft - g.scrollLeft;
-    if (Math.abs(distance) > 4) g.moved = true;
-    if (!g.moved) return;
-    const minDay = toDay("1900-01-01")!;
-    const maxDay = toDay("2100-12-31")!;
-    let delta = Math.round(distance / zoom.cell);
-    const min = g.mode === "due" ? g.start - g.due : minDay - g.start;
-    const max = g.mode === "start" ? g.due - g.start : maxDay - g.due;
-    delta = Math.max(min, Math.min(max, delta));
-    if (delta === g.delta) return;
-    g.delta = delta;
-    setDragPreview({ id: g.id, start: g.start + (g.mode === "due" ? 0 : delta), due: g.due + (g.mode === "start" ? 0 : delta) });
-  };
-  const endDrag = (event: React.PointerEvent) => {
-    const g = drag.current;
-    if (!g || g.pointer !== event.pointerId) return;
-    drag.current = null;
-    setDragPreview(null);
-    if (!g.moved) return;
-    suppressClick.current = true;
-    setTimeout(() => { suppressClick.current = false; }, 0);
-    if (event.type === "pointercancel" || !g.delta) return;
-    const s = g.start + (g.mode === "due" ? 0 : g.delta);
-    const d = g.due + (g.mode === "start" ? 0 : g.delta);
-    commit(g.id, (t) => ({ ...t, startDate: toIso(s), dueDate: toIso(d) }));
-    choose(g.id);
-  };
-
   const toggleScheduleFilter = (value: string) => {
     const next = health === value ? "all" : value;
     clear();
@@ -849,9 +676,9 @@ function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, com
               <progress value={model.progress} max={100} aria-label={t("timeline.avgProgress")} />
               {t("timeline.progressLabel", { pct: formatPercent(model.progress) })}
             </span>
-            {model.unscheduled > 0 && (
-              <TlButton text={t("timeline.unscheduledCount", { count: formatNumber(model.unscheduled) })} onClick={() => toggleScheduleFilter("unscheduled")}
-                pressed={health === "unscheduled"} className="tl-summary-link" />
+            {model.notStarted > 0 && (
+              <TlButton text={t("timeline.track.notStartedCount", { count: formatNumber(model.notStarted) })} onClick={() => toggleScheduleFilter("notStarted")}
+                pressed={health === "notStarted"} className="tl-summary-link" />
             )}
             {model.attention.length > 0 && (
               <TlButton text={t("timeline.needAttentionCount", { count: formatNumber(model.attention.length) })} onClick={() => toggleScheduleFilter("attention")}
@@ -892,7 +719,7 @@ function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, com
             <TlSelect label={t("timeline.filterSprint")} value={sprint} onChange={setSprint}
               options={[["all", t("timeline.allSprints")], [NO_SPRINT, t("timeline.noSprint")], ...sprints.map((s: any) => [s.id, s.name] as [string, string])]} />
             <TlSelect label={t("timeline.filterSchedule")} value={health} onChange={setHealth}
-              options={[["all", t("timeline.scheduleStatus")], ["attention", t("timeline.needsAttention")], ["conflicts", t("timeline.dependencyConflicts")], ["overdue", t("timeline.overdue")], ["unscheduled", t("timeline.unscheduled")]]} />
+              options={[["all", t("timeline.scheduleStatus")], ["attention", t("timeline.needsAttention")], ["conflicts", t("timeline.dependencyConflicts")], ["overdue", t("timeline.overdue")], ["over", t("timeline.track.overEstimate")], ["notStarted", t("timeline.track.notStarted")]]} />
             {filtersActive && <TlButton text={t("common.clear")} onClick={clear} className="tl-text-button" />}
             <div className="tl-tool-spacer" />
             <TlSelect label={t("timeline.groupTasksBy")} value={grouping} onChange={(v) => setGrouping(v as "Phase" | "Sprint")}
@@ -904,40 +731,34 @@ function ProjectTimeline({ tasks, events, phases, sprints, assignees, today, com
           onKeyDown={(e) => { if (compactPanel && e.key === "Escape") { e.stopPropagation(); closePanel(); } }}>
           <TimelineChart rows={rows} allTasks={allTasks} model={model} sprintById={sprintById} selection={selection} select={choose} collapsed={collapsed}
             onCollapse={(key) => setCollapsed((p) => ({ ...p, [key]: !p[key] }))} anchor={anchor} zoom={zoom} today={today}
-            scroller={scroller} onDragStart={startDrag} onDragMove={moveDrag} onDragEnd={endDrag} dragPreview={dragPreview}
-            suppressClick={suppressClick} rangeVisible={rangeVisible} openAdd={requestAdd} clear={clear} emptyProject={!tasks.length}
-            onScroll={readVisibleDates} taskCount={visibleTasks.length} schedule={schedule} canEdit={canEdit} />
+            scroller={scroller} rangeVisible={rangeVisible} openAdd={requestAdd} clear={clear} emptyProject={!tasks.length}
+            onScroll={readVisibleDates} taskCount={visibleTasks.length} dayHours={dayHours} />
           {compactPanel && <button type="button" className="tl-panel-backdrop" aria-label={t("timeline.closeDetails")} tabIndex={-1} onClick={closePanel} />}
           {panel && (
-            <TimelinePanel key={selection || "summary"} selection={selection} model={model} tasks={allTasks} events={events} sprintById={sprintById}
-              onSelect={choose} onClose={closePanel} onBack={() => choose(null)}
+            <TimelinePanel key={selection || "summary"} selection={selection} model={model} tasks={allTasks} history={history}
+              statusNames={statusNames} sprintById={sprintById} onSelect={choose} onClose={closePanel} onBack={() => choose(null)}
               onStep={(offset) => { const next = visibleTasks[navIndex + offset]; if (next) choose(next.id, true); }}
-              position={{ index: navIndex, total: visibleTasks.length }} commit={commit} onEdit={requestEdit}
-              previewProgress={setPreview} canEdit={canEdit} />
+              position={{ index: navIndex, total: visibleTasks.length }} onEdit={requestEdit} canEdit={canEdit} />
           )}
         </div>
 
         <div className="tl-footer">
           <div className="tl-legend">
-            <span><i className="tl-legend-bar" />{t("timeline.legendProgress")}</span>
-            <span><Icon name="calendar" />{t("timeline.legendDueOnly")}</span>
+            <span><i className="tl-legend-bar" />{t("timeline.track.legendTracked")}</span>
+            <span><i className="tl-legend-planned" />{t("timeline.track.legendPlanned")}</span>
+            <span><Icon name="calendar" />{t("timeline.track.legendDueNotStarted")}</span>
+            <span className="tl-legend-over"><Icon name="clock" />{t("timeline.track.overEstimate")}</span>
             <span className="tl-legend-dependency" title={t("timeline.legendDependencyTitle")}><Icon name="dependency" />{t("timeline.legendDependency")}</span>
             <span className="tl-legend-risk" title={t("timeline.legendConflictTitle")}><Icon name="warning" />{t("timeline.dependencyConflict")}</span>
             <span className="tl-legend-overdue"><Icon name="clock" />{t("timeline.overdue")}</span>
           </div>
-          {canEdit && (
-            <div className="tl-history">
-              <TlButton text={t("timeline.undo")} onClick={undo} icon="undo" disabled={!canUndo} className="tl-text-button" />
-            </div>
-          )}
         </div>
       </div>
-      {feedback && <p className="tl-feedback" role="status">{feedback}</p>}
       <div className="tl-caption">
         <span role="status">
           {t("timeline.tasksShown", { visible: formatNumber(visibleTasks.length), total: formatNumber(tasks.length) })}
         </span>
-        {canEdit && <span>{dragPreview ? toArabicDigits(dateRangeLabel(dragPreview.start, dragPreview.due)) : t("timeline.dragHint")}</span>}
+        <span>{t("timeline.track.caption")}</span>
       </div>
     </section>
   );

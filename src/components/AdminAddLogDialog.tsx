@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
+import { declareStageOutcome } from "@/lib/workflow";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -194,11 +195,7 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
 
       // Advance task stage via validated RPC if admin ticked "Change Task Status"
       if (declaredTarget && finalTaskId) {
-        const { error: outcomeError } = await supabase.rpc("declare_stage_outcome", {
-          p_task_id: finalTaskId,
-          p_to_status_id: declaredTarget,
-          p_changed_by_type: "admin",
-        });
+        const { error: outcomeError } = await declareStageOutcome(finalTaskId, declaredTarget, "admin");
         if (outcomeError) {
           toast.warning(
             t("logs:admin.addModal.toasts.statusUpdateFailed", { message: translateError(outcomeError) })

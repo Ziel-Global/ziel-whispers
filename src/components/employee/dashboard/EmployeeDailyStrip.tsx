@@ -16,6 +16,7 @@ import {
   Monitor,
   Calendar,
   Info,
+  AlertCircle,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
@@ -25,6 +26,8 @@ import { PortalFeatureIcon } from "@/components/portal/PortalFeatureIcon";
 import { PortalStatusBadge } from "@/components/portal/PortalStatusBadge";
 import { getAvatarUrl, getInitials } from "@/lib/utils";
 import { formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
+import { useQuery } from "@tanstack/react-query";
+import { getLateDeductionSummary, fmtMinutes, waiveReasonLabel } from "@/lib/lateDeductions";
 
 export interface EmployeeDailyStripProps {
   todayAttendance: any;
@@ -49,6 +52,8 @@ export interface EmployeeDailyStripProps {
   isStandupPending: boolean;
   onAcknowledgeAutoClockout: (id: string) => void;
   attendanceOnly?: boolean;
+  leaveBalances?: any[];
+  annualLeaveEntitlement?: number;
 }
 
 export function EmployeeDailyStrip({
@@ -65,11 +70,35 @@ export function EmployeeDailyStrip({
   isStandupPending,
   onAcknowledgeAutoClockout,
   attendanceOnly = false,
+  leaveBalances = [],
+  annualLeaveEntitlement = 0,
 }: EmployeeDailyStripProps) {
   const navigate = useNavigate();
   const { t } = useTranslation("dashboard");
 
   const isClockedIn = !!todayAttendance?.clock_in && !todayAttendance?.clock_out;
+  const isClockedOut = !!todayAttendance?.clock_out;
+
+  // Today's lateness from the late-deduction summary (minutes_late lives on the day's first
+  // session, while todayAttendance is the latest one). Shown only while the feature is on.
+  const { data: lateSummary } = useQuery({
+    queryKey: ["late-deduction-summary", "current"],
+    queryFn: () => getLateDeductionSummary(),
+    enabled: !!todayAttendance?.date,
+    retry: false,
+  });
+  const todayLate = lateSummary?.settings.enabled
+    ? lateSummary.history.find((h) => h.date === todayAttendance?.date && h.minutes_late > 0 && (h.counted || h.waived))
+    : undefined;
+  const lateMinutesToNextDay = lateSummary ? Math.max(0, lateSummary.day_length_minutes - lateSummary.carry_minutes) : 0;
+  const showLateTile = !!lateSummary?.settings.enabled;
+  const lateCarryPct = lateSummary?.day_length_minutes
+    ? Math.min(100, Math.round((lateSummary.carry_minutes / lateSummary.day_length_minutes) * 100))
+    : 0;
+  // Same math as PersonalKpiCards: "used" already includes late-deduction days.
+  const leaveTotal = leaveBalances.reduce((s, b) => s + (Number(b.allocated) || 0), 0) || annualLeaveEntitlement;
+  const leaveRemaining = Math.max(0, leaveTotal - leaveBalances.reduce((s, b) => s + (Number(b.used) || 0), 0));
+  const lateCount = lateSummary?.history.filter((h) => h.counted).length ?? 0;
   const effectiveShiftHours = todayHourlyLeaveCap ? todayHourlyLeaveCap.maxRegularHours : shiftHours;
   const progressPct =
     effectiveShiftHours > 0
@@ -117,9 +146,82 @@ export function EmployeeDailyStrip({
       {/* 3-Column Daily Quick Cards Grid (Today's Shift now lives in the Hero) */}
       <div
         className={`grid grid-cols-1 ${
-          attendanceOnly ? "md:grid-cols-1" : "md:grid-cols-3"
+          attendanceOnly
+            ? showLateTile ? "md:grid-cols-2" : "md:grid-cols-1"
+            : showLateTile ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"
         } gap-3.5`}
       >
+        {/* Card: Late Arrivals (only while late deduction is on) */}
+        {showLateTile && lateSummary && (
+          <section
+            role="button"
+            tabIndex={0}
+            onClick={() => navigate("/leave/my")}
+            onKeyDown={(e) => { if (e.key === "Enter") navigate("/leave/my"); }}
+            title={[
+              `Late this year: ${fmtMinutes(lateSummary.counted_minutes)} (${lateCount} times)`,
+              `Leave days deducted: ${lateSummary.days_deducted}`,
+              lateSummary.days_restored > 0 && `Restored: ${lateSummary.days_restored}`,
+              lateSummary.waived_minutes > 0 && `Waived: ${fmtMinutes(lateSummary.waived_minutes)}`,
+              todayLate?.waived && `Today waived: ${waiveReasonLabel(todayLate.waiver_reason)}`,
+              lateSummary.days_uncovered > 0 && `Not covered (no leave left): ${lateSummary.days_uncovered}`,
+            ].filter(Boolean).join("\n")}
+            className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-4 sm:px-[18px] flex flex-col gap-2.5 min-w-0 cursor-pointer hover:border-[#d9d9dd] transition-colors text-start"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <PortalFeatureIcon tone="warning">
+                <AlertCircle className="h-[18px] w-[18px]" />
+              </PortalFeatureIcon>
+              <PortalStatusBadge tone={todayLate && !todayLate.waived ? "negative" : "neutral"}>
+                {todayLate
+                  ? todayLate.waived
+                    ? "Waived today"
+                    : `Late ${fmtMinutes(todayLate.minutes_late)} today`
+                  : isClockedIn || isClockedOut
+                  ? "On time today"
+                  : "No lateness"}
+              </PortalStatusBadge>
+            </div>
+
+            <h2 className="text-[15px] font-semibold tracking-[-0.016em]">Late Arrivals</h2>
+
+            <p className="text-[clamp(22px,2.3vw,30px)] font-semibold leading-[1.1] tracking-[-0.035em] tabular-nums text-[#17171a] dark:text-foreground">
+              {leaveRemaining}/{leaveTotal}{" "}
+              <small className="text-[12px] font-normal tracking-normal text-[#66666d] dark:text-muted-foreground">
+                leave left
+              </small>
+            </p>
+
+            <div className="grid grid-cols-4 gap-1 text-center">
+              {[
+                [fmtMinutes(lateSummary.counted_minutes), "late"],
+                [`${lateCount}×`, "times"],
+                [String(lateSummary.days_deducted), "days cut"],
+                [fmtMinutes(lateSummary.waived_minutes), "waived"],
+              ].map(([v, l]) => (
+                <div key={l} className="rounded-md bg-[#f9f9f8] dark:bg-white/5 py-1 leading-tight">
+                  <p className="text-xs font-semibold text-foreground">{v}</p>
+                  <p className="text-[10px] text-muted-foreground">{l}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-auto space-y-1">
+              <div className="w-full bg-red-500/10 rounded-full h-[5px] overflow-hidden">
+                <div className="h-full bg-red-500 transition-all duration-500" style={{ width: `${lateCarryPct}%` }} />
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-red-700 dark:text-red-300 truncate">
+                  {fmtMinutes(lateMinutesToNextDay)} more late = 1 day cut
+                </span>
+                {lateSummary.days_uncovered > 0 && (
+                  <span className="font-medium text-red-600 shrink-0">{lateSummary.days_uncovered} not covered</span>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Card 1: Work Logging Today */}
         {!attendanceOnly && (
           <section className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-4 sm:px-[18px] flex flex-col gap-2.5 min-w-0">

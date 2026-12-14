@@ -76,6 +76,8 @@ export function EmployeeDashboard({ teamStatus = [] }: EmployeeDashboardProps) {
         isStandupPending={data.standupMutation.isPending}
         onAcknowledgeAutoClockout={(id) => data.acknowledgeAutoClockoutMutation.mutate(id)}
         attendanceOnly={features.isAttendanceOnly}
+        leaveBalances={data.leaveBalances}
+        annualLeaveEntitlement={data.annualLeaveEntitlement}
       />
 
       {/* 3. Personal KPI Cards (All 8 full cards preserved & restyled) */}

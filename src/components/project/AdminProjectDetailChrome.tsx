@@ -167,7 +167,7 @@ export function AdminProjectDetailChrome({
 
   return (
     <>
-      <div className="flex items-start gap-3.5 flex-wrap">
+      <div className={`flex items-start gap-3.5 flex-wrap ${!isAdmin ? "pb-4 border-b border-[#ebebeb] dark:border-border" : ""}`}>
         <button
           type="button"
           onClick={onBack}

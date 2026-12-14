@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -91,6 +91,27 @@ export function LogSubmissionFormCard({
     t(`logs:categories.${c}`, { defaultValue: c.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()) });
   const tPriority = (p: string) => t(`common:priorities.${p}`, { defaultValue: p });
 
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const handleInvalidSubmit = (errors: Record<string, any>) => {
+    const formEl = formRef.current;
+    if (!formEl) return;
+    requestAnimationFrame(() => {
+      const firstInvalid =
+        formEl.querySelector<HTMLElement>('[aria-invalid="true"]') ||
+        formEl.querySelector<HTMLElement>('[id$="-form-item-message"]') ||
+        (() => {
+          const firstKey = Object.keys(errors || {})[0];
+          return firstKey ? formEl.querySelector<HTMLElement>(`[name="${firstKey}"]`) : null;
+        })();
+      if (!firstInvalid) return;
+      firstInvalid.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (typeof firstInvalid.focus === "function") {
+        firstInvalid.focus({ preventScroll: true });
+      }
+    });
+  };
+
   return (
     <Card className="p-6 border-2 border-primary/5 shadow-lg bg-card/50 backdrop-blur-sm">
       <div className="flex items-center gap-2 mb-6">
@@ -103,7 +124,7 @@ export function LogSubmissionFormCard({
       </div>
 
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onAddLog)} className="space-y-6">
+        <form ref={formRef} onSubmit={form.handleSubmit(onAddLog, handleInvalidSubmit)} className="space-y-6">
           {hasNoProjects && (
             <div className="bg-amber-50 dark:bg-amber-950/20 p-4 rounded-xl border border-amber-200 dark:border-amber-800 flex items-center gap-3 text-amber-800 dark:text-amber-200">
               <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />

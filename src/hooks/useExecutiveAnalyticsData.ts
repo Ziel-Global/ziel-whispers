@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { supabase } from "@/integrations/supabase/client";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { useWorkSettings, getPKTDateString } from "@/hooks/useWorkSettings";
 import { useAnalyticsFilters, ResolvedDateRange } from "@/hooks/useAnalyticsFilters";
 import {
@@ -57,16 +58,17 @@ export function useExecutiveAnalyticsData() {
 
   const { startDate, endDate, comparisonStartDate, comparisonEndDate } = resolvedRange;
 
-  // 1. Fetch Users
+  // 1. Fetch Users (employees and managers only — exclude admins, platform admins, and clients)
   const { data: users = [], isLoading: isLoadingUsers } = useQuery({
     queryKey: ["executive-users"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("users")
-        .select("id, full_name, email, role, department, join_date, status, avatar_url")
+        .select("id, full_name, email, role, designation, department, join_date, status, avatar_url")
+        .in("role", [...WORKFORCE_ROLES])
         .order("full_name");
       if (error) throw error;
-      return data || [];
+      return (data || []).filter((u) => isWorkforceMember(u));
     },
   });
 

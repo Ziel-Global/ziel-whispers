@@ -701,11 +701,17 @@ export default function ProjectDetailPage() {
       }
 
       const rows: any[] = [];
-      const employeeNameToId: Record<string, string> = {};
-      (allEmployees || []).forEach((e: any) => {
-        const fullName = (e.full_name || "").trim().toLowerCase();
-        if (fullName) employeeNameToId[fullName] = e.user_id || e.id;
+      const projectMemberNameToId: Record<string, string> = {};
+      (resourceMembers || []).forEach((m: any) => {
+        const fullName = (m.users?.full_name || m.full_name || "").trim().toLowerCase();
+        const userId = m.user_id || m.users?.id;
+        if (fullName && userId) projectMemberNameToId[fullName] = userId;
       });
+      const allEmployeeNames = new Set(
+        (allEmployees || [])
+          .map((e: any) => (e.full_name || "").trim().toLowerCase())
+          .filter(Boolean)
+      );
 
       const existingTaskTitles = new Map((tasks || []).map((t: any) => [t.title.trim().toLowerCase(), t]));
 
@@ -725,8 +731,15 @@ export default function ProjectDetailPage() {
         if (estimated_hours && isNaN(Number(estimated_hours))) errors.push(t("page.csvErrInvalidHours"));
 
         const parsedDueDate = parseDateFlexible(due_date);
-        const resolvedId = assigned_to ? employeeNameToId[assigned_to.trim().toLowerCase()] || null : null;
-        if (assigned_to && !resolvedId) errors.push(t("page.csvErrEmployeeNotFound", { name: assigned_to }));
+        const normalizedAssignedTo = assigned_to.trim().toLowerCase();
+        const resolvedId = normalizedAssignedTo ? projectMemberNameToId[normalizedAssignedTo] || null : null;
+        if (assigned_to && !resolvedId) {
+          if (allEmployeeNames.has(normalizedAssignedTo)) {
+            errors.push(t("page.csvErrNotProjectMember", { name: assigned_to }));
+          } else {
+            errors.push(t("page.csvErrEmployeeNotFound", { name: assigned_to }));
+          }
+        }
 
         const isDuplicate = title ? existingTaskTitles.has(title.trim().toLowerCase()) : false;
         const existingTask = isDuplicate ? existingTaskTitles.get(title.trim().toLowerCase()) : null;
@@ -753,7 +766,12 @@ export default function ProjectDetailPage() {
   };
 
   const handleBulkUpload = async () => {
-    const validRows = csvRows.filter((r) => r.errors.length === 0);
+    const activeProjectMemberIds = new Set(
+      (resourceMembers || []).map((m: any) => m.user_id || m.users?.id).filter(Boolean)
+    );
+    const validRows = csvRows.filter(
+      (r) => r.errors.length === 0 && (!r.resolvedId || activeProjectMemberIds.has(r.resolvedId))
+    );
     if (validRows.length === 0 || !id) {
       toast.error(t("page.noValidRows"));
       return;

@@ -24,6 +24,7 @@ import { reviewLeaveRequest } from "@/lib/leaveActions";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format, formatDistanceToNow, subDays } from "date-fns";
 import { getAvatarUrl, getLeaveTypeName, getCurrentLeaveYear, toSlug, getInitials } from "@/lib/utils";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { DashboardKpiCards } from "@/components/dashboard/DashboardKpiCards";
 import { RecentActivityFeed } from "@/components/dashboard/RecentActivityFeed";
 import { AttendanceScoreGauge } from "@/components/dashboard/AttendanceScoreGauge";
@@ -83,14 +84,25 @@ export default function DashboardPage() {
     queryKey: ["dashboard-stats"],
     queryFn: async () => {
       const [activeEmployeesResult, todayAttendanceResult, pendingLeavesResult, activeProjectsResult] = await Promise.all([
-        supabase.from("users").select("*", { count: "exact", head: true }).eq("status", "active").lte("join_date", today),
+        supabase
+          .from("users")
+          .select("id, role, designation")
+          .eq("status", "active")
+          .in("role", [...WORKFORCE_ROLES])
+          .lte("join_date", today),
         supabase.from("attendance").select("user_id").eq("date", today).not("clock_in", "is", null),
         supabase.from("leave_requests").select("*", { count: "exact", head: true }).eq("status", "pending"),
         supabase.from("projects").select("*", { count: "exact", head: true }).eq("status", "active"),
       ]);
+      const activeWorkforceUsers = (activeEmployeesResult.data || []).filter((u: any) => isWorkforceMember(u));
+      const activeWorkforceIds = new Set(activeWorkforceUsers.map((u: any) => u.id));
       return {
-        activeEmployees: activeEmployeesResult.count || 0,
-        todayClockedIn: new Set((todayAttendanceResult.data || []).map((r: any) => r.user_id)).size,
+        activeEmployees: activeWorkforceUsers.length,
+        todayClockedIn: new Set(
+          (todayAttendanceResult.data || [])
+            .map((r: any) => r.user_id)
+            .filter((id: string) => activeWorkforceIds.has(id))
+        ).size,
         pendingLeaves: pendingLeavesResult.count || 0,
         activeProjects: activeProjectsResult.count || 0,
       };

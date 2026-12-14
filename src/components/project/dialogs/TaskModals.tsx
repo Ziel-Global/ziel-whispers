@@ -578,8 +578,23 @@ export function TaskModals(props: TaskModalsProps) {
 
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.bulk.uploadCsv")}</label>
-              <Input type="file" accept=".csv" onChange={handleCSVUpload} className="h-9" />
-              {csvFileName && <p className="text-xs text-muted-foreground">{t("task.bulk.fileLabel", { name: csvFileName })}</p>}
+              <div className="flex items-center gap-3 rounded-lg border border-dashed border-input bg-muted/20 px-3 py-2.5 transition-colors hover:border-primary/50 hover:bg-primary/[0.03]">
+                <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>{t("task.bulk.chooseFile", { defaultValue: "Choose File" })}</span>
+                  <input type="file" accept=".csv" onChange={handleCSVUpload} className="sr-only" />
+                </label>
+                {csvFileName ? (
+                  <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span className="truncate">{csvFileName}</span>
+                  </div>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {t("task.bulk.noFileChosen", { defaultValue: "No file chosen" })}
+                  </span>
+                )}
+              </div>
             </div>
 
             {csvRows.length > 0 && (

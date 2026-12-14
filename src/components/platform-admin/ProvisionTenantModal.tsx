@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { toast } from "sonner";
-import { Loader2, Sparkles, Building2, User, Key, Palette } from "lucide-react";
+import { Loader2, Sparkles, Building2, User, Key, Palette, Check } from "lucide-react";
+import { hexToHsl } from "@/lib/tenantTheme";
 
 interface ProvisionTenantModalProps {
   open: boolean;
@@ -30,6 +31,39 @@ const COLOR_PRESETS = [
   { name: "Dark Slate", primary: "222 47% 20%", secondary: "210 20% 96%", hex: "#1E293B" },
 ];
 
+const DEFAULT_PRESET = COLOR_PRESETS[0];
+const HEX_COLOR_REGEX = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
+
+function normalizeHex(raw: string): string | null {
+  const trimmed = raw.trim();
+  const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  if (!HEX_COLOR_REGEX.test(withHash)) return null;
+  const digits = withHash.slice(1);
+  const full =
+    digits.length === 3
+      ? digits
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : digits;
+  return `#${full.toUpperCase()}`;
+}
+
+function deriveSecondaryHsl(primaryHsl: string): string {
+  const hue = primaryHsl.split(" ")[0];
+  return hue && !Number.isNaN(Number(hue)) ? `${hue} 20% 96%` : DEFAULT_PRESET.secondary;
+}
+
+function getContrastTextColor(hex: string): string {
+  const normalized = normalizeHex(hex);
+  if (!normalized) return "#FFFFFF";
+  const r = parseInt(normalized.slice(1, 3), 16);
+  const g = parseInt(normalized.slice(3, 5), 16);
+  const b = parseInt(normalized.slice(5, 7), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? "#17171A" : "#FFFFFF";
+}
+
 export function ProvisionTenantModal({
   open,
   onOpenChange,
@@ -41,9 +75,14 @@ export function ProvisionTenantModal({
   const [adminFullName, setAdminFullName] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
-  const [primaryColor, setPrimaryColor] = useState("17 84% 52%");
-  const [secondaryColor, setSecondaryColor] = useState("40 8% 96%");
+  const [primaryColor, setPrimaryColor] = useState(DEFAULT_PRESET.primary);
+  const [secondaryColor, setSecondaryColor] = useState(DEFAULT_PRESET.secondary);
+  const [activeHex, setActiveHex] = useState(DEFAULT_PRESET.hex);
+  const [hexInput, setHexInput] = useState(DEFAULT_PRESET.hex);
   const [loading, setLoading] = useState(false);
+
+  const isHexInvalid = hexInput.trim().length > 0 && normalizeHex(hexInput) === null;
+  const previewContrastColor = getContrastTextColor(activeHex);
 
   const handleNameChange = (val: string) => {
     setTenantName(val);
@@ -68,6 +107,44 @@ export function ProvisionTenantModal({
   const handleApplyPreset = (preset: typeof COLOR_PRESETS[0]) => {
     setPrimaryColor(preset.primary);
     setSecondaryColor(preset.secondary);
+    setActiveHex(preset.hex);
+    setHexInput(preset.hex);
+  };
+
+  const handleColorPickerChange = (hexValue: string) => {
+    const normalized = normalizeHex(hexValue);
+    if (!normalized) return;
+    setActiveHex(normalized);
+    setHexInput(normalized);
+    const hsl = hexToHsl(normalized);
+    if (hsl) {
+      setPrimaryColor(hsl);
+      setSecondaryColor(deriveSecondaryHsl(hsl));
+    }
+  };
+
+  const handleHexInputChange = (rawValue: string) => {
+    const cleaned = rawValue.replace(/[^#0-9A-Fa-f]/g, "");
+    setHexInput(cleaned);
+    const normalized = normalizeHex(cleaned);
+    if (normalized) {
+      setActiveHex(normalized);
+      const hsl = hexToHsl(normalized);
+      if (hsl) {
+        setPrimaryColor(hsl);
+        setSecondaryColor(deriveSecondaryHsl(hsl));
+      }
+    }
+  };
+
+  const handleHexInputBlur = () => {
+    const normalized = normalizeHex(hexInput);
+    if (normalized) {
+      setHexInput(normalized);
+      setActiveHex(normalized);
+    } else {
+      setHexInput(activeHex);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -87,6 +164,10 @@ export function ProvisionTenantModal({
     }
     if (!adminPassword || adminPassword.length < 8) {
       toast.error("Password must be at least 8 characters long");
+      return;
+    }
+    if (isHexInvalid) {
+      toast.error("Please enter a valid hex color code (e.g. #EB5A1E)");
       return;
     }
 
@@ -149,6 +230,10 @@ export function ProvisionTenantModal({
       setAdminFullName("");
       setAdminEmail("");
       setAdminPassword("");
+      setPrimaryColor(DEFAULT_PRESET.primary);
+      setSecondaryColor(DEFAULT_PRESET.secondary);
+      setActiveHex(DEFAULT_PRESET.hex);
+      setHexInput(DEFAULT_PRESET.hex);
       onSuccess();
       onOpenChange(false);
     } catch (err: any) {
@@ -276,33 +361,128 @@ export function ProvisionTenantModal({
             </div>
           </div>
 
-          {/* White-Label Branding Presets */}
+          {/* White-Label Branding Color */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5" /> Theme & Branding Preset
-            </h4>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {COLOR_PRESETS.map((preset) => {
-                const isSelected = primaryColor === preset.primary;
-                return (
-                  <button
-                    key={preset.name}
-                    type="button"
-                    onClick={() => handleApplyPreset(preset)}
-                    className={`flex items-center gap-2 p-2 rounded-lg border text-left text-xs transition-all ${
-                      isSelected
-                        ? "border-primary bg-primary/5 ring-1 ring-primary"
-                        : "border-border hover:bg-muted/50"
-                    }`}
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <Palette className="w-3.5 h-3.5" /> Theme & Branding Color
+              </h4>
+              <span className="text-[11px] font-mono text-muted-foreground">
+                {activeHex}
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-3.5">
+              {/* Color Picker + Hex Code Input + Live Mini Preview */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <label
+                    htmlFor="brand-color-picker"
+                    title="Pick a custom brand color"
+                    className="relative w-11 h-11 rounded-lg shrink-0 cursor-pointer border border-black/15 shadow-sm transition-transform hover:scale-105 focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-foreground/40 overflow-hidden"
+                    style={{ backgroundColor: activeHex }}
                   >
-                    <span
-                      className="w-4 h-4 rounded-full shrink-0 shadow-sm"
-                      style={{ backgroundColor: preset.hex }}
+                    <input
+                      id="brand-color-picker"
+                      type="color"
+                      value={activeHex}
+                      onChange={(e) => handleColorPickerChange(e.target.value)}
+                      disabled={loading}
+                      className="sr-only"
+                      aria-label="Select brand color"
                     />
-                    <span className="truncate font-medium">{preset.name}</span>
-                  </button>
-                );
-              })}
+                    <span className="pointer-events-none absolute inset-0 rounded-lg ring-1 ring-inset ring-white/25" />
+                  </label>
+
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <Label
+                      htmlFor="brand-hex-code"
+                      className="text-[11px] font-medium text-muted-foreground"
+                    >
+                      Color Code (HEX)
+                    </Label>
+                    <Input
+                      id="brand-hex-code"
+                      value={hexInput}
+                      onChange={(e) => handleHexInputChange(e.target.value)}
+                      onBlur={handleHexInputBlur}
+                      placeholder="#EB5A1E"
+                      maxLength={7}
+                      disabled={loading}
+                      className={`h-8 font-mono text-xs uppercase bg-background ${
+                        isHexInvalid ? "border-destructive focus-visible:ring-destructive" : ""
+                      }`}
+                    />
+                    {isHexInvalid && (
+                      <p className="text-[11px] text-destructive">
+                        Enter a valid hex code (e.g. #EB5A1E)
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Live Mini Preview */}
+                <div className="sm:border-l sm:border-border/70 sm:pl-3.5 flex items-center justify-between sm:justify-start gap-2.5 shrink-0">
+                  <div
+                    className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-xs shadow-sm shrink-0 border border-black/10"
+                    style={{
+                      backgroundColor: activeHex,
+                      color: previewContrastColor,
+                    }}
+                  >
+                    {(tenantName.trim() || "ZW").slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="space-y-0.5">
+                    <span
+                      className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold shadow-sm"
+                      style={{
+                        backgroundColor: activeHex,
+                        color: previewContrastColor,
+                      }}
+                    >
+                      Primary Button
+                    </span>
+                    <p className="text-[10px] text-muted-foreground leading-none">
+                      Live brand preview
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick-Pick Swatches */}
+              <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Quick presets
+                </span>
+                <div className="flex items-center gap-2">
+                  {COLOR_PRESETS.map((preset) => {
+                    const isSelected = activeHex.toUpperCase() === preset.hex.toUpperCase();
+                    return (
+                      <button
+                        key={preset.name}
+                        type="button"
+                        title={`${preset.name} (${preset.hex})`}
+                        aria-label={`Select ${preset.name}`}
+                        aria-pressed={isSelected}
+                        disabled={loading}
+                        onClick={() => handleApplyPreset(preset)}
+                        className={`w-6 h-6 rounded-full flex items-center justify-center border border-black/15 transition-all cursor-pointer hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-foreground/60 ${
+                          isSelected ? "ring-2 ring-offset-2 ring-foreground/75 scale-105" : ""
+                        }`}
+                        style={{ backgroundColor: preset.hex }}
+                      >
+                        {isSelected && (
+                          <Check
+                            className="w-3.5 h-3.5"
+                            style={{ color: getContrastTextColor(preset.hex) }}
+                            strokeWidth={3}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
 

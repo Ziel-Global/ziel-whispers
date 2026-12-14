@@ -115,6 +115,7 @@
     "csvErrTitleRequired": "Title is required",
     "csvErrInvalidHours": "Invalid estimated_hours",
     "csvErrEmployeeNotFound": "Employee \"{{name}}\" not found",
+    "csvErrNotProjectMember": "\"{{name}}\" is not a member of this project",
     "noValidRows": "No valid rows to upload",
     "tasksAdded": "{{count}} task(s) added",
     "phaseCreated": "Phase created",

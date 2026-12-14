@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { supabase } from "@/integrations/supabase/client";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString } from "@/hooks/useWorkSettings";
 import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
@@ -55,7 +56,7 @@ export function useDepartmentAnalyticsData() {
   // Selected department state (defaults to user's department, admin/exec can switch)
   const [selectedDept, setSelectedDept] = useState<string>("Engineering");
 
-  // 1. Fetch distinct departments
+  // 1. Fetch distinct departments (employees and managers only — exclude admins, platform admins, and clients)
   const { data: allUsers = [] } = useQuery({
     queryKey: ["dept-all-users"],
     queryFn: async () => {
@@ -63,9 +64,10 @@ export function useDepartmentAnalyticsData() {
         .from("users")
         .select("id, full_name, email, department, designation, role, status, avatar_url, working_days, shift_start, shift_end")
         .eq("status", "active")
+        .in("role", [...WORKFORCE_ROLES])
         .order("full_name");
       if (error) throw error;
-      return data || [];
+      return (data || []).filter((u) => isWorkforceMember(u));
     },
   });
 

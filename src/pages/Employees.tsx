@@ -47,7 +47,7 @@ export default function EmployeesPage() {
     t(`employees:list.empTypes.${type || ""}` as any, { defaultValue: type || "" });
   const localizeStatus = (s?: string | null) =>
     t(`employees:list.statuses.${s || ""}` as any, { defaultValue: s || "" });
-  const { profile } = useAuth();
+  const { profile, isSSA } = useAuth();
   const isAdmin = profile?.role === "admin";
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("all");
@@ -189,10 +189,71 @@ export default function EmployeesPage() {
     },
   });
 
+  const { data: platformAdminIds = new Set<string>() } = useQuery({
+    queryKey: ["platform-admin-user-ids"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("platform_roles")
+        .select("user_id");
+      if (error || !data) return new Set<string>();
+      return new Set<string>(data.map((r: { user_id: string }) => r.user_id));
+    },
+    enabled: isSSA,
+  });
+
+  const isPlatformUserDesignation = (des?: string | null) => {
+    if (!des) return false;
+    const lower = des.toLowerCase();
+    return (
+      lower.includes("ssa") ||
+      lower.includes("platform master") ||
+      lower.includes("platform admin") ||
+      lower.includes("super admin")
+    );
+  };
+
+  const isExcludedAdminOrPlatformUser = (e: any) => {
+    const role = (e.role || "").toLowerCase().trim();
+    if (
+      role === "admin" ||
+      role === "platform_admin" ||
+      role === "super_admin" ||
+      role === "master_ssa" ||
+      role === "provisioning_ssa" ||
+      role === "support_ssa"
+    ) {
+      return true;
+    }
+    if (platformAdminIds.has(e.id)) return true;
+    if (isPlatformUserDesignation(e.designation)) return true;
+    return false;
+  };
+
+  const staffUsers = useMemo(
+    () =>
+      employees.filter(
+        (e) =>
+          e.role !== "client member" &&
+          e.role !== "client" &&
+          !isExcludedAdminOrPlatformUser(e)
+      ),
+    [employees, platformAdminIds]
+  );
+
+  const clientMembers = useMemo(
+    () =>
+      employees.filter(
+        (e) =>
+          (e.role === "client member" || e.role === "client") &&
+          !isExcludedAdminOrPlatformUser(e)
+      ),
+    [employees, platformAdminIds]
+  );
+
   const { departmentNames } = useDepartments();
   const filterDepartments = useMemo(
-    () => mergeDepartmentOptions(departmentNames, employees.map((e) => e.department)),
-    [departmentNames, employees]
+    () => mergeDepartmentOptions(departmentNames, staffUsers.map((e) => e.department)),
+    [departmentNames, staffUsers]
   );
 
   const { data: clientProjectsMap = {} } = useQuery({
@@ -213,33 +274,6 @@ export default function EmployeesPage() {
       return map;
     },
   });
-
-  const isPlatformUserDesignation = (des?: string | null) => {
-    if (!des) return false;
-    const lower = des.toLowerCase();
-    return lower.includes("ssa") || lower.includes("platform master") || lower.includes("super admin");
-  };
-
-  const staffUsers = useMemo(
-    () =>
-      employees.filter(
-        (e) =>
-          e.role !== "client member" &&
-          e.role !== "client" &&
-          !isPlatformUserDesignation(e.designation)
-      ),
-    [employees]
-  );
-
-  const clientMembers = useMemo(
-    () =>
-      employees.filter(
-        (e) =>
-          (e.role === "client member" || e.role === "client") &&
-          !isPlatformUserDesignation(e.designation)
-      ),
-    [employees]
-  );
 
   const filtered = useMemo(() => {
     return staffUsers.filter((e) => {
@@ -389,7 +423,6 @@ export default function EmployeesPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{t("employees:list.filters.allRoles")}</SelectItem>
-                  <SelectItem value="admin">{localizeRole("admin")}</SelectItem>
                   <SelectItem value="hr_manager">{localizeRole("hr_manager")}</SelectItem>
                   <SelectItem value="project_manager">{localizeRole("project_manager")}</SelectItem>
                   <SelectItem value="employee">{localizeRole("employee")}</SelectItem>

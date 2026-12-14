@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,7 +60,27 @@ export function EmployeeLogEntryCard({
     });
   const tPriority = (p: string) => t(`common:priorities.${p}`, { defaultValue: p });
 
+  const formRef = useRef<HTMLFormElement>(null);
   const currentTaskId = form.watch("task_id");
+
+  const handleInvalidSubmit = (errors: Record<string, any>) => {
+    const formEl = formRef.current;
+    if (!formEl) return;
+    requestAnimationFrame(() => {
+      const firstInvalid =
+        formEl.querySelector<HTMLElement>('[aria-invalid="true"]') ||
+        formEl.querySelector<HTMLElement>('[id$="-form-item-message"]') ||
+        (() => {
+          const firstKey = Object.keys(errors || {})[0];
+          return firstKey ? formEl.querySelector<HTMLElement>(`[name="${firstKey}"]`) : null;
+        })();
+      if (!firstInvalid) return;
+      firstInvalid.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (typeof firstInvalid.focus === "function") {
+        firstInvalid.focus({ preventScroll: true });
+      }
+    });
+  };
 
   return (
     <section className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-5 space-y-5 min-w-0">
@@ -69,7 +89,7 @@ export function EmployeeLogEntryCard({
       </h2>
 
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onAddLog)} className="space-y-4">
+        <form ref={formRef} onSubmit={form.handleSubmit(onAddLog, handleInvalidSubmit)} className="space-y-4">
           {hasNoProjects && (
             <div className="bg-amber-50 dark:bg-amber-950/20 p-3.5 rounded-[10px] border border-amber-200 dark:border-amber-800 flex items-center gap-2.5 text-amber-800 dark:text-amber-200">
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />

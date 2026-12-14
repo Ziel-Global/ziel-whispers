@@ -115,6 +115,7 @@
     "csvErrTitleRequired": "العنوان مطلوب",
     "csvErrInvalidHours": "قيمة estimated_hours غير صالحة",
     "csvErrEmployeeNotFound": "الموظف \"{{name}}\" غير موجود",
+    "csvErrNotProjectMember": "\"{{name}}\" ليس عضواً في هذا المشروع",
     "noValidRows": "لا توجد صفوف صالحة للرفع",
     "tasksAdded": "تمت إضافة {{count}} مهام",
     "phaseCreated": "تم إنشاء المرحلة",

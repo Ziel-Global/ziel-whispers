@@ -4,6 +4,7 @@ import {
   getStatusDisplay,
   getStatusColor,
   taskKanbanProgressPercent,
+  declareStageOutcome,
 } from "@/lib/workflow";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,28 +37,6 @@ import { PRIORITY_PILL_CLASS } from "@/lib/clientTaskBuckets";
 import { createProjectRelatedNotifications } from "@/lib/notification-helpers";
 import { buildTaskCommentInsert } from "@/lib/taskComments";
 
-/** Planned start date (Project Timeline). Same picker look as Due Date. */
-function StartDateField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const { t } = useTranslation(["projectModals", "common"]);
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="space-y-2">
-      <label className="text-sm font-medium">{t("task.fields.startDate")}</label>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button variant="outline" className={cn("w-full justify-start text-start font-normal", !value && "text-muted-foreground")}>
-            {value ? formatDate(new Date(value + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-auto p-0" align="start">
-          <Calendar mode="single" selected={value ? new Date(value + "T00:00:00") : undefined} onSelect={(d) => { onChange(d ? format(d, "yyyy-MM-dd") : ""); setOpen(false); }} initialFocus />
-        </PopoverContent>
-      </Popover>
-      {value && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => onChange("")}>{t("common.clear")}</button>}
-    </div>
-  );
-}
-
 export interface TaskModalsProps {
   addTaskOpen: boolean;
   setAddTaskOpen: (open: boolean) => void;
@@ -75,7 +54,6 @@ export interface TaskModalsProps {
   taskSprintId: string; setTaskSprintId: (v: string) => void;
   taskEstimatedHours: string; setTaskEstimatedHours: (v: string) => void;
   taskDueDate: string; setTaskDueDate: (v: string) => void;
-  taskStartDate: string; setTaskStartDate: (v: string) => void;
   taskClientVisible: boolean; setTaskClientVisible: (v: boolean) => void;
 
   editTaskTitle: string; setEditTaskTitle: (v: string) => void;
@@ -85,7 +63,6 @@ export interface TaskModalsProps {
   editTaskSprintId: string; setEditTaskSprintId: (v: string) => void;
   editTaskEstimatedHours: string; setEditTaskEstimatedHours: (v: string) => void;
   editTaskDueDate: string; setEditTaskDueDate: (v: string) => void;
-  editTaskStartDate: string; setEditTaskStartDate: (v: string) => void;
   editTaskClientVisible: boolean; setEditTaskClientVisible: (v: boolean) => void;
   editTaskIsContainer?: boolean;
 
@@ -393,7 +370,6 @@ export function TaskModals(props: TaskModalsProps) {
     taskSprintId, setTaskSprintId,
     taskEstimatedHours, setTaskEstimatedHours,
     taskDueDate, setTaskDueDate,
-    taskStartDate, setTaskStartDate,
     taskClientVisible, setTaskClientVisible,
     editTaskTitle, setEditTaskTitle,
     editTaskDescription, setEditTaskDescription,
@@ -402,7 +378,6 @@ export function TaskModals(props: TaskModalsProps) {
     editTaskSprintId, setEditTaskSprintId,
     editTaskEstimatedHours, setEditTaskEstimatedHours,
     editTaskDueDate, setEditTaskDueDate,
-    editTaskStartDate, setEditTaskStartDate,
     editTaskClientVisible, setEditTaskClientVisible,
     editTaskIsContainer,
     descExpanded, setDescExpanded,
@@ -491,7 +466,6 @@ export function TaskModals(props: TaskModalsProps) {
               <label className="text-sm font-medium">{t("task.fields.estimatedTime")}</label>
               <Input type="number" step="0.1" min="0" value={taskEstimatedHours} onChange={(e) => setTaskEstimatedHours(e.target.value)} placeholder={t("task.fields.estimatedTimePlaceholder")} />
             </div>
-            <StartDateField value={taskStartDate} onChange={setTaskStartDate} />
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.dueDate")}</label>
               <Popover open={taskDateOpen} onOpenChange={setTaskDateOpen}>
@@ -729,7 +703,6 @@ export function TaskModals(props: TaskModalsProps) {
                 <Input type="number" min="0" step="0.5" value={editTaskEstimatedHours} onChange={(e) => setEditTaskEstimatedHours(e.target.value)} placeholder={t("task.fields.editEstimatedTimePlaceholder")} />
               )}
             </div>
-            <StartDateField value={editTaskStartDate} onChange={setEditTaskStartDate} />
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.dueDate")}</label>
               <Popover open={editTaskDateOpen} onOpenChange={setEditTaskDateOpen}>
@@ -1620,11 +1593,7 @@ export function TaskModals(props: TaskModalsProps) {
                       onDeclare={async (toStatusId) => {
                         const isBlocked = await checkAndTriggerBlockerAlert(viewTaskData.id, viewTaskData.title, "status");
                         if (isBlocked) return;
-                        const { error } = await supabase.rpc("declare_stage_outcome", {
-                          p_task_id: viewTaskData.id,
-                          p_to_status_id: toStatusId,
-                          p_changed_by_type: isAdmin ? "admin" : "employee",
-                        });
+                        const { error } = await declareStageOutcome(viewTaskData.id, toStatusId, isAdmin ? "admin" : "employee");
                         if (error) {
                           toast.error(translateError(error));
                           if (error.message.toLowerCase().includes("blocker")) {

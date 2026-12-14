@@ -18,7 +18,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { MISC_PROJECT_ID, formatDecimal, getPlainTextLength } from "@/lib/utils";
-import { getAllowedTransitions, getStatusDisplay } from "@/lib/workflow";
+import { declareStageOutcome, getAllowedTransitions, getStatusDisplay } from "@/lib/workflow";
 import { getUnfinishedDependencies, isDependencyWarnTarget } from "@/lib/dependencies";
 import { getMinDateStr, getPreviousWorkingDay, isWithinLogEditWindow } from "@/utils/logDateUtils";
 
@@ -866,11 +866,7 @@ export function useLogSubmitData() {
       }
       await Promise.all(
         Object.entries(declaredByTask).map(async ([taskId, toStatusId]) => {
-          const { error } = await supabase.rpc("declare_stage_outcome", {
-            p_task_id: taskId,
-            p_to_status_id: toStatusId,
-            p_changed_by_type: "admin",
-          });
+          const { error } = await declareStageOutcome(taskId, toStatusId, "admin");
           if (error) outcomeErrors.push(error.message);
         })
       );

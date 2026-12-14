@@ -21,7 +21,7 @@ import { BlockerAlertModal, BlockerDetail } from "@/components/BlockerAlertModal
 import { useProjectDetailData } from "@/hooks/useProjectDetailData";
 import { AdminProjectDetailChrome } from "@/components/project/AdminProjectDetailChrome";
 import { ProjectTimelineTab } from "@/components/project/timeline/ProjectTimelineTab";
-import { taskDateRangeProblem, toIso } from "@/lib/projectTimeline";
+import { toIso } from "@/lib/projectTimeline";
 import { useProjectSchedule, useScheduleEvents } from "@/hooks/useProjectSchedule";
 import {
   DEFAULT_ADMIN_WORK_FILTERS,
@@ -144,7 +144,6 @@ export default function ProjectDetailPage() {
   const [taskPriority, setTaskPriority] = useState("medium");
   const [taskEstimatedHours, setTaskEstimatedHours] = useState("");
   const [taskDueDate, setTaskDueDate] = useState("");
-  const [taskStartDate, setTaskStartDate] = useState("");
   const [taskClientVisible, setTaskClientVisible] = useState(true);
   const [taskAssignedTo, setTaskAssignedTo] = useState("");
   const [taskSprintId, setTaskSprintId] = useState("");
@@ -156,7 +155,6 @@ export default function ProjectDetailPage() {
   const [editTaskPriority, setEditTaskPriority] = useState("medium");
   const [editTaskEstimatedHours, setEditTaskEstimatedHours] = useState("");
   const [editTaskDueDate, setEditTaskDueDate] = useState("");
-  const [editTaskStartDate, setEditTaskStartDate] = useState("");
   const [editTaskClientVisible, setEditTaskClientVisible] = useState(true);
   const [editTaskAssignedTo, setEditTaskAssignedTo] = useState("");
   const [editTaskSprintId, setEditTaskSprintId] = useState("");
@@ -369,11 +367,6 @@ export default function ProjectDetailPage() {
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskTitle.trim() || !id) return;
-    const dateProblem = taskDateRangeProblem(taskStartDate, taskDueDate);
-    if (dateProblem) {
-      toast.error(translateError(dateProblem));
-      return;
-    }
     try {
       const { error } = await supabase.from("tasks").insert({
         project_id: id,
@@ -382,7 +375,6 @@ export default function ProjectDetailPage() {
         priority: taskPriority,
         estimated_hours: taskEstimatedHours ? parseFloat(taskEstimatedHours) : null,
         due_date: taskDueDate || null,
-        start_date: taskStartDate || null,
         client_visible: taskClientVisible,
         assigned_to: taskAssignedTo || null,
         sprint_id: taskSprintId || null,
@@ -403,7 +395,6 @@ export default function ProjectDetailPage() {
       setTaskPriority("medium");
       setTaskEstimatedHours("");
       setTaskDueDate("");
-      setTaskStartDate("");
       setTaskClientVisible(true);
       setTaskAssignedTo("");
       queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
@@ -461,7 +452,6 @@ export default function ProjectDetailPage() {
           : ""
     );
     setEditTaskDueDate(task.due_date || "");
-    setEditTaskStartDate(task.start_date || "");
     setEditTaskClientVisible(task.client_visible !== false);
     setEditTaskAssignedTo(isContainer ? "" : task.assigned_to || "");
     setEditTaskSprintId(isContainer ? "" : task.sprint_id || "");
@@ -473,11 +463,6 @@ export default function ProjectDetailPage() {
   const handleEditTaskSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTaskTitle.trim() || !editTaskId || !id) return;
-    const dateProblem = taskDateRangeProblem(editTaskStartDate, editTaskDueDate);
-    if (dateProblem) {
-      toast.error(translateError(dateProblem));
-      return;
-    }
     try {
       const { data: oldTask } = await supabase
         .from("tasks")
@@ -490,7 +475,6 @@ export default function ProjectDetailPage() {
         description: hasRichContent(editTaskDescription) ? editTaskDescription.trim() : null,
         priority: editTaskPriority,
         due_date: editTaskDueDate || null,
-        start_date: editTaskStartDate || null,
         client_visible: editTaskClientVisible,
       };
 
@@ -594,7 +578,6 @@ export default function ProjectDetailPage() {
       setEditTaskOpen(false);
       setEditTaskId(null);
       setEditTaskDueDate("");
-      setEditTaskStartDate("");
       setEditTaskClientVisible(true);
       setEditTaskAssignedTo("");
       setEditTaskSprintId("");
@@ -1438,11 +1421,11 @@ export default function ProjectDetailPage() {
                 projectId={id}
                 rawTasks={tasks || []}
                 schedule={schedule}
+                workflowStatuses={workflowStatuses || []}
                 sprints={sprints || []}
                 phases={phases || []}
                 members={resourceMembers || []}
                 canEdit={isAdmin}
-                actorId={profile?.id}
                 onAddTask={() => setAddTaskOpen(true)}
                 onEditTask={openEditTask}
                 initialSelection={urlParams.get("task")}
@@ -1741,8 +1724,6 @@ export default function ProjectDetailPage() {
         setTaskEstimatedHours={setTaskEstimatedHours}
         taskDueDate={taskDueDate}
         setTaskDueDate={setTaskDueDate}
-        taskStartDate={taskStartDate}
-        setTaskStartDate={setTaskStartDate}
         taskClientVisible={taskClientVisible}
         setTaskClientVisible={setTaskClientVisible}
         editTaskTitle={editTaskTitle}
@@ -1759,8 +1740,6 @@ export default function ProjectDetailPage() {
         setEditTaskEstimatedHours={setEditTaskEstimatedHours}
         editTaskDueDate={editTaskDueDate}
         setEditTaskDueDate={setEditTaskDueDate}
-        editTaskStartDate={editTaskStartDate}
-        setEditTaskStartDate={setEditTaskStartDate}
         editTaskClientVisible={editTaskClientVisible}
         setEditTaskClientVisible={setEditTaskClientVisible}
         editTaskIsContainer={editTaskIsContainer}

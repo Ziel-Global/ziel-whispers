@@ -1,3 +1,6 @@
+import { useTranslation } from "react-i18next";
+import { formatHours } from "@/lib/formatters";
+
 const AVATAR_PALETTE = [
   { bg: "#FDECE3", color: "#EB5A1E" },
   { bg: "#E6E9FF", color: "#4C57D9" },
@@ -19,10 +22,11 @@ function initials(name?: string | null) {
 }
 
 export function AdminWorkloadPanel({ resourceMembers, hoursByMember }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const workloadRows =
     (resourceMembers || []).length > 0
       ? (resourceMembers || []).map((m: any, i: number) => {
-          const name = m.users?.full_name || "Unknown";
+          const name = m.users?.full_name || t("common.unknown");
           const hrs = Math.round(Number(m._hoursSpent || 0) * 10) / 10;
           const palette = AVATAR_PALETTE[i % AVATAR_PALETTE.length];
           return { name, hrs, initials: initials(name), ...palette };
@@ -41,14 +45,14 @@ export function AdminWorkloadPanel({ resourceMembers, hoursByMember }: Props) {
   return (
     <div className="space-y-5">
       <div>
-        <div className="text-[18px] font-bold text-[#17171A]">Workload</div>
-        <div className="text-[12.5px] text-[#8B8B92] mt-1">Team capacity and hours distribution</div>
+        <div className="text-[18px] font-bold text-[#17171A]">{t("insights.workload")}</div>
+        <div className="text-[12.5px] text-[#8B8B92] mt-1">{t("insights.workloadSubtitle")}</div>
       </div>
 
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-5">
-        <div className="text-[15px] font-bold text-[#17171A] mb-4">Workload by Team Member</div>
+        <div className="text-[15px] font-bold text-[#17171A] mb-4">{t("insights.workloadByMember")}</div>
         {workloadRows.length === 0 ? (
-          <p className="text-[13px] text-[#8B8B92]">No logged hours yet.</p>
+          <p className="text-[13px] text-[#8B8B92]">{t("common.noLoggedHours")}</p>
         ) : (
           <div className="flex flex-col gap-3.5">
             {workloadRows.map((w) => (
@@ -68,8 +72,8 @@ export function AdminWorkloadPanel({ resourceMembers, hoursByMember }: Props) {
                     style={{ width: `${Math.min(100, (w.hrs / maxHrs) * 100)}%` }}
                   />
                 </div>
-                <div className="text-[12.5px] font-bold text-[#4B4B52] w-12 text-right shrink-0">
-                  {w.hrs}h
+                <div className="text-[12.5px] font-bold text-[#4B4B52] w-14 text-end shrink-0">
+                  {formatHours(w.hrs, w.hrs % 1 === 0 ? 0 : 1)}
                 </div>
               </div>
             ))}

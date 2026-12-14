@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { useAuth } from "@/contexts/AuthContext";
+import { LanguageProvider } from "@/contexts/LanguageContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { isClientRole } from "@/lib/workflow";
 import AppLayout from "@/layouts/AppLayout";
@@ -93,10 +94,11 @@ function HomeRouter() {
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <Toaster />
       <BrowserRouter>
         <AuthProvider>
-          <Routes>
+          <LanguageProvider>
+            <Toaster />
+            <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/super-admin/login" element={<SuperAdminLoginPage />} />
             <Route path="/set-password" element={<ProtectedRoute><SetPasswordPage /></ProtectedRoute>} />
@@ -166,8 +168,9 @@ const App = () => (
               <Route path="/my-projects" element={<ProtectedRoute requiredFeature="projects"><ProjectsPage /></ProtectedRoute>} />
             </Route>
 
-            <Route path="*" element={<NotFound />} />
-          </Routes>
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </LanguageProvider>
         </AuthProvider>
       </BrowserRouter>
     </TooltipProvider>

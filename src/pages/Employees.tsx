@@ -2,9 +2,12 @@
 import { useState, useEffect, useMemo } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
+import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -26,7 +29,8 @@ import { Label } from "@/components/ui/label";
 import { formatTime12h } from "@/hooks/useWorkSettings";
 import { toast } from "sonner";
 
-import { DEPARTMENTS, EMP_TYPES } from "@/lib/constants";
+import { EMP_TYPES } from "@/lib/constants";
+import { useDepartments, mergeDepartmentOptions } from "@/hooks/useDepartments";
 const STATUSES = ["active", "inactive", "pending"];
 
 import { getAvatarUrl } from "@/lib/utils";
@@ -35,7 +39,14 @@ export default function EmployeesPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const features = useTenantFeatures();
+  const { t } = useTranslation(["employees", "common"]);
   const initialTab = features.clients && searchParams.get("tab") === "client-members" ? "client-members" : "list";
+  const localizeRole = (r?: string | null) =>
+    t(`employees:list.roles.${r || "employee"}` as any, { defaultValue: r || "Employee" });
+  const localizeEmpType = (type?: string | null) =>
+    t(`employees:list.empTypes.${type || ""}` as any, { defaultValue: type || "" });
+  const localizeStatus = (s?: string | null) =>
+    t(`employees:list.statuses.${s || ""}` as any, { defaultValue: s || "" });
   const { profile } = useAuth();
   const isAdmin = profile?.role === "admin";
   const [search, setSearch] = useState("");
@@ -108,8 +119,8 @@ export default function EmployeesPage() {
       });
       queryClient.invalidateQueries({ queryKey: ["system-settings"] });
       queryClient.invalidateQueries({ queryKey: ["system-settings-global"] });
-      toast.success("Global shift settings saved");
-    } catch (err: any) { toast.error(err.message); }
+      toast.success(t("employees:list.shift.savedToast"));
+    } catch (err: any) { toast.error(translateError(err)); }
     finally { setSavingSettings(false); }
   };
 
@@ -138,11 +149,11 @@ export default function EmployeesPage() {
         const ok = await deleteUserRecord(id);
         if (ok) deleted++;
       }
-      if (deleted > 0) toast.success(`${deleted} user${deleted > 1 ? "s" : ""} deleted`);
+      if (deleted > 0) toast.success(t("employees:list.bulkDelete.deletedUsersToast", { count: formatNumber(deleted) as any }));
       setSelectedEmployeeIds(new Set());
       setBulkDeleteEmployeeOpen(false);
       queryClient.invalidateQueries({ queryKey: ["employees"] });
-    } catch (err: any) { toast.error(err?.message || String(err)); }
+    } catch (err: any) { toast.error(translateError(err)); }
     finally { setDeleting(false); }
   };
 
@@ -157,12 +168,12 @@ export default function EmployeesPage() {
         const ok = await deleteUserRecord(id);
         if (ok) deleted++;
       }
-      if (deleted > 0) toast.success(`${deleted} client member${deleted > 1 ? "s" : ""} deleted`);
+      if (deleted > 0) toast.success(t("employees:list.bulkDelete.deletedClientsToast", { count: formatNumber(deleted) as any }));
       setSelectedClientMemberIds(new Set());
       setBulkDeleteClientMemberOpen(false);
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       queryClient.invalidateQueries({ queryKey: ["client-members-project-map"] });
-    } catch (err: any) { toast.error(err?.message || String(err)); }
+    } catch (err: any) { toast.error(translateError(err)); }
     finally { setDeleting(false); }
   };
 
@@ -177,6 +188,12 @@ export default function EmployeesPage() {
       return data;
     },
   });
+
+  const { departmentNames } = useDepartments();
+  const filterDepartments = useMemo(
+    () => mergeDepartmentOptions(departmentNames, employees.map((e) => e.department)),
+    [departmentNames, employees]
+  );
 
   const { data: clientProjectsMap = {} } = useQuery({
     queryKey: ["client-members-project-map"],
@@ -271,8 +288,11 @@ export default function EmployeesPage() {
   return (
     <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       <PageHeader
-        title="Users"
-        subtitle={`${staffUsers.length} users · ${clientMembers.length} client members`}
+        title={t("employees:list.title")}
+        subtitle={t("employees:list.subtitle", {
+          users: formatNumber(staffUsers.length),
+          clients: formatNumber(clientMembers.length),
+        })}
         actions={
           isAdmin && (
             <>
@@ -282,7 +302,7 @@ export default function EmployeesPage() {
                 className="flex items-center gap-2 bg-white border border-black/[0.08] rounded-[10px] px-4 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] transition-colors"
               >
                 <Upload className="h-3.5 w-3.5 text-[#4B4B52]" />
-                Import CSV
+                {t("employees:list.importCsv")}
               </button>
               <button
                 type="button"
@@ -290,7 +310,7 @@ export default function EmployeesPage() {
                 className="flex items-center gap-2 bg-[#EB5A1E] hover:bg-[#C64715] text-white rounded-[10px] px-4 py-2 text-[13px] font-semibold transition-colors shadow-sm"
               >
                 <Plus className="h-3.5 w-3.5 text-white" />
-                Add New User
+                {t("employees:list.addNewUser")}
               </button>
             </>
           )
@@ -303,14 +323,14 @@ export default function EmployeesPage() {
             value="list"
             className="rounded-[8px] px-4 py-2 text-[13px] font-semibold text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
           >
-            All Users
+            {t("employees:list.tabs.allUsers")}
           </TabsTrigger>
           {features.clients && (
             <TabsTrigger
               value="client-members"
               className="rounded-[8px] px-4 py-2 text-[13px] font-semibold text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
             >
-              Client Members
+              {t("employees:list.tabs.clientMembers")}
             </TabsTrigger>
           )}
           {isAdmin && (
@@ -318,7 +338,7 @@ export default function EmployeesPage() {
               value="shift"
               className="rounded-[8px] px-4 py-2 text-[13px] font-medium text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
             >
-              Global Shift Settings
+              {t("employees:list.tabs.globalShift")}
             </TabsTrigger>
           )}
         </TabsList>
@@ -326,7 +346,7 @@ export default function EmployeesPage() {
         <TabsContent value="list" className="mt-4 flex-1 min-h-0 flex flex-col gap-4 overflow-hidden data-[state=inactive]:hidden">
           <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5 sm:items-center shrink-0">
             <SearchInput
-              placeholder="Search by name, email, designation…"
+              placeholder={t("employees:list.filters.searchPlaceholder")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full sm:w-auto sm:flex-1 sm:min-w-[220px]"
@@ -335,44 +355,44 @@ export default function EmployeesPage() {
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5 w-full sm:w-auto">
               <Select value={deptFilter} onValueChange={setDeptFilter}>
                 <SelectTrigger className="w-full sm:w-[160px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-                  <SelectValue placeholder="Department" />
+                  <SelectValue placeholder={t("employees:list.filters.department")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Departments</SelectItem>
-                  {DEPARTMENTS.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                  <SelectItem value="all">{t("employees:list.filters.allDepartments")}</SelectItem>
+                  {filterDepartments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                 </SelectContent>
               </Select>
 
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="w-full sm:w-[140px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-                  <SelectValue placeholder="Status" />
+                  <SelectValue placeholder={t("employees:list.filters.status")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Status</SelectItem>
-                  {STATUSES.map((s) => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}
+                  <SelectItem value="all">{t("employees:list.filters.allStatus")}</SelectItem>
+                  {STATUSES.map((s) => <SelectItem key={s} value={s}>{localizeStatus(s)}</SelectItem>)}
                 </SelectContent>
               </Select>
 
               <Select value={typeFilter} onValueChange={setTypeFilter}>
                 <SelectTrigger className="w-full sm:w-[140px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-                  <SelectValue placeholder="Type" />
+                  <SelectValue placeholder={t("employees:list.filters.type")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Types</SelectItem>
-                  {EMP_TYPES.map((t) => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}
+                  <SelectItem value="all">{t("employees:list.filters.allTypes")}</SelectItem>
+                  {EMP_TYPES.map((type) => <SelectItem key={type} value={type}>{localizeEmpType(type)}</SelectItem>)}
                 </SelectContent>
               </Select>
 
               <Select value={roleFilter} onValueChange={setRoleFilter}>
                 <SelectTrigger className="w-full sm:w-[140px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-                  <SelectValue placeholder="Role" />
+                  <SelectValue placeholder={t("employees:list.filters.role")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Roles</SelectItem>
-                  <SelectItem value="admin">Admin</SelectItem>
-                  <SelectItem value="hr_manager">HR / Operational Manager</SelectItem>
-                  <SelectItem value="project_manager">Project Manager</SelectItem>
-                  <SelectItem value="employee">Employee</SelectItem>
+                  <SelectItem value="all">{t("employees:list.filters.allRoles")}</SelectItem>
+                  <SelectItem value="admin">{localizeRole("admin")}</SelectItem>
+                  <SelectItem value="hr_manager">{localizeRole("hr_manager")}</SelectItem>
+                  <SelectItem value="project_manager">{localizeRole("project_manager")}</SelectItem>
+                  <SelectItem value="employee">{localizeRole("employee")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -380,9 +400,9 @@ export default function EmployeesPage() {
 
           <div className="flex-1 min-h-0 bg-white border border-black/[0.08] rounded-[14px] overflow-hidden shadow-sm flex flex-col">
             {isLoading ? (
-              <EmptyState variant="inline" isLoading message="Loading…" />
+              <EmptyState variant="inline" isLoading message={t("common:loading")} />
             ) : filtered.length === 0 ? (
-              <EmptyState variant="inline" message="No employees found" />
+              <EmptyState variant="inline" message={t("employees:list.emptyEmployees")} />
             ) : (
               <div className="flex-1 min-h-0 overflow-y-auto">
                 <TableHeader gridCols="40px 1.8fr 1.3fr 1.5fr 1fr 0.8fr 1fr 0.7fr" className="sticky top-0 z-10 bg-white px-5 py-3 border-b border-black/[0.06] text-[11px] font-bold text-[#B0B0B6] tracking-[0.05em]">
@@ -397,22 +417,26 @@ export default function EmployeesPage() {
                       }}
                     />
                   </div>
-                  <span>EMPLOYEE</span>
-                  <span>DESIGNATION</span>
-                  <span>EMAIL</span>
-                  <span>PHONE</span>
-                  <span>STATUS</span>
-                  <span>JOIN DATE</span>
-                  <span className="text-right">ACTIONS</span>
+                  <span>{t("employees:list.columns.employee")}</span>
+                  <span>{t("employees:list.columns.designation")}</span>
+                  <span>{t("employees:list.columns.email")}</span>
+                  <span>{t("employees:list.columns.phone")}</span>
+                  <span>{t("employees:list.columns.status")}</span>
+                  <span>{t("employees:list.columns.joinDate")}</span>
+                  <span className="text-end">{t("employees:list.columns.actions")}</span>
                 </TableHeader>
                 {selectedEmployeeIds.size > 0 && (
                   <div className="sticky top-[45px] z-10 flex items-center justify-between px-5 py-2.5 bg-[#17171A] text-white">
-                    <span className="text-xs font-semibold">{selectedEmployeeIds.size} user{selectedEmployeeIds.size > 1 ? "s" : ""} selected</span>
+                    <span className="text-xs font-semibold">
+                      {t(selectedEmployeeIds.size > 1 ? "employees:list.selectedUsersPlural" : "employees:list.selectedUsers", {
+                        count: formatNumber(selectedEmployeeIds.size) as any,
+                      })}
+                    </span>
                     <div className="flex items-center gap-2">
-                      <button onClick={() => setSelectedEmployeeIds(new Set())} className="px-3 py-1 text-xs font-medium text-white/80 hover:text-white border border-white/20 rounded-md bg-transparent">Clear selection</button>
+                      <button onClick={() => setSelectedEmployeeIds(new Set())} className="px-3 py-1 text-xs font-medium text-white/80 hover:text-white border border-white/20 rounded-md bg-transparent">{t("employees:list.clearSelection")}</button>
                       <button onClick={() => setBulkDeleteEmployeeOpen(true)} className="px-3 py-1 text-xs bg-[#E5484D] text-white rounded-md hover:bg-red-700 flex items-center gap-1 font-semibold">
                         <Trash2 className="h-3.5 w-3.5" />
-                        Delete selected
+                        {t("employees:list.deleteSelected")}
                       </button>
                     </div>
                   </div>
@@ -451,7 +475,7 @@ export default function EmployeesPage() {
                           </Avatar>
                           <div className="min-w-0">
                             <RowPrimary className="font-bold text-[13.5px] text-[#17171A] truncate">{emp.full_name}</RowPrimary>
-                            <RowSecondary className="text-[12px] text-[#8B8B92] truncate">{emp.role || "Employee"}{emp.department ? ` · ${emp.department}` : ""}</RowSecondary>
+                            <RowSecondary className="text-[12px] text-[#8B8B92] truncate">{localizeRole(emp.role)}{emp.department ? ` · ${emp.department}` : ""}</RowSecondary>
                           </div>
                         </div>
                       </div>
@@ -461,11 +485,11 @@ export default function EmployeesPage() {
                     </div>
 
                     <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 mt-3 pt-2.5 border-t border-black/[0.05] md:contents">
-                      <RowDataItem label="DESIGNATION" className="text-[13px] font-medium text-[#17171A] truncate">{emp.designation || "—"}</RowDataItem>
-                      <RowDataItem label="EMAIL" className="col-span-2 md:col-span-1 text-[13px] text-[#4B4B52] truncate">{emp.email}</RowDataItem>
-                      <RowDataItem label="PHONE" className="text-[13px] text-[#4B4B52]">{emp.phone || "—"}</RowDataItem>
-                      <RowBadgeItem label="STATUS" className="hidden md:block"><StatusBadge status={emp.status} /></RowBadgeItem>
-                      <RowDataItem label="JOIN DATE" className="text-[13px] text-[#4B4B52]">{emp.join_date ? format(new Date(emp.join_date), "MMM d, yyyy") : "—"}</RowDataItem>
+                      <RowDataItem label={t("employees:list.columns.designation")} className="text-[13px] font-medium text-[#17171A] truncate">{emp.designation || "—"}</RowDataItem>
+                      <RowDataItem label={t("employees:list.columns.email")} className="col-span-2 md:col-span-1 text-[13px] text-[#4B4B52] truncate">{emp.email}</RowDataItem>
+                      <RowDataItem label={t("employees:list.columns.phone")} className="text-[13px] text-[#4B4B52]">{emp.phone ? toArabicDigits(emp.phone) : "—"}</RowDataItem>
+                      <RowBadgeItem label={t("employees:list.columns.status")} className="hidden md:block"><StatusBadge status={emp.status} /></RowBadgeItem>
+                      <RowDataItem label={t("employees:list.columns.joinDate")} className="text-[13px] text-[#4B4B52]">{emp.join_date ? formatDate(new Date(emp.join_date), "MMM d, yyyy") : "—"}</RowDataItem>
                     </div>
 
                     <RowActions className="mt-3 pt-2.5 border-t border-black/[0.05] justify-end md:mt-0 md:pt-0 md:border-0 md:justify-self-end flex items-center gap-2">
@@ -473,7 +497,7 @@ export default function EmployeesPage() {
                         type="button"
                         onClick={(e) => { e.stopPropagation(); navigate(`/employees/${emp.id}`); }}
                         className="w-7 h-7 rounded-[8px] bg-[#F6F5F3] hover:bg-[#EBEBEB] text-[#4B4B52] flex items-center justify-center transition-colors"
-                        title="View Profile"
+                        title={t("employees:list.viewProfile")}
                       >
                         <Eye className="h-3.5 w-3.5 text-[#4B4B52]" />
                       </button>
@@ -482,7 +506,7 @@ export default function EmployeesPage() {
                           type="button"
                           onClick={(e) => { e.stopPropagation(); setDeletingUser(emp); }}
                           className="w-7 h-7 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#E5484D] flex items-center justify-center transition-colors"
-                          title="Delete User"
+                          title={t("employees:list.deleteUser")}
                         >
                           <Trash2 className="h-3.5 w-3.5 text-[#E5484D]" />
                         </button>
@@ -499,27 +523,27 @@ export default function EmployeesPage() {
         <TabsContent value="client-members" className="mt-4 flex-1 min-h-0 flex flex-col gap-4 overflow-hidden data-[state=inactive]:hidden">
           <div className="flex flex-wrap gap-2.5 items-center shrink-0">
             <SearchInput
-              placeholder="Search client members by name, email, project…"
+              placeholder={t("employees:list.filters.clientSearchPlaceholder")}
               value={clientSearch}
               onChange={(e) => setClientSearch(e.target.value)}
             />
 
             <Select value={clientStatusFilter} onValueChange={setClientStatusFilter}>
               <SelectTrigger className="w-[140px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-                <SelectValue placeholder="Status" />
+                <SelectValue placeholder={t("employees:list.filters.status")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                {STATUSES.map((s) => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}
+                <SelectItem value="all">{t("employees:list.filters.allStatus")}</SelectItem>
+                {STATUSES.map((s) => <SelectItem key={s} value={s}>{localizeStatus(s)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
 
           <div className="flex-1 min-h-0 bg-white border border-black/[0.08] rounded-[14px] overflow-hidden shadow-sm flex flex-col">
             {isLoading ? (
-              <EmptyState variant="inline" isLoading message="Loading…" />
+              <EmptyState variant="inline" isLoading message={t("common:loading")} />
             ) : filteredClientMembers.length === 0 ? (
-              <EmptyState variant="inline" message="No client members found" />
+              <EmptyState variant="inline" message={t("employees:list.emptyClientMembers")} />
             ) : (
               <div className="flex-1 min-h-0 overflow-y-auto">
                 <TableHeader gridCols="40px 1.8fr 1.6fr 1.6fr 0.8fr 1fr 0.7fr" className="sticky top-0 z-10 bg-white px-5 py-3 border-b border-black/[0.06] text-[11px] font-bold text-[#B0B0B6] tracking-[0.05em]">
@@ -534,31 +558,33 @@ export default function EmployeesPage() {
                       }}
                     />
                   </div>
-                  <span>CLIENT MEMBER</span>
-                  <span>EMAIL</span>
-                  <span>ASSIGNED PROJECTS</span>
-                  <span>STATUS</span>
-                  <span>JOIN DATE</span>
-                  <span className="text-right">ACTIONS</span>
+                  <span>{t("employees:list.columns.clientMember")}</span>
+                  <span>{t("employees:list.columns.email")}</span>
+                  <span>{t("employees:list.columns.assignedProjects")}</span>
+                  <span>{t("employees:list.columns.status")}</span>
+                  <span>{t("employees:list.columns.joinDate")}</span>
+                  <span className="text-end">{t("employees:list.columns.actions")}</span>
                 </TableHeader>
                 {selectedClientMemberIds.size > 0 && (
                   <div className="sticky top-[45px] z-10 flex items-center justify-between px-5 py-2.5 bg-[#17171A] text-white">
                     <span className="text-xs font-semibold">
-                      {selectedClientMemberIds.size} client member{selectedClientMemberIds.size > 1 ? "s" : ""} selected
+                      {t(selectedClientMemberIds.size > 1 ? "employees:list.selectedClientsPlural" : "employees:list.selectedClients", {
+                        count: formatNumber(selectedClientMemberIds.size) as any,
+                      })}
                     </span>
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => setSelectedClientMemberIds(new Set())}
                         className="px-3 py-1 text-xs font-medium text-white/80 hover:text-white border border-white/20 rounded-md bg-transparent"
                       >
-                        Clear selection
+                        {t("employees:list.clearSelection")}
                       </button>
                       <button
                         onClick={() => setBulkDeleteClientMemberOpen(true)}
                         className="px-3 py-1 text-xs bg-[#E5484D] text-white rounded-md hover:bg-red-700 flex items-center gap-1 font-semibold"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        Delete selected
+                        {t("employees:list.deleteSelected")}
                       </button>
                     </div>
                   </div>
@@ -604,8 +630,8 @@ export default function EmployeesPage() {
                             </Avatar>
                             <div className="min-w-0">
                               <RowPrimary className="font-bold text-[13.5px] text-[#17171A] truncate">{cm.full_name}</RowPrimary>
-                              <RowSecondary className="text-[12px] text-[#8B8B92] truncate capitalize">
-                                {cm.role || "Client Member"}
+                              <RowSecondary className="text-[12px] text-[#8B8B92] truncate">
+                                {localizeRole(cm.role || "client member")}
                               </RowSecondary>
                             </div>
                           </div>
@@ -616,27 +642,27 @@ export default function EmployeesPage() {
                       </div>
 
                       <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 mt-3 pt-2.5 border-t border-black/[0.05] md:contents">
-                        <RowDataItem label="EMAIL" className="col-span-2 md:col-span-1 text-[13px] text-[#4B4B52] truncate">
+                        <RowDataItem label={t("employees:list.columns.email")} className="col-span-2 md:col-span-1 text-[13px] text-[#4B4B52] truncate">
                           {cm.email}
                         </RowDataItem>
                         <RowDataItem
-                          label="ASSIGNED PROJECTS"
+                          label={t("employees:list.columns.assignedProjects")}
                           className="text-[13px] text-[#4B4B52] truncate"
                         >
                           {assignedProjects.length === 0 ? (
-                            <span className="text-[#8B8B92]">No projects</span>
+                            <span className="text-[#8B8B92]">{t("employees:list.noProjects")}</span>
                           ) : (
                             <span title={assignedProjects.join(", ")} className="font-medium text-[#17171A]">
                               {assignedProjects.slice(0, 2).join(", ")}
-                              {assignedProjects.length > 2 ? ` +${assignedProjects.length - 2}` : ""}
+                              {assignedProjects.length > 2 ? ` +${formatNumber(assignedProjects.length - 2)}` : ""}
                             </span>
                           )}
                         </RowDataItem>
-                        <RowBadgeItem label="STATUS" className="hidden md:block">
+                        <RowBadgeItem label={t("employees:list.columns.status")} className="hidden md:block">
                           <StatusBadge status={cm.status} />
                         </RowBadgeItem>
-                        <RowDataItem label="JOIN DATE" className="text-[13px] text-[#4B4B52]">
-                          {cm.join_date ? format(new Date(cm.join_date), "MMM d, yyyy") : "—"}
+                        <RowDataItem label={t("employees:list.columns.joinDate")} className="text-[13px] text-[#4B4B52]">
+                          {cm.join_date ? formatDate(new Date(cm.join_date), "MMM d, yyyy") : "—"}
                         </RowDataItem>
                       </div>
 
@@ -645,7 +671,7 @@ export default function EmployeesPage() {
                           type="button"
                           onClick={(e) => { e.stopPropagation(); navigate(`/employees/${cm.id}`); }}
                           className="w-7 h-7 rounded-[8px] bg-[#F6F5F3] hover:bg-[#EBEBEB] text-[#4B4B52] flex items-center justify-center transition-colors"
-                          title="View Profile"
+                          title={t("employees:list.viewProfile")}
                         >
                           <Eye className="h-3.5 w-3.5 text-[#4B4B52]" />
                         </button>
@@ -654,7 +680,7 @@ export default function EmployeesPage() {
                             type="button"
                             onClick={(e) => { e.stopPropagation(); setDeletingUser(cm); }}
                             className="w-7 h-7 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#E5484D] flex items-center justify-center transition-colors"
-                            title="Delete Client Member"
+                            title={t("employees:list.deleteClientMember")}
                           >
                             <Trash2 className="h-3.5 w-3.5 text-[#E5484D]" />
                           </button>
@@ -673,8 +699,8 @@ export default function EmployeesPage() {
             <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] space-y-6 shadow-sm font-sans">
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div>
-                  <h3 className="font-bold text-[16px] text-[#17171A]">Global Shift & Leave Settings</h3>
-                  <p className="text-[13px] text-[#8B8B92] mt-0.5">Used for employees who do not have a custom shift override.</p>
+                  <h3 className="font-bold text-[16px] text-[#17171A]">{t("employees:list.shift.title")}</h3>
+                  <p className="text-[13px] text-[#8B8B92] mt-0.5">{t("employees:list.shift.subtitle")}</p>
                 </div>
                 <button
                   type="button"
@@ -683,7 +709,7 @@ export default function EmployeesPage() {
                   className="flex items-center gap-2 bg-[#EB5A1E] hover:bg-[#C64715] text-white font-semibold rounded-[10px] px-4 py-2 text-[13px] transition-colors shadow-sm disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5 text-white" />
-                  {savingSettings ? "Saving…" : "Save Settings"}
+                  {savingSettings ? t("employees:list.shift.saving") : t("employees:list.shift.saveSettings")}
                 </button>
               </div>
 
@@ -691,18 +717,18 @@ export default function EmployeesPage() {
                 <div className="space-y-4">
                   <div className="flex items-center gap-2 text-black font-medium border-b pb-2">
                     <Clock className="h-4 w-4" />
-                    <h4>Shift Times</h4>
+                    <h4>{t("employees:list.shift.shiftTimes")}</h4>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <Label>Default Shift Start</Label>
+                      <Label>{t("employees:list.shift.defaultShiftStart")}</Label>
                       <Input type="time" value={shiftStart} onChange={(e) => setShiftStart(e.target.value)} />
-                      <p className="text-[11px] text-muted-foreground">Currently: {formatTime12h(shiftStart)}</p>
+                      <p className="text-[11px] text-muted-foreground">{t("employees:list.shift.currently", { time: toArabicDigits(formatTime12h(shiftStart)) })}</p>
                     </div>
                     <div className="space-y-1.5">
-                      <Label>Default Shift End</Label>
+                      <Label>{t("employees:list.shift.defaultShiftEnd")}</Label>
                       <Input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} />
-                      <p className="text-[11px] text-muted-foreground">Currently: {formatTime12h(shiftEnd)}</p>
+                      <p className="text-[11px] text-muted-foreground">{t("employees:list.shift.currently", { time: toArabicDigits(formatTime12h(shiftEnd)) })}</p>
                     </div>
 
                   </div>
@@ -711,15 +737,15 @@ export default function EmployeesPage() {
                 <div className="space-y-4">
                   <div className="flex items-center gap-2 text-black font-medium border-b pb-2">
                     <Save className="h-4 w-4" />
-                    <h4>Policy Thresholds</h4>
+                    <h4>{t("employees:list.shift.policyThresholds")}</h4>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <Label>Late Grace Period (min)</Label>
+                      <Label>{t("employees:list.shift.lateGracePeriod")}</Label>
                       <Input type="number" value={gracePeriod} onChange={(e) => setGracePeriod(e.target.value)} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label>Default Reminder (min)</Label>
+                      <Label>{t("employees:list.shift.defaultReminder")}</Label>
                       <Input type="number" value={reminderOffset} onChange={(e) => setReminderOffset(e.target.value)} />
                     </div>
                   </div>
@@ -733,32 +759,32 @@ export default function EmployeesPage() {
       <Dialog open={!!deletingUser} onOpenChange={(open) => { if (!open) setDeletingUser(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete user — {deletingUser?.full_name}</DialogTitle>
+            <DialogTitle>{t("employees:list.deleteDialog.title", { name: deletingUser?.full_name || "" })}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <p className="text-sm text-destructive font-medium">Warning: This will permanently delete the user account and all related data (attendance, logs, leave requests, notifications, balances, etc.). This action cannot be undone.</p>
-            <p className="text-sm">Are you sure you want to delete <strong>{deletingUser?.full_name}</strong> ({deletingUser?.email})?</p>
+            <p className="text-sm text-destructive font-medium">{t("employees:list.deleteDialog.warning")}</p>
+            <p className="text-sm">{t("employees:list.deleteDialog.confirmText", { name: deletingUser?.full_name || "", email: deletingUser?.email || "" })}</p>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeletingUser(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setDeletingUser(null)}>{t("employees:list.deleteDialog.cancel")}</Button>
             <Button className="bg-destructive text-destructive-foreground" onClick={async () => {
               if (!deletingUser) return;
-              if (deletingUser.id === profile?.id) { toast.error("You cannot delete your own account."); return; }
+              if (deletingUser.id === profile?.id) { toast.error(t("employees:list.deleteDialog.cannotDeleteSelf")); return; }
               setDeleting(true);
                 try {
                   const ok = await deleteUserRecord(deletingUser.id);
                   if (ok) {
-                    toast.success("User and related data deleted");
+                    toast.success(t("employees:list.deleteDialog.deletedToast"));
                     queryClient.invalidateQueries({ queryKey: ["employees"] });
                     queryClient.invalidateQueries({ queryKey: ["client-members-project-map"] });
                     setDeletingUser(null);
                   } else {
-                    toast.error("Failed to delete user");
+                    toast.error(t("employees:list.deleteDialog.failedToast"));
                   }
                 } catch (err: any) {
-                toast.error(err?.message || String(err));
+                toast.error(translateError(err));
               } finally { setDeleting(false); }
-            }} disabled={deleting}>{deleting ? "Deleting…" : "Delete"}</Button>
+            }} disabled={deleting}>{deleting ? t("employees:list.deleteDialog.deleting") : t("employees:list.deleteDialog.delete")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -766,15 +792,23 @@ export default function EmployeesPage() {
       <Dialog open={bulkDeleteEmployeeOpen} onOpenChange={setBulkDeleteEmployeeOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete {selectedEmployeeIds.size} User{selectedEmployeeIds.size > 1 ? "s" : ""}</DialogTitle>
+            <DialogTitle>
+              {t(selectedEmployeeIds.size > 1 ? "employees:list.bulkDelete.usersTitlePlural" : "employees:list.bulkDelete.usersTitle", {
+                count: formatNumber(selectedEmployeeIds.size) as any,
+              })}
+            </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <p className="text-sm text-destructive font-medium">Warning: This will permanently delete the selected user accounts and all related data. This action cannot be undone.</p>
-            <p className="text-sm">Are you sure you want to delete {selectedEmployeeIds.size} user{selectedEmployeeIds.size > 1 ? "s" : ""}?</p>
+            <p className="text-sm text-destructive font-medium">{t("employees:list.bulkDelete.usersWarning")}</p>
+            <p className="text-sm">
+              {t(selectedEmployeeIds.size > 1 ? "employees:list.bulkDelete.usersConfirmPlural" : "employees:list.bulkDelete.usersConfirm", {
+                count: formatNumber(selectedEmployeeIds.size) as any,
+              })}
+            </p>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkDeleteEmployeeOpen(false)}>Cancel</Button>
-            <Button className="bg-destructive text-destructive-foreground" onClick={handleBulkDeleteEmployees} disabled={deleting}>{deleting ? "Deleting..." : "Delete all"}</Button>
+            <Button variant="outline" onClick={() => setBulkDeleteEmployeeOpen(false)}>{t("employees:list.deleteDialog.cancel")}</Button>
+            <Button className="bg-destructive text-destructive-foreground" onClick={handleBulkDeleteEmployees} disabled={deleting}>{deleting ? t("employees:list.deleteDialog.deleting") : t("employees:list.bulkDelete.deleteAll")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -782,15 +816,23 @@ export default function EmployeesPage() {
       <Dialog open={bulkDeleteClientMemberOpen} onOpenChange={setBulkDeleteClientMemberOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete {selectedClientMemberIds.size} Client Member{selectedClientMemberIds.size > 1 ? "s" : ""}</DialogTitle>
+            <DialogTitle>
+              {t(selectedClientMemberIds.size > 1 ? "employees:list.bulkDelete.clientsTitlePlural" : "employees:list.bulkDelete.clientsTitle", {
+                count: formatNumber(selectedClientMemberIds.size) as any,
+              })}
+            </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <p className="text-sm text-destructive font-medium">Warning: This will permanently delete the selected client member accounts and all related data. This action cannot be undone.</p>
-            <p className="text-sm">Are you sure you want to delete {selectedClientMemberIds.size} client member{selectedClientMemberIds.size > 1 ? "s" : ""}?</p>
+            <p className="text-sm text-destructive font-medium">{t("employees:list.bulkDelete.clientsWarning")}</p>
+            <p className="text-sm">
+              {t(selectedClientMemberIds.size > 1 ? "employees:list.bulkDelete.clientsConfirmPlural" : "employees:list.bulkDelete.clientsConfirm", {
+                count: formatNumber(selectedClientMemberIds.size) as any,
+              })}
+            </p>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkDeleteClientMemberOpen(false)}>Cancel</Button>
-            <Button className="bg-destructive text-destructive-foreground" onClick={handleBulkDeleteClientMembers} disabled={deleting}>{deleting ? "Deleting..." : "Delete all"}</Button>
+            <Button variant="outline" onClick={() => setBulkDeleteClientMemberOpen(false)}>{t("employees:list.deleteDialog.cancel")}</Button>
+            <Button className="bg-destructive text-destructive-foreground" onClick={handleBulkDeleteClientMembers} disabled={deleting}>{deleting ? t("employees:list.deleteDialog.deleting") : t("employees:list.bulkDelete.deleteAll")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

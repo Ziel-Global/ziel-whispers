@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,15 +35,18 @@ export function AnalyticsChartCard({
   targetMet,
   isLoading = false,
   isEmpty = false,
-  emptyMessage = "No data available for the selected filters",
+  emptyMessage,
   children,
   tableContent,
   onDrilldown,
-  drilldownLabel = "View details",
+  drilldownLabel,
   action,
   className = "",
 }: AnalyticsChartCardProps) {
+  const { t } = useTranslation("analytics");
   const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
+  const resolvedEmptyMessage = emptyMessage ?? t("chartCard.emptyDefault");
+  const resolvedDrilldownLabel = drilldownLabel ?? t("chartCard.drilldownDefault");
 
   return (
     <Card
@@ -67,14 +71,14 @@ export function AnalyticsChartCard({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
-                      aria-label="View metric formula"
+                      aria-label={t("chartCard.viewFormulaAria")}
                       className="text-muted-foreground hover:text-foreground transition-colors"
                     >
                       <HelpCircle className="h-3.5 w-3.5" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="top" className="max-w-xs text-xs p-2.5">
-                    <p className="font-semibold text-foreground mb-1">Standard Formula (SSoT):</p>
+                    <p className="font-semibold text-foreground mb-1">{t("chartCard.formulaHeader")}</p>
                     <code className="text-[11px] bg-muted px-1.5 py-0.5 rounded font-mono text-primary">
                       {formula}
                     </code>
@@ -117,7 +121,7 @@ export function AnalyticsChartCard({
                 className="h-6 px-2 text-[10px] font-semibold"
                 onClick={() => setViewMode("chart")}
               >
-                <BarChart3 className="h-3 w-3 mr-1" /> Chart
+                <BarChart3 className="h-3 w-3 me-1" /> {t("chartCard.chart")}
               </Button>
               <Button
                 variant={viewMode === "table" ? "secondary" : "ghost"}
@@ -125,7 +129,7 @@ export function AnalyticsChartCard({
                 className="h-6 px-2 text-[10px] font-semibold"
                 onClick={() => setViewMode("table")}
               >
-                <TableIcon className="h-3 w-3 mr-1" /> Table
+                <TableIcon className="h-3 w-3 me-1" /> {t("chartCard.table")}
               </Button>
             </div>
           )}
@@ -137,8 +141,8 @@ export function AnalyticsChartCard({
               className="h-6 text-xs px-2"
               onClick={onDrilldown}
             >
-              <span className="hidden sm:inline mr-1">{drilldownLabel}</span>
-              <ExternalLink className="h-3 w-3" />
+              <span className="hidden sm:inline me-1">{resolvedDrilldownLabel}</span>
+              <ExternalLink className="h-3 w-3 rtl-flip" />
             </Button>
           )}
         </div>
@@ -153,7 +157,7 @@ export function AnalyticsChartCard({
           </div>
         ) : isEmpty ? (
           <div className="py-8">
-            <EmptyState message={emptyMessage} />
+            <EmptyState message={resolvedEmptyMessage} />
           </div>
         ) : viewMode === "table" && tableContent ? (
           <div className="w-full overflow-x-auto max-h-[360px] overflow-y-auto">

@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber } from "@/lib/formatters";
 import {
   Dialog,
   DialogContent,
@@ -76,6 +78,7 @@ interface ScheduledReportsModalProps {
 }
 
 export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModalProps) {
+  const { t } = useTranslation(["reports", "common"]);
   const features = useTenantFeatures();
   const availableReports = features.attendanceReportsOnly
     ? BLUEPRINT_REPORTS_REGISTRY.filter((r) => r.id === "REPORT_08_ATTENDANCE")
@@ -110,6 +113,13 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
     }
   };
 
+  const getChannelLabel = (ch: string) => {
+    if (ch === "slack") return t("reports:scheduled.channelSlack");
+    if (ch === "email") return t("reports:scheduled.channelEmail");
+    if (ch === "in_app") return t("reports:scheduled.channelInApp");
+    return ch;
+  };
+
   const handleCreateSchedule = () => {
     const report = BLUEPRINT_REPORTS_REGISTRY.find((r) => r.id === selectedReportId);
     if (!report) return;
@@ -127,7 +137,11 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
     };
 
     saveSchedules([...schedules, newItem]);
-    toast.success(`Scheduled delivery created for ${report.title}`);
+    toast.success(
+      t("reports:scheduled.toastCreated", {
+        title: t(`reports:blueprints.${report.id}.title`, { defaultValue: report.title }),
+      })
+    );
   };
 
   const toggleScheduleActive = (id: string) => {
@@ -137,11 +151,17 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
 
   const deleteSchedule = (id: string) => {
     saveSchedules(schedules.filter((s) => s.id !== id));
-    toast.info("Schedule deleted");
+    toast.info(t("reports:scheduled.toastDeleted"));
   };
 
   const runImmediateTest = (s: ScheduledDeliveryItem) => {
-    toast.success(`[Scheduled Dispatch Triggered] "${s.reportTitle}" dispatched to ${s.destination} via ${s.channel.toUpperCase()}!`);
+    toast.success(
+      t("reports:scheduled.toastTriggered", {
+        title: t(`reports:blueprints.${s.reportId}.title`, { defaultValue: s.reportTitle }),
+        destination: s.destination,
+        channel: getChannelLabel(s.channel),
+      })
+    );
   };
 
   return (
@@ -154,34 +174,34 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
             </div>
             <div>
               <DialogTitle className="text-lg font-bold">
-                Automated Scheduled Deliveries
+                {t("reports:scheduled.title")}
               </DialogTitle>
               <DialogDescription className="text-xs">
                 {features.attendanceReportsOnly
-                  ? "Configure recurrent delivery of attendance reports to Slack, Email, or In-App"
-                  : "Configure recurrent delivery of the 13 blueprint reports to Slack, Email, or In-App"}
+                  ? t("reports:scheduled.descAttendanceOnly")
+                  : t("reports:scheduled.descFull")}
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto space-y-4 pt-2 pr-1">
+        <div className="flex-1 overflow-y-auto space-y-4 pt-2 pe-1">
           {/* Create New Schedule Card */}
           <div className="p-3.5 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
             <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-              <Plus className="h-3.5 w-3.5 text-primary" /> Create New Automated Delivery Schedule
+              <Plus className="h-3.5 w-3.5 text-primary" /> {t("reports:scheduled.createTitle")}
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <div className="sm:col-span-2">
                 <Select value={selectedReportId} onValueChange={setSelectedReportId}>
                   <SelectTrigger className="h-8 text-xs bg-background">
-                    <SelectValue placeholder="Select Report" />
+                    <SelectValue placeholder={t("reports:scheduled.selectReport")} />
                   </SelectTrigger>
                   <SelectContent>
                     {availableReports.map((r) => (
                       <SelectItem key={r.id} value={r.id} className="text-xs">
-                        {r.code} • {r.title}
+                        {r.code} • {t(`reports:blueprints.${r.id}.title`, { defaultValue: r.title })}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -191,12 +211,12 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
               <div>
                 <Select value={cadence} onValueChange={(v) => setCadence(v as any)}>
                   <SelectTrigger className="h-8 text-xs bg-background">
-                    <SelectValue placeholder="Cadence" />
+                    <SelectValue placeholder={t("reports:scheduled.cadencePlaceholder")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="daily" className="text-xs">Daily (9:00 AM)</SelectItem>
-                    <SelectItem value="weekly" className="text-xs">Weekly (Mon 8:00 AM)</SelectItem>
-                    <SelectItem value="monthly" className="text-xs">Monthly (1st)</SelectItem>
+                    <SelectItem value="daily" className="text-xs">{t("reports:scheduled.cadenceDaily")}</SelectItem>
+                    <SelectItem value="weekly" className="text-xs">{t("reports:scheduled.cadenceWeekly")}</SelectItem>
+                    <SelectItem value="monthly" className="text-xs">{t("reports:scheduled.cadenceMonthly")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -204,12 +224,12 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
               <div>
                 <Select value={channel} onValueChange={(v) => setChannel(v as any)}>
                   <SelectTrigger className="h-8 text-xs bg-background">
-                    <SelectValue placeholder="Channel" />
+                    <SelectValue placeholder={t("reports:scheduled.channelPlaceholder")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="slack" className="text-xs">Slack Channel</SelectItem>
-                    <SelectItem value="email" className="text-xs">Email List</SelectItem>
-                    <SelectItem value="in_app" className="text-xs">In-App Notification</SelectItem>
+                    <SelectItem value="slack" className="text-xs">{t("reports:scheduled.channelSlack")}</SelectItem>
+                    <SelectItem value="email" className="text-xs">{t("reports:scheduled.channelEmail")}</SelectItem>
+                    <SelectItem value="in_app" className="text-xs">{t("reports:scheduled.channelInApp")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -218,13 +238,13 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
             <div className="flex items-center gap-2">
               <Input
                 type="text"
-                placeholder={channel === "slack" ? "#channel-name" : "email@domain.com"}
+                placeholder={channel === "slack" ? t("reports:scheduled.slackPlaceholder") : t("reports:scheduled.emailPlaceholder")}
                 value={destination}
                 onChange={(e) => setDestination(e.target.value)}
                 className="h-8 text-xs bg-background flex-1"
               />
               <Button size="sm" onClick={handleCreateSchedule} className="h-8 text-xs gap-1 font-semibold">
-                <Plus className="h-3.5 w-3.5" /> Save Schedule
+                <Plus className="h-3.5 w-3.5" /> {t("reports:scheduled.saveSchedule")}
               </Button>
             </div>
           </div>
@@ -232,7 +252,7 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
           {/* Existing Schedules List */}
           <div className="space-y-2">
             <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
-              Active Schedules ({visibleSchedules.length})
+              {t("reports:scheduled.activeSchedules", { count: formatNumber(visibleSchedules.length) })}
             </h4>
 
             {visibleSchedules.map((s) => (
@@ -242,7 +262,9 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
               >
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-foreground text-xs">{s.reportTitle}</span>
+                    <span className="font-bold text-foreground text-xs">
+                      {t(`reports:blueprints.${s.reportId}.title`, { defaultValue: s.reportTitle })}
+                    </span>
                     <Badge variant="outline" className="text-[9px] uppercase font-bold">
                       {s.format}
                     </Badge>
@@ -253,12 +275,12 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
                     </span>
                     <span>•</span>
                     <span className="font-medium text-foreground">
-                      Destination: {s.destination} ({s.channel})
+                      {t("reports:scheduled.destinationLabel", { destination: s.destination, channel: getChannelLabel(s.channel) })}
                     </span>
                     {s.lastRun && (
                       <>
                         <span>•</span>
-                        <span>Last run: {s.lastRun}</span>
+                        <span>{t("reports:scheduled.lastRun", { time: s.lastRun })}</span>
                       </>
                     )}
                   </div>
@@ -270,9 +292,9 @@ export function ScheduledReportsModal({ isOpen, onClose }: ScheduledReportsModal
                     size="sm"
                     onClick={() => runImmediateTest(s)}
                     className="h-7 text-[11px] gap-1 px-2 text-primary"
-                    title="Send immediate test dispatch"
+                    title={t("reports:scheduled.runNowTitle")}
                   >
-                    <Play className="h-3 w-3" /> Run Now
+                    <Play className="h-3 w-3 rtl-flip" /> {t("reports:scheduled.runNow")}
                   </Button>
 
                   <Switch

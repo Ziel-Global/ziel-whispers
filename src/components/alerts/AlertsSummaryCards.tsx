@@ -1,6 +1,8 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
-import { ShieldAlert, AlertTriangle, Info, BellOff } from "lucide-react";
+import { ShieldAlert, AlertTriangle, BellOff } from "lucide-react";
+import { formatNumber } from "@/lib/formatters";
 
 interface AlertsSummaryCardsProps {
   totalActive: number;
@@ -15,20 +17,24 @@ export function AlertsSummaryCards({
   warning,
   snoozed,
 }: AlertsSummaryCardsProps) {
+  const { t } = useTranslation("analytics");
+
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
       {/* 1. Total Active */}
       <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
         <div>
           <span className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
-            Active Alerts
+            {t("alertsCenter.summary.activeAlerts")}
           </span>
           <div className="flex items-baseline gap-1 my-1">
             <span className="text-2xl font-bold tracking-tight text-foreground">
-              {totalActive}
+              {formatNumber(totalActive)}
             </span>
           </div>
-          <p className="text-[11px] text-muted-foreground font-medium">Requiring attention</p>
+          <p className="text-[11px] text-muted-foreground font-medium">
+            {t("alertsCenter.summary.requiringAttention")}
+          </p>
         </div>
         <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
           <ShieldAlert className="h-5 w-5" />
@@ -39,14 +45,16 @@ export function AlertsSummaryCards({
       <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
         <div>
           <span className="text-xs font-semibold tracking-tight uppercase text-rose-600 dark:text-rose-400">
-            Critical Breaches
+            {t("alertsCenter.summary.criticalBreaches")}
           </span>
           <div className="flex items-baseline gap-1 my-1">
             <span className="text-2xl font-bold tracking-tight text-rose-600 dark:text-rose-400">
-              {critical}
+              {formatNumber(critical)}
             </span>
           </div>
-          <p className="text-[11px] text-muted-foreground font-medium">SLA & Burnout risks</p>
+          <p className="text-[11px] text-muted-foreground font-medium">
+            {t("alertsCenter.summary.slaAndBurnout")}
+          </p>
         </div>
         <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400">
           <ShieldAlert className="h-5 w-5" />
@@ -57,14 +65,16 @@ export function AlertsSummaryCards({
       <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
         <div>
           <span className="text-xs font-semibold tracking-tight uppercase text-amber-600 dark:text-amber-400">
-            Warnings
+            {t("alertsCenter.summary.warnings")}
           </span>
           <div className="flex items-baseline gap-1 my-1">
             <span className="text-2xl font-bold tracking-tight text-amber-600 dark:text-amber-400">
-              {warning}
+              {formatNumber(warning)}
             </span>
           </div>
-          <p className="text-[11px] text-muted-foreground font-medium">Threshold warnings</p>
+          <p className="text-[11px] text-muted-foreground font-medium">
+            {t("alertsCenter.summary.thresholdWarnings")}
+          </p>
         </div>
         <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400">
           <AlertTriangle className="h-5 w-5" />
@@ -75,14 +85,16 @@ export function AlertsSummaryCards({
       <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
         <div>
           <span className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
-            Snoozed Alerts
+            {t("alertsCenter.summary.snoozedAlerts")}
           </span>
           <div className="flex items-baseline gap-1 my-1">
             <span className="text-2xl font-bold tracking-tight text-foreground">
-              {snoozed}
+              {formatNumber(snoozed)}
             </span>
           </div>
-          <p className="text-[11px] text-muted-foreground font-medium">Temporarily muted</p>
+          <p className="text-[11px] text-muted-foreground font-medium">
+            {t("alertsCenter.summary.temporarilyMuted")}
+          </p>
         </div>
         <div className="p-2.5 rounded-xl bg-muted text-muted-foreground">
           <BellOff className="h-5 w-5" />

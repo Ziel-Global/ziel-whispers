@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader as ShadcnTableHeade
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Plus, Trash2 } from "lucide-react";
 import { getAvatarUrl } from "@/lib/utils";
+import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
 
 interface ProjectResourcesTabProps {
   id: string;
@@ -58,6 +59,7 @@ function MemberRemoveDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onCancel()}>
       <AlertDialogContent>
@@ -66,12 +68,12 @@ function MemberRemoveDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel onClick={onCancel}>{t("common:cancel")}</AlertDialogCancel>
           <AlertDialogAction
             onClick={onConfirm}
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
-            Remove
+            {t("resources.remove")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -92,6 +94,7 @@ export function ProjectResourcesTab({
   employeeProjects,
   projectName,
 }: ProjectResourcesTabProps) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const [confirmMemberDelId, setConfirmMemberDelId] = useState<string | null>(null);
   const [confirmMemberDelUserId, setConfirmMemberDelUserId] = useState<string | null>(null);
 
@@ -105,7 +108,7 @@ export function ProjectResourcesTab({
       target_id: id,
       metadata: { user_id: userId },
     });
-    toast.success("Member removed");
+    toast.success(t("resources.removedToast"));
     queryClient.invalidateQueries({ queryKey: ["project-members", id] });
     setConfirmMemberDelId(null);
     setConfirmMemberDelUserId(null);
@@ -127,7 +130,7 @@ export function ProjectResourcesTab({
     return (
       <div>
         <div className="flex items-center justify-between mb-[18px] flex-wrap gap-2.5">
-          <div className="text-[18px] font-bold text-[#17171A]">Client Members</div>
+          <div className="text-[18px] font-bold text-[#17171A]">{t("resources.clientMembers")}</div>
           {isAdmin && (
             <button
               type="button"
@@ -138,19 +141,19 @@ export function ProjectResourcesTab({
               className="inline-flex items-center gap-[7px] bg-[#EB5A1E] text-white font-semibold text-[13px] px-4 py-[9px] rounded-[10px] hover:bg-[#d64f18] transition-colors"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-              Add Client Member
+              {t("resources.addClientMember")}
             </button>
           )}
         </div>
 
         <div className="bg-white border border-black/[0.08] rounded-[14px] overflow-hidden">
           {members.length === 0 ? (
-            <p className="text-[13px] text-[#8B8B92] py-10 text-center">No client members assigned</p>
+            <p className="text-[13px] text-[#8B8B92] py-10 text-center">{t("resources.noClientMembers")}</p>
           ) : (
             sortedMembers(members).map((m) => {
               const user = m.users as any;
-              const name = user?.full_name || "Unknown";
-              const roleOrDesignation = user?.designation || user?.role || "";
+              const name = user?.full_name || t("common.unknown");
+              const roleOrDesignation = user?.designation || (user?.role ? t(`common:roles.${user.role}`, user.role) : "");
               const email = user?.email || "";
               const subtitle = [roleOrDesignation, email].filter(Boolean).join(" · ") || "—";
               const initial = name.charAt(0).toUpperCase();
@@ -178,7 +181,7 @@ export function ProjectResourcesTab({
                         setConfirmMemberDelUserId(user?.id);
                       }}
                       className="w-[30px] h-[30px] rounded-lg bg-[#FDECEC] flex items-center justify-center shrink-0"
-                      title="Remove"
+                      title={t("resources.remove")}
                     >
                       <Trash2 className="h-3.5 w-3.5 text-[#E5484D]" strokeWidth={2} />
                     </button>
@@ -191,8 +194,8 @@ export function ProjectResourcesTab({
 
         <MemberRemoveDialog
           open={!!confirmMemberDelId}
-          title="Remove Client Member?"
-          description="Are you sure you want to remove this client member from the project?"
+          title={t("resources.removeClientTitle")}
+          description={t("resources.removeClientDesc")}
           onCancel={clearConfirm}
           onConfirm={confirmRemove}
         />
@@ -208,7 +211,7 @@ export function ProjectResourcesTab({
         <div className="bg-white border border-black/[0.08] rounded-[14px] overflow-hidden">
           <div className="flex items-center justify-between px-5 py-4 border-b border-black/[0.06] flex-wrap gap-2.5">
             <div className="text-[15px] font-bold text-[#17171A]">
-              {members.length} team member{members.length === 1 ? "" : "s"}
+              {t("common.teamMemberCount", { count: members.length }).replace(String(members.length), formatNumber(members.length))}
             </div>
             {isAdmin && (
               <button
@@ -220,33 +223,34 @@ export function ProjectResourcesTab({
                 className="inline-flex items-center gap-[7px] bg-[#EB5A1E] text-white font-semibold text-[13px] px-4 py-[9px] rounded-[10px] hover:bg-[#d64f18] transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-                Add Team Member
+                {t("resources.addTeamMember")}
               </button>
             )}
           </div>
 
           {members.length === 0 ? (
-            <p className="text-[13px] text-[#8B8B92] py-10 text-center">No team members assigned</p>
+            <p className="text-[13px] text-[#8B8B92] py-10 text-center">{t("resources.noTeamMembers")}</p>
           ) : (
             <>
               <div
                 className="grid gap-3 px-5 py-2.5 border-b border-black/[0.06] bg-[#FAFAFB] text-[10px] font-bold uppercase tracking-[0.05em] text-[#B0B0B6]"
                 style={{ gridTemplateColumns: teamCols }}
               >
-                <span>Team Member</span>
-                <span>Active Projects</span>
-                <span>Hours Spent</span>
-                <span>Assigned</span>
-                {isAdmin && <span className="text-right">Actions</span>}
+                <span>{t("resources.colTeamMember")}</span>
+                <span>{t("resources.colActiveProjects")}</span>
+                <span>{t("resources.colHoursSpent")}</span>
+                <span>{t("resources.colAssigned")}</span>
+                {isAdmin && <span className="text-end">{t("resources.colActions")}</span>}
               </div>
               {sortedMembers(members).map((m) => {
                 const user = m.users as any;
-                const name = user?.full_name || "Unknown";
+                const name = user?.full_name || t("common.unknown");
                 const designation = user?.designation || "—";
                 const userId = user?.id || m.user_id;
                 const activeCount = activeProjectCount(userId, employeeProjects, projectName);
                 const hours = m._hoursSpent != null ? Number(m._hoursSpent) : 0;
-                const hoursLabel = `${Math.round(hours * 10) / 10}h`;
+                const roundedHrs = Math.round(hours * 10) / 10;
+                const hoursLabel = formatHours(roundedHrs, roundedHrs % 1 === 0 ? 0 : 1);
 
                 return (
                   <div
@@ -268,12 +272,12 @@ export function ProjectResourcesTab({
                     </div>
                     <div>
                       <span className="inline-flex items-center bg-[#FDECE3] text-[#EB5A1E] text-[11px] font-bold px-[9px] py-[3px] rounded-full whitespace-nowrap">
-                        {activeCount} active
+                        {t("common.activeCount", { count: formatNumber(activeCount) })}
                       </span>
                     </div>
                     <div className="text-[13px] font-semibold text-[#4B4B52]">{hoursLabel}</div>
                     <div className="text-[13px] text-[#4B4B52]">
-                      {m.assigned_at ? format(new Date(m.assigned_at), "MMM d, yyyy") : "—"}
+                      {m.assigned_at ? formatDate(new Date(m.assigned_at), "MMM d, yyyy") : "—"}
                     </div>
                     {isAdmin && (
                       <div className="flex justify-end">
@@ -284,7 +288,7 @@ export function ProjectResourcesTab({
                             setConfirmMemberDelUserId(userId);
                           }}
                           className="w-[30px] h-[30px] rounded-lg bg-[#FDECEC] flex items-center justify-center"
-                          title="Remove"
+                          title={t("resources.remove")}
                         >
                           <Trash2 className="h-3.5 w-3.5 text-[#E5484D]" strokeWidth={2} />
                         </button>
@@ -299,8 +303,8 @@ export function ProjectResourcesTab({
 
         <MemberRemoveDialog
           open={!!confirmMemberDelId}
-          title="Remove Team Member?"
-          description="Are you sure you want to remove this team member from the project?"
+          title={t("resources.removeTeamTitle")}
+          description={t("resources.removeTeamDesc")}
           onCancel={clearConfirm}
           onConfirm={confirmRemove}
         />
@@ -315,13 +319,13 @@ export function ProjectResourcesTab({
         <Card>
           <div className="p-4 flex justify-between items-center border-b">
             <span className="font-medium">
-              {members.length} Client Member{members.length !== 1 ? "s" : ""}
+              {t("common.clientMemberCount", { count: members.length }).replace(String(members.length), formatNumber(members.length))}
             </span>
           </div>
           <Table>
             <ShadcnTableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
+                <TableHead>{t("resources.colName")}</TableHead>
               </TableRow>
             </ShadcnTableHeader>
             <TableBody>
@@ -341,7 +345,7 @@ export function ProjectResourcesTab({
               {members.length === 0 && (
                 <TableRow>
                   <TableCell className="text-center text-muted-foreground py-8">
-                    No client members assigned
+                    {t("resources.noClientMembers")}
                   </TableCell>
                 </TableRow>
               )}
@@ -357,33 +361,33 @@ export function ProjectResourcesTab({
     <>
       {isClient ? (
         <div>
-          <h3 className="client-section-title">Resources</h3>
+          <h3 className="client-section-title">{t("resources.resources")}</h3>
           <div className="client-table-card">
             <div className="flex items-center justify-between gap-3 px-3.5 py-[11px] border-b border-[#E9E9EC] bg-[#FCFCFD]">
               <div>
                 <div className="text-[10.5px] font-semibold text-[#17171A]">
-                  {members.length} project resource{members.length !== 1 ? "s" : ""}
+                  {t("common.projectResourceCount", { count: members.length }).replace(String(members.length), formatNumber(members.length))}
                 </div>
                 <div className="text-[8.5px] text-[#8F8F96] mt-0.5">
-                  People currently visible to the client for this project
+                  {t("resources.clientResourcesSub")}
                 </div>
               </div>
               <span className="inline-flex items-center min-h-[22px] px-2 rounded-md text-[8px] font-semibold bg-[#F2F2F4] text-[#5D5D64]">
-                Client view
+                {t("resources.clientView")}
               </span>
             </div>
             <div className="overflow-hidden">
               <table className="w-full table-fixed border-collapse">
                 <thead>
                   <tr>
-                    <th className="text-left text-[#9595A0] text-[9px] font-medium tracking-[0.02em] uppercase px-3.5 py-2.5 border-b border-[#E2E2E5] bg-white w-[50%]">
-                      Resource
+                    <th className="text-start text-[#9595A0] text-[9px] font-medium tracking-[0.02em] uppercase px-3.5 py-2.5 border-b border-[#E2E2E5] bg-white w-[50%]">
+                      {t("resources.colResource")}
                     </th>
-                    <th className="text-left text-[#9595A0] text-[9px] font-medium tracking-[0.02em] uppercase px-3.5 py-2.5 border-b border-[#E2E2E5] bg-white w-[25%]">
-                      Hours spent
+                    <th className="text-start text-[#9595A0] text-[9px] font-medium tracking-[0.02em] uppercase px-3.5 py-2.5 border-b border-[#E2E2E5] bg-white w-[25%]">
+                      {t("resources.colHoursSpent")}
                     </th>
-                    <th className="text-left text-[#9595A0] text-[9px] font-medium tracking-[0.02em] uppercase px-3.5 py-2.5 border-b border-[#E2E2E5] bg-white w-[25%]">
-                      Assigned since
+                    <th className="text-start text-[#9595A0] text-[9px] font-medium tracking-[0.02em] uppercase px-3.5 py-2.5 border-b border-[#E2E2E5] bg-white w-[25%]">
+                      {t("resources.colAssignedSince")}
                     </th>
                   </tr>
                 </thead>
@@ -391,13 +395,14 @@ export function ProjectResourcesTab({
                   {members.length === 0 ? (
                     <tr>
                       <td colSpan={3} className="px-5 py-[38px] text-center text-[9.5px] text-[#96969D]">
-                        No resources assigned
+                        {t("resources.noResources")}
                       </td>
                     </tr>
                   ) : (
                     sortedMembers(members).map((m) => {
-                      const name = (m.users as any)?.full_name || "Unknown";
+                      const name = (m.users as any)?.full_name || t("common.unknown");
                       const role = (m.users as any)?.designation || "—";
+                      const hrs = m._hoursSpent != null ? Number(m._hoursSpent) : 0;
                       return (
                         <tr key={m.id} className="border-b border-[#F3F3F5] last:border-0 hover:bg-[#FAFAFB]">
                           <td className="px-3.5 py-3">
@@ -416,10 +421,10 @@ export function ProjectResourcesTab({
                             </div>
                           </td>
                           <td className="px-3.5 py-3 text-[10.5px] text-[#4C4C53]">
-                            {m._hoursSpent != null ? `${m._hoursSpent}h` : "0h"}
+                            {formatHours(hrs, hrs % 1 === 0 ? 0 : 1)}
                           </td>
                           <td className="px-3.5 py-3 text-[10.5px] text-[#4C4C53]">
-                            {m.assigned_at ? format(new Date(m.assigned_at), "MMM d, yyyy") : "—"}
+                            {m.assigned_at ? formatDate(new Date(m.assigned_at), "MMM d, yyyy") : "—"}
                           </td>
                         </tr>
                       );
@@ -434,36 +439,41 @@ export function ProjectResourcesTab({
         <Card>
           <div className="p-4 flex justify-between items-center border-b">
             <span className="font-medium">
-              {members.length} resource{members.length !== 1 ? "s" : ""}
+              {t("common.resourceCount", { count: members.length }).replace(String(members.length), formatNumber(members.length))}
             </span>
           </div>
           {members.length === 0 ? (
-            <div className="py-8 text-center text-muted-foreground text-sm">No resources assigned</div>
+            <div className="py-8 text-center text-muted-foreground text-sm">{t("resources.noResources")}</div>
           ) : (
             <div>
               <TableHeader gridCols="1fr 112px 112px">
-                <span>RESOURCE</span>
-                <span>HOURS SPENT</span>
-                <span>ASSIGNED</span>
+                <span>{t("resources.colResource")}</span>
+                <span>{t("resources.colHoursSpent")}</span>
+                <span>{t("resources.colAssigned")}</span>
               </TableHeader>
-              {sortedMembers(members).map((m) => (
-                <DataRow key={m.id} gridCols="1fr 112px 112px">
-                  <div className="flex items-center gap-2">
-                    <Avatar className="h-7 w-7 shrink-0">
-                      <AvatarImage src={getAvatarUrl((m.users as any)?.avatar_url)} />
-                      <AvatarFallback className="text-xs">{((m.users as any)?.full_name || "?")[0]}</AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0">
-                      <RowPrimary>{(m.users as any)?.full_name}</RowPrimary>
-                      <RowSecondary>{(m.users as any)?.designation}</RowSecondary>
+              {sortedMembers(members).map((m) => {
+                const hrs = m._hoursSpent != null ? Number(m._hoursSpent) : 0;
+                return (
+                  <DataRow key={m.id} gridCols="1fr 112px 112px">
+                    <div className="flex items-center gap-2">
+                      <Avatar className="h-7 w-7 shrink-0">
+                        <AvatarImage src={getAvatarUrl((m.users as any)?.avatar_url)} />
+                        <AvatarFallback className="text-xs">{((m.users as any)?.full_name || "?")[0]}</AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0">
+                        <RowPrimary>{(m.users as any)?.full_name}</RowPrimary>
+                        <RowSecondary>{(m.users as any)?.designation}</RowSecondary>
+                      </div>
                     </div>
-                  </div>
-                  <RowDataItem label="HOURS SPENT">{m._hoursSpent}h</RowDataItem>
-                  <RowDataItem label="ASSIGNED">
-                    {m.assigned_at ? format(new Date(m.assigned_at), "MMM d, yyyy") : "—"}
-                  </RowDataItem>
-                </DataRow>
-              ))}
+                    <RowDataItem label={t("resources.colHoursSpent")}>
+                      {formatHours(hrs, hrs % 1 === 0 ? 0 : 1)}
+                    </RowDataItem>
+                    <RowDataItem label={t("resources.colAssigned")}>
+                      {m.assigned_at ? formatDate(new Date(m.assigned_at), "MMM d, yyyy") : "—"}
+                    </RowDataItem>
+                  </DataRow>
+                );
+              })}
             </div>
           )}
         </Card>

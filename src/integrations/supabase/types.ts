@@ -526,6 +526,33 @@ export type Database = {
           },
         ]
       }
+      departments: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       goal_resources: {
         Row: {
           assigned_at: string
@@ -2155,12 +2182,24 @@ export type Database = {
         Args: { p_project_id: string }
         Returns: undefined
       }
+      delete_department: {
+        Args: { p_department_id: string }
+        Returns: boolean
+      }
       get_my_role: { Args: never; Returns: string }
       get_project_setting: {
         Args: { p_project_id: string | null; p_key: string; p_default?: Json }
         Returns: Json
       }
       is_project_member: { Args: { p_id: string }; Returns: boolean }
+      rename_department: {
+        Args: { p_department_id: string; p_new_name: string }
+        Returns: {
+          id: string
+          name: string
+          updated_users_count: number
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

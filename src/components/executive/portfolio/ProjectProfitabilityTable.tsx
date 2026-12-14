@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
@@ -8,9 +9,11 @@ import {
   DEFAULT_COST_RATES,
   DEFAULT_BILL_RATE,
 } from "@/lib/financialEngine";
-import { DollarSign, TrendingUp, CreditCard, PieChart } from "lucide-react";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 export function ProjectProfitabilityTable() {
+  const { t } = useTranslation(["executive", "common"]);
+
   // 1. Fetch Projects
   const { data: projects = [] } = useQuery({
     queryKey: ["profitability-projects"],
@@ -62,21 +65,25 @@ export function ProjectProfitabilityTable() {
     return evaluateProjectFinancials(projects as any, logs as any, costRates);
   }, [projects, logs, costRates]);
 
+  const formatUsd = (amount: number) => `$${formatNumber(amount)}`;
+
   return (
     <Card className="p-5 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-black/[0.06] dark:border-white/[0.06]">
         <div>
           <h3 className="text-sm font-bold text-foreground tracking-tight">
-            Financial Margins & Profitability
+            {t("executive:portfolio.profitability.title")}
           </h3>
           <p className="text-xs text-muted-foreground">
-            Revenue vs. internal labor cost based on ${DEFAULT_BILL_RATE}/h standard billing
+            {t("executive:portfolio.profitability.subtitle", { rate: formatUsd(DEFAULT_BILL_RATE) })}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-xs font-mono">
-            Portfolio Margin: {portfolioSummary.portfolioGrossMarginPct}%
+            {t("executive:portfolio.profitability.portfolioMargin", {
+              pct: formatPercent(portfolioSummary.portfolioGrossMarginPct),
+            })}
           </Badge>
           <Badge
             variant="outline"
@@ -88,7 +95,11 @@ export function ProjectProfitabilityTable() {
                 : "bg-rose-50 text-rose-700 border-rose-200"
             }`}
           >
-            {portfolioSummary.marginBand === "healthy" ? "Healthy Target Met" : portfolioSummary.marginBand === "watch" ? "Watch Margin" : "Low Margin"}
+            {portfolioSummary.marginBand === "healthy"
+              ? t("executive:portfolio.profitability.healthyTargetMet")
+              : portfolioSummary.marginBand === "watch"
+              ? t("executive:portfolio.profitability.watchMargin")
+              : t("executive:portfolio.profitability.lowMargin")}
           </Badge>
         </div>
       </div>
@@ -96,20 +107,36 @@ export function ProjectProfitabilityTable() {
       {/* Mini 4-KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div className="p-2.5 rounded-lg bg-muted/30 border text-xs">
-          <span className="text-[10px] text-muted-foreground uppercase font-semibold">Total Revenue</span>
-          <p className="text-base font-bold text-foreground mt-0.5">${portfolioSummary.totalRevenue.toLocaleString()}</p>
+          <span className="text-[10px] text-muted-foreground uppercase font-semibold">
+            {t("executive:portfolio.profitability.totalRevenue")}
+          </span>
+          <p className="text-base font-bold text-foreground mt-0.5">
+            {formatUsd(portfolioSummary.totalRevenue)}
+          </p>
         </div>
         <div className="p-2.5 rounded-lg bg-muted/30 border text-xs">
-          <span className="text-[10px] text-muted-foreground uppercase font-semibold">Labor Cost</span>
-          <p className="text-base font-bold text-foreground mt-0.5">${portfolioSummary.totalLaborCost.toLocaleString()}</p>
+          <span className="text-[10px] text-muted-foreground uppercase font-semibold">
+            {t("executive:portfolio.profitability.laborCost")}
+          </span>
+          <p className="text-base font-bold text-foreground mt-0.5">
+            {formatUsd(portfolioSummary.totalLaborCost)}
+          </p>
         </div>
         <div className="p-2.5 rounded-lg bg-muted/30 border text-xs">
-          <span className="text-[10px] text-muted-foreground uppercase font-semibold">Gross Profit</span>
-          <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">${portfolioSummary.totalGrossProfit.toLocaleString()}</p>
+          <span className="text-[10px] text-muted-foreground uppercase font-semibold">
+            {t("executive:portfolio.profitability.grossProfit")}
+          </span>
+          <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+            {formatUsd(portfolioSummary.totalGrossProfit)}
+          </p>
         </div>
         <div className="p-2.5 rounded-lg bg-muted/30 border text-xs">
-          <span className="text-[10px] text-muted-foreground uppercase font-semibold">Target Margin</span>
-          <p className="text-base font-bold text-primary mt-0.5">≥ 45% SSoT</p>
+          <span className="text-[10px] text-muted-foreground uppercase font-semibold">
+            {t("executive:portfolio.profitability.targetMargin")}
+          </span>
+          <p className="text-base font-bold text-primary mt-0.5">
+            {t("executive:portfolio.profitability.targetMarginValue", { pct: formatPercent(45) })}
+          </p>
         </div>
       </div>
 
@@ -117,15 +144,15 @@ export function ProjectProfitabilityTable() {
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b text-left text-muted-foreground">
-              <th className="py-2 font-semibold">Project</th>
-              <th className="py-2 font-semibold">Client</th>
-              <th className="py-2 text-right font-semibold">Logged</th>
-              <th className="py-2 text-right font-semibold">Revenue</th>
-              <th className="py-2 text-right font-semibold">Labor Cost</th>
-              <th className="py-2 text-right font-semibold">Profit</th>
-              <th className="py-2 text-center font-semibold">Margin %</th>
-              <th className="py-2 text-center font-semibold">Status</th>
+            <tr className="border-b text-start text-muted-foreground">
+              <th className="py-2 font-semibold text-start">{t("executive:portfolio.profitability.colProject")}</th>
+              <th className="py-2 font-semibold text-start">{t("executive:portfolio.profitability.colClient")}</th>
+              <th className="py-2 text-end font-semibold">{t("executive:portfolio.profitability.colLogged")}</th>
+              <th className="py-2 text-end font-semibold">{t("executive:portfolio.profitability.colRevenue")}</th>
+              <th className="py-2 text-end font-semibold">{t("executive:portfolio.profitability.colLaborCost")}</th>
+              <th className="py-2 text-end font-semibold">{t("executive:portfolio.profitability.colProfit")}</th>
+              <th className="py-2 text-center font-semibold">{t("executive:portfolio.profitability.colMarginPct")}</th>
+              <th className="py-2 text-center font-semibold">{t("executive:portfolio.profitability.colStatus")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
@@ -133,13 +160,19 @@ export function ProjectProfitabilityTable() {
               <tr key={p.projectId} className="hover:bg-black/[0.015]">
                 <td className="py-2.5 font-semibold text-foreground">{p.projectName}</td>
                 <td className="py-2.5 text-muted-foreground">{p.clientName}</td>
-                <td className="py-2.5 text-right font-mono text-muted-foreground">{p.loggedHours}h</td>
-                <td className="py-2.5 text-right font-mono font-bold text-foreground">${p.revenue.toLocaleString()}</td>
-                <td className="py-2.5 text-right font-mono text-muted-foreground">${p.laborCost.toLocaleString()}</td>
-                <td className={`py-2.5 text-right font-mono font-bold ${p.grossProfit >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                  ${p.grossProfit.toLocaleString()}
+                <td className="py-2.5 text-end font-mono text-muted-foreground">
+                  {formatHours(p.loggedHours, p.loggedHours % 1 === 0 ? 0 : 1)}
                 </td>
-                <td className="py-2.5 text-center font-mono font-bold">{p.grossMarginPct}%</td>
+                <td className="py-2.5 text-end font-mono font-bold text-foreground">
+                  {formatUsd(p.revenue)}
+                </td>
+                <td className="py-2.5 text-end font-mono text-muted-foreground">
+                  {formatUsd(p.laborCost)}
+                </td>
+                <td className={`py-2.5 text-end font-mono font-bold ${p.grossProfit >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                  {formatUsd(p.grossProfit)}
+                </td>
+                <td className="py-2.5 text-center font-mono font-bold">{formatPercent(p.grossMarginPct)}</td>
                 <td className="py-2.5 text-center">
                   <Badge
                     variant="outline"
@@ -151,7 +184,11 @@ export function ProjectProfitabilityTable() {
                         : "bg-rose-50 text-rose-700 border-rose-200"
                     }`}
                   >
-                    {p.marginBand === "healthy" ? "Healthy" : p.marginBand === "watch" ? "Watch" : "Low Margin"}
+                    {p.marginBand === "healthy"
+                      ? t("executive:portfolio.profitability.bandHealthy")
+                      : p.marginBand === "watch"
+                      ? t("executive:portfolio.profitability.bandWatch")
+                      : t("executive:portfolio.profitability.bandLow")}
                   </Badge>
                 </td>
               </tr>

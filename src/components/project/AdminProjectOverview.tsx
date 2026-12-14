@@ -1,4 +1,6 @@
-import { addDays, format, isBefore, isSameDay, startOfDay } from "date-fns";
+import { addDays, isBefore, isSameDay, startOfDay } from "date-fns";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
 import {
   Check,
   ChevronRight,
@@ -105,6 +107,7 @@ export function AdminProjectOverview({
   addStatusUpdate,
   isAdmin = true,
 }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const list = tasks || [];
   const today = startOfDay(new Date());
   const doneIds = new Set(
@@ -132,55 +135,61 @@ export function AdminProjectOverview({
     (a: any) => !a.assigned_to && a.status !== "completed" && a.status !== "resolved"
   ).length;
 
-  const health = healthPill(schedule ? schedule.health.status : latestHealth?.health_status);
+  const healthStatusKey = schedule ? schedule.health.status : latestHealth?.health_status;
+  const health = healthPill(healthStatusKey);
+  const healthLabel = healthStatusKey
+    ? t(`health.${healthStatusKey}`, health.label)
+    : t("health.not_assessed");
   // Spec 2.7: project's own end date, otherwise the latest task date; note says overdue / conflicts / on schedule.
   const endDate: string | null = project.end_date || schedule?.lastDue || null;
   const conflictCount = schedule?.conflicts ?? 0;
-  const dueLabel = endDate ? format(new Date(endDate + "T00:00:00"), "MMM d") : "—";
+  const dueLabel = endDate ? formatDate(new Date(endDate + "T00:00:00"), "MMM d") : "—";
   const dueNote = overdueTasks.length
-    ? `${overdueTasks.length} task${overdueTasks.length === 1 ? "" : "s"} overdue`
+    ? t("overview.tasksOverdue", { count: overdueTasks.length }).replace(String(overdueTasks.length), formatNumber(overdueTasks.length))
     : conflictCount
-      ? `${conflictCount} dependency conflict${conflictCount === 1 ? "" : "s"}`
-      : "on schedule";
-  const dueSub = endDate ? `${format(new Date(endDate + "T00:00:00"), "yyyy")} · ${dueNote}` : "No scheduled tasks";
+      ? t("overview.depConflict", { count: conflictCount }).replace(String(conflictCount), formatNumber(conflictCount))
+      : t("common.onScheduleLower");
+  const dueSub = endDate
+    ? `${formatDate(new Date(endDate + "T00:00:00"), "yyyy")} · ${dueNote}`
+    : t("overview.noScheduledTasks");
 
   const attentionItems: { label: string; sub: string; warn: boolean; tab: string; params?: Record<string, string> }[] = [
     {
-      label: `${overdueTasks.length} overdue task${overdueTasks.length === 1 ? "" : "s"}`,
-      sub: "Past their due date",
+      label: t("overview.overdueTaskCount", { count: overdueTasks.length }).replace(String(overdueTasks.length), formatNumber(overdueTasks.length)),
+      sub: t("overview.pastDueDate"),
       warn: overdueTasks.length > 0,
       tab: "timeline",
       params: { filter: "overdue" },
     },
     {
-      label: `${conflictCount} dependency conflict${conflictCount === 1 ? "" : "s"}`,
-      sub: "Tasks scheduled before a prerequisite finishes",
+      label: t("overview.depConflict", { count: conflictCount }).replace(String(conflictCount), formatNumber(conflictCount)),
+      sub: t("overview.scheduledBeforePrereq"),
       warn: conflictCount > 0,
       tab: "timeline",
       params: { filter: "conflicts" },
     },
     {
-      label: `${blockedCount} open blocker${blockedCount === 1 ? "" : "s"}`,
-      sub: blockedCount > 0 ? openBlockers[0]?.description || "Needs resolution" : "None active",
+      label: t("overview.openBlockerCount", { count: blockedCount }).replace(String(blockedCount), formatNumber(blockedCount)),
+      sub: blockedCount > 0 ? openBlockers[0]?.description || t("overview.needsResolution") : t("overview.noneActive"),
       warn: blockedCount > 0,
       tab: "kanban",
     },
     {
-      label: `${unassignedActions} unassigned action item${unassignedActions === 1 ? "" : "s"}`,
-      sub: "Need an owner",
+      label: t("overview.unassignedActionCount", { count: unassignedActions }).replace(String(unassignedActions), formatNumber(unassignedActions)),
+      sub: t("overview.needOwner"),
       warn: unassignedActions > 0,
       tab: "action-items",
     },
     {
-      label: `${backlogTasks.length} open task${backlogTasks.length === 1 ? "" : "s"}`,
-      sub: `of ${list.length} total`,
+      label: t("overview.openTaskCount", { count: backlogTasks.length }).replace(String(backlogTasks.length), formatNumber(backlogTasks.length)),
+      sub: t("overview.ofTotal", { total: formatNumber(list.length) }),
       warn: false,
       tab: "tasks",
     },
   ].filter((a) => a.warn || a.tab === "tasks" || a.params?.filter === "overdue");
 
   const workloadRows = (resourceMembers || []).slice(0, 6).map((m: any, i: number) => {
-    const name = m.users?.full_name || "Unknown";
+    const name = m.users?.full_name || t("common.unknown");
     const hrs = Math.round(Number(m._hoursSpent || 0) * 10) / 10;
     const palette = AVATAR_PALETTE[i % AVATAR_PALETTE.length];
     return { name, hrs, initials: initials(name), ...palette };
@@ -257,23 +266,32 @@ export function AdminProjectOverview({
   });
 
   const healthBody = schedule
-    ? `${health.label}. ${schedule.health.reason}.` +
+    ? `${healthLabel}. ${schedule.health.reason}.` +
       (latestHealth
-        ? ` ${latestHealth.open_blockers ?? 0} open blockers. Planned ${Number(latestHealth.planned_hours || 0).toFixed(1)}h · logged ${Number(latestHealth.logged_hours || 0).toFixed(1)}h.`
+        ? ` ${t("overview.healthSummaryPlanned", {
+            blockers: formatNumber(latestHealth.open_blockers ?? 0),
+            planned: formatHours(Number(latestHealth.planned_hours || 0), 1),
+            logged: formatHours(Number(latestHealth.logged_hours || 0), 1),
+          })}`
         : "")
     : latestHealth
-      ? `${health.label}. ${latestHealth.tasks_complete ?? 0}/${latestHealth.tasks_total ?? 0} tasks complete, ${latestHealth.tasks_overdue ?? 0
-      } overdue, ${latestHealth.open_blockers ?? 0} open blockers. Planned ${Number(
-        latestHealth.planned_hours || 0
-      ).toFixed(1)}h · logged ${Number(latestHealth.logged_hours || 0).toFixed(1)}h.`
+      ? t("overview.healthSummaryFull", {
+          label: healthLabel,
+          complete: formatNumber(latestHealth.tasks_complete ?? 0),
+          total: formatNumber(latestHealth.tasks_total ?? 0),
+          overdue: formatNumber(latestHealth.tasks_overdue ?? 0),
+          blockers: formatNumber(latestHealth.open_blockers ?? 0),
+          planned: formatHours(Number(latestHealth.planned_hours || 0), 1),
+          logged: formatHours(Number(latestHealth.logged_hours || 0), 1),
+        })
       : null;
 
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
-          <div className="text-[12px] text-[#8B8B92] font-semibold whitespace-nowrap">Progress</div>
-          <div className="text-2xl font-bold mt-2 text-[#17171A]">{progressPct}%</div>
+          <div className="text-[12px] text-[#8B8B92] font-semibold whitespace-nowrap">{t("overview.progress")}</div>
+          <div className="text-2xl font-bold mt-2 text-[#17171A]">{formatPercent(progressPct)}</div>
           <div className="h-[5px] rounded-[3px] bg-[#F3E9E3] mt-2.5 overflow-hidden">
             <div
               className="h-full rounded-[3px] bg-[#EB5A1E]"
@@ -283,7 +301,7 @@ export function AdminProjectOverview({
         </div>
 
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
-          <div className="text-[12px] text-[#8B8B92] font-semibold whitespace-nowrap">Due Date</div>
+          <div className="text-[12px] text-[#8B8B92] font-semibold whitespace-nowrap">{t("overview.dueDate")}</div>
           <div className="text-[22px] font-bold mt-2 text-[#17171A] whitespace-nowrap">{dueLabel}</div>
           <div className="text-[11.5px] text-[#8B8B92] mt-2.5 whitespace-nowrap">{dueSub}</div>
         </div>
@@ -291,41 +309,41 @@ export function AdminProjectOverview({
         <button
           type="button"
           onClick={() => onNavigateTab("tasks")}
-          className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0 text-left hover:border-[#EB5A1E]/40 transition-colors"
+          className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0 text-start hover:border-[#EB5A1E]/40 transition-colors"
         >
-          <div className="text-[12px] text-[#8B8B92] font-semibold whitespace-nowrap">Open Tasks</div>
-          <div className="text-2xl font-bold mt-2 text-[#17171A]">{backlogTasks.length}</div>
+          <div className="text-[12px] text-[#8B8B92] font-semibold whitespace-nowrap">{t("overview.openTasks")}</div>
+          <div className="text-2xl font-bold mt-2 text-[#17171A]">{formatNumber(backlogTasks.length)}</div>
           <div className="text-[11.5px] text-[#8B8B92] mt-2.5 whitespace-nowrap">
-            of {list.length} shown
+            {t("overview.ofShown", { total: formatNumber(list.length) })}
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigateTab("timeline", { filter: "overdue" })}
-          className="bg-white border border-[#FDCBB0] rounded-[14px] p-[18px] min-w-0 text-left hover:border-[#EB5A1E] transition-colors"
+          className="bg-white border border-[#FDCBB0] rounded-[14px] p-[18px] min-w-0 text-start hover:border-[#EB5A1E] transition-colors"
         >
-          <div className="text-[12px] text-[#EB5A1E] font-bold whitespace-nowrap">Overdue Tasks</div>
-          <div className="text-2xl font-bold mt-2 text-[#EB5A1E]">{overdueTasks.length}</div>
-          <div className="text-[11.5px] text-[#C7860F] mt-2.5 whitespace-nowrap">needs attention</div>
+          <div className="text-[12px] text-[#EB5A1E] font-bold whitespace-nowrap">{t("overview.overdueTasks")}</div>
+          <div className="text-2xl font-bold mt-2 text-[#EB5A1E]">{formatNumber(overdueTasks.length)}</div>
+          <div className="text-[11.5px] text-[#C7860F] mt-2.5 whitespace-nowrap">{t("overview.needsAttention")}</div>
         </button>
       </div>
 
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px]">
-        <div className="text-[15px] font-bold text-[#17171A] mb-1">Attention Required</div>
+        <div className="text-[15px] font-bold text-[#17171A] mb-1">{t("overview.attentionRequired")}</div>
         <div className="text-[12.5px] text-[#8B8B92] mb-4">
-          Items that need a decision or follow-up
+          {t("overview.attentionSubtitle")}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
           {attentionItems.length === 0 ? (
-            <div className="text-[13px] text-[#8B8B92] col-span-full py-2">All clear for now.</div>
+            <div className="text-[13px] text-[#8B8B92] col-span-full py-2">{t("overview.allClear")}</div>
           ) : (
             attentionItems.map((a) => (
               <button
                 key={a.label}
                 type="button"
                 onClick={() => onNavigateTab(a.tab, a.params)}
-                className="flex items-center gap-3 px-3.5 py-3 rounded-[11px] bg-[#F9F9F8] text-left min-w-0 hover:bg-[#F3F3F2] transition-colors"
+                className="flex items-center gap-3 px-3.5 py-3 rounded-[11px] bg-[#F9F9F8] text-start min-w-0 hover:bg-[#F3F3F2] transition-colors"
               >
                 <span
                   className="w-2 h-2 rounded-full shrink-0"
@@ -335,7 +353,7 @@ export function AdminProjectOverview({
                   <div className="text-[13px] font-bold text-[#17171A] truncate">{a.label}</div>
                   <div className="text-[11.5px] text-[#8B8B92] truncate">{a.sub}</div>
                 </div>
-                <ChevronRight className="h-3.5 w-3.5 text-[#B0B0B6] shrink-0" />
+                <ChevronRight className="h-3.5 w-3.5 text-[#B0B0B6] shrink-0 rtl-flip" />
               </button>
             ))
           )}
@@ -344,9 +362,9 @@ export function AdminProjectOverview({
 
       <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-[18px]">
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] min-w-0">
-          <div className="text-[15px] font-bold text-[#17171A] mb-4">Work Distribution</div>
+          <div className="text-[15px] font-bold text-[#17171A] mb-4">{t("overview.workDistribution")}</div>
           {workloadRows.length === 0 ? (
-            <div className="text-[13px] text-[#8B8B92]">No team hours logged yet.</div>
+            <div className="text-[13px] text-[#8B8B92]">{t("overview.noTeamHours")}</div>
           ) : (
             <div className="flex flex-col">
               {workloadRows.map((w) => (
@@ -369,8 +387,8 @@ export function AdminProjectOverview({
                       style={{ width: `${Math.round((w.hrs / maxHrs) * 100)}%` }}
                     />
                   </div>
-                  <div className="text-xs text-[#4B4B52] font-bold shrink-0 w-[30px] text-right">
-                    {w.hrs}h
+                  <div className="text-xs text-[#4B4B52] font-bold shrink-0 w-[44px] text-end">
+                    {formatHours(w.hrs, w.hrs % 1 === 0 ? 0 : 1)}
                   </div>
                 </div>
               ))}
@@ -380,13 +398,13 @@ export function AdminProjectOverview({
 
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] min-w-0">
           <div className="flex items-center justify-between mb-3.5">
-            <div className="text-[15px] font-bold text-[#17171A]">Current Sprint</div>
+            <div className="text-[15px] font-bold text-[#17171A]">{t("overview.currentSprint")}</div>
             {activeSprint && (
               <span
                 className="text-[11px] font-bold px-[9px] py-[3px] rounded-full capitalize"
                 style={{ background: sprintStatusStyle.bg, color: sprintStatusStyle.color }}
               >
-                {activeSprint.status || "planned"}
+                {t(`sprints.statuses.${activeSprint.status || "planned"}`, activeSprint.status || "planned")}
               </span>
             )}
           </div>
@@ -395,9 +413,9 @@ export function AdminProjectOverview({
               <div className="text-base font-bold text-[#17171A] mb-1.5">{activeSprint.name}</div>
               <div className="text-[12.5px] text-[#8B8B92] mb-3.5">
                 {activeSprint.start_date && activeSprint.end_date
-                  ? `${format(new Date(activeSprint.start_date), "MMM d")} – ${format(new Date(activeSprint.end_date), "MMM d")}`
-                  : "Dates TBD"}{" "}
-                · {sprintTasks.length} tasks
+                  ? `${formatDate(new Date(activeSprint.start_date), "MMM d")} – ${formatDate(new Date(activeSprint.end_date), "MMM d")}`
+                  : t("common.datesTbd")}{" "}
+                · {t("common.taskCount", { count: sprintTasks.length }).replace(String(sprintTasks.length), formatNumber(sprintTasks.length))}
               </div>
               <div className="h-2 rounded bg-[#F3E9E3] overflow-hidden mb-2.5">
                 <div className="h-full rounded bg-[#EB5A1E]" style={{ width: `${sprintPct}%` }} />
@@ -407,18 +425,18 @@ export function AdminProjectOverview({
                 onClick={() => onNavigateTab("sprints")}
                 className="text-xs text-[#4B4B52] font-semibold hover:text-[#EB5A1E] transition-colors"
               >
-                View all sprints →
+                {t("overview.viewAllSprints")}
               </button>
             </>
           ) : (
             <div className="text-[13px] text-[#8B8B92]">
-              No sprints yet.{" "}
+              {t("overview.noSprintsYet")}{" "}
               <button
                 type="button"
                 onClick={() => onNavigateTab("sprints")}
                 className="font-semibold text-[#EB5A1E]"
               >
-                Create one →
+                {t("overview.createOne")}
               </button>
             </div>
           )}
@@ -427,23 +445,23 @@ export function AdminProjectOverview({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-[18px]">
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] min-w-0">
-          <div className="text-[15px] font-bold text-[#17171A] mb-3.5">Upcoming Deadlines</div>
+          <div className="text-[15px] font-bold text-[#17171A] mb-3.5">{t("overview.upcomingDeadlines")}</div>
           {upcoming.length === 0 ? (
-            <div className="text-[13px] text-[#8B8B92]">No upcoming due dates.</div>
+            <div className="text-[13px] text-[#8B8B92]">{t("overview.noUpcomingDeadlines")}</div>
           ) : (
             <div className="flex flex-col">
-              {upcoming.map((t: any) => (
+              {upcoming.map((tItem: any) => (
                 <div
-                  key={t.id}
+                  key={tItem.id}
                   className="flex items-center gap-2.5 min-w-0 pb-2.5 mb-2.5 border-b border-black/[0.06] last:border-0 last:mb-0 last:pb-0"
                 >
                   <span
                     className="w-[7px] h-[7px] rounded-full shrink-0"
-                    style={{ background: PRIORITY_DOT[t.priority] || "#B0B0B6" }}
+                    style={{ background: PRIORITY_DOT[tItem.priority] || "#B0B0B6" }}
                   />
-                  <TruncatedTitle as="div" text={t.title} className="text-[13px] text-[#17171A] flex-1 min-w-0 truncate" />
+                  <TruncatedTitle as="div" text={tItem.title} className="text-[13px] text-[#17171A] flex-1 min-w-0 truncate" />
                   <div className="text-xs text-[#8B8B92] shrink-0">
-                    {format(new Date(t.due_date), "MMM d")}
+                    {formatDate(new Date(tItem.due_date), "MMM d")}
                   </div>
                 </div>
               ))}
@@ -452,18 +470,18 @@ export function AdminProjectOverview({
         </div>
 
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] min-w-0">
-          <div className="text-[15px] font-bold text-[#17171A] mb-3.5">Recently Completed</div>
+          <div className="text-[15px] font-bold text-[#17171A] mb-3.5">{t("overview.recentlyCompleted")}</div>
           {recentlyCompleted.length === 0 ? (
-            <div className="text-[13px] text-[#8B8B92]">No completed tasks yet.</div>
+            <div className="text-[13px] text-[#8B8B92]">{t("overview.noCompletedTasks")}</div>
           ) : (
             <div className="flex flex-col">
-              {recentlyCompleted.map((t: any) => (
+              {recentlyCompleted.map((tItem: any) => (
                 <div
-                  key={t.id}
+                  key={tItem.id}
                   className="flex items-center gap-2.5 min-w-0 pb-2.5 mb-2.5 border-b border-black/[0.06] last:border-0 last:mb-0 last:pb-0"
                 >
                   <Check className="h-[15px] w-[15px] text-[#1FAA59] shrink-0" strokeWidth={2.2} />
-                  <TruncatedTitle as="div" text={t.title} className="text-[13px] text-[#17171A] flex-1 min-w-0 truncate" />
+                  <TruncatedTitle as="div" text={tItem.title} className="text-[13px] text-[#17171A] flex-1 min-w-0 truncate" />
                 </div>
               ))}
             </div>
@@ -482,7 +500,7 @@ export function AdminProjectOverview({
               <ListChecks className="h-4 w-4" strokeWidth={1.8} />
             </div>
             <div>
-              <div className="text-[11px] text-[#8B8B92]">Workflow</div>
+              <div className="text-[11px] text-[#8B8B92]">{t("overview.workflow")}</div>
               <div className="text-[13.5px] font-bold text-[#17171A] whitespace-nowrap">
                 {workflowTemplate?.name || "—"}
               </div>
@@ -494,15 +512,15 @@ export function AdminProjectOverview({
       {/* Burndown */}
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-6">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2.5">
-          <div className="text-[15px] font-bold text-[#17171A]">Burndown</div>
+          <div className="text-[15px] font-bold text-[#17171A]">{t("overview.burndown")}</div>
           <div className="flex items-center gap-2 text-[13px] text-[#4B4B52]">
-            Scope:
+            {t("overview.scope")}
             <Select value={burndownScope} onValueChange={setBurndownScope}>
               <SelectTrigger className="h-auto w-auto min-w-[120px] border border-black/10 rounded-[9px] px-3 py-[7px] font-semibold text-[13px] gap-1.5 shadow-none">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="project">Project</SelectItem>
+                <SelectItem value="project">{t("common.project")}</SelectItem>
                 {(phases || []).map((p: any) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.title || p.name}
@@ -518,10 +536,10 @@ export function AdminProjectOverview({
           <>
             <div className="flex items-center gap-[26px] text-[12.5px] text-[#4B4B52] mb-[18px] flex-wrap">
               <span>
-                Total tasks: <b>{burndown.totalTasks}</b>
+                {t("overview.totalTasks")} <b>{formatNumber(burndown.totalTasks)}</b>
               </span>
               <span>
-                Remaining: <b>{burndown.remainingTasks}</b>
+                {t("overview.remaining")} <b>{formatNumber(burndown.remainingTasks)}</b>
               </span>
             </div>
             <div className="h-[250px] w-full">
@@ -564,7 +582,7 @@ export function AdminProjectOverview({
                     strokeWidth={2}
                     strokeDasharray="5 5"
                     dot={false}
-                    name="Ideal pace"
+                    name={t("overview.idealPace")}
                   />
                   <Line
                     type="monotone"
@@ -574,7 +592,7 @@ export function AdminProjectOverview({
                     strokeLinecap="round"
                     connectNulls={false}
                     dot={{ r: 4, fill: "#EB5A1E", stroke: "#fff", strokeWidth: 2 }}
-                    name="Remaining tasks"
+                    name={t("overview.remainingTasks")}
                   />
                   {burndown.burndownData.length > 5 && (
                     <Brush
@@ -591,11 +609,11 @@ export function AdminProjectOverview({
             <div className="flex items-center gap-[18px] mt-2.5 text-xs text-[#8B8B92]">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3.5 h-[2.5px] rounded-sm bg-[#EB5A1E] inline-block" />
-                Remaining tasks
+                {t("overview.remainingTasks")}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3.5 h-[2.5px] rounded-sm bg-[#C6C6CC] inline-block" />
-                Ideal pace
+                {t("overview.idealPace")}
               </span>
             </div>
           </>
@@ -604,10 +622,10 @@ export function AdminProjectOverview({
 
       {/* Task Calendar */}
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-6">
-        <div className="text-[15px] font-bold text-[#17171A] mb-4">Task Calendar</div>
+        <div className="text-[15px] font-bold text-[#17171A] mb-4">{t("overview.taskCalendar")}</div>
         {calendarTasks.length === 0 ? (
           <p className="text-[13px] text-[#8B8B92] py-6 text-center">
-            No tasks with due dates in this window.
+            {t("overview.noCalendarTasks")}
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -623,18 +641,18 @@ export function AdminProjectOverview({
               {calendarDays.map((d, i) => (
                 <div
                   key={d.toISOString()}
-                  className="min-w-0 border-l border-black/[0.06] pl-2.5"
+                  className="min-w-0 border-s border-black/[0.06] ps-2.5"
                   style={{ gridColumn: i + 1, gridRow: 1 }}
                 >
                   <div className="text-[12.5px] font-bold text-[#4B4B52] whitespace-nowrap">
-                    {format(d, "d MMM")}
+                    {formatDate(d, "d MMM")}
                   </div>
                 </div>
               ))}
               {/* Today marker */}
               <div
                 className="absolute top-[26px] bottom-0 w-0.5 bg-[#17171A] pointer-events-none"
-                style={{ left: `calc(${todayCol}/8*100% + 4px)` }}
+                style={{ insetInlineStart: `calc(${todayCol}/8*100% + 4px)` }}
               />
               {Object.entries(colStacks).flatMap(([colStr, stack]) =>
                 stack.slice(0, 4).map((ct, rowIdx) => (
@@ -650,7 +668,7 @@ export function AdminProjectOverview({
                     title={ct.task.title}
                   >
                     <span className="font-bold shrink-0">
-                      {format(new Date(ct.task.due_date), "d MMM")}
+                      {formatDate(new Date(ct.task.due_date), "d MMM")}
                     </span>
                     <TruncatedTitle text={ct.task.title} className="truncate" />
                   </div>
@@ -659,7 +677,7 @@ export function AdminProjectOverview({
             </div>
             {maxStack > 4 && (
               <p className="text-[11.5px] text-[#8B8B92] mt-2">
-                Showing up to 4 tasks per day. Open Tasks for the full list.
+                {t("overview.calendarLimitNote")}
               </p>
             )}
           </div>
@@ -668,35 +686,39 @@ export function AdminProjectOverview({
 
       {/* HEALTH DETAIL */}
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-6">
-        <div className="text-[12.5px] text-[#8B8B92] font-semibold mb-2">HEALTH DETAIL</div>
+        <div className="text-[12.5px] text-[#8B8B92] font-semibold mb-2">{t("overview.healthDetail")}</div>
         {healthBody ? (
           <>
             <div className="text-[13.5px] text-[#4B4B52] leading-relaxed mb-1.5">{healthBody}</div>
             <div className="text-xs text-[#B0B0B6]">
               {schedule
-                ? "Calculated from the schedule"
-                : <>Last updated{" "}{latestHealth?.snapshot_date ? format(new Date(latestHealth.snapshot_date), "MMM d, yyyy") : "—"}</>}
+                ? t("overview.calculatedFromSchedule")
+                : t("overview.lastUpdated", {
+                    date: latestHealth?.snapshot_date
+                      ? formatDate(new Date(latestHealth.snapshot_date), "MMM d, yyyy")
+                      : "—",
+                  })}
             </div>
           </>
         ) : (
-          <div className="text-[13.5px] text-[#4B4B52]">Health data not yet available.</div>
+          <div className="text-[13.5px] text-[#4B4B52]">{t("overview.healthUnavailable")}</div>
         )}
       </div>
 
       {/* Recent Activity */}
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-6">
         <div className="flex items-center justify-between mb-4 gap-2">
-          <div className="text-[15px] font-bold text-[#17171A]">Recent Activity</div>
+          <div className="text-[15px] font-bold text-[#17171A]">{t("overview.recentActivity")}</div>
           <button
             type="button"
             onClick={() => onNavigateTab("status-updates")}
             className="text-[12.5px] font-semibold text-[#EB5A1E] hover:underline"
           >
-            View all →
+            {t("common.viewAllArrow")}
           </button>
         </div>
         {activityFeed.length === 0 ? (
-          <div className="text-[13px] text-[#8B8B92]">No recent activity.</div>
+          <div className="text-[13px] text-[#8B8B92]">{t("overview.noRecentActivity")}</div>
         ) : (
           <div className="flex flex-col">
             {activityFeed.map((m) => (
@@ -713,7 +735,7 @@ export function AdminProjectOverview({
                 <div className="flex-1 min-w-0">
                   <div className="text-[13px] text-[#17171A] truncate">{m.text}</div>
                   {m.time && (
-                    <div className="text-[11.5px] text-[#B0B0B6] mt-0.5">{m.time}</div>
+                    <div className="text-[11.5px] text-[#B0B0B6] mt-0.5">{toArabicDigits(m.time)}</div>
                   )}
                 </div>
               </div>
@@ -724,12 +746,12 @@ export function AdminProjectOverview({
 
       {/* Status Updates */}
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-6">
-        <div className="text-[15px] font-bold text-[#17171A] mb-4">Status Updates</div>
+        <div className="text-[15px] font-bold text-[#17171A] mb-4">{t("overview.statusUpdates")}</div>
         <div className="flex flex-col gap-4 max-h-[280px] overflow-y-auto mb-4">
           {statusUpdatesLoading ? (
-            <p className="text-[13px] text-[#8B8B92]">Loading…</p>
+            <p className="text-[13px] text-[#8B8B92]">{t("common:loading")}</p>
           ) : (statusUpdates || []).length === 0 ? (
-            <p className="text-[13px] text-[#8B8B92]">No status updates yet.</p>
+            <p className="text-[13px] text-[#8B8B92]">{t("overview.noStatusUpdates")}</p>
           ) : (
             (statusUpdates || []).map((u: any) => (
               <div
@@ -742,10 +764,10 @@ export function AdminProjectOverview({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 text-[13px]">
                     <span className="font-bold text-[#17171A]">
-                      {u.author?.full_name || (u.author_type === "ai" ? "AI" : "Unknown")}
+                      {u.author?.full_name || (u.author_type === "ai" ? t("common.ai") : t("common.unknown"))}
                     </span>
                     <span className="text-[#B0B0B6] text-xs">
-                      {u.created_at ? format(new Date(u.created_at), "MMM d, h:mm a") : ""}
+                      {u.created_at ? formatDate(new Date(u.created_at), "MMM d, h:mm a") : ""}
                     </span>
                   </div>
                   <RichTextDisplay
@@ -762,28 +784,18 @@ export function AdminProjectOverview({
             <ClassicEditor
               value={newStatusUpdate}
               onChange={setNewStatusUpdate}
-              placeholder="Post a status update..."
+              placeholder={t("overview.postStatusPlaceholder")}
               variant="compact"
               rows={2}
             />
             <div className="flex items-center justify-end mt-2.5 gap-3 flex-wrap">
-              {/* Not wired up — hidden for now
-              <label className="inline-flex items-center gap-[7px] text-[13px] text-[#4B4B52] cursor-pointer">
-                <Checkbox
-                  checked={newStatusUpdateVisible}
-                  onCheckedChange={(v) => setNewStatusUpdateVisible(v === true)}
-                  className="h-[15px] w-[15px] border-[#C6C6CC] data-[state=checked]:bg-[#EB5A1E] data-[state=checked]:border-[#EB5A1E]"
-                />
-                Visible to client
-              </label>
-              */}
               <button
                 type="button"
                 onClick={addStatusUpdate}
                 disabled={!hasRichContent(newStatusUpdate)}
                 className="bg-[#EB5A1E] text-white font-semibold text-[13px] px-[22px] py-2.5 rounded-[10px] disabled:opacity-50 hover:bg-[#d64f18] transition-colors"
               >
-                Post
+                {t("overview.post")}
               </button>
             </div>
           </div>

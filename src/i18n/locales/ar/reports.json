@@ -1,0 +1,456 @@
+{
+  "title": "مركز التقارير والذكاء التشغيلي",
+  "subtitleAttendanceOnly": "اتجاهات الحضور وتحليلات الالتزام بالمواعيد وتقارير الحضور القابلة للتصدير",
+  "subtitleFull": "١٣ تقريراً مجدولاً وفورياً، وسعة القوى العاملة، والحضور، وتدقيق الامتثال",
+  "scheduledDeliveries": "التسليمات المجدولة",
+  "exportAttendance": "تصدير تقرير الحضور (PDF / XLSX)",
+  "exportAny": "تصدير أي تقرير (PDF / XLSX)",
+  "tabs": {
+    "catalog": "مكتبة التقارير ({{count}})",
+    "utilization": "الاستغلال",
+    "heatmap": "خريطة النشاط",
+    "monthly": "الملخص الشهري",
+    "attendance": "اتجاهات الحضور",
+    "logs": "السجلات اليومية",
+    "leave": "تقرير الإجازات",
+    "missed": "السجلات المفقودة"
+  },
+  "categories": {
+    "all": "جميع التقارير ({{count}})",
+    "executive": "تنفيذي",
+    "executiveCount": "تنفيذي ({{count}})",
+    "workforce": "القوى العاملة",
+    "workforceCount": "القوى العاملة ({{count}})",
+    "project": "المشاريع والعملاء",
+    "projectCount": "المشاريع والعملاء ({{count}})",
+    "compliance": "الامتثال وسجلات الوقت",
+    "complianceCount": "الامتثال وسجلات الوقت ({{count}})",
+    "delivery": "تسليم السبرنت",
+    "deliveryCount": "تسليم السبرنت ({{count}})"
+  },
+  "cadences": {
+    "daily": "يومي",
+    "weekly": "أسبوعي",
+    "monthly": "شهري",
+    "on_demand": "عند الطلب",
+    "sprint_end": "نهاية السبرنت",
+    "quarterly": "ربع سنوي"
+  },
+  "roles": {
+    "admin": "مدير",
+    "hr_manager": "مدير الموارد البشرية",
+    "project_manager": "مدير المشروع",
+    "employee": "موظف"
+  },
+  "catalog": {
+    "searchPlaceholder": "البحث في كتالوج التقارير...",
+    "cadenceLabel": "الدورية:",
+    "columnsLabel": "الأعمدة:",
+    "metricFields": "{{count}} حقول قياس",
+    "forLabel": "مخصص لـ: {{roles}}",
+    "generate": "إنشاء"
+  },
+  "generator": {
+    "title": "منشئ التقارير متعدد الصيغ عند الطلب",
+    "description": "إنشاء ملفات PDF رسمية أو جداول Excel أو ملفات CSV",
+    "selectReport": "اختر تقريراً",
+    "defaultLabel": "الافتراضي:",
+    "audienceLabel": "الجمهور:",
+    "cadenceLabel": "الدورية:",
+    "previewTitle": "معاينة بيانات التقرير",
+    "recordsGenerated": "تم توليد {{count}} سجلات",
+    "downloadCsv": "تنزيل CSV",
+    "downloadXlsx": "تنزيل Excel (XLSX)",
+    "downloadPdf": "تنزيل PDF رسمي",
+    "toastPdf": "تم إنشاء ملف PDF لتقرير {{title}}",
+    "toastCsv": "تم تصدير ملف CSV لتقرير {{title}}",
+    "toastXlsx": "تم تصدير جدول Excel لتقرير {{title}}"
+  },
+  "scheduled": {
+    "title": "التسليمات المجدولة التلقائية",
+    "descAttendanceOnly": "تهيئة التسليم الدوري لتقارير الحضور عبر Slack أو البريد الإلكتروني أو داخل التطبيق",
+    "descFull": "تهيئة التسليم الدوري للتقارير الـ ١٣ عبر Slack أو البريد الإلكتروني أو داخل التطبيق",
+    "createTitle": "إنشاء جدول تسليم تلقائي جديد",
+    "selectReport": "اختر تقريراً",
+    "cadencePlaceholder": "الدورية",
+    "cadenceDaily": "يومي (٩:٠٠ صباحاً)",
+    "cadenceWeekly": "أسبوعي (الاثنين ٨:٠٠ صباحاً)",
+    "cadenceMonthly": "شهري (اليوم ١)",
+    "channelPlaceholder": "القناة",
+    "channelSlack": "قناة Slack",
+    "channelEmail": "قائمة بريد إلكتروني",
+    "channelInApp": "إشعار داخل التطبيق",
+    "slackPlaceholder": "#اسم-القناة",
+    "emailPlaceholder": "email@domain.com",
+    "saveSchedule": "حفظ الجدول",
+    "activeSchedules": "الجداول النشطة ({{count}})",
+    "destinationLabel": "الوجهة: {{destination}} ({{channel}})",
+    "lastRun": "آخر تشغيل: {{time}}",
+    "runNowTitle": "إرسال تجربة فورية",
+    "runNow": "تشغيل الآن",
+    "toastCreated": "تم إنشاء تسليم مجدول لتقرير {{title}}",
+    "toastDeleted": "تم حذف الجدول",
+    "toastTriggered": "[تم تشغيل الإرسال المجدول] تم إرسال \"{{title}}\" إلى {{destination}} عبر {{channel}}!"
+  },
+  "blueprints": {
+    "REPORT_01_EXEC_WEEKLY": {
+      "title": "الموجز التنفيذي الأسبوعي",
+      "description": "ملخص أسبوعي رفيع المستوى لعدد الموظفين واستغلال الشركة واتفاقيات مستوى الخدمة والتنبيهات الحرجة."
+    },
+    "REPORT_02_MONTHLY_BUSINESS": {
+      "title": "مراجعة الأعمال الشهرية (MBR)",
+      "description": "مراجعة شهرية شاملة للسعة الإجمالية مقابل الصافية والساعات القابلة للفوترة وتوزيع العملاء."
+    },
+    "REPORT_03_UTILIZATION": {
+      "title": "تدقيق سعة واستغلال القوى العاملة",
+      "description": "تفصيل على مستوى الموظف لساعات العمل والإجازات والسعة الصافية وتصنيف الاستغلال."
+    },
+    "REPORT_04_BENCH_CAPACITY": {
+      "title": "توقعات السعة المتاحة والموارد",
+      "description": "يحدد الموظفين ذوي التخصيص المنخفض والسعة المتاحة ومخاطر عدم التخصيص لدورات السبرنت القادمة."
+    },
+    "REPORT_05_PROJECT_STATUS": {
+      "title": "حالة وصحة محفظة المشاريع",
+      "description": "نسبة استهلاك الميزانية والالتزام بالخط الأساسي والمخرجات المفتوحة وانحراف الجدول الزمني عبر المشاريع."
+    },
+    "REPORT_06_PROJECT_CLOSURE": {
+      "title": "تقرير إغلاق المشروع ومراجعة ما بعد التنفيذ",
+      "description": "الساعات النهائية المسلمة وانحراف الميزانية ودقة التقديرات وسجل المراحل للمشاريع المكتملة."
+    },
+    "REPORT_07_TIMESHEET": {
+      "title": "تدقيق سجلات الوقت والعمل التفصيلي",
+      "description": "تدقيق شامل سطراً بسطر لسجلات العمل اليومية وعلامات الفوترة ووصف المهام والتأخير."
+    },
+    "REPORT_08_ATTENDANCE": {
+      "title": "اتجاهات الحضور والالتزام بالمواعيد",
+      "description": "سجلات الحضور والانصراف اليومية وأنماط العمل (في المقر مقابل عن بُعد) ودقائق التأخير والانصراف التلقائي."
+    },
+    "REPORT_09_LEAVE": {
+      "title": "استخدام الإجازات والأرصدة",
+      "description": "ملخص طلبات الإجازة الموافق عليها والمعلقة والمرفوضة مع التفصيل حسب فئة الإجازة وإجمالي الساعات."
+    },
+    "REPORT_10_COMPLIANCE_EXCEPTIONS": {
+      "title": "استثناءات الامتثال التشغيلي",
+      "description": "سجل الاستثناءات الذي يبرز السجلات اليومية غير المقدمة والتأخيرات المتكررة والموافقات المعلقة."
+    },
+    "REPORT_11_SPRINT_REVIEW": {
+      "title": "مراجعة تسليم وسرعة السبرنت",
+      "description": "نقاط/ساعات العمل المكتملة ودقة التقدير والمهام المرحلة وزمن الدورة لسباقات العمل."
+    },
+    "REPORT_12_PERFORMANCE_PACK": {
+      "title": "ملف الأداء الفردي للموظف (١:١)",
+      "description": "ملف مراجعة أداء فردي لمدة ٣٠ يوماً يغطي الاستغلال والالتزام والمهام المكتملة ونقاط التوجيه."
+    },
+    "REPORT_13_CLIENT_SUMMARY": {
+      "title": "ملخص محفظة العملاء والتدقيق",
+      "description": "ملخص العمل القابل للفوترة حسب العميل وساعات المشاريع ومراحل التسليم والسجلات الجاهزة للفوترة."
+    }
+  },
+  "dailyLogs": {
+    "kpis": {
+      "logsSubmitted": "السجلات المقدمة",
+      "selectedPeriod": "الفترة المحددة",
+      "loggedHours": "الساعات المسجلة",
+      "acrossAllProjects": "عبر جميع المشاريع",
+      "lateLogs": "السجلات المتأخرة",
+      "pctOfSubmissions": "{{pct}} من السجلات المقدمة",
+      "avgDailyHours": "متوسط الساعات اليومية",
+      "perSubmittedLog": "لكل سجل مقدم"
+    },
+    "filters": {
+      "start": "البداية",
+      "end": "النهاية",
+      "employee": "الموظف",
+      "allEmployees": "جميع الموظفين",
+      "project": "المشروع",
+      "allProjects": "جميع المشاريع",
+      "category": "الفئة",
+      "allCategories": "جميع الفئات",
+      "late": "متأخر",
+      "all": "الكل"
+    },
+    "csvExport": "تصدير CSV",
+    "categoryChartTitle": "الساعات المسجلة حسب الفئة",
+    "categoryChartSub": "توزيع العمل المقدم عبر أنواع الأنشطة",
+    "categoryChartAxis": "نسبة الساعات المسجلة (٪)",
+    "noCategoryData": "لا توجد بيانات للفئات",
+    "trendChartTitle": "اتجاه تقديم السجلات اليومية",
+    "trendChartSub": "عدد السجلات المقدمة كل يوم",
+    "noTrendData": "لا توجد بيانات للاتجاه",
+    "trendYAxis": "السجلات المقدمة",
+    "columns": {
+      "date": "التاريخ",
+      "employee": "الموظف",
+      "project": "المشروع",
+      "category": "الفئة",
+      "hours": "الساعات",
+      "late": "متأخر"
+    },
+    "empty": "لا توجد سجلات تطابق عوامل التصفية الحالية"
+  },
+  "attendanceTrend": {
+    "filters": {
+      "start": "البداية",
+      "end": "النهاية",
+      "department": "القسم",
+      "allDepartments": "جميع الأقسام",
+      "workMode": "نمط العمل",
+      "allModes": "جميع الأنماط",
+      "onsite": "في المقر",
+      "remote": "عن بُعد",
+      "attendance": "الحضور",
+      "allAttendance": "جميع سجلات الحضور",
+      "onTime": "في الموعد",
+      "late": "متأخر",
+      "absent": "غائب"
+    },
+    "png": "PNG",
+    "csv": "CSV",
+    "kpis": {
+      "avgClockIn": "متوسط وقت الحضور",
+      "minutesAfterSingular": "{{count}} دقيقة بعد موعد البدء القياسي",
+      "minutesAfterPlural": "{{count}} دقائق بعد موعد البدء القياسي",
+      "noClockInData": "لا توجد بيانات حضور",
+      "attendanceRate": "معدل الحضور",
+      "avgAbsenceRate": "متوسط معدل الغياب اليومي",
+      "acrossPeriod": "خلال الفترة المحددة",
+      "remoteShare": "نسبة العمل عن بُعد",
+      "ofAttendedWorkdays": "من أيام العمل الحضورية",
+      "lateArrivals": "حالات التأخير",
+      "acrossAllDepts": "عبر جميع الأقسام"
+    },
+    "charts": {
+      "avgClockInTitle": "متوسط وقت تسجيل الحضور",
+      "avgClockInSub": "اتجاه وصول الفريق اليومي",
+      "clockInAxis": "وقت الحضور",
+      "dailyRateTitle": "معدل الحضور اليومي",
+      "dailyRateAbsentSub": "نسبة الموظفين النشطين الغائبين",
+      "dailyRatePresentSub": "نسبة الموظفين النشطين الحاضرين",
+      "noAttendanceData": "لا توجد بيانات حضور",
+      "attendanceRateAxis": "معدل الحضور",
+      "remoteVsOnsiteTitle": "عن بُعد مقابل في المقر",
+      "remoteVsOnsiteSub": "توزيع نمط العمل حسب اليوم",
+      "noWorkModeData": "لا توجد بيانات لنمط العمل",
+      "employeesAxis": "الموظفون"
+    }
+  },
+  "heatmap": {
+    "filters": {
+      "month": "الشهر",
+      "department": "القسم",
+      "allDepartments": "جميع الأقسام",
+      "hoursBand": "نطاق الساعات",
+      "allHourBands": "جميع النطاقات",
+      "searchEmployee": "البحث عن موظف",
+      "searchPlaceholder": "البحث عن موظف..."
+    },
+    "pngExport": "تصدير PNG",
+    "title": "خريطة الساعات المسجلة يومياً",
+    "subtitle": "اكتشف نقص التسجيل والأيام المنتظمة والإدخالات المرتفعة بنظرة سريعة",
+    "empty": "لا يوجد موظفون يطابقون عوامل التصفية الحالية",
+    "notJoined": "لم يتم إنشاء الحساب بعد",
+    "avgDailyTitle": "متوسط الساعات المسجلة يومياً",
+    "avgDailySub": "اتجاه القوى العاملة المحددة خلال الشهر",
+    "avgHoursAxis": "متوسط الساعات",
+    "lateRateTitle": "معدل التقديم المتأخر",
+    "lateRateSub": "نسبة السجلات اليومية المقدمة بعد الموعد النهائي",
+    "lateSmall": "متأخر",
+    "onTime": "في الموعد",
+    "late": "متأخر"
+  },
+  "leaveReport": {
+    "kpis": {
+      "leaveDays": "أيام الإجازة",
+      "approvedInPeriod": "الموافق عليها خلال الفترة المحددة",
+      "requests": "الطلبات",
+      "acrossAllTypes": "عبر جميع الأنواع",
+      "pending": "قيد الانتظار",
+      "needsReview": "تحتاج إلى مراجعة",
+      "approvalRate": "معدل الموافقة",
+      "forSelectedRange": "للنطاق المحدد",
+      "lateDeductions": "خصومات التأخير",
+      "lateDeductionsSub": "أيام إجازة مخصومة بسبب التأخير"
+    },
+    "filters": {
+      "start": "البداية",
+      "end": "النهاية",
+      "leaveType": "نوع الإجازة",
+      "allTypes": "جميع الأنواع",
+      "status": "الحالة",
+      "allStatuses": "جميع الحالات",
+      "approved": "موافق عليها",
+      "pending": "قيد الانتظار",
+      "rejected": "مرفوضة",
+      "department": "القسم",
+      "allDepartments": "جميع الأقسام"
+    },
+    "csvExport": "تصدير CSV",
+    "byTypeTitle": "أيام الإجازة حسب النوع",
+    "byTypeSub": "الأيام الموافق عليها والمطلوبة خلال الفترة المحددة",
+    "byTypeAxis": "أيام الإجازة",
+    "noTypeData": "لا توجد بيانات لأنواع الإجازات",
+    "requestStatusTitle": "حالة الطلبات",
+    "requestStatusSub": "موقف الموافقة الحالي لطلبات الإجازة",
+    "requestsSmall": "طلبات",
+    "columns": {
+      "employee": "الموظف",
+      "type": "النوع",
+      "from": "من",
+      "to": "إلى",
+      "days": "الأيام",
+      "status": "الحالة"
+    },
+    "empty": "لا توجد طلبات إجازة تطابق عوامل التصفية الحالية"
+  },
+  "missedLogs": {
+    "kpis": {
+      "missedToday": "السجلات المفقودة اليوم",
+      "detectedAfterCutoff": "تم رصدها بعد الموعد النهائي",
+      "repeatMisses": "التفويتات المتكررة",
+      "moreThanOnce": "أكثر من مرة هذا الشهر",
+      "topDepartment": "أكثر قسم تأثراً",
+      "largestAffected": "أكبر قسم متأثر",
+      "cutoff": "الموعد النهائي",
+      "defaultCutoff": "وقت الرصد اليومي الافتراضي"
+    },
+    "filters": {
+      "start": "البداية",
+      "end": "النهاية",
+      "department": "القسم",
+      "allDepartments": "جميع الأقسام",
+      "repeatMisses": "التفويتات المتكررة",
+      "allEmployees": "جميع الموظفين",
+      "oneMiss": "تفويت واحد",
+      "twoPlusMisses": "٢+ تفويتات",
+      "threePlusMisses": "٣+ تفويتات",
+      "searchEmployee": "البحث عن موظف",
+      "searchPlaceholder": "البحث عن موظف..."
+    },
+    "csvExport": "تصدير CSV",
+    "byDeptTitle": "السجلات المفقودة حسب القسم",
+    "byDeptSub": "أين تتركز السجلات غير المقدمة",
+    "byDeptAxis": "السجلات المفقودة",
+    "noDeptData": "لا توجد بيانات للأقسام",
+    "trendTitle": "اتجاه السجلات المفقودة لآخر ٧ أيام",
+    "trendSub": "حالات رصد السجلات المفقودة يومياً خلال الأسبوع الماضي",
+    "trendAxis": "السجلات المفقودة",
+    "columns": {
+      "employee": "الموظف",
+      "department": "القسم",
+      "date": "التاريخ",
+      "detected": "وقت الرصد",
+      "misses": "التفويتات",
+      "action": "الإجراء"
+    },
+    "empty": "لا توجد سجلات مفقودة تطابق عوامل التصفية الحالية",
+    "missSingular": "{{count}} تفويت",
+    "missPlural": "{{count}} تفويتات",
+    "remind": "تذكير",
+    "reminderQueued": "تمت جدولة التذكير",
+    "reminderFailed": "فشل إرسال التذكير"
+  },
+  "monthlySummary": {
+    "filters": {
+      "employee": "الموظف",
+      "selectEmployee": "اختر موظفاً",
+      "month": "الشهر",
+      "department": "القسم",
+      "allDepartments": "جميع الأقسام",
+      "project": "المشروع",
+      "allProjects": "جميع المشاريع"
+    },
+    "exportSummary": "تصدير الملخص",
+    "selectPrompt": "اختر موظفاً لعرض ملخصه الشهري.",
+    "you": "أنت",
+    "employeeFallback": "موظف",
+    "weekLabel": "الأسبوع {{num}}",
+    "hero": {
+      "employee": "الموظف",
+      "expected": "المتوقع",
+      "workDays": "{{count}} يوم عمل",
+      "logged": "المسجل",
+      "utilizationSub": "استغلال {{pct}}",
+      "attendance": "الحضور",
+      "daysValue": "{{count}} أيام",
+      "presenceSub": "حضور {{pct}}",
+      "leave": "الإجازات",
+      "approvedSub": "موافق عليها"
+    },
+    "hoursByWeekTitle": "الساعات حسب الأسبوع",
+    "hoursByWeekSub": "ساعات العمل المسجلة مقابل المتوقعة",
+    "noWeekData": "لا توجد بيانات أسبوعية",
+    "loggedHoursAxis": "الساعات المسجلة",
+    "expected": "المتوقع",
+    "logged": "المسجل",
+    "weekTooltip": "{{label}}: المتوقع {{expected}}، المسجل {{logged}}",
+    "attendanceSummaryTitle": "ملخص الحضور",
+    "attendanceSummarySub": "مؤشرات حضور الموظف على مستوى الشهر",
+    "onTimeDays": "أيام في الموعد",
+    "lateDays": "أيام التأخير",
+    "remoteDays": "أيام العمل عن بُعد",
+    "missedLogs": "السجلات المفقودة",
+    "hoursByActivityTitle": "الساعات حسب النشاط",
+    "hoursByActivitySub": "أين يُقضى وقت عمل الموظف المسجل",
+    "noActivityData": "لا توجد بيانات نشاط",
+    "attendanceMixTitle": "توزيع الحضور",
+    "attendanceMixSub": "أيام الحضور والعمل عن بُعد والإجازات",
+    "workDaysSmall": "أيام عمل",
+    "onsite": "في المقر",
+    "remote": "عن بُعد",
+    "leave": "إجازة",
+    "absent": "غائب"
+  },
+  "utilization": {
+    "kpis": {
+      "avgUtilization": "متوسط الاستغلال",
+      "acrossActiveIn": "عبر الموظفين النشطين في {{period}}",
+      "healthyHigh": "صحي / مرتفع",
+      "above70": "الموظفون فوق ٧٠٪ استغلال",
+      "needsAttention": "يحتاج إلى متابعة",
+      "below70": "الموظفون دون ٧٠٪",
+      "availableCapacity": "السعة المتاحة",
+      "unutilized": "السعة غير المستغلة المقدّرة"
+    },
+    "filters": {
+      "start": "البداية",
+      "end": "النهاية",
+      "department": "القسم",
+      "allDepartments": "جميع الأقسام",
+      "status": "الحالة",
+      "allStatuses": "جميع الحالات",
+      "searchEmployee": "البحث عن موظف",
+      "searchPlaceholder": "البحث عن موظف..."
+    },
+    "statuses": {
+      "High": "مرتفع",
+      "Healthy": "صحي",
+      "Watch": "للمتابعة",
+      "Low": "منخفض"
+    },
+    "csvExport": "تصدير CSV",
+    "byDeptTitle": "الاستغلال حسب القسم",
+    "byDeptSub": "متوسط السعة المسجلة للفترة المحددة",
+    "byDeptAxis": "الاستغلال (٪)",
+    "noDeptData": "لا توجد بيانات للأقسام",
+    "capacityMixTitle": "توزيع السعة",
+    "capacityMixSub": "كيفية توزيع الساعات المتاحة حالياً",
+    "healthySmall": "صحي",
+    "healthyHighLegend": "صحي / مرتفع",
+    "teamUtilTitle": "استغلال الفريق",
+    "teamUtilSub": "الساعات المسجلة كنسبة مئوية من السعة المتاحة",
+    "empty": "لا يوجد موظفون يطابقون عوامل التصفية الحالية",
+    "detailTitle": "تفاصيل الاستغلال",
+    "detailSub": "تفصيل السعة والساعات المسجلة لكل موظف",
+    "employeesSingular": "{{count}} موظف",
+    "employeesPlural": "{{count}} موظفين",
+    "activeEmployee": "موظف نشط",
+    "columns": {
+      "employee": "الموظف",
+      "department": "القسم",
+      "available": "المتاح",
+      "logged": "المسجل",
+      "utilization": "الاستغلال",
+      "status": "الحالة"
+    }
+  }
+}

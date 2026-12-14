@@ -1,22 +1,29 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Sliders, Layers, Clock, Loader2, CheckCircle2 } from "lucide-react";
+import { Sliders, Layers, Clock, Languages, Loader2, CheckCircle2 } from "lucide-react";
 import { TenantFeatureMode } from "@/lib/tenantTheme";
 
 interface TenantFeatureTogglesCardProps {
   featureMode: TenantFeatureMode;
   isSaving: boolean;
   onChangeMode: (nextMode: TenantFeatureMode) => void;
+  arabicEnabled: boolean;
+  isSavingArabic: boolean;
+  onToggleArabic: (enabled: boolean) => void;
 }
 
 export function TenantFeatureTogglesCard({
   featureMode,
   isSaving,
   onChangeMode,
+  arabicEnabled,
+  isSavingArabic,
+  onToggleArabic,
 }: TenantFeatureTogglesCardProps) {
   const isAllActive = featureMode === "all";
   const isAttendanceActive = featureMode === "attendance_only";
+  const anySaving = isSaving || isSavingArabic;
 
   const handleToggleAll = (checked: boolean) => {
     if (isSaving) return;
@@ -52,7 +59,7 @@ export function TenantFeatureTogglesCard({
             </CardDescription>
           </div>
 
-          {isSaving && (
+          {anySaving && (
             <Badge variant="outline" className="gap-1.5 text-[11px] self-start sm:self-auto">
               <Loader2 className="w-3 h-3 animate-spin" /> Saving…
             </Badge>
@@ -60,7 +67,7 @@ export function TenantFeatureTogglesCard({
         </div>
       </CardHeader>
 
-      <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+      <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
         {/* Toggle 1: All (Full System) */}
         <div
           className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-all ${
@@ -146,6 +153,51 @@ export function TenantFeatureTogglesCard({
               disabled={isSaving}
               onCheckedChange={handleToggleAttendance}
               aria-label="Enable Attendance Only"
+            />
+          </div>
+        </div>
+
+        {/* Toggle 3: Arabic Language & RTL (Independent, Default Off) */}
+        <div
+          className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-all ${
+            arabicEnabled
+              ? "border-sky-500/50 bg-sky-500/[0.04] shadow-xs"
+              : "border-border bg-card hover:border-border/80"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div
+                className={`p-2 rounded-lg shrink-0 ${
+                  arabicEnabled
+                    ? "bg-sky-500/15 text-sky-600"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                <Languages className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="text-sm font-bold text-foreground">Arabic Language (RTL)</h4>
+                  {arabicEnabled && (
+                    <Badge className="bg-sky-500/15 text-sky-700 hover:bg-sky-500/15 border border-sky-500/25 text-[10px] gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Active
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  Enables an English / العربية switcher with full RTL layout and Arabic numerals across all portals for this workspace. Off by default.
+                </p>
+              </div>
+            </div>
+
+            <Switch
+              checked={arabicEnabled}
+              disabled={isSavingArabic}
+              onCheckedChange={(checked) => {
+                if (!isSavingArabic) onToggleArabic(checked);
+              }}
+              aria-label="Enable Arabic Language (RTL)"
             />
           </div>
         </div>

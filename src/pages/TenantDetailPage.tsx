@@ -80,6 +80,29 @@ export default function TenantDetailPage() {
     },
   });
 
+  const arabicMutation = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!tenantId) throw new Error("Missing tenant ID");
+      const { error } = await (supabase as any).rpc("set_tenant_arabic_enabled", {
+        p_tenant_id: tenantId,
+        p_enabled: enabled,
+      });
+      if (error) throw error;
+    },
+    onSuccess: (_, enabled) => {
+      toast.success(
+        enabled
+          ? "Arabic language (RTL) enabled for this workspace"
+          : "Arabic language (RTL) disabled for this workspace"
+      );
+      queryClient.invalidateQueries({ queryKey: ["tenants-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["tenant-audit-logs", tenantId] });
+    },
+    onError: (err: any) => {
+      toast.error(err.message || "Failed to update Arabic language setting");
+    },
+  });
+
   if (isLoading) {
     return (
       <div className="p-8 max-w-7xl mx-auto text-center text-sm text-muted-foreground">
@@ -142,6 +165,9 @@ export default function TenantDetailPage() {
             featureMode={currentFeatureMode}
             isSaving={featureModeMutation.isPending}
             onChangeMode={(mode) => featureModeMutation.mutate(mode)}
+            arabicEnabled={Boolean(tenant.arabic_enabled)}
+            isSavingArabic={arabicMutation.isPending}
+            onToggleArabic={(enabled) => arabicMutation.mutate(enabled)}
           />
           <TenantIdentityAndBrandingCard tenant={tenant} />
         </TabsContent>

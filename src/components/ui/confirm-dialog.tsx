@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useTranslation } from "react-i18next";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,22 +30,27 @@ export interface ConfirmDialogProps {
 export function ConfirmDialog({
   open,
   onOpenChange,
-  title = "Are you sure?",
+  title,
   description,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  confirmLabel,
+  cancelLabel,
   variant = "destructive",
   loading = false,
   onConfirm,
   children,
   className,
 }: ConfirmDialogProps) {
+  const { t } = useTranslation("common");
+  const resolvedTitle = title ?? t("areYouSure");
+  const resolvedConfirm = confirmLabel ?? t("confirm");
+  const resolvedCancel = cancelLabel ?? t("cancel");
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className={cn("font-sans sm:max-w-md", className)}>
         <AlertDialogHeader>
           <AlertDialogTitle className="text-[16px] font-bold text-[#17171A]">
-            {title}
+            {resolvedTitle}
           </AlertDialogTitle>
           {description && (
             <AlertDialogDescription className="text-[13px] text-[#8B8B92]">
@@ -58,7 +64,7 @@ export function ConfirmDialog({
             disabled={loading}
             className="rounded-[10px] text-[13px]"
           >
-            {cancelLabel}
+            {resolvedCancel}
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={(e) => {
@@ -73,7 +79,7 @@ export function ConfirmDialog({
                 : buttonVariants({ variant: "default" })
             )}
           >
-            {loading ? "Processing..." : confirmLabel}
+            {loading ? t("processing") : resolvedConfirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

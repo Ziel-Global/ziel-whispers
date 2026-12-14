@@ -1,8 +1,9 @@
+import { useTranslation } from "react-i18next";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { Badge } from "@/components/ui/badge";
-import { format } from "date-fns";
-import { formatHours, getInitials } from "@/lib/utils";
+import { getInitials } from "@/lib/utils";
+import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { isLogSubmissionLate } from "@/hooks/useWorkSettings";
 import { Flag, Trash2, Pencil, Lock, ChevronDown, ChevronRight } from "lucide-react";
@@ -40,38 +41,47 @@ export function LogsAdminTable({
   toggleLock,
   onDeleteLog,
 }: LogsAdminTableProps) {
+  const { t } = useTranslation("logs");
+  const tCategory = (c?: string | null) =>
+    c ? t(`categories.${c}`, { defaultValue: c.replace(/_/g, " ") }) : "—";
+
   return (
     <div className="flex-1 min-h-0 bg-white border border-black/[0.08] rounded-[14px] overflow-hidden shadow-sm flex flex-col">
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="sticky top-0 z-10 bg-white grid grid-cols-[40px_2.2fr_0.9fr_0.7fr_1fr_0.7fr_0.8fr_1fr] gap-2 px-5 py-3 border-b border-black/[0.06] text-[11px] font-bold text-[#B0B0B6] tracking-[0.05em] uppercase">
           <div />
-          <span>EMPLOYEE</span>
-          <span>DATE</span>
-          <span>HOURS</span>
-          <span>STATUS</span>
-          <span>LATE</span>
-          <span>FLAGGED</span>
-          <span className="text-right pr-2">ACTIONS</span>
+          <span>{t("admin.table.columns.employee")}</span>
+          <span>{t("admin.table.columns.date")}</span>
+          <span>{t("admin.table.columns.hours")}</span>
+          <span>{t("admin.table.columns.status")}</span>
+          <span>{t("admin.table.columns.late")}</span>
+          <span>{t("admin.table.columns.flagged")}</span>
+          <span className="text-end pe-2">{t("admin.table.columns.actions")}</span>
         </div>
 
         {selectedLogIds.size > 0 && (
           <div className="sticky top-[45px] z-10 flex items-center justify-between px-5 py-2.5 bg-[#17171A] text-white">
             <span className="text-xs font-semibold">
-              {selectedLogIds.size} log{selectedLogIds.size > 1 ? "s" : ""} selected
+              {t(
+                selectedLogIds.size === 1
+                  ? "admin.table.selectedCount"
+                  : "admin.table.selectedCountPlural",
+                { count: formatNumber(selectedLogIds.size) }
+              )}
             </span>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setSelectedLogIds(new Set())}
                 className="px-3 py-1 text-xs font-medium text-white/80 hover:text-white border border-white/20 rounded-md bg-transparent"
               >
-                Clear selection
+                {t("admin.table.clearSelection")}
               </button>
               <button
                 onClick={() => setBulkDeleteLogOpen(true)}
                 className="px-3 py-1 text-xs bg-[#E5484D] text-white rounded-md hover:bg-red-700 flex items-center gap-1 font-semibold"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete selected
+                {t("admin.table.deleteSelected")}
               </button>
             </div>
           </div>
@@ -84,8 +94,12 @@ export function LogsAdminTable({
           const hasFlagged = row.hasFlaggedLog;
           const firstLog = row.logs[0];
           const projectMeta = firstLog
-            ? `${firstLog.projects?.name || "—"} · ${firstLog.category?.replace(/_/g, " ")}${row.logs.length > 1 ? ` (+${row.logs.length - 1} more)` : ""}`
-            : (row.leaveName || "No logs submitted");
+            ? `${firstLog.projects?.name || "—"} · ${tCategory(firstLog.category)}${
+                row.logs.length > 1
+                  ? ` ${t("admin.table.moreLogs", { count: formatNumber(row.logs.length - 1) })}`
+                  : ""
+              }`
+            : (row.leaveName || t("admin.table.noLogsSubmitted"));
 
           const empForLog = employees.find((e: any) => e.id === row.userId);
           const empShiftEnd = empForLog?.has_custom_shift ? empForLog.shift_end : globalShiftEnd;
@@ -123,7 +137,7 @@ export function LogsAdminTable({
 
                 {/* DATE */}
                 <div className="text-[13px] text-[#4B4B52] whitespace-nowrap">
-                  {format(new Date(selectedDate + "T00:00:00"), "MMM d, yyyy")}
+                  {formatDate(new Date(selectedDate + "T00:00:00"), "MMM d, yyyy")}
                 </div>
 
                 {/* HOURS */}
@@ -136,12 +150,12 @@ export function LogsAdminTable({
 
                 {/* LATE */}
                 <div className="text-[13px] font-medium text-[#8B8B92]">
-                  {isLateRow ? <span className="text-[#A9720B] font-bold">Late</span> : "—"}
+                  {isLateRow ? <span className="text-[#A9720B] font-bold">{t("admin.table.late")}</span> : "—"}
                 </div>
 
                 {/* FLAGGED */}
                 <div className="text-[13px] font-medium text-[#8B8B92]">
-                  {hasFlagged ? <span className="text-[#E5484D] font-bold">Flagged</span> : "—"}
+                  {hasFlagged ? <span className="text-[#E5484D] font-bold">{t("admin.table.flagged")}</span> : "—"}
                 </div>
 
                 {/* ACTIONS */}
@@ -150,9 +164,13 @@ export function LogsAdminTable({
                     type="button"
                     onClick={() => setExpandedEmployeeId(isExpanded ? null : row.userId)}
                     className="w-7 h-7 rounded-[8px] bg-[#F6F5F3] hover:bg-[#EBEBEB] text-[#4B4B52] flex items-center justify-center transition-colors"
-                    title="Toggle Log Details"
+                    title={t("admin.table.toggleDetails")}
                   >
-                    {isExpanded ? <ChevronDown className="h-3.5 w-3.5 text-[#4B4B52]" /> : <ChevronRight className="h-3.5 w-3.5 text-[#4B4B52]" />}
+                    {isExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 text-[#4B4B52]" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 text-[#4B4B52] rtl-flip" />
+                    )}
                   </button>
                 </div>
               </div>
@@ -160,7 +178,7 @@ export function LogsAdminTable({
               {isExpanded && (
                 <div className="bg-[#F6F5F3]/30 border-b border-black/[0.06]">
                   {row.logs.length === 0 ? (
-                    <div className="px-6 py-4 text-xs text-[#8B8B92]">No logs submitted this day.</div>
+                    <div className="px-6 py-4 text-xs text-[#8B8B92]">{t("admin.table.noLogsThisDay")}</div>
                   ) : (
                     <div className="divide-y divide-black/[0.05]">
                       {row.logs.map((log: any) => {
@@ -176,49 +194,67 @@ export function LogsAdminTable({
                                     {(log.projects?.name || "—")}
                                   </Badge>
                                   <Badge variant="secondary" className="text-xs font-semibold capitalize bg-[#F6F5F3] text-[#4B4B52]">
-                                    {log.category?.replace(/_/g, " ")}
+                                    {tCategory(log.category)}
                                   </Badge>
                                   <span className="text-xs font-bold text-[#17171A]">{formatHours(log.hours)}</span>
-                                  {isLate && <Badge className="bg-[#FDF3E3] text-[#A9720B] text-[10px] font-bold border-0">Late</Badge>}
-                                  {log.admin_flagged && <Badge className="bg-[#FDECEC] text-[#E5484D] text-[10px] font-bold border-0">Flagged</Badge>}
-                                  {log.is_locked && <Badge className="bg-[#EAF3FF] text-[#1C6FC9] text-[10px] font-bold border-0">Locked</Badge>}
+                                  {isLate && (
+                                    <Badge className="bg-[#FDF3E3] text-[#A9720B] text-[10px] font-bold border-0">
+                                      {t("admin.table.late")}
+                                    </Badge>
+                                  )}
+                                  {log.admin_flagged && (
+                                    <Badge className="bg-[#FDECEC] text-[#E5484D] text-[10px] font-bold border-0">
+                                      {t("admin.table.flagged")}
+                                    </Badge>
+                                  )}
+                                  {log.is_locked && (
+                                    <Badge className="bg-[#EAF3FF] text-[#1C6FC9] text-[10px] font-bold border-0">
+                                      {t("admin.table.locked")}
+                                    </Badge>
+                                  )}
                                   {log.submitted_at && (
-                                    <span className="text-[11.5px] text-[#8B8B92]">Submitted {format(new Date(log.submitted_at), "h:mm a")}</span>
+                                    <span className="text-[11.5px] text-[#8B8B92]">
+                                      {t("admin.table.submittedAt", {
+                                        time: formatDate(new Date(log.submitted_at), "h:mm a"),
+                                      })}
+                                    </span>
                                   )}
                                 </div>
                                 {log.description && (
                                   <RichTextDisplay content={log.description} className="text-[13px] text-[#4B4B52]" />
                                 )}
                                 {log.admin_comment && (
-                                  <p className="text-xs text-[#1C6FC9] italic font-medium">Admin: {log.admin_comment}</p>
+                                  <p className="text-xs text-[#1C6FC9] italic font-medium">
+                                    {t("admin.table.adminCommentPrefix")} {log.admin_comment}
+                                  </p>
                                 )}
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   onClick={() => onEditLog(log)}
                                   className="w-7 h-7 rounded-[8px] bg-[#F6F5F3] hover:bg-[#EBEBEB] text-[#4B4B52] flex items-center justify-center transition-colors"
-                                  title="Edit Log"
+                                  title={t("admin.table.editLog")}
                                 >
                                   <Pencil className="h-3.5 w-3.5 text-[#4B4B52]" />
                                 </button>
                                 <button
                                   onClick={() => toggleFlag(log)}
                                   className="w-7 h-7 rounded-[8px] bg-[#F6F5F3] hover:bg-[#EBEBEB] text-[#4B4B52] flex items-center justify-center transition-colors"
-                                  title={log.admin_flagged ? "Unflag" : "Flag"}
+                                  title={log.admin_flagged ? t("admin.table.unflag") : t("admin.table.flag")}
                                 >
                                   <Flag className={`h-3.5 w-3.5 ${log.admin_flagged ? "text-[#E5484D] fill-[#E5484D]" : "text-[#8B8B92]"}`} />
                                 </button>
                                 <button
                                   onClick={() => toggleLock(log)}
                                   className="w-7 h-7 rounded-[8px] bg-[#F6F5F3] hover:bg-[#EBEBEB] text-[#4B4B52] flex items-center justify-center transition-colors"
-                                  title={log.is_locked ? "Unlock" : "Lock"}
+                                  title={log.is_locked ? t("admin.table.unlock") : t("admin.table.lock")}
                                 >
                                   <Lock className={`h-3.5 w-3.5 ${log.is_locked ? "text-[#1C6FC9]" : "text-[#8B8B92]"}`} />
                                 </button>
                                 <button
                                   onClick={() => onDeleteLog(log.id)}
                                   className="w-7 h-7 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#E5484D] flex items-center justify-center transition-colors"
-                                  title="Delete Log"
+                                  title={t("admin.table.deleteLog")}
                                 >
                                   <Trash2 className="h-3.5 w-3.5 text-[#E5484D]" />
                                 </button>

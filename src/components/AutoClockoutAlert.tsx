@@ -1,15 +1,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
-import { format } from "date-fns";
+import { formatDate, toArabicDigits } from "@/lib/formatters";
 
 export function AutoClockoutAlert() {
   const { user, profile, isSSA } = useAuth();
   const queryClient = useQueryClient();
+  const { t } = useTranslation("shell");
 
   // Fetch admin-configured display label for auto clock-out time
   const { data: autoClockoutLabel } = useQuery({
@@ -74,7 +76,7 @@ export function AutoClockoutAlert() {
         if (error) {
           console.error("Failed to acknowledge auto clock-out:", error);
           queryClient.setQueryData(unackedKey, previous);
-          toast.error("Couldn't save your acknowledgement. Please try again.");
+          toast.error(t("alerts.autoClockout.ackError"));
         }
       });
   };
@@ -82,7 +84,9 @@ export function AutoClockoutAlert() {
   if (unackedAutoClockouts.length === 0) return null;
 
   const current = unackedAutoClockouts[0];
-  const displayTime = autoClockoutLabel || "12:00 AM";
+  const displayTime = toArabicDigits(autoClockoutLabel || "12:00 AM");
+  const formattedDate = formatDate(new Date(current.date + "T00:00:00"), "EEEE, MMMM d, yyyy");
+  const remainingCount = unackedAutoClockouts.length - 1;
 
   return (
     <Dialog open={true} onOpenChange={(open) => { if (!open) handleAcknowledge(current.id); }}>
@@ -90,28 +94,29 @@ export function AutoClockoutAlert() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-yellow-600" />
-            Missed Clock-Out
+            {t("alerts.autoClockout.title")}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            <strong>Heads up</strong> — You forgot to clock out on{" "}
-            <strong>{format(new Date(current.date + "T00:00:00"), "EEEE, MMMM d, yyyy")}</strong>, so the system
-            automatically clocked you out at {displayTime}.
+            <strong>{t("alerts.autoClockout.headsUp")}</strong> —{" "}
+            {t("alerts.autoClockout.body", { date: formattedDate, time: displayTime })}
           </p>
           <p className="text-sm text-muted-foreground">
-            Please make it a habit to clock out at the end of your shift. Repeated occurrences may be noted in your attendance record.
+            {t("alerts.autoClockout.reminder")}
           </p>
-          <p className="text-sm text-muted-foreground">Thank you for your understanding.</p>
-          {unackedAutoClockouts.length > 1 && (
+          <p className="text-sm text-muted-foreground">{t("alerts.autoClockout.thanks")}</p>
+          {remainingCount > 0 && (
             <p className="text-xs text-muted-foreground bg-muted p-2 rounded">
-              You have {unackedAutoClockouts.length - 1} more missed clock-out{unackedAutoClockouts.length > 2 ? "s" : ""} to acknowledge.
+              {t(remainingCount === 1 ? "alerts.autoClockout.more" : "alerts.autoClockout.morePlural", {
+                count: toArabicDigits(remainingCount) as any,
+              })}
             </p>
           )}
         </div>
         <DialogFooter>
           <Button onClick={() => handleAcknowledge(current.id)} className="rounded-button w-full">
-            I Understand
+            {t("alerts.autoClockout.acknowledge")}
           </Button>
         </DialogFooter>
       </DialogContent>

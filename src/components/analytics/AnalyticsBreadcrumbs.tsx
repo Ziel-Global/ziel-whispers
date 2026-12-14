@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronRight, Home } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -20,14 +21,15 @@ export function AnalyticsBreadcrumbs({
   onSegmentClick,
   className = "",
 }: AnalyticsBreadcrumbsProps) {
+  const { t } = useTranslation("analytics");
   return (
-    <nav aria-label="Breadcrumb" className={`flex items-center space-x-1 text-xs ${className}`}>
+    <nav aria-label={t("breadcrumbs.ariaLabel")} className={`flex items-center gap-1 text-xs ${className}`}>
       <Link
         to="/analytics"
         className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
       >
         <Home className="h-3.5 w-3.5 text-primary" />
-        <span className="font-semibold">Analytics Hub</span>
+        <span className="font-semibold">{t("breadcrumbs.hub")}</span>
       </Link>
 
       {segments.map((seg, idx) => {
@@ -35,7 +37,7 @@ export function AnalyticsBreadcrumbs({
 
         return (
           <React.Fragment key={`${seg.level || "seg"}-${idx}`}>
-            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0" />
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0 rtl-flip" />
             {isLast ? (
               <span className="font-semibold text-foreground bg-primary/10 text-primary px-2 py-0.5 rounded-md">
                 {seg.label}

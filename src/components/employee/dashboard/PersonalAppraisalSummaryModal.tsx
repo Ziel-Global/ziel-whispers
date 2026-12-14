@@ -1,4 +1,5 @@
 import React, { useRef } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Dialog,
   DialogContent,
@@ -7,9 +8,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Printer, Award, CheckCircle, Clock, Calendar, Compass } from "lucide-react";
-import { format } from "date-fns";
+import { Printer, Award } from "lucide-react";
+import { formatDate, formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
 
 export interface PersonalAppraisalSummaryModalProps {
   profile: any;
@@ -37,29 +37,30 @@ export function PersonalAppraisalSummaryModal({
   projectsCount,
 }: PersonalAppraisalSummaryModalProps) {
   const printRef = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation("dashboard");
 
   const handlePrint = () => {
     window.print();
   };
 
-  const todayStr = format(new Date(), "MMMM d, yyyy");
+  const todayStr = formatDate(new Date(), "MMMM d, yyyy");
 
   return (
     <Dialog>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 font-semibold">
           <Award className="h-3.5 w-3.5 text-amber-500" />
-          Appraisal Summary Card
+          {t("employee.appraisal.button")}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-xl p-0 gap-0 max-h-[90vh] flex flex-col overflow-hidden">
-        <DialogHeader className="shrink-0 p-5 pr-12 pb-3 border-b border-black/[0.08] dark:border-white/[0.08] flex flex-row items-center justify-between">
+        <DialogHeader className="shrink-0 p-5 pe-12 pb-3 border-b border-black/[0.08] dark:border-white/[0.08] flex flex-row items-center justify-between">
           <div>
             <DialogTitle className="text-base font-bold">
-              Performance & Appraisal Pack
+              {t("employee.appraisal.title")}
             </DialogTitle>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Verified monthly metrics for 1:1 check-ins and performance reviews
+              {t("employee.appraisal.subtitle")}
             </p>
           </div>
           <Button
@@ -68,7 +69,7 @@ export function PersonalAppraisalSummaryModal({
             className="text-xs gap-1.5 font-semibold shrink-0"
             onClick={handlePrint}
           >
-            <Printer className="h-3.5 w-3.5" /> Print
+            <Printer className="h-3.5 w-3.5" /> {t("employee.appraisal.print")}
           </Button>
         </DialogHeader>
 
@@ -78,11 +79,11 @@ export function PersonalAppraisalSummaryModal({
             <div>
               <h2 className="text-xl font-bold tracking-tight">{profile?.full_name}</h2>
               <p className="text-xs text-muted-foreground">
-                {profile?.designation || "Team Member"} • {profile?.department || "General"}
+                {profile?.designation || t("employee.appraisal.teamMember")} • {profile?.department || t("employee.appraisal.general")}
               </p>
             </div>
-            <div className="text-right">
-              <span className="text-[11px] text-muted-foreground block">Evaluation Date</span>
+            <div className="text-end">
+              <span className="text-[11px] text-muted-foreground block">{t("employee.appraisal.evaluationDate")}</span>
               <span className="text-xs font-semibold">{todayStr}</span>
             </div>
           </div>
@@ -91,41 +92,41 @@ export function PersonalAppraisalSummaryModal({
           <div className="grid grid-cols-2 gap-4">
             <div className="p-3.5 bg-black/[0.02] dark:bg-white/[0.02] border border-black/[0.06] dark:border-white/[0.06] rounded-xl">
               <span className="text-xs text-muted-foreground block mb-1">
-                Productive Hours Delivered
+                {t("employee.appraisal.productiveHours")}
               </span>
-              <span className="text-2xl font-bold">{monthLoggedHours}h</span>
+              <span className="text-2xl font-bold">{formatHours(monthLoggedHours, 1)}</span>
               <span className="text-[11px] text-muted-foreground block mt-0.5">
-                Target: {netMonthCapacity}h net capacity
+                {t("employee.appraisal.targetCapacity", { cap: formatHours(netMonthCapacity, 0) })}
               </span>
             </div>
 
             <div className="p-3.5 bg-black/[0.02] dark:bg-white/[0.02] border border-black/[0.06] dark:border-white/[0.06] rounded-xl">
               <span className="text-xs text-muted-foreground block mb-1">
-                Monthly Utilization Rate
+                {t("employee.appraisal.monthlyUtilization")}
               </span>
-              <span className="text-2xl font-bold">{monthUtilizationPct}%</span>
+              <span className="text-2xl font-bold">{formatPercent(monthUtilizationPct)}</span>
               <span className="text-[11px] text-emerald-600 font-semibold block mt-0.5">
-                Target Band: 75% – 85%
+                {t("employee.appraisal.targetBand", { min: formatPercent(75), max: formatPercent(85) })}
               </span>
             </div>
 
             <div className="p-3.5 bg-black/[0.02] dark:bg-white/[0.02] border border-black/[0.06] dark:border-white/[0.06] rounded-xl">
               <span className="text-xs text-muted-foreground block mb-1">
-                Attendance & Punctuality
+                {t("employee.appraisal.attendancePunctuality")}
               </span>
-              <span className="text-2xl font-bold">{attendanceRate}%</span>
+              <span className="text-2xl font-bold">{formatPercent(attendanceRate)}</span>
               <span className="text-[11px] text-muted-foreground block mt-0.5">
-                {punctualityRate}% on-time arrivals
+                {t("employee.appraisal.onTimeArrivals", { pct: formatPercent(punctualityRate) })}
               </span>
             </div>
 
             <div className="p-3.5 bg-black/[0.02] dark:bg-white/[0.02] border border-black/[0.06] dark:border-white/[0.06] rounded-xl">
               <span className="text-xs text-muted-foreground block mb-1">
-                Delivery Predictability
+                {t("employee.appraisal.deliveryPredictability")}
               </span>
-              <span className="text-2xl font-bold">{onTimeDeliveryRate}%</span>
+              <span className="text-2xl font-bold">{formatPercent(onTimeDeliveryRate)}</span>
               <span className="text-[11px] text-muted-foreground block mt-0.5">
-                {completedTasksCount} tasks completed
+                {t("employee.appraisal.tasksCompleted", { count: formatNumber(completedTasksCount) as any })}
               </span>
             </div>
           </div>
@@ -133,16 +134,18 @@ export function PersonalAppraisalSummaryModal({
           {/* Additional Performance Notes */}
           <div className="p-4 bg-muted/40 rounded-xl space-y-2 text-xs">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Active Projects Supported:</span>
-              <span className="font-semibold">{projectsCount}</span>
+              <span className="text-muted-foreground">{t("employee.appraisal.activeProjectsSupported")}</span>
+              <span className="font-semibold">{formatNumber(projectsCount)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Estimate Accuracy Ratio:</span>
-              <span className="font-semibold">{estimateAccuracy}x (1.0 = Ideal)</span>
+              <span className="text-muted-foreground">{t("employee.appraisal.estimateAccuracyRatio")}</span>
+              <span className="font-semibold">
+                {toArabicDigits(`${estimateAccuracy}x`)} {t("employee.appraisal.idealRatio", { ideal: toArabicDigits("1.0") })}
+              </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Data Trust Baseline:</span>
-              <span className="font-semibold text-emerald-600">Verified via Ziel Log Engine</span>
+              <span className="text-muted-foreground">{t("employee.appraisal.dataTrustBaseline")}</span>
+              <span className="font-semibold text-emerald-600">{t("employee.appraisal.verifiedEngine")}</span>
             </div>
           </div>
         </div>

@@ -12,10 +12,13 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { DataRow, RowPrimary, RowDataItem, RowBadgeItem, RowActions, TableHeader, editButtonClass } from "@/components/ui/data-row";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatNumber } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { ArrowLeft, Save, Plus, Trash2 } from "lucide-react";
-import { format } from "date-fns";
 
 export default function PhaseEditPage() {
+  const { t } = useTranslation(["projects", "common"]);
   const { slug, phaseId } = useParams<{ slug: string; phaseId: string }>();
   const navigate = useNavigate();
   const { profile } = useAuth();
@@ -73,7 +76,7 @@ export default function PhaseEditPage() {
   });
 
   const handleSaveAll = async () => {
-    if (!editingTitle.trim()) { toast.error("Title is required"); return; }
+    if (!editingTitle.trim()) { toast.error(t("projects:phaseEdit.toasts.titleRequired")); return; }
     setSaving(true);
     try {
       const { error: phaseError } = await supabase.from("project_phases").update({
@@ -82,10 +85,10 @@ export default function PhaseEditPage() {
       }).eq("id", phaseId!);
       if (phaseError) throw phaseError;
 
-      toast.success("All changes saved");
+      toast.success(t("projects:phaseEdit.toasts.saved"));
       queryClient.invalidateQueries({ queryKey: ["project-phase", phaseId] });
       queryClient.invalidateQueries({ queryKey: ["project-phases", projectId] });
-    } catch (err: any) { toast.error(err.message); }
+    } catch (err: any) { toast.error(translateError(err)); }
     finally { setSaving(false); }
   };
 
@@ -100,8 +103,8 @@ export default function PhaseEditPage() {
       end_date: sprintEndDate,
       status: "planned",
     });
-    if (error) { toast.error(error.message); return; }
-    toast.success("Sprint created");
+    if (error) { toast.error(translateError(error)); return; }
+    toast.success(t("projects:phaseEdit.toasts.sprintCreated"));
     setAddSprintOpen(false);
     setSprintName("");
     setSprintStartDate("");
@@ -111,8 +114,8 @@ export default function PhaseEditPage() {
 
   const deleteSprint = async (sprintId: string) => {
     const { error } = await supabase.from("sprints").delete().eq("id", sprintId);
-    if (error) { toast.error(error.message); return; }
-    toast.success("Sprint deleted");
+    if (error) { toast.error(translateError(error)); return; }
+    toast.success(t("projects:phaseEdit.toasts.sprintDeleted"));
     setConfirmSprintDelId(null);
     queryClient.invalidateQueries({ queryKey: ["phase-sprints", phaseId] });
   };
@@ -121,45 +124,45 @@ export default function PhaseEditPage() {
     const ids = Array.from(selectedSprintIds);
     if (!ids.length) return;
     const { error } = await supabase.from("sprints").delete().in("id", ids);
-    if (error) { toast.error(error.message); return; }
-    toast.success(`${ids.length} sprint${ids.length > 1 ? "s" : ""} deleted`);
+    if (error) { toast.error(translateError(error)); return; }
+    toast.success(t("projects:phaseEdit.toasts.bulkDeleted", { count: formatNumber(ids.length) }));
     setSelectedSprintIds(new Set());
     setBulkDeleteSprintOpen(false);
     queryClient.invalidateQueries({ queryKey: ["phase-sprints", phaseId] });
   };
 
   if (!isAdmin) {
-    return <div className="text-center py-12 text-muted-foreground">Access denied</div>;
+    return <div className="text-center py-12 text-muted-foreground">{t("projects:phaseEdit.accessDenied")}</div>;
   }
 
   if (phaseLoading) {
-    return <div className="flex items-center justify-center py-12 text-muted-foreground">Loading…</div>;
+    return <div className="flex items-center justify-center py-12 text-muted-foreground">{t("common:loading")}</div>;
   }
 
   if (!phase) {
-    return <div className="text-center py-12 text-muted-foreground">Phase not found</div>;
+    return <div className="text-center py-12 text-muted-foreground">{t("projects:phaseEdit.notFound")}</div>;
   }
 
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => { if (window.history.length > 1) navigate(-1); else navigate(`/projects/${slug}`); }}>
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4 rtl-flip" />
         </Button>
-        <h1 className="text-2xl font-bold tracking-tight flex-1">Edit Phase</h1>
+        <h1 className="text-2xl font-bold tracking-tight flex-1">{t("projects:phaseEdit.title")}</h1>
         <Button onClick={handleSaveAll} disabled={saving}>
-          <Save className="h-4 w-4 mr-2" />{saving ? "Saving…" : "Save"}
+          <Save className="h-4 w-4 me-2" />{saving ? t("common:saving") : t("common:save")}
         </Button>
       </div>
 
       <Card className="p-6 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
-            <label className="text-sm font-medium">Title</label>
-            <Input value={editingTitle} onChange={(e) => setEditingTitle(e.target.value)} placeholder="Phase title" />
+            <label className="text-sm font-medium">{t("projects:phaseEdit.titleLabel")}</label>
+            <Input value={editingTitle} onChange={(e) => setEditingTitle(e.target.value)} placeholder={t("projects:phaseEdit.titlePlaceholder")} />
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-medium">Due Date</label>
+            <label className="text-sm font-medium">{t("projects:phaseEdit.dueDate")}</label>
             <Input type="date" value={editingDueDate} onChange={(e) => setEditingDueDate(e.target.value)} />
           </div>
         </div>
@@ -168,16 +171,16 @@ export default function PhaseEditPage() {
       <Card className="p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold">
-            Sprints ({phaseSprints.length})
+            {t("projects:phaseEdit.sprintsCount", { count: formatNumber(phaseSprints.length) })}
           </h2>
           <Button size="sm" onClick={() => setAddSprintOpen(true)} className="rounded-button bg-primary text-white hover:bg-black hover:text-white">
-            <Plus className="h-4 w-4 mr-1 text-white" /> Add Sprint
+            <Plus className="h-4 w-4 me-1 text-white" /> {t("projects:phaseEdit.addSprint")}
           </Button>
         </div>
         {sprintsLoading ? (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <p className="text-sm text-muted-foreground">{t("common:loading")}</p>
         ) : phaseSprints.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No sprints in this phase yet.</p>
+          <p className="text-sm text-muted-foreground">{t("projects:phaseEdit.noSprints")}</p>
         ) : (
           <div>
             <TableHeader gridCols="40px 1fr 112px 96px 80px">
@@ -189,18 +192,22 @@ export default function PhaseEditPage() {
                     else setSelectedSprintIds(new Set());
                   }} />
               </div>
-              <span>SPRINT</span>
-              <span>DATES</span>
-              <span>STATUS</span>
-              <span className="text-right">ACTIONS</span>
+              <span>{t("projects:phaseEdit.columns.sprint")}</span>
+              <span>{t("projects:phaseEdit.columns.dates")}</span>
+              <span>{t("projects:phaseEdit.columns.status")}</span>
+              <span className="text-end">{t("projects:phaseEdit.columns.actions")}</span>
             </TableHeader>
             {selectedSprintIds.size > 0 && (
               <div className="flex items-center justify-between px-4 py-2 bg-blue-50 border-b border-blue-100">
-                <span className="text-sm text-blue-700">{selectedSprintIds.size} sprint{selectedSprintIds.size > 1 ? "s" : ""} selected</span>
+                <span className="text-sm text-blue-700">
+                  {selectedSprintIds.size > 1
+                    ? t("projects:phaseEdit.selectedCountPlural", { count: formatNumber(selectedSprintIds.size) })
+                    : t("projects:phaseEdit.selectedCount", { count: formatNumber(selectedSprintIds.size) })}
+                </span>
                 <div className="flex items-center gap-2">
-                  <button onClick={() => setSelectedSprintIds(new Set())} className="px-3 py-1 text-xs text-gray-600 hover:text-gray-800 border border-gray-300 rounded-lg bg-white">Clear selection</button>
+                  <button onClick={() => setSelectedSprintIds(new Set())} className="px-3 py-1 text-xs text-gray-600 hover:text-gray-800 border border-gray-300 rounded-lg bg-white">{t("projects:clients.clearSelection")}</button>
                   <button onClick={() => setBulkDeleteSprintOpen(true)} className="px-3 py-1 text-xs bg-red-600 text-white rounded-lg hover:bg-red-700 flex items-center gap-1">
-                    <Trash2 className="h-3.5 w-3.5" /> Delete selected
+                    <Trash2 className="h-3.5 w-3.5" /> {t("projects:clients.deleteSelected")}
                   </button>
                 </div>
               </div>
@@ -219,18 +226,18 @@ export default function PhaseEditPage() {
                 <div>
                   <RowPrimary className="whitespace-normal break-words">{s.name}</RowPrimary>
                 </div>
-                <RowDataItem label="DATES">
-                  {format(new Date(s.start_date + "T00:00:00"), "MMM d")} – {format(new Date(s.end_date + "T00:00:00"), "MMM d")}
+                <RowDataItem label={t("projects:phaseEdit.columns.dates")}>
+                  {formatDate(s.start_date + "T00:00:00", "MMM d")} – {formatDate(s.end_date + "T00:00:00", "MMM d")}
                 </RowDataItem>
-                <RowBadgeItem label="STATUS">
+                <RowBadgeItem label={t("projects:phaseEdit.columns.status")}>
                   <Badge className={
                     s.status === "active" ? "bg-green-100 text-green-800" :
-                    s.status === "completed" ? "bg-blue-100 text-blue-800" :
-                    "bg-gray-100 text-gray-800"
-                  }>{s.status}</Badge>
+                      s.status === "completed" ? "bg-blue-100 text-blue-800" :
+                        "bg-gray-100 text-gray-800"
+                  }>{t(`common:statuses.${s.status}`, { defaultValue: s.status })}</Badge>
                 </RowBadgeItem>
                 <RowActions className="justify-self-end">
-                  <button onClick={() => setConfirmSprintDelId(s.id)} className={editButtonClass} title="Delete Sprint">
+                  <button onClick={() => setConfirmSprintDelId(s.id)} className={editButtonClass} title={t("projects:phaseEdit.deleteSprintTitle")}>
                     <Trash2 className="h-4 w-4 text-destructive" />
                   </button>
                 </RowActions>
@@ -242,23 +249,23 @@ export default function PhaseEditPage() {
       {/* Add Sprint Dialog */}
       <Dialog open={addSprintOpen} onOpenChange={setAddSprintOpen}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Add Sprint to {phase?.title}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("projects:phaseEdit.addSprintDialogTitle", { phase: phase?.title })}</DialogTitle></DialogHeader>
           <form onSubmit={handleAddSprint} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Sprint Name *</label>
-              <Input value={sprintName} onChange={(e) => setSprintName(e.target.value)} placeholder="e.g. Sprint 1" required />
+              <label className="text-sm font-medium">{t("projects:phaseEdit.sprintName")}</label>
+              <Input value={sprintName} onChange={(e) => setSprintName(e.target.value)} placeholder={t("projects:phaseEdit.sprintNamePlaceholder")} required />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Start Date *</label>
+              <label className="text-sm font-medium">{t("projects:phaseEdit.startDate")}</label>
               <Input type="date" value={sprintStartDate} onChange={(e) => setSprintStartDate(e.target.value)} required max={sprintEndDate || undefined} />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">End Date *</label>
+              <label className="text-sm font-medium">{t("projects:phaseEdit.endDate")}</label>
               <Input type="date" value={sprintEndDate} onChange={(e) => setSprintEndDate(e.target.value)} required min={sprintStartDate || undefined} />
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setAddSprintOpen(false)}>Cancel</Button>
-              <Button type="submit">Create Sprint</Button>
+              <Button type="button" variant="outline" onClick={() => setAddSprintOpen(false)}>{t("common:cancel")}</Button>
+              <Button type="submit">{t("projects:phaseEdit.createSprint")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -268,12 +275,12 @@ export default function PhaseEditPage() {
       <AlertDialog open={!!confirmSprintDelId} onOpenChange={(open) => !open && setConfirmSprintDelId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete sprint?</AlertDialogTitle>
-            <AlertDialogDescription>This will unlink all tasks from this sprint and cannot be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{t("projects:phaseEdit.deleteConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("projects:phaseEdit.deleteConfirmDesc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (confirmSprintDelId) deleteSprint(confirmSprintDelId); }} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete</AlertDialogAction>
+            <AlertDialogCancel>{t("common:cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (confirmSprintDelId) deleteSprint(confirmSprintDelId); }} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">{t("common:delete")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -281,12 +288,16 @@ export default function PhaseEditPage() {
       <AlertDialog open={bulkDeleteSprintOpen} onOpenChange={setBulkDeleteSprintOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {selectedSprintIds.size} Sprint{selectedSprintIds.size > 1 ? "s" : ""}?</AlertDialogTitle>
-            <AlertDialogDescription>This will unlink all tasks from these sprints and cannot be undone.</AlertDialogDescription>
+            <AlertDialogTitle>
+              {selectedSprintIds.size > 1
+                ? t("projects:phaseEdit.bulkDeleteTitlePlural", { count: formatNumber(selectedSprintIds.size) })
+                : t("projects:phaseEdit.bulkDeleteTitle", { count: formatNumber(selectedSprintIds.size) })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("projects:phaseEdit.bulkDeleteDesc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleBulkDeleteSprints} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete all</AlertDialogAction>
+            <AlertDialogCancel>{t("common:cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleBulkDeleteSprints} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">{t("projects:clients.deleteDialog.deleteAll")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

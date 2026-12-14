@@ -6,6 +6,7 @@ import {
   taskKanbanProgressPercent,
 } from "@/lib/workflow";
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar } from "@/components/ui/calendar";
 import { Flag, Paperclip, Send, Trash2, Download, Upload, FileText, CheckCircle2, Clock, AlertCircle, Calendar as CalendarIcon, MessageSquare, Plus, Search, Eye, EyeOff, XCircle, Pencil, ArrowRightCircle, Info, List, Link2, LayoutGrid } from "lucide-react";
 import { format } from "date-fns";
+import { formatDate, formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { truncateWords, cn, getInitials, stripHtml, hasRichContent } from "@/lib/utils";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
@@ -35,21 +38,22 @@ import { buildTaskCommentInsert } from "@/lib/taskComments";
 
 /** Planned start date (Project Timeline). Same picker look as Due Date. */
 function StartDateField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { t } = useTranslation(["projectModals", "common"]);
   const [open, setOpen] = useState(false);
   return (
     <div className="space-y-2">
-      <label className="text-sm font-medium">Start Date</label>
+      <label className="text-sm font-medium">{t("task.fields.startDate")}</label>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button variant="outline" className={cn("w-full justify-start text-left font-normal", !value && "text-muted-foreground")}>
-            {value ? format(new Date(value + "T00:00:00"), "PPP") : <span>Pick a date</span>}
+          <Button variant="outline" className={cn("w-full justify-start text-start font-normal", !value && "text-muted-foreground")}>
+            {value ? formatDate(new Date(value + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0" align="start">
           <Calendar mode="single" selected={value ? new Date(value + "T00:00:00") : undefined} onSelect={(d) => { onChange(d ? format(d, "yyyy-MM-dd") : ""); setOpen(false); }} initialFocus />
         </PopoverContent>
       </Popover>
-      {value && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => onChange("")}>Clear</button>}
+      {value && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => onChange("")}>{t("common.clear")}</button>}
     </div>
   );
 }
@@ -126,6 +130,7 @@ export interface TaskModalsProps {
 }
 
 export function TaskModals(props: TaskModalsProps) {
+  const { t } = useTranslation(["projectModals", "common"]);
   const statusColor = (statusId: string | null) => {
     if (!statusId) return "";
     return getStatusColor(props.workflowStatuses || [], statusId);
@@ -209,7 +214,7 @@ export function TaskModals(props: TaskModalsProps) {
     if (!row) return;
     const { error } = await supabase.from("task_comments").insert(row);
     if (error) {
-      toast.error(error.message || "Failed to add comment");
+      toast.error(translateError(error, "projectModals:task.toasts.commentFailed"));
       return;
     }
     setViewComments([...viewComments, { id: Date.now().toString(), body: row.body, created_at: new Date().toISOString(), author: props.profile }]);
@@ -233,7 +238,7 @@ export function TaskModals(props: TaskModalsProps) {
     if (!hasRichContent(newViewBlockerDescription) || !task?.id || !profile?.id) return;
     const projectId = task.project_id || props.project?.id;
     if (!projectId) {
-      toast.error("Missing project for this task");
+      toast.error(t("task.toasts.missingProject"));
       return;
     }
 
@@ -255,7 +260,7 @@ export function TaskModals(props: TaskModalsProps) {
       .single();
 
     if (error || !blocker) {
-      toast.error(error?.message || "Failed to create blocker");
+      toast.error(translateError(error, "projectModals:task.toasts.blockerCreateFailed"));
       return;
     }
 
@@ -274,12 +279,12 @@ export function TaskModals(props: TaskModalsProps) {
       } as any);
 
       if (actionError) {
-        toast.error(actionError.message);
+        toast.error(translateError(actionError));
       } else {
-        toast.success("Blocker reported");
+        toast.success(t("task.toasts.blockerReported"));
       }
     } else {
-      toast.success("Blocker reported");
+      toast.success(t("task.toasts.blockerReported"));
     }
 
     const assignedBlockerUserId = newBlockerAssignUserId || null;
@@ -333,12 +338,12 @@ export function TaskModals(props: TaskModalsProps) {
         })
         .eq("id", blockerId);
       if (error) {
-        toast.error(error.message);
+        toast.error(translateError(error));
         return;
       }
     }
 
-    toast.success("Blocker resolved");
+    toast.success(t("task.toasts.blockerResolved"));
     setViewBlockers(
       viewBlockers.map((b: any) =>
         b.id === blockerId
@@ -420,33 +425,37 @@ export function TaskModals(props: TaskModalsProps) {
     (s: any) => s.id === viewTaskData?.status_id
   );
   const clientProgress = taskKanbanProgressPercent(viewTaskData || {}, clientWorkflowStatus);
-  const clientOwnerName = viewTaskData?.users?.full_name || "Unassigned";
-  const clientSprintName = viewTaskData?.sprint_id
-    ? sprints.find((sp: any) => sp.id === viewTaskData.sprint_id)?.name || "Unassigned"
-    : "Unassigned";
+  const clientOwnerName = viewTaskData?.users?.full_name || t("common.unassigned");
+  const matchedClientSprint = viewTaskData?.sprint_id
+    ? sprints.find((sp: any) => sp.id === viewTaskData.sprint_id)
+    : undefined;
+  const hasClientSprint = Boolean(matchedClientSprint?.name);
+  const clientSprintName = matchedClientSprint?.name || t("common.unassigned");
   const clientShortId = (viewTaskData?.id || "").replace(/-/g, "").slice(0, 6).toUpperCase() || "???";
   const clientActivity = (() => {
     if (!viewTaskData) return [] as { text: string; time: string; primary?: boolean }[];
     const items: { text: string; time: string; primary?: boolean }[] = [];
     if (viewTaskData.created_at) {
       items.push({
-        text: "Task created",
-        time: format(new Date(viewTaskData.created_at), "MMM d, h:mm a"),
+        text: t("task.activity.created"),
+        time: formatDate(viewTaskData.created_at, "MMM d, h:mm a"),
         primary: true,
       });
     }
     if (viewTaskData.status_id) {
       items.push({
-        text: `Status set to ${clientStatusInfo?.name || "Unknown"}`,
+        text: t("task.activity.statusSet", { status: clientStatusInfo?.name || t("common.unknown") }),
         time: viewTaskData.updated_at
-          ? format(new Date(viewTaskData.updated_at), "MMM d, h:mm a")
+          ? formatDate(viewTaskData.updated_at, "MMM d, h:mm a")
           : "",
       });
     }
     viewComments.forEach((c: any) => {
       items.push({
-        text: `${c.author?.full_name || (c.author_type === "ai" ? "AI" : "Someone")} commented`,
-        time: c.created_at ? format(new Date(c.created_at), "MMM d, h:mm a") : "",
+        text: t("task.activity.commented", {
+          author: c.author?.full_name || (c.author_type === "ai" ? t("common.ai") : t("common.someone")),
+        }),
+        time: c.created_at ? formatDate(c.created_at, "MMM d, h:mm a") : "",
       });
     });
     return items;
@@ -457,80 +466,80 @@ export function TaskModals(props: TaskModalsProps) {
       {/* Add Task Dialog */}
       <Dialog open={addTaskOpen} onOpenChange={setAddTaskOpen}>
         <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Add Task</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("task.addTitle")}</DialogTitle></DialogHeader>
           <form onSubmit={handleCreateTask} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Title *</label>
-              <Input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Task title" required />
+              <label className="text-sm font-medium">{t("task.fields.title")}</label>
+              <Input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Description</label>
-              <ClassicEditor value={taskDescription} onChange={setTaskDescription} placeholder="Optional description" variant="full" rows={3} />
+              <label className="text-sm font-medium">{t("task.fields.description")}</label>
+              <ClassicEditor value={taskDescription} onChange={setTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Priority *</label>
+              <label className="text-sm font-medium">{t("task.fields.priority")}</label>
               <Select value={taskPriority} onValueChange={setTaskPriority}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="high">High</SelectItem>
-                  <SelectItem value="medium">Medium</SelectItem>
-                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="high">{t("common:priorities.high")}</SelectItem>
+                  <SelectItem value="medium">{t("common:priorities.medium")}</SelectItem>
+                  <SelectItem value="low">{t("common:priorities.low")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Estimated Time (hours)</label>
-              <Input type="number" step="0.1" min="0" value={taskEstimatedHours} onChange={(e) => setTaskEstimatedHours(e.target.value)} placeholder="e.g. 1.5" />
+              <label className="text-sm font-medium">{t("task.fields.estimatedTime")}</label>
+              <Input type="number" step="0.1" min="0" value={taskEstimatedHours} onChange={(e) => setTaskEstimatedHours(e.target.value)} placeholder={t("task.fields.estimatedTimePlaceholder")} />
             </div>
             <StartDateField value={taskStartDate} onChange={setTaskStartDate} />
             <div className="space-y-2">
-              <label className="text-sm font-medium">Due Date</label>
+              <label className="text-sm font-medium">{t("task.fields.dueDate")}</label>
               <Popover open={taskDateOpen} onOpenChange={setTaskDateOpen}>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" className={cn("w-full justify-start text-left font-normal", !taskDueDate && "text-muted-foreground")}>
-                    {taskDueDate ? format(new Date(taskDueDate + "T00:00:00"), "PPP") : <span>Pick a date</span>}
+                  <Button variant="outline" className={cn("w-full justify-start text-start font-normal", !taskDueDate && "text-muted-foreground")}>
+                    {taskDueDate ? formatDate(new Date(taskDueDate + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="start">
                   <Calendar mode="single" selected={taskDueDate ? new Date(taskDueDate + "T00:00:00") : undefined} onSelect={(d) => { setTaskDueDate(d ? format(d, "yyyy-MM-dd") : ""); setTaskDateOpen(false); }} initialFocus />
                 </PopoverContent>
               </Popover>
-              {taskDueDate && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setTaskDueDate("")}>Clear</button>}
+              {taskDueDate && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setTaskDueDate("")}>{t("common.clear")}</button>}
             </div>
             <div className="flex items-center gap-2">
               <Checkbox id="task-client-visible" checked={taskClientVisible} onCheckedChange={(v) => setTaskClientVisible(v === true)} />
-              <label htmlFor="task-client-visible" className="text-sm font-medium cursor-pointer">Visible to client</label>
+              <label htmlFor="task-client-visible" className="text-sm font-medium cursor-pointer">{t("task.fields.visibleToClient")}</label>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Assign To</label>
+              <label className="text-sm font-medium">{t("task.fields.assignTo")}</label>
               <Select value={taskAssignedTo} onValueChange={setTaskAssignedTo}>
-                <SelectTrigger><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t("common.unassigned")} /></SelectTrigger>
                 <SelectContent>
                   {members?.map((m: any) => (
                     <SelectItem key={m.user_id} value={m.user_id}>
-                      {(m as any).users?.full_name || "Unknown"}
+                      {(m as any).users?.full_name || t("common.unknown")}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Sprint</label>
+              <label className="text-sm font-medium">{t("task.fields.sprint")}</label>
               <Select value={taskSprintId || "__backlog__"} onValueChange={(v) => setTaskSprintId(v === "__backlog__" ? "" : v)}>
-                <SelectTrigger><SelectValue placeholder="Backlog" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t("common.backlog")} /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__backlog__">Backlog</SelectItem>
+                  <SelectItem value="__backlog__">{t("common.backlog")}</SelectItem>
                   {sprints.filter((s: any) => s.status !== "completed").map((s: any) => (
                     <SelectItem key={s.id} value={s.id}>
-                      {s.name} ({s.status})
+                      {s.name} ({t(`sprint.statuses.${s.status}`, { defaultValue: s.status })})
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setAddTaskOpen(false)}>Cancel</Button>
-              <Button type="submit">Create Task</Button>
+              <Button type="button" variant="outline" onClick={() => setAddTaskOpen(false)}>{t("common:cancel")}</Button>
+              <Button type="submit">{t("task.createButton")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -539,54 +548,62 @@ export function TaskModals(props: TaskModalsProps) {
       {/* Bulk Add Tasks Dialog */}
       <Dialog open={bulkTaskOpen} onOpenChange={(open) => { if (!uploading) setBulkTaskOpen(open); }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Bulk Add Tasks</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("task.bulk.title")}</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <Card className="p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-medium">CSV Format</p>
+                <p className="text-sm font-medium">{t("task.bulk.csvFormat")}</p>
                 <Button type="button" variant="outline" size="sm" className="rounded-button" onClick={() => {
                   const sample = "title,description,priority,estimated_hours,due_date,client_visible,assigned_to\nDesign login page,Create mockups for the login screen,high,8,2025-09-01,true,\nAPI integration,Integrate REST API endpoints,medium,,2025-09-15,false,John Doe\nBug fix,Fix sidebar rendering issue,low,2,2025-08-20,true,";
                   const blob = new Blob([sample], { type: "text/csv" });
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement("a"); a.href = url; a.download = "task-import-template.csv"; a.click(); URL.revokeObjectURL(url);
-                }}><Download className="h-4 w-4 mr-1" />Download Template</Button>
+                }}><Download className="h-4 w-4 me-1" />{t("task.bulk.downloadTemplate")}</Button>
               </div>
-              <p className="text-xs text-muted-foreground">Your CSV must have these column headers on the first row:</p>
-              <div className="bg-muted rounded p-2 text-xs font-mono">title,description,priority,estimated_hours,due_date,client_visible,assigned_to</div>
+              <p className="text-xs text-muted-foreground">{t("task.bulk.headersIntro")}</p>
+              <div dir="ltr" className="bg-muted rounded p-2 text-xs font-mono text-start">title,description,priority,estimated_hours,due_date,client_visible,assigned_to</div>
               <ul className="text-xs text-muted-foreground list-disc list-inside space-y-0.5">
-                <li><strong>title</strong> — required</li>
-                <li><strong>description</strong> — optional</li>
-                <li><strong>priority</strong> — must be one of: high, medium, low (case-insensitive, defaults to medium)</li>
-                <li><strong>estimated_hours</strong> — optional decimal number (e.g. 1, 1.5, 2.25)</li>
-                <li><strong>due_date</strong> — optional date (YYYY-MM-DD)</li>
-                <li><strong>client_visible</strong> — optional, true/false/yes/no (defaults to true)</li>
-                <li><strong>assigned_to</strong> — optional, employee full name (e.g. "John Doe"); left blank if no match found</li>
+                <li><strong>title</strong> — {t("task.bulk.colTitle")}</li>
+                <li><strong>description</strong> — {t("task.bulk.colDescription")}</li>
+                <li><strong>priority</strong> — {t("task.bulk.colPriority")}</li>
+                <li><strong>estimated_hours</strong> — {t("task.bulk.colEstimatedHours")}</li>
+                <li><strong>due_date</strong> — {t("task.bulk.colDueDate")}</li>
+                <li><strong>client_visible</strong> — {t("task.bulk.colClientVisible")}</li>
+                <li><strong>assigned_to</strong> — {t("task.bulk.colAssignedTo")}</li>
               </ul>
-              <p className="text-xs text-muted-foreground pt-1">All uploaded tasks will have status <strong>Unlinked</strong> and be assigned to this project.</p>
+              <p className="text-xs text-muted-foreground pt-1">
+                {t("task.bulk.unlinkedNoteBefore")} <strong>{t("task.bulk.unlinkedStatus")}</strong> {t("task.bulk.unlinkedNoteAfter")}
+              </p>
             </Card>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">Upload CSV</label>
+              <label className="text-sm font-medium">{t("task.bulk.uploadCsv")}</label>
               <Input type="file" accept=".csv" onChange={handleCSVUpload} className="h-9" />
-              {csvFileName && <p className="text-xs text-muted-foreground">File: {csvFileName}</p>}
+              {csvFileName && <p className="text-xs text-muted-foreground">{t("task.bulk.fileLabel", { name: csvFileName })}</p>}
             </div>
 
             {csvRows.length > 0 && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium">Preview ({csvRows.length} row{csvRows.length !== 1 ? "s" : ""})</p>
+                  <p className="text-sm font-medium">{t("task.bulk.preview", { count: formatNumber(csvRows.length) })}</p>
                   <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
                     <input type="checkbox" checked={replaceDuplicates} onChange={(e) => setReplaceDuplicates(e.target.checked)} className="rounded" />
-                    Replace existing tasks (matched by title)
+                    {t("task.bulk.replaceDuplicates")}
                   </label>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {(() => {
-                    const newCount = csvRows.filter(r => !r.isDuplicate).length;
                     const dupCount = csvRows.filter(r => r.isDuplicate).length;
                     const validNew = csvRows.filter(r => !r.isDuplicate && r.errors.length === 0).length;
-                    const parts = [`${validNew} new`];
-                    if (dupCount > 0) parts.push(`${dupCount} duplicate${dupCount !== 1 ? "s" : ""} (${replaceDuplicates ? "will replace" : "skipped"})`);
+                    const parts = [t("task.bulk.summaryNew", { count: formatNumber(validNew) })];
+                    if (dupCount > 0) {
+                      parts.push(
+                        t("task.bulk.summaryDuplicates", {
+                          count: formatNumber(dupCount),
+                          action: replaceDuplicates ? t("task.bulk.willReplace") : t("task.bulk.skipped"),
+                        })
+                      );
+                    }
                     return parts.join(", ");
                   })()}
                 </p>
@@ -594,29 +611,29 @@ export function TaskModals(props: TaskModalsProps) {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="bg-muted/50">
-                        <th className="text-left p-2 font-medium">#</th>
-                        <th className="text-left p-2 font-medium">Title</th>
-                        <th className="text-left p-2 font-medium">Description</th>
-                        <th className="text-left p-2 font-medium">Priority</th>
-                        <th className="text-left p-2 font-medium">Est. Hours</th>
-                        <th className="text-left p-2 font-medium">Due Date</th>
-                        <th className="text-left p-2 font-medium">Visible</th>
-                        <th className="text-left p-2 font-medium">Assigned To</th>
-                        <th className="text-left p-2 font-medium">Status</th>
-                        <th className="text-left p-2 font-medium">Errors</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.row")}</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.title")}</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.description")}</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.priority")}</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.estHours")}</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.dueDate")}</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.visible")}</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.assignedTo")}</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.status")}</th>
+                        <th className="text-start p-2 font-medium">{t("task.bulk.columns.errors")}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {csvRows.map((r) => (
                         <tr key={r.rowNum} className={r.isDuplicate ? "bg-orange-50" : r.errors.length > 0 ? "bg-red-50" : "border-t"}>
-                          <td className="p-2 break-words text-muted-foreground">{r.rowNum}</td>
-                          <td className={`p-2 break-words font-medium ${!r.title ? "text-red-500" : ""}`}>{r.title || <span className="italic text-red-400">empty</span>}</td>
+                          <td className="p-2 break-words text-muted-foreground">{formatNumber(r.rowNum)}</td>
+                          <td className={`p-2 break-words font-medium ${!r.title ? "text-red-500" : ""}`}>{r.title || <span className="italic text-red-400">{t("task.bulk.empty")}</span>}</td>
                           <td className="p-2 break-words text-muted-foreground">{truncateWords(r.description, 4) || "—"}</td>
                           <td className="p-2 break-words">
-                            <Badge className={PRIORITY_COLORS[r.priority] || ""}>{r.priority}</Badge>
+                            <Badge className={PRIORITY_COLORS[r.priority] || ""}>{t(`common:priorities.${r.priority}`, { defaultValue: r.priority })}</Badge>
                           </td>
-                          <td className="p-2 break-words text-muted-foreground">{r.estimated_hours || "—"}</td>
-                          <td className="p-2 break-words text-muted-foreground">{r.due_date || "—"}</td>
+                          <td className="p-2 break-words text-muted-foreground">{r.estimated_hours ? toArabicDigits(r.estimated_hours) : "—"}</td>
+                          <td className="p-2 break-words text-muted-foreground">{r.due_date ? toArabicDigits(r.due_date) : "—"}</td>
                           <td className="p-2 break-words">{r.client_visible && !["false", "no", "0"].includes(r.client_visible) ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}</td>
                           <td className="p-2 break-words">
                             {r.assigned_to ? (
@@ -628,13 +645,13 @@ export function TaskModals(props: TaskModalsProps) {
                             ) : "—"}
                           </td>
                           <td className="p-2 break-words">
-                            {r.isDuplicate && <Badge className="bg-orange-100 text-orange-800 text-[10px]">Duplicate</Badge>}
+                            {r.isDuplicate && <Badge className="bg-orange-100 text-orange-800 text-[10px]">{t("task.bulk.duplicate")}</Badge>}
                           </td>
                           <td className="p-2 break-words">
                             {r.errors.length > 0 ? (
                               <span className="text-red-500 text-[10px]">{r.errors.join("; ")}</span>
                             ) : (
-                              <span className="text-green-500">OK</span>
+                              <span className="text-green-500">{t("task.bulk.ok")}</span>
                             )}
                           </td>
                         </tr>
@@ -646,9 +663,17 @@ export function TaskModals(props: TaskModalsProps) {
             )}
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => { setBulkTaskOpen(false); setCsvRows([]); setCsvFileName(""); setReplaceDuplicates(false); }} disabled={uploading}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => { setBulkTaskOpen(false); setCsvRows([]); setCsvFileName(""); setReplaceDuplicates(false); }} disabled={uploading}>{t("common:cancel")}</Button>
             <Button type="button" onClick={handleBulkUpload} disabled={csvRows.length === 0 || uploading}>
-              {uploading ? "Uploading..." : `Confirm Upload${csvRows.length > 0 ? ` (${csvRows.filter((r) => r.errors.length === 0 || r.errors.every((err) => err.startsWith("Invalid priority") || err.startsWith("Duplicate"))).length} rows)` : ""}`}
+              {uploading
+                ? t("task.bulk.uploading")
+                : csvRows.length > 0
+                ? t("task.bulk.confirmUploadWithCount", {
+                    count: formatNumber(
+                      csvRows.filter((r) => r.errors.length === 0 || r.errors.every((err: string) => err.startsWith("Invalid priority") || err.startsWith("Duplicate"))).length
+                    ),
+                  })
+                : t("task.bulk.confirmUpload")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -657,81 +682,81 @@ export function TaskModals(props: TaskModalsProps) {
       {/* Edit Task Dialog */}
       <Dialog open={editTaskOpen} onOpenChange={setEditTaskOpen}>
         <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Edit Task</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("task.editTitle")}</DialogTitle></DialogHeader>
           <form onSubmit={handleEditTaskSave} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Title *</label>
-              <Input value={editTaskTitle} onChange={(e) => setEditTaskTitle(e.target.value)} placeholder="Task title" required />
+              <label className="text-sm font-medium">{t("task.fields.title")}</label>
+              <Input value={editTaskTitle} onChange={(e) => setEditTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Description</label>
-              <ClassicEditor value={editTaskDescription} onChange={setEditTaskDescription} placeholder="Optional description" variant="full" rows={3} />
+              <label className="text-sm font-medium">{t("task.fields.description")}</label>
+              <ClassicEditor value={editTaskDescription} onChange={setEditTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Priority *</label>
+              <label className="text-sm font-medium">{t("task.fields.priority")}</label>
               <Select value={editTaskPriority} onValueChange={setEditTaskPriority}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="high">High</SelectItem>
-                  <SelectItem value="medium">Medium</SelectItem>
-                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="high">{t("common:priorities.high")}</SelectItem>
+                  <SelectItem value="medium">{t("common:priorities.medium")}</SelectItem>
+                  <SelectItem value="low">{t("common:priorities.low")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Estimated Time (hours)</label>
+              <label className="text-sm font-medium">{t("task.fields.estimatedTime")}</label>
               {editTaskIsContainer ? (
                 <>
                   <Input type="number" value={editTaskEstimatedHours} readOnly disabled className="bg-muted" />
-                  <p className="text-xs text-muted-foreground">Sum of subtask estimates (auto-calculated).</p>
+                  <p className="text-xs text-muted-foreground">{t("task.fields.subtaskEstimateNote")}</p>
                 </>
               ) : (
-                <Input type="number" min="0" step="0.5" value={editTaskEstimatedHours} onChange={(e) => setEditTaskEstimatedHours(e.target.value)} placeholder="e.g. 4" />
+                <Input type="number" min="0" step="0.5" value={editTaskEstimatedHours} onChange={(e) => setEditTaskEstimatedHours(e.target.value)} placeholder={t("task.fields.editEstimatedTimePlaceholder")} />
               )}
             </div>
             <StartDateField value={editTaskStartDate} onChange={setEditTaskStartDate} />
             <div className="space-y-2">
-              <label className="text-sm font-medium">Due Date</label>
+              <label className="text-sm font-medium">{t("task.fields.dueDate")}</label>
               <Popover open={editTaskDateOpen} onOpenChange={setEditTaskDateOpen}>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" className={cn("w-full justify-start text-left font-normal", !editTaskDueDate && "text-muted-foreground")}>
-                    {editTaskDueDate ? format(new Date(editTaskDueDate + "T00:00:00"), "PPP") : <span>Pick a date</span>}
+                  <Button variant="outline" className={cn("w-full justify-start text-start font-normal", !editTaskDueDate && "text-muted-foreground")}>
+                    {editTaskDueDate ? formatDate(new Date(editTaskDueDate + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="start">
                   <Calendar mode="single" selected={editTaskDueDate ? new Date(editTaskDueDate + "T00:00:00") : undefined} onSelect={(d) => { setEditTaskDueDate(d ? format(d, "yyyy-MM-dd") : ""); setEditTaskDateOpen(false); }} initialFocus />
                 </PopoverContent>
               </Popover>
-              {editTaskDueDate && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setEditTaskDueDate("")}>Clear</button>}
+              {editTaskDueDate && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setEditTaskDueDate("")}>{t("common.clear")}</button>}
             </div>
             <div className="flex items-center gap-2">
               <Checkbox id="edit-task-client-visible" checked={editTaskClientVisible} onCheckedChange={(v) => setEditTaskClientVisible(v === true)} />
-              <label htmlFor="edit-task-client-visible" className="text-sm font-medium cursor-pointer">Visible to client</label>
+              <label htmlFor="edit-task-client-visible" className="text-sm font-medium cursor-pointer">{t("task.fields.visibleToClient")}</label>
             </div>
             {!editTaskIsContainer && (
               <>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Assign To</label>
+                  <label className="text-sm font-medium">{t("task.fields.assignTo")}</label>
                   <Select value={editTaskAssignedTo} onValueChange={setEditTaskAssignedTo}>
-                    <SelectTrigger><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder={t("common.unassigned")} /></SelectTrigger>
                     <SelectContent>
                       {members?.map((m: any) => (
                         <SelectItem key={m.user_id} value={m.user_id}>
-                          {(m as any).users?.full_name || "Unknown"}
+                          {(m as any).users?.full_name || t("common.unknown")}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Sprint</label>
+                  <label className="text-sm font-medium">{t("task.fields.sprint")}</label>
                   <Select value={editTaskSprintId || "__backlog__"} onValueChange={(v) => setEditTaskSprintId(v === "__backlog__" ? "" : v)}>
-                    <SelectTrigger><SelectValue placeholder="Backlog" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder={t("common.backlog")} /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="__backlog__">Backlog</SelectItem>
+                      <SelectItem value="__backlog__">{t("common.backlog")}</SelectItem>
                       {sprints.filter((s: any) => s.status !== "completed").map((s: any) => (
                         <SelectItem key={s.id} value={s.id}>
-                          {s.name} ({s.status})
+                          {s.name} ({t(`sprint.statuses.${s.status}`, { defaultValue: s.status })})
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -740,8 +765,8 @@ export function TaskModals(props: TaskModalsProps) {
               </>
             )}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEditTaskOpen(false)}>Cancel</Button>
-              <Button type="submit">Save</Button>
+              <Button type="button" variant="outline" onClick={() => setEditTaskOpen(false)}>{t("common:cancel")}</Button>
+              <Button type="submit">{t("common:save")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -778,10 +803,10 @@ export function TaskModals(props: TaskModalsProps) {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-[10px] font-bold tracking-[0.055em] uppercase text-[#929299]">
-                      TASK-{clientShortId} · {project?.name || "Project"}
+                      {t("task.details.taskIdPrefix", { id: clientShortId })} · {project?.name || t("common.project")}
                     </div>
-                    <DialogTitle className="mt-1 pr-10 text-[23px] leading-[1.3] tracking-[-0.55px] font-bold text-[#17171A]">
-                      {viewTaskData?.title || "Task Details"}
+                    <DialogTitle className="mt-1 pe-10 text-[23px] leading-[1.3] tracking-[-0.55px] font-bold text-[#17171A]">
+                      {viewTaskData?.title || t("task.details.title")}
                     </DialogTitle>
                     <div className="flex flex-wrap gap-[7px] mt-[11px] pb-0">
                       {clientStatusInfo && (
@@ -801,22 +826,22 @@ export function TaskModals(props: TaskModalsProps) {
                             PRIORITY_PILL_CLASS[viewTaskData.priority] || "bg-[#F0F0F2] text-[#55555B]"
                           )}
                         >
-                          {viewTaskData.priority}
+                          {t(`common:priorities.${viewTaskData.priority}`, { defaultValue: viewTaskData.priority })}
                         </span>
                       )}
-                      {clientSprintName !== "Unassigned" && (
+                      {hasClientSprint && (
                         <span className="inline-flex items-center rounded-full px-2 py-0.5 bg-[#DDEBFF] text-[#3873C9] text-[8px] font-semibold">
                           {clientSprintName}
                         </span>
                       )}
                       {viewTaskData?.is_flagged && (
                         <span className="inline-flex items-center rounded-full px-2.5 py-0.5 bg-[#FDE1E1] text-[#D04A4A] text-[8.5px] font-semibold">
-                          Flagged
+                          {t("task.details.flagged")}
                         </span>
                       )}
                       {(viewTaskData?.client_visible !== false) && (
                         <span className="inline-flex items-center rounded-full px-2.5 py-0.5 bg-[#EAF1FF] text-[#3B68B5] text-[8.5px] font-semibold">
-                          Client visible
+                          {t("task.details.clientVisible")}
                         </span>
                       )}
                     </div>
@@ -824,7 +849,7 @@ export function TaskModals(props: TaskModalsProps) {
                   <DialogClose asChild>
                     <button
                       type="button"
-                      aria-label="Close task details"
+                      aria-label={t("task.details.closeAria")}
                       className="w-[34px] h-[34px] border border-[#E2E2E6] rounded-[9px] bg-white text-[#64646B] text-[20px] leading-none hover:bg-[#F5F5F7] hover:text-[#17171A] shrink-0 flex items-center justify-center"
                     >
                       ×
@@ -833,8 +858,8 @@ export function TaskModals(props: TaskModalsProps) {
                 </div>
 
                 <div className="mt-5 grid grid-cols-2 lg:grid-cols-[1.2fr_1.35fr_1fr_1fr_1.3fr] border-t border-[#ECECEF]">
-                  <div className="py-3.5 pr-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 first:border-t-0">
-                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">Owner</div>
+                  <div className="py-3.5 pe-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 first:border-t-0">
+                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">{t("task.details.owner")}</div>
                     <div className="flex items-center gap-[7px] text-[11px] font-semibold text-[#2B2B30] truncate">
                       <span className="w-[25px] h-[25px] rounded-[7px] bg-[#F0F0F2] text-[#4B4B52] flex items-center justify-center text-[7.5px] font-bold shrink-0">
                         {getInitials(clientOwnerName)}
@@ -842,26 +867,26 @@ export function TaskModals(props: TaskModalsProps) {
                       <span className="truncate">{clientOwnerName}</span>
                     </div>
                   </div>
-                  <div className="py-3.5 px-0 lg:pl-[18px] lg:pr-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 lg:border-l lg:border-[#ECECEF]">
-                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">Sprint</div>
+                  <div className="py-3.5 px-0 lg:ps-[18px] lg:pe-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 lg:border-s lg:border-[#ECECEF]">
+                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">{t("task.details.sprint")}</div>
                     <div className="text-[11px] font-semibold text-[#2B2B30] truncate">{clientSprintName}</div>
                   </div>
-                  <div className="py-3.5 px-0 lg:pl-[18px] lg:pr-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 lg:border-l lg:border-[#ECECEF]">
-                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">Due date</div>
+                  <div className="py-3.5 px-0 lg:ps-[18px] lg:pe-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 lg:border-s lg:border-[#ECECEF]">
+                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">{t("task.details.dueDate")}</div>
                     <div className="text-[11px] font-semibold text-[#2B2B30] truncate">
                       {viewTaskData?.due_date
-                        ? format(new Date(viewTaskData.due_date + "T00:00:00"), "MMM d, yyyy")
-                        : "Not set"}
+                        ? formatDate(new Date(viewTaskData.due_date + "T00:00:00"), "MMM d, yyyy")
+                        : t("task.details.notSet")}
                     </div>
                   </div>
-                  <div className="py-3.5 px-0 lg:pl-[18px] lg:pr-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 lg:border-l lg:border-[#ECECEF]">
-                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">Estimate</div>
+                  <div className="py-3.5 px-0 lg:ps-[18px] lg:pe-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 lg:border-s lg:border-[#ECECEF]">
+                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">{t("task.details.estimate")}</div>
                     <div className="text-[11px] font-semibold text-[#2B2B30] truncate">
-                      {viewTaskData?.estimated_hours ? `${viewTaskData.estimated_hours}h` : "—"}
+                      {viewTaskData?.estimated_hours ? formatHours(Number(viewTaskData.estimated_hours)) : "—"}
                     </div>
                   </div>
-                  <div className="py-3.5 px-0 lg:pl-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 lg:border-l lg:border-[#ECECEF] col-span-2 lg:col-span-1">
-                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">Progress</div>
+                  <div className="py-3.5 px-0 lg:ps-[18px] min-w-0 border-t border-[#ECECEF] lg:border-t-0 lg:border-s lg:border-[#ECECEF] col-span-2 lg:col-span-1">
+                    <div className="text-[8.5px] font-semibold text-[#97979E] mb-[5px]">{t("task.details.progress")}</div>
                     <div className="flex items-center gap-2">
                       <div className="w-[78px] h-1.5 rounded-full bg-[#ECECEF] overflow-hidden shrink-0">
                         <div
@@ -869,7 +894,7 @@ export function TaskModals(props: TaskModalsProps) {
                           style={{ width: `${clientProgress}%` }}
                         />
                       </div>
-                      <div className="text-[11px] font-semibold text-[#2B2B30]">{clientProgress}%</div>
+                      <div className="text-[11px] font-semibold text-[#2B2B30]">{formatPercent(clientProgress)}</div>
                     </div>
                   </div>
                 </div>
@@ -884,11 +909,11 @@ export function TaskModals(props: TaskModalsProps) {
                         <span className="w-7 h-7 rounded-lg bg-[#FFF1EA] text-[#C95627] flex items-center justify-center shrink-0">
                           <MessageSquare className="h-3.5 w-3.5" />
                         </span>
-                        Overview
+                        {t("task.details.overview")}
                       </div>
                     </div>
                     <div className="px-4 py-[15px] border border-[#E9E9EC] bg-[#FCFCFD] rounded-[11px] text-[11px] leading-[1.75] text-[#5E5E65]">
-                      <RichTextDisplay content={viewTaskData?.description} emptyText="No description provided for this task." />
+                      <RichTextDisplay content={viewTaskData?.description} emptyText={t("task.details.noDescription")} />
                     </div>
                   </section>
 
@@ -899,14 +924,14 @@ export function TaskModals(props: TaskModalsProps) {
                         <span className="w-7 h-7 rounded-lg bg-[#FFF1EA] text-[#C95627] flex items-center justify-center shrink-0">
                           <Info className="h-3.5 w-3.5" />
                         </span>
-                        Acceptance criteria
+                        {t("task.details.acceptanceCriteria")}
                       </div>
                       <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#F1F1F3] text-[#6C6C73] text-[8px] font-bold inline-flex items-center justify-center">
-                        0
+                        {formatNumber(0)}
                       </span>
                     </div>
                     <p className="text-[11px] text-[#9A9AA0] leading-relaxed">
-                      No acceptance criteria have been defined for this task yet.
+                      {t("task.details.noAcceptanceCriteria")}
                     </p>
                   </section>
 
@@ -917,27 +942,27 @@ export function TaskModals(props: TaskModalsProps) {
                         <span className="w-7 h-7 rounded-lg bg-[#FFF1EA] text-[#C95627] flex items-center justify-center shrink-0">
                           <List className="h-3.5 w-3.5" />
                         </span>
-                        Delivery
+                        {t("task.details.delivery")}
                       </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="border border-[#E8E8EB] rounded-[11px] bg-white p-[13px] min-w-0">
                         <div className="flex items-center gap-2 text-[9.5px] font-bold text-[#414147] mb-2.5">
-                          <List className="h-[13px] w-[13px] text-[#77777E]" /> Checklist
+                          <List className="h-[13px] w-[13px] text-[#77777E]" /> {t("task.details.checklist")}
                         </div>
                         <p className="text-[9px] text-[#9A9AA0] leading-relaxed">
-                          No checklist items for this task.
+                          {t("task.details.noChecklist")}
                         </p>
                       </div>
                       <div className="border border-[#E8E8EB] rounded-[11px] bg-white p-[13px] min-w-0">
                         <div className="flex items-center gap-2 text-[9.5px] font-bold text-[#414147] mb-2.5">
-                          <Link2 className="h-[13px] w-[13px] text-[#77777E]" /> Dependencies
+                          <Link2 className="h-[13px] w-[13px] text-[#77777E]" /> {t("task.details.dependencies")}
                         </div>
                         {viewDepsLoading ? (
-                          <p className="text-[9px] text-[#9A9AA0]">Loading...</p>
+                          <p className="text-[9px] text-[#9A9AA0]">{t("common:loading")}</p>
                         ) : viewDeps.length === 0 ? (
                           <p className="text-[9px] text-[#9A9AA0] leading-relaxed">
-                            No dependencies linked to this task.
+                            {t("task.details.noDependenciesLinked")}
                           </p>
                         ) : (
                           <div className="flex flex-col gap-2">
@@ -946,10 +971,12 @@ export function TaskModals(props: TaskModalsProps) {
                                 <span className="w-[7px] h-[7px] rounded-full bg-[#E1A52D] mt-1 shrink-0" />
                                 <div className="min-w-0">
                                   <div className="text-[9px] font-semibold text-[#4C4C53] leading-snug">
-                                    {d.depends_on?.title || "Unknown"}
+                                    {d.depends_on?.title || t("common.unknown")}
                                   </div>
                                   <div className="text-[8px] text-[#98989F] mt-0.5 leading-snug">
-                                    {(d.dependency_type || "").replace(/_/g, " ")}
+                                    {t(`task.dependencyTypes.${d.dependency_type}`, {
+                                      defaultValue: (d.dependency_type || "").replace(/_/g, " "),
+                                    })}
                                   </div>
                                 </div>
                               </div>
@@ -967,23 +994,23 @@ export function TaskModals(props: TaskModalsProps) {
                         <span className="w-7 h-7 rounded-lg bg-[#FFF1EA] text-[#C95627] flex items-center justify-center shrink-0">
                           <MessageSquare className="h-3.5 w-3.5" />
                         </span>
-                        Discussion
+                        {t("task.details.discussion")}
                       </div>
                       <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#F1F1F3] text-[#6C6C73] text-[8px] font-bold inline-flex items-center justify-center">
-                        {viewComments.length}
+                        {formatNumber(viewComments.length)}
                       </span>
                     </div>
                     <div className="border border-[#E8E8EB] rounded-[11px] overflow-hidden bg-white">
                       <div className="px-3.5">
                         {viewCommentsLoading ? (
-                          <p className="text-[9px] text-[#9A9AA0] py-3.5">Loading...</p>
+                          <p className="text-[9px] text-[#9A9AA0] py-3.5">{t("common:loading")}</p>
                         ) : viewComments.length === 0 ? (
-                          <p className="text-[9px] text-[#9A9AA0] py-3.5">No comments yet.</p>
+                          <p className="text-[9px] text-[#9A9AA0] py-3.5">{t("task.details.noComments")}</p>
                         ) : (
                           viewComments.map((c: any) => {
                             const authorName =
                               c.author?.full_name ||
-                              (c.author_type === "ai" ? "AI" : c.author_type === "system" ? "System" : "Unknown");
+                              (c.author_type === "ai" ? t("common.ai") : c.author_type === "system" ? t("common.system") : t("common.unknown"));
                             return (
                               <div
                                 key={c.id}
@@ -996,7 +1023,7 @@ export function TaskModals(props: TaskModalsProps) {
                                   <div className="flex items-center gap-[7px]">
                                     <span className="text-[9.5px] font-bold text-[#333338]">{authorName}</span>
                                     <span className="text-[8px] text-[#9A9AA1]">
-                                      {c.created_at ? format(new Date(c.created_at), "MMM d, h:mm a") : ""}
+                                      {c.created_at ? formatDate(c.created_at, "MMM d, h:mm a") : ""}
                                     </span>
                                   </div>
                                   <RichTextDisplay
@@ -1017,7 +1044,7 @@ export function TaskModals(props: TaskModalsProps) {
                           <ClassicEditor
                             value={newViewComment}
                             onChange={setNewViewComment}
-                            placeholder="Add a client-visible comment…"
+                            placeholder={t("task.details.clientCommentPlaceholder")}
                             variant="compact"
                             rows={2}
                           />
@@ -1028,7 +1055,7 @@ export function TaskModals(props: TaskModalsProps) {
                               onClick={addViewComment}
                               className="h-[30px] px-3 rounded-[7px] bg-[#17171A] text-white text-[8.5px] font-semibold disabled:bg-[#D7D7DC] disabled:cursor-not-allowed"
                             >
-                              Send comment
+                              {t("task.details.sendComment")}
                             </button>
                           </div>
                         </div>
@@ -1043,16 +1070,16 @@ export function TaskModals(props: TaskModalsProps) {
                         <span className="w-7 h-7 rounded-lg bg-[#FFF1EA] text-[#C95627] flex items-center justify-center shrink-0">
                           <LayoutGrid className="h-3.5 w-3.5" />
                         </span>
-                        Activity
+                        {t("task.details.activity")}
                       </div>
                       <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#F1F1F3] text-[#6C6C73] text-[8px] font-bold inline-flex items-center justify-center">
-                        {clientActivity.length}
+                        {formatNumber(clientActivity.length)}
                       </span>
                     </div>
                     {clientActivity.length === 0 ? (
-                      <p className="text-[9px] text-[#9A9AA0]">No activity recorded for this task yet.</p>
+                      <p className="text-[9px] text-[#9A9AA0]">{t("task.details.noActivity")}</p>
                     ) : (
-                      <div className="relative pl-0.5">
+                      <div className="relative ps-0.5">
                         {clientActivity.map((a, idx) => (
                           <div
                             key={`${a.text}-${idx}`}
@@ -1062,7 +1089,7 @@ export function TaskModals(props: TaskModalsProps) {
                             )}
                           >
                             {idx < clientActivity.length - 1 && (
-                              <span className="absolute left-[6px] top-[19px] bottom-[-8px] w-px bg-[#E5E5E8]" />
+                              <span className="absolute start-[6px] top-[19px] bottom-[-8px] w-px bg-[#E5E5E8]" />
                             )}
                             <span
                               className={cn(
@@ -1079,36 +1106,35 @@ export function TaskModals(props: TaskModalsProps) {
                   </section>
                 </main>
 
-                <aside className="min-w-0 min-h-0 overflow-y-auto px-5 py-[22px] pb-[30px] bg-[#FAFAFB] border-t lg:border-t-0 lg:border-l border-[#E8E8EB]">
+                <aside className="min-w-0 min-h-0 overflow-y-auto px-5 py-[22px] pb-[30px] bg-[#FAFAFB] border-t lg:border-t-0 lg:border-s border-[#E8E8EB]">
                   {/* Properties */}
                   <section className="mb-[21px] pb-5 border-b border-[#E7E7EA]">
                     <div className="text-[8px] font-extrabold tracking-[0.075em] uppercase text-[#96969D] mb-[9px]">
-                      Properties
+                      {t("task.details.properties")}
                     </div>
                     <div className="border border-[#E5E5E8] rounded-[10px] overflow-hidden bg-white">
                       {[
-                        { label: "Status", value: clientStatusInfo?.name || "—" },
+                        { label: t("task.details.propStatus"), value: clientStatusInfo?.name || "—" },
                         {
-                          label: "Priority",
+                          label: t("task.details.propPriority"),
                           value: viewTaskData?.priority
-                            ? String(viewTaskData.priority).charAt(0).toUpperCase() +
-                            String(viewTaskData.priority).slice(1)
+                            ? t(`common:priorities.${viewTaskData.priority}`, { defaultValue: viewTaskData.priority })
                             : "—",
                         },
-                        { label: "Task type", value: "—" },
-                        { label: "Component", value: "—" },
-                        { label: "Milestone", value: "—" },
-                        { label: "Reference", value: "—" },
+                        { label: t("task.details.propTaskType"), value: "—" },
+                        { label: t("task.details.propComponent"), value: "—" },
+                        { label: t("task.details.propMilestone"), value: "—" },
+                        { label: t("task.details.propReference"), value: "—" },
                         {
-                          label: "Created",
+                          label: t("task.details.propCreated"),
                           value: viewTaskData?.created_at
-                            ? format(new Date(viewTaskData.created_at), "MMM d, yyyy")
+                            ? formatDate(viewTaskData.created_at, "MMM d, yyyy")
                             : "—",
                         },
                         {
-                          label: "Updated",
+                          label: t("task.details.propUpdated"),
                           value: viewTaskData?.updated_at
-                            ? format(new Date(viewTaskData.updated_at), "MMM d, yyyy")
+                            ? formatDate(viewTaskData.updated_at, "MMM d, yyyy")
                             : "—",
                         },
                       ].map((row) => (
@@ -1128,7 +1154,7 @@ export function TaskModals(props: TaskModalsProps) {
                   {/* People */}
                   <section className="mb-[21px] pb-5 border-b border-[#E7E7EA]">
                     <div className="text-[8px] font-extrabold tracking-[0.075em] uppercase text-[#96969D] mb-[9px]">
-                      People
+                      {t("task.details.people")}
                     </div>
                     <div className="flex flex-col gap-2">
                       {viewTaskData?.users?.full_name ? (
@@ -1140,11 +1166,11 @@ export function TaskModals(props: TaskModalsProps) {
                             <div className="text-[8.8px] font-bold text-[#414147] truncate">
                               {viewTaskData.users.full_name}
                             </div>
-                            <div className="text-[7.8px] text-[#9999A0] mt-px">Owner</div>
+                            <div className="text-[7.8px] text-[#9999A0] mt-px">{t("task.details.owner")}</div>
                           </div>
                         </div>
                       ) : (
-                        <p className="text-[9px] text-[#9A9AA0]">No owner assigned.</p>
+                        <p className="text-[9px] text-[#9A9AA0]">{t("task.details.noOwnerAssigned")}</p>
                       )}
                     </div>
                   </section>
@@ -1152,17 +1178,17 @@ export function TaskModals(props: TaskModalsProps) {
                   {/* Blockers */}
                   <section className="mb-[21px] pb-5 border-b border-[#E7E7EA]">
                     <div className="text-[8px] font-extrabold tracking-[0.075em] uppercase text-[#96969D] mb-[9px]">
-                      Blockers
+                      {t("task.details.blockers")}
                     </div>
                     {viewBlockersLoading ? (
-                      <p className="text-[9px] text-[#9A9AA0]">Loading...</p>
+                      <p className="text-[9px] text-[#9A9AA0]">{t("common:loading")}</p>
                     ) : viewBlockers.length === 0 ? (
                       <div className="p-[9px] border border-[#E7E7EA] rounded-[9px] bg-white">
                         <div className="text-[8.5px] font-semibold text-[#48484F] leading-snug">
-                          No active blockers
+                          {t("task.details.noActiveBlockers")}
                         </div>
                         <div className="text-[7.6px] text-[#9999A0] mt-[3px]">
-                          Nothing is currently preventing this task from progressing.
+                          {t("task.details.noActiveBlockersDesc")}
                         </div>
                       </div>
                     ) : (
@@ -1184,12 +1210,12 @@ export function TaskModals(props: TaskModalsProps) {
                                   : "bg-[#FFF4D8] text-[#8F6811]"
                               )}
                             >
-                              {b.status === "resolved" ? "Resolved" : "Open"}
+                              {b.status === "resolved" ? t("task.details.resolved") : t("task.details.open")}
                             </span>
                           </div>
                           <div className="text-[7.6px] text-[#9999A0] mt-[3px]">
-                            by {b.raiser?.full_name || "Unknown"}
-                            {b.raised_at ? ` · ${format(new Date(b.raised_at), "MMM d")}` : ""}
+                            {t("task.details.byAuthor", { name: b.raiser?.full_name || t("common.unknown") })}
+                            {b.raised_at ? ` · ${formatDate(b.raised_at, "MMM d")}` : ""}
                           </div>
                         </div>
                       ))
@@ -1199,17 +1225,17 @@ export function TaskModals(props: TaskModalsProps) {
                   {/* Attachments */}
                   <section className="mb-[21px] pb-5 border-b border-[#E7E7EA]">
                     <div className="text-[8px] font-extrabold tracking-[0.075em] uppercase text-[#96969D] mb-[9px]">
-                      Attachments
+                      {t("task.details.attachments")}
                     </div>
-                    <p className="text-[9px] text-[#9A9AA0]">No attachments yet.</p>
+                    <p className="text-[9px] text-[#9A9AA0]">{t("task.details.noAttachments")}</p>
                   </section>
 
                   {/* Labels */}
                   <section>
                     <div className="text-[8px] font-extrabold tracking-[0.075em] uppercase text-[#96969D] mb-[9px]">
-                      Labels
+                      {t("task.details.labels")}
                     </div>
-                    <p className="text-[9px] text-[#9A9AA0]">No labels.</p>
+                    <p className="text-[9px] text-[#9A9AA0]">{t("task.details.noLabels")}</p>
                   </section>
                 </aside>
               </div>
@@ -1218,7 +1244,7 @@ export function TaskModals(props: TaskModalsProps) {
             <>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
-                  {viewTaskData?.title || "Task Details"}
+                  {viewTaskData?.title || t("task.details.title")}
                   {viewTaskData?.is_flagged && <Flag className="h-4 w-4 text-red-500 shrink-0" />}
                 </DialogTitle>
                 {viewTaskData?.description && (
@@ -1236,26 +1262,26 @@ export function TaskModals(props: TaskModalsProps) {
               </DialogHeader>
 
               <div className="flex flex-wrap gap-2 mt-2">
-                {viewTaskData?.priority && <Badge className={PRIORITY_COLORS[viewTaskData.priority] || ""}>{viewTaskData.priority}</Badge>}
+                {viewTaskData?.priority && <Badge className={PRIORITY_COLORS[viewTaskData.priority] || ""}>{t(`common:priorities.${viewTaskData.priority}`, { defaultValue: viewTaskData.priority })}</Badge>}
                 {viewTaskData?.status_id && <Badge className={statusColor(viewTaskData.status_id) || ""}>{getStatusDisplay(workflowStatuses || [], viewTaskData.status_id).name}</Badge>}
-                {viewTaskData?.parent_id && <Badge variant="outline">Subtask</Badge>}
-                {viewTaskData?.estimated_hours && <span className="text-xs text-muted-foreground">{viewTaskData.estimated_hours}h est.</span>}
-                {viewTaskData?.due_date && <span className="text-xs text-muted-foreground">Due {format(new Date(viewTaskData.due_date + "T00:00:00"), "MMM d")}</span>}
+                {viewTaskData?.parent_id && <Badge variant="outline">{t("task.details.subtask")}</Badge>}
+                {viewTaskData?.estimated_hours && <span className="text-xs text-muted-foreground">{t("task.details.estHours", { hours: formatHours(Number(viewTaskData.estimated_hours)) })}</span>}
+                {viewTaskData?.due_date && <span className="text-xs text-muted-foreground">{t("task.details.dueDateShort", { date: formatDate(new Date(viewTaskData.due_date + "T00:00:00"), "MMM d") })}</span>}
                 {viewTaskData?.sprint_id && (() => { const s = sprints.find((sp: any) => sp.id === viewTaskData.sprint_id); return s ? <Badge className="bg-blue-100 text-blue-800 text-[10px]">{s.name}</Badge> : null; })()}
               </div>
 
               {viewTaskData?.parent_id && (
                 <p className="text-xs text-muted-foreground mt-2">
-                  Subtask of{" "}
+                  {t("task.details.subtaskOf")}{" "}
                   <button
                     type="button"
                     className="underline font-medium text-foreground"
                     onClick={() => {
-                      const parent = (tasks || []).find((t: any) => t.id === viewTaskData.parent_id);
+                      const parent = (tasks || []).find((tk: any) => tk.id === viewTaskData.parent_id);
                       if (parent) setViewTaskData(parent);
                     }}
                   >
-                    {(tasks || []).find((t: any) => t.id === viewTaskData.parent_id)?.title || "parent task"}
+                    {(tasks || []).find((tk: any) => tk.id === viewTaskData.parent_id)?.title || t("task.details.parentTaskFallback")}
                   </button>
                 </p>
               )}
@@ -1265,27 +1291,29 @@ export function TaskModals(props: TaskModalsProps) {
                   <Separator className="my-4" />
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <h4 className="text-sm font-semibold">Subtasks</h4>
+                      <h4 className="text-sm font-semibold">{t("task.details.subtasks")}</h4>
                       {isAdmin && props.onAddSubtasks && (
                         <Button type="button" size="sm" variant="outline" onClick={() => props.onAddSubtasks?.(viewTaskData)}>
-                          Add subtasks (CSV)
+                          {t("task.details.addSubtasksCsv")}
                         </Button>
                       )}
                     </div>
                     {(() => {
-                      const children = (tasks || []).filter((t: any) => t.parent_id === viewTaskData.id);
+                      const children = (tasks || []).filter((tk: any) => tk.parent_id === viewTaskData.id);
                       const doneSet = doneStatusIds instanceof Set ? doneStatusIds : new Set(doneStatusIds || []);
-                      const doneN = children.filter((t: any) => (t.status_id && doneSet.has(t.status_id)) || !!t.completed_at).length;
+                      const doneN = children.filter((tk: any) => (tk.status_id && doneSet.has(tk.status_id)) || !!tk.completed_at).length;
                       return (
                         <>
                           <p className="text-xs text-muted-foreground">
-                            {children.length === 0 ? "No subtasks yet." : `${doneN} of ${children.length} done`}
+                            {children.length === 0
+                              ? t("task.details.noSubtasks")
+                              : t("task.details.subtasksProgress", { done: formatNumber(doneN), total: formatNumber(children.length) })}
                           </p>
                           {isAdmin && (
                             <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
                               <div>
-                                <p className="text-sm font-medium">Require all subtasks done before closing</p>
-                                <p className="text-xs text-muted-foreground">Blocks moving this parent to Done while subtasks are open.</p>
+                                <p className="text-sm font-medium">{t("task.details.requireSubtasksTitle")}</p>
+                                <p className="text-xs text-muted-foreground">{t("task.details.requireSubtasksDesc")}</p>
                               </div>
                               <Switch
                                 checked={!!viewTaskData.require_subtasks_done}
@@ -1295,12 +1323,12 @@ export function TaskModals(props: TaskModalsProps) {
                                     .update({ require_subtasks_done: checked })
                                     .eq("id", viewTaskData.id);
                                   if (error) {
-                                    toast.error(error.message);
+                                    toast.error(translateError(error));
                                     return;
                                   }
                                   setViewTaskData({ ...viewTaskData, require_subtasks_done: checked });
                                   props.queryClient?.invalidateQueries({ queryKey: ["project-tasks"] });
-                                  toast.success(checked ? "Close gate enabled" : "Close gate disabled");
+                                  toast.success(checked ? t("task.toasts.closeGateEnabled") : t("task.toasts.closeGateDisabled"));
                                 }}
                               />
                             </div>
@@ -1311,12 +1339,12 @@ export function TaskModals(props: TaskModalsProps) {
                                 <button
                                   key={c.id}
                                   type="button"
-                                  className="w-full text-left flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-sm hover:bg-muted/40"
+                                  className="w-full text-start flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-sm hover:bg-muted/40"
                                   onClick={() => setViewTaskData(c)}
                                 >
                                   <TruncatedTitle text={c.title} className="truncate font-medium" />
                                   <span className="text-xs text-muted-foreground shrink-0">
-                                    {c.users?.full_name || "Unassigned"} · {getStatusDisplay(workflowStatuses || [], c.status_id).name}
+                                    {c.users?.full_name || t("common.unassigned")} · {getStatusDisplay(workflowStatuses || [], c.status_id).name}
                                   </span>
                                 </button>
                               ))}
@@ -1346,11 +1374,11 @@ export function TaskModals(props: TaskModalsProps) {
 
               {/* Comments */}
               <div className="space-y-3">
-                <h4 className="text-sm font-semibold flex items-center gap-2"><MessageSquare className="h-4 w-4" /> Comments</h4>
+                <h4 className="text-sm font-semibold flex items-center gap-2"><MessageSquare className="h-4 w-4" /> {t("task.details.comments")}</h4>
                 {viewCommentsLoading ? (
-                  <p className="text-xs text-muted-foreground">Loading...</p>
+                  <p className="text-xs text-muted-foreground">{t("common:loading")}</p>
                 ) : viewComments.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No comments yet.</p>
+                  <p className="text-xs text-muted-foreground">{t("task.details.noComments")}</p>
                 ) : (
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {viewComments.map((c: any) => (
@@ -1361,8 +1389,8 @@ export function TaskModals(props: TaskModalsProps) {
                         </Avatar>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-semibold">{c.author?.full_name || (c.author_type === "ai" ? "AI" : c.author_type === "system" ? "System" : "Unknown")}</span>
-                            <span className="text-[10px] text-muted-foreground">{format(new Date(c.created_at), "MMM d, h:mm a")}</span>
+                            <span className="text-xs font-semibold">{c.author?.full_name || (c.author_type === "ai" ? t("common.ai") : c.author_type === "system" ? t("common.system") : t("common.unknown"))}</span>
+                            <span className="text-[10px] text-muted-foreground">{formatDate(c.created_at, "MMM d, h:mm a")}</span>
                           </div>
                           <RichTextDisplay content={c.body} className="text-sm mt-0.5" />
                         </div>
@@ -1375,12 +1403,12 @@ export function TaskModals(props: TaskModalsProps) {
                     <ClassicEditor
                       value={newViewComment}
                       onChange={setNewViewComment}
-                      placeholder="Add a comment..."
+                      placeholder={t("task.details.commentPlaceholder")}
                       variant="compact"
                       rows={2}
                     />
                     <div className="flex justify-end">
-                      <Button type="button" size="sm" onClick={addViewComment} disabled={!hasRichContent(newViewComment)} className="shrink-0">Comment</Button>
+                      <Button type="button" size="sm" onClick={addViewComment} disabled={!hasRichContent(newViewComment)} className="shrink-0">{t("task.details.commentButton")}</Button>
                     </div>
                   </div>
                 )}
@@ -1390,25 +1418,29 @@ export function TaskModals(props: TaskModalsProps) {
 
               {/* Dependencies */}
               <div className="space-y-3">
-                <h4 className="text-sm font-semibold flex items-center gap-2"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg> Dependencies</h4>
+                <h4 className="text-sm font-semibold flex items-center gap-2"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg> {t("task.details.dependencies")}</h4>
                 {viewDepsLoading ? (
-                  <p className="text-xs text-muted-foreground">Loading...</p>
+                  <p className="text-xs text-muted-foreground">{t("common:loading")}</p>
                 ) : viewDeps.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No dependencies.</p>
+                  <p className="text-xs text-muted-foreground">{t("task.details.noDependencies")}</p>
                 ) : (
                   <div className="space-y-2 max-h-40 overflow-y-auto">
                     {viewDeps.map((d: any) => (
                       <div key={d.id} className="flex items-center justify-between bg-muted/30 rounded-md p-2.5">
                         <div className="flex items-center gap-2 min-w-0">
-                          <TruncatedTitle text={d.depends_on?.title || "Unknown"} className="text-sm truncate" />
-                          <Badge variant="outline" className="text-[10px]">{d.dependency_type.replace(/_/g, " ")}</Badge>
+                          <TruncatedTitle text={d.depends_on?.title || t("common.unknown")} className="text-sm truncate" />
+                          <Badge variant="outline" className="text-[10px]">
+                            {t(`task.dependencyTypes.${d.dependency_type}`, {
+                              defaultValue: (d.dependency_type || "").replace(/_/g, " "),
+                            })}
+                          </Badge>
                         </div>
                         {!isClient && (
                           <button
                             type="button"
                             onClick={() => { setConfirmDepDelId(d.id); setConfirmDepDelTaskId(viewTaskData?.id); }}
                             className="shrink-0 p-1 rounded hover:bg-red-100 transition-colors text-muted-foreground hover:text-red-600"
-                            title="Remove dependency"
+                            title={t("task.details.removeDependency")}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1420,18 +1452,18 @@ export function TaskModals(props: TaskModalsProps) {
                 {!isClient && (viewAddDepOpen ? (
                   <div className="space-y-2 border rounded-md p-3">
                     <div className="space-y-2">
-                      <label className="text-xs font-medium">Depends on</label>
+                      <label className="text-xs font-medium">{t("task.details.dependsOn")}</label>
                       <Select value={viewAddDepTaskId} onValueChange={setViewAddDepTaskId}>
-                        <SelectTrigger><SelectValue placeholder="Select task..." /></SelectTrigger>
+                        <SelectTrigger><SelectValue placeholder={t("task.details.selectTaskPlaceholder")} /></SelectTrigger>
                         <SelectContent>
                           {(tasks || [])
-                            .filter((t: any) => t.id !== viewTaskData?.id && !(t.status_id && doneStatusIds.has(t.status_id)) && t.assigned_to !== profile?.id)
-                            .map((t: any) => (
-                              <SelectItem key={t.id} value={t.id}>
+                            .filter((tk: any) => tk.id !== viewTaskData?.id && !(tk.status_id && (doneStatusIds instanceof Set ? doneStatusIds.has(tk.status_id) : (doneStatusIds || []).includes(tk.status_id))) && tk.assigned_to !== profile?.id)
+                            .map((tk: any) => (
+                              <SelectItem key={tk.id} value={tk.id}>
                                 <div className="flex items-center gap-2">
-                                  <span>{t.title}</span>
-                                  <span className="text-xs text-muted-foreground">— {t.users?.full_name || "Unassigned"}</span>
-                                  <Badge className={`text-[10px] ${statusColor(t.status_id) || ""}`}>{getStatusDisplay(workflowStatuses || [], t.status_id).name}</Badge>
+                                  <span>{tk.title}</span>
+                                  <span className="text-xs text-muted-foreground">— {tk.users?.full_name || t("common.unassigned")}</span>
+                                  <Badge className={`text-[10px] ${statusColor(tk.status_id) || ""}`}>{getStatusDisplay(workflowStatuses || [], tk.status_id).name}</Badge>
                                 </div>
                               </SelectItem>
                             ))}
@@ -1439,25 +1471,25 @@ export function TaskModals(props: TaskModalsProps) {
                       </Select>
                     </div>
                     <div className="space-y-2">
-                      <label className="text-xs font-medium">Dependency type</label>
+                      <label className="text-xs font-medium">{t("task.details.dependencyType")}</label>
                       <Select value={viewAddDepType} onValueChange={setViewAddDepType}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="finish_to_start">Finish → Start</SelectItem>
-                          <SelectItem value="start_to_start">Start → Start</SelectItem>
-                          <SelectItem value="finish_to_finish">Finish → Finish</SelectItem>
-                          <SelectItem value="start_to_finish">Start → Finish</SelectItem>
+                          <SelectItem value="finish_to_start">{t("task.dependencyTypes.finish_to_start")}</SelectItem>
+                          <SelectItem value="start_to_start">{t("task.dependencyTypes.start_to_start")}</SelectItem>
+                          <SelectItem value="finish_to_finish">{t("task.dependencyTypes.finish_to_finish")}</SelectItem>
+                          <SelectItem value="start_to_finish">{t("task.dependencyTypes.start_to_finish")}</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                     <div className="flex gap-2">
-                      <Button type="button" size="sm" onClick={addViewDependency} disabled={!viewAddDepTaskId}>Add</Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => { setViewAddDepOpen(false); setViewAddDepTaskId(""); }}>Cancel</Button>
+                      <Button type="button" size="sm" onClick={addViewDependency} disabled={!viewAddDepTaskId}>{t("common:add")}</Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => { setViewAddDepOpen(false); setViewAddDepTaskId(""); }}>{t("common:cancel")}</Button>
                     </div>
                   </div>
                 ) : (
                   <Button type="button" variant="outline" size="sm" onClick={() => setViewAddDepOpen(true)} className="w-full">
-                    <Plus className="h-3.5 w-3.5 mr-1" /> Add Dependency
+                    <Plus className="h-3.5 w-3.5 me-1" /> {t("task.details.addDependency")}
                   </Button>
                 ))}
               </div>
@@ -1466,11 +1498,11 @@ export function TaskModals(props: TaskModalsProps) {
 
               {/* Blockers */}
               <div className="space-y-3">
-                <h4 className="text-sm font-semibold flex items-center gap-2"><AlertCircle className="h-4 w-4" /> Blockers</h4>
+                <h4 className="text-sm font-semibold flex items-center gap-2"><AlertCircle className="h-4 w-4" /> {t("task.details.blockers")}</h4>
                 {viewBlockersLoading ? (
-                  <p className="text-xs text-muted-foreground">Loading...</p>
+                  <p className="text-xs text-muted-foreground">{t("common:loading")}</p>
                 ) : viewBlockers.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No blockers reported.</p>
+                  <p className="text-xs text-muted-foreground">{t("task.details.noBlockersReported")}</p>
                 ) : (
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {viewBlockers.map((b: any) => (
@@ -1479,21 +1511,21 @@ export function TaskModals(props: TaskModalsProps) {
                           <div className="flex items-start gap-2">
                             <RichTextDisplay content={b.description} className="text-sm font-medium" />
                             {b.status === "resolved" ? (
-                              <Badge className="bg-green-100 text-green-700 text-[10px] shrink-0">Resolved</Badge>
+                              <Badge className="bg-green-100 text-green-700 text-[10px] shrink-0">{t("task.details.resolved")}</Badge>
                             ) : (
-                              <Badge className="bg-red-100 text-red-700 text-[10px] shrink-0">Open</Badge>
+                              <Badge className="bg-red-100 text-red-700 text-[10px] shrink-0">{t("task.details.open")}</Badge>
                             )}
                           </div>
                           <div className="flex items-center gap-2 mt-1">
-                            <span className="text-[10px] text-muted-foreground">by {b.raiser?.full_name || "Unknown"}</span>
-                            <span className="text-[10px] text-muted-foreground">{format(new Date(b.raised_at), "MMM d")}</span>
+                            <span className="text-[10px] text-muted-foreground">{t("task.details.byAuthor", { name: b.raiser?.full_name || t("common.unknown") })}</span>
+                            <span className="text-[10px] text-muted-foreground">{formatDate(b.raised_at, "MMM d")}</span>
                             {b.status === "resolved" && b.resolver && (
-                              <span className="text-[10px] text-muted-foreground">· resolved by {b.resolver.full_name}</span>
+                              <span className="text-[10px] text-muted-foreground">· {t("task.details.resolvedBy", { name: b.resolver.full_name })}</span>
                             )}
                           </div>
                         </div>
                         {b.status !== "resolved" && !isClient && (
-                          <Button type="button" size="sm" variant="ghost" onClick={() => resolveBlocker(b.id, viewTaskData?.id)} className="shrink-0 h-7 px-2" title="Resolve">
+                          <Button type="button" size="sm" variant="ghost" onClick={() => resolveBlocker(b.id, viewTaskData?.id)} className="shrink-0 h-7 px-2" title={t("task.details.resolveTitle")}>
                             <CheckCircle2 className="h-4 w-4 text-green-600" />
                           </Button>
                         )}
@@ -1506,34 +1538,34 @@ export function TaskModals(props: TaskModalsProps) {
                     <ClassicEditor
                       value={newViewBlockerDescription}
                       onChange={setNewViewBlockerDescription}
-                      placeholder="Describe the blocker..."
+                      placeholder={t("task.details.describeBlockerPlaceholder")}
                       variant="compact"
                       rows={2}
                     />
                     <div className="space-y-1">
-                      <label className="text-xs font-medium">Visibility</label>
+                      <label className="text-xs font-medium">{t("task.details.visibility")}</label>
                       <Select value={newBlockerVisibility} onValueChange={(v: "all" | "team") => setNewBlockerVisibility(v)}>
                         <SelectTrigger className="w-full h-8 text-sm"><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="all">View To All</SelectItem>
-                          <SelectItem value="team">View To Team Only</SelectItem>
+                          <SelectItem value="all">{t("task.details.viewToAll")}</SelectItem>
+                          <SelectItem value="team">{t("task.details.viewToTeam")}</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs font-medium">Assign To</label>
+                      <label className="text-xs font-medium">{t("task.details.assignTo")}</label>
                       <Select value={newBlockerAssignType} onValueChange={(v: "employee" | "client") => { setNewBlockerAssignType(v); setNewBlockerAssignUserId(""); }}>
                         <SelectTrigger className="w-full h-8 text-sm"><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="employee">Employee</SelectItem>
-                          <SelectItem value="client">Client</SelectItem>
+                          <SelectItem value="employee">{t("task.details.employee")}</SelectItem>
+                          <SelectItem value="client">{t("task.details.client")}</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs font-medium">{newBlockerAssignType === "employee" ? "Select Employee" : "Select Client Member"}</label>
+                      <label className="text-xs font-medium">{newBlockerAssignType === "employee" ? t("task.details.selectEmployee") : t("task.details.selectClientMember")}</label>
                       <Select value={newBlockerAssignUserId} onValueChange={setNewBlockerAssignUserId}>
-                        <SelectTrigger className="w-full h-8 text-sm"><SelectValue placeholder="Choose..." /></SelectTrigger>
+                        <SelectTrigger className="w-full h-8 text-sm"><SelectValue placeholder={t("task.details.choosePlaceholder")} /></SelectTrigger>
                         <SelectContent>
                           {(members || [])
                             .filter((m: any) => {
@@ -1547,13 +1579,13 @@ export function TaskModals(props: TaskModalsProps) {
                       </Select>
                     </div>
                     <div className="flex gap-2">
-                      <Button type="button" size="sm" onClick={addViewBlocker} disabled={!hasRichContent(newViewBlockerDescription) || !newBlockerAssignUserId}>Add</Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => { setShowViewAddBlocker(false); setNewViewBlockerDescription(""); setNewBlockerVisibility("all"); setNewBlockerAssignType("employee"); setNewBlockerAssignUserId(""); }}>Cancel</Button>
+                      <Button type="button" size="sm" onClick={addViewBlocker} disabled={!hasRichContent(newViewBlockerDescription) || !newBlockerAssignUserId}>{t("common:add")}</Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => { setShowViewAddBlocker(false); setNewViewBlockerDescription(""); setNewBlockerVisibility("all"); setNewBlockerAssignType("employee"); setNewBlockerAssignUserId(""); }}>{t("common:cancel")}</Button>
                     </div>
                   </div>
                 ) : (
                   <Button type="button" variant="outline" size="sm" onClick={() => setShowViewAddBlocker(true)} className="w-full">
-                    <Plus className="h-3.5 w-3.5 mr-1" /> Report Blocker
+                    <Plus className="h-3.5 w-3.5 me-1" /> {t("task.details.reportBlocker")}
                   </Button>
                 ))}
               </div>
@@ -1563,7 +1595,7 @@ export function TaskModals(props: TaskModalsProps) {
                   <Separator className="my-4" />
                   <div className="space-y-3">
                     <h4 className="text-sm font-semibold flex items-center gap-2">
-                      <ArrowRightCircle className="h-4 w-4 text-primary" /> Task Stage & Workflow
+                      <ArrowRightCircle className="h-4 w-4 text-primary rtl-flip" /> {t("task.details.stageAndWorkflow")}
                     </h4>
                     <StageOutcomeSelector
                       taskId={viewTaskData.id}
@@ -1579,13 +1611,13 @@ export function TaskModals(props: TaskModalsProps) {
                           p_changed_by_type: isAdmin ? "admin" : "employee",
                         });
                         if (error) {
-                          toast.error(`Could not move task: ${error.message}`);
+                          toast.error(translateError(error));
                           if (error.message.toLowerCase().includes("blocker")) {
                             await checkAndTriggerBlockerAlert(viewTaskData.id, viewTaskData.title, "status");
                           }
                           return;
                         }
-                        toast.success("Task status updated successfully!");
+                        toast.success(t("task.toasts.statusUpdated"));
                         const prevStatusId = viewTaskData.status_id;
                         const { data: updated } = await supabase.from("tasks").select("*").eq("id", viewTaskData.id).single();
                         if (updated) setViewTaskData(updated);
@@ -1593,8 +1625,9 @@ export function TaskModals(props: TaskModalsProps) {
 
                         const projectId = viewTaskData.project_id || props.project?.id || id;
                         if (projectId && profile?.id) {
-                          const wasDone = prevStatusId ? doneStatusIds?.has(prevStatusId) : false;
-                          const isNowDone = doneStatusIds?.has(toStatusId) ?? false;
+                          const doneSet = doneStatusIds instanceof Set ? doneStatusIds : new Set(doneStatusIds || []);
+                          const wasDone = prevStatusId ? doneSet.has(prevStatusId) : false;
+                          const isNowDone = doneSet.has(toStatusId);
                           if (!wasDone && isNowDone) {
                             await createProjectRelatedNotifications({
                               createdByUserId: profile.id,
@@ -1628,7 +1661,7 @@ export function TaskModals(props: TaskModalsProps) {
                         }
                         getUnfinishedDependencies(viewTaskData.id, workflowStatuses).then((deps) => {
                           setViewDependencyWarning(
-                            deps.length > 0 ? `Unfinished dependencies: ${deps.map((d) => d.title).join(", ")}` : ""
+                            deps.length > 0 ? t("task.details.unfinishedDeps", { deps: deps.map((d) => d.title).join(", ") }) : ""
                           );
                         });
                       }}

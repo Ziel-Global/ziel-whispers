@@ -1,6 +1,8 @@
+import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { getInitials } from "@/lib/utils";
+import { formatDate } from "@/lib/formatters";
 
 export interface LogsSummaryModalProps {
   modalType: "missed" | "added" | "late" | null;
@@ -17,12 +19,8 @@ export function LogsSummaryModal({
   modalTitle,
   modalData,
 }: LogsSummaryModalProps) {
-  const formattedDate = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Karachi",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(selectedDate + "T00:00:00"));
+  const { t } = useTranslation("logs");
+  const formattedDate = formatDate(new Date(selectedDate + "T00:00:00"), "MMM d, yyyy");
 
   return (
     <Dialog open={!!modalType} onOpenChange={() => onClose()}>
@@ -34,7 +32,7 @@ export function LogsSummaryModal({
         </DialogHeader>
         <ScrollArea className="max-h-[400px]">
           {modalData.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-4">No employees</p>
+            <p className="text-sm text-muted-foreground text-center py-4">{t("admin.summaryEmpty")}</p>
           ) : (
             <div className="divide-y divide-black/30">
               {modalData.map((emp) => (

@@ -19,11 +19,15 @@ import {
 import { createNotification } from "@/lib/notification-helpers";
 import { format, subDays, addDays } from "date-fns";
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
+import { formatNumber } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 
 const SNOOZE_STORAGE_KEY = "ziel_alerts_snoozed_map_v1";
 const DISMISSED_STORAGE_KEY = "ziel_alerts_dismissed_ids_v1";
 
 export function useAlertsEngine() {
+  const { t, i18n } = useTranslation("analytics");
   const { user, profile } = useAuth();
   const queryClient = useQueryClient();
   const { shiftHours } = useWorkSettings();
@@ -277,6 +281,7 @@ export function useAlertsEngine() {
     shiftHours,
     todayStr,
     snoozeMap,
+    i18n.language,
   ]);
 
   // Filter by user role, severity, category, and search
@@ -333,26 +338,30 @@ export function useAlertsEngine() {
     const until = addDays(new Date(), durationDays).toISOString();
     const updated = { ...snoozeMap, [alertId]: until };
     saveSnooze(updated);
-    toast.success(`Alert snoozed for ${durationDays} ${durationDays === 1 ? "day" : "days"}`);
+    toast.success(
+      t(durationDays === 1 ? "alertsCenter.toasts.snoozedSingle" : "alertsCenter.toasts.snoozedPlural", {
+        count: formatNumber(durationDays),
+      })
+    );
   };
 
   const unsnoozeAlert = (alertId: string) => {
     const updated = { ...snoozeMap };
     delete updated[alertId];
     saveSnooze(updated);
-    toast.success("Alert restored to active feed");
+    toast.success(t("alertsCenter.toasts.restored"));
   };
 
   const dismissAlert = (alertId: string) => {
     const updated = new Set(dismissedSet);
     updated.add(alertId);
     saveDismissed(updated);
-    toast.info("Alert dismissed");
+    toast.info(t("alertsCenter.toasts.dismissed"));
   };
 
   const clearAllDismissed = () => {
     saveDismissed(new Set());
-    toast.success("Dismissed alerts cleared");
+    toast.success(t("alertsCenter.toasts.clearedDismissed"));
   };
 
   // Dispatch In-App Notification trigger
@@ -365,16 +374,16 @@ export function useAlertsEngine() {
           title: `[${alert.severity.toUpperCase()}] ${alert.title}`,
           message: alert.description,
         });
-        toast.success(`In-app notification created for ${alert.title}`);
+        toast.success(t("alertsCenter.toasts.inAppCreated", { title: alert.title }));
       }
     } catch (err: any) {
-      toast.error(`Dispatch failed: ${err.message}`);
+      toast.error(t("alertsCenter.toasts.dispatchFailed", { error: translateError(err) }));
     }
   };
 
   // Simulate Slack Webhook dispatch
   const dispatchToSlack = (alert: SystemAlertItem) => {
-    toast.success(`[Slack Webhook Dispatched] Alert sent to #ops-alerts channel!`, {
+    toast.success(t("alertsCenter.toasts.slackDispatched"), {
       description: `${alert.title} — ${alert.suggestedAction}`,
     });
   };

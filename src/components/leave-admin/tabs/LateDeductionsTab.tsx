@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { format } from "date-fns";
 import { Download } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -11,6 +11,8 @@ import { Label } from "@/components/ui/label";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useAuth } from "@/contexts/AuthContext";
 import { getCurrentLeaveYear, getLeaveYearOptions } from "@/lib/utils";
+import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import {
   getLateDeductionReport, getLateDeductionSummary, reverseLateDeduction, fmtMinutes,
   LateReportRow, LateDeductionRow,
@@ -20,6 +22,7 @@ const ctl = "bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[
 const GRID = "1.6fr 1fr 0.9fr 0.9fr 0.8fr 0.8fr 0.8fr";
 
 export function LateDeductionsTab() {
+  const { t } = useTranslation(["leave", "common"]);
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === "admin";
   const queryClient = useQueryClient();
@@ -67,21 +70,21 @@ export function LateDeductionsTab() {
     setSaving(true);
     try {
       await reverseLateDeduction(reverseRow.id, reason);
-      toast.success("Deduction reversed");
+      toast.success(t("leave:admin.late.reversedToast"));
       setReverseRow(null);
       setReason("");
       queryClient.invalidateQueries({ queryKey: ["late-deduction-report"] });
       queryClient.invalidateQueries({ queryKey: ["late-deduction-summary"] });
       queryClient.invalidateQueries({ queryKey: ["admin-employee-usage"] });
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(translateError(e));
     } finally {
       setSaving(false);
     }
   };
 
   if (error) {
-    return <EmptyState variant="inline" message="Late deductions are not available on this database yet." />;
+    return <EmptyState variant="inline" message={t("leave:admin.late.notAvailable")} />;
   }
 
   return (
@@ -91,50 +94,55 @@ export function LateDeductionsTab() {
           <SelectTrigger className={`w-[210px] ${ctl}`}><SelectValue /></SelectTrigger>
           <SelectContent>
             {getLeaveYearOptions().map((y) => (
-              <SelectItem key={y.startYear} value={String(y.startYear)}>{y.label}</SelectItem>
+              <SelectItem key={y.startYear} value={String(y.startYear)}>{toArabicDigits(y.label)}</SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={`w-[150px] ${ctl}`} title="From" />
-        <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={`w-[150px] ${ctl}`} title="To" />
+        <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={`w-[150px] ${ctl}`} title={t("leave:admin.requests.columns.from")} />
+        <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={`w-[150px] ${ctl}`} title={t("leave:admin.requests.columns.to")} />
         <Select value={department} onValueChange={setDepartment}>
-          <SelectTrigger className={`w-[170px] ${ctl}`}><SelectValue placeholder="Department" /></SelectTrigger>
+          <SelectTrigger className={`w-[170px] ${ctl}`}><SelectValue placeholder={t("leave:admin.late.department")} /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Departments</SelectItem>
+            <SelectItem value="all">{t("leave:admin.late.allDepartments")}</SelectItem>
             {departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
           </SelectContent>
         </Select>
         <button type="button" onClick={exportCSV} className={`flex items-center gap-2 ${ctl} hover:bg-[#F6F5F3]`}>
-          <Download className="h-3.5 w-3.5" /> Export CSV
+          <Download className="h-3.5 w-3.5" /> {t("leave:admin.late.exportCsv")}
         </button>
       </div>
 
       <div className="flex-1 min-h-0 bg-white border border-black/[0.08] rounded-[14px] overflow-hidden shadow-sm flex flex-col">
         {isLoading ? (
-          <EmptyState variant="inline" isLoading message="Loading…" />
+          <EmptyState variant="inline" isLoading message={t("common:loading")} />
         ) : rows.length === 0 ? (
-          <EmptyState variant="inline" message="No employees found" />
+          <EmptyState variant="inline" message={t("leave:admin.late.noEmployees")} />
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto">
             <div className="grid sticky top-0 z-10 bg-white px-5 py-3 border-b border-black/[0.06] text-[11px] font-bold text-[#B0B0B6] tracking-[0.05em]" style={{ gridTemplateColumns: GRID }}>
-              <span>EMPLOYEE</span><span>DEPARTMENT</span><span>COUNTED</span><span>WAIVED</span>
-              <span>DEDUCTED</span><span>RESTORED</span><span>UNCOVERED</span>
+              <span>{t("leave:admin.late.columns.employee")}</span>
+              <span>{t("leave:admin.late.columns.department")}</span>
+              <span>{t("leave:admin.late.columns.counted")}</span>
+              <span>{t("leave:admin.late.columns.waived")}</span>
+              <span>{t("leave:admin.late.columns.deducted")}</span>
+              <span>{t("leave:admin.late.columns.restored")}</span>
+              <span>{t("leave:admin.late.columns.uncovered")}</span>
             </div>
             {rows.map((r) => (
               <button
                 key={r.user_id}
                 type="button"
                 onClick={() => setSelected(r)}
-                className="grid w-full text-left px-5 py-3 border-b border-black/[0.05] hover:bg-[#F6F5F3]/60 text-[13px] text-[#4B4B52]"
+                className="grid w-full text-start px-5 py-3 border-b border-black/[0.05] hover:bg-[#F6F5F3]/60 text-[13px] text-[#4B4B52]"
                 style={{ gridTemplateColumns: GRID }}
               >
                 <span className="font-bold text-[#17171A] truncate">{r.full_name}</span>
                 <span className="truncate">{r.department || "—"}</span>
-                <span>{fmtMinutes(r.counted_minutes)}</span>
-                <span>{fmtMinutes(r.waived_minutes)}</span>
-                <span className={r.days_deducted ? "font-bold text-[#C2410C]" : ""}>{r.days_deducted}</span>
-                <span>{r.days_restored}</span>
-                <span className={r.days_uncovered ? "font-bold text-[#E5484D]" : ""}>{r.days_uncovered}</span>
+                <span>{toArabicDigits(fmtMinutes(r.counted_minutes))}</span>
+                <span>{toArabicDigits(fmtMinutes(r.waived_minutes))}</span>
+                <span className={r.days_deducted ? "font-bold text-[#C2410C]" : ""}>{formatNumber(r.days_deducted)}</span>
+                <span>{formatNumber(r.days_restored)}</span>
+                <span className={r.days_uncovered ? "font-bold text-[#E5484D]" : ""}>{formatNumber(r.days_uncovered)}</span>
               </button>
             ))}
           </div>
@@ -148,30 +156,36 @@ export function LateDeductionsTab() {
             <DialogTitle>{selected?.full_name}</DialogTitle>
             {detail && (
               <DialogDescription>
-                {detail.carry_minutes} / {detail.day_length_minutes} min toward next day · {detail.days_deducted} deducted
+                {t("leave:admin.late.detailSummary", {
+                  carry: formatNumber(detail.carry_minutes),
+                  day: formatNumber(detail.day_length_minutes),
+                  deducted: formatNumber(detail.days_deducted),
+                })}
               </DialogDescription>
             )}
           </DialogHeader>
           <div className="max-h-[55vh] overflow-y-auto divide-y">
             {!detail ? (
-              <p className="py-4 text-sm text-muted-foreground">Loading…</p>
+              <p className="py-4 text-sm text-muted-foreground">{t("common:loading")}</p>
             ) : detail.deductions.length === 0 ? (
-              <p className="py-4 text-sm text-muted-foreground">No deductions this leave year.</p>
+              <p className="py-4 text-sm text-muted-foreground">{t("leave:admin.late.noDeductionsYear")}</p>
             ) : (
               detail.deductions.map((d) => (
                 <div key={d.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
                   <div>
                     <p className="font-medium">
-                      {d.is_uncovered ? "Uncovered day" : "1 day deducted"} · {format(new Date(d.deducted_at), "d MMM yyyy")}
+                      {d.is_uncovered ? t("leave:admin.late.uncoveredDay") : t("leave:admin.late.oneDayDeducted")} ·{" "}
+                      {formatDate(new Date(d.deducted_at), "d MMM yyyy")}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {d.day_length_minutes} min
-                      {d.status === "reversed" && ` · ${d.reversal_kind === "manual" ? "Reversed" : "Auto-restored"}: ${d.reversal_reason || ""}`}
+                      {t("leave:lateCard.minUnit", { count: formatNumber(d.day_length_minutes) })}
+                      {d.status === "reversed" &&
+                        ` · ${d.reversal_kind === "manual" ? t("leave:admin.late.reversed") : t("leave:admin.late.autoRestored")}: ${d.reversal_reason || ""}`}
                     </p>
                   </div>
                   {d.status === "active" && canReverse(selected) && (
                     <Button size="sm" variant="outline" onClick={() => { setReason(""); setReverseRow(d); }}>
-                      Reverse
+                      {t("leave:admin.late.reverse")}
                     </Button>
                   )}
                 </div>
@@ -185,16 +199,20 @@ export function LateDeductionsTab() {
       <Dialog open={!!reverseRow} onOpenChange={(o) => !o && setReverseRow(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Reverse Deduction</DialogTitle>
-            <DialogDescription>The day goes back to {selected?.full_name}'s leave balance. These minutes won't be deducted again.</DialogDescription>
+            <DialogTitle>{t("leave:admin.late.reverseTitle")}</DialogTitle>
+            <DialogDescription>
+              {t("leave:admin.late.reverseDesc", { name: selected?.full_name })}
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-1">
-            <Label>Reason *</Label>
+            <Label>{t("leave:admin.late.reasonRequired")}</Label>
             <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setReverseRow(null)} disabled={saving}>Cancel</Button>
-            <Button onClick={doReverse} disabled={!reason.trim() || saving}>{saving ? "Saving…" : "Reverse"}</Button>
+            <Button variant="outline" onClick={() => setReverseRow(null)} disabled={saving}>{t("common:cancel")}</Button>
+            <Button onClick={doReverse} disabled={!reason.trim() || saving}>
+              {saving ? t("common:saving") : t("leave:admin.late.reverse")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

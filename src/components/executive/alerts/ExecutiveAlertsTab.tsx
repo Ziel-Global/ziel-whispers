@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertsSummaryCards } from "@/components/alerts/AlertsSummaryCards";
 import { AlertItemCard } from "@/components/alerts/AlertItemCard";
 import { AlertsRuleRegistryModal } from "@/components/alerts/AlertsRuleRegistryModal";
@@ -8,8 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ShieldCheck, Search, CheckCircle2, RotateCcw } from "lucide-react";
+import { formatNumber } from "@/lib/formatters";
 
 export function ExecutiveAlertsTab() {
+  const { t } = useTranslation(["executive", "common"]);
   const {
     alerts,
     summary,
@@ -39,10 +42,10 @@ export function ExecutiveAlertsTab() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-black/[0.06] dark:border-white/[0.06]">
         <div>
           <h3 className="text-sm font-bold text-foreground tracking-tight">
-            Automated Alert Triggers & Exceptions Feed
+            {t("executive:alerts.title")}
           </h3>
           <p className="text-xs text-muted-foreground">
-            Continuous background evaluation of 12 workforce, project SLA, and compliance triggers
+            {t("executive:alerts.subtitle", { count: formatNumber(12) })}
           </p>
         </div>
 
@@ -54,7 +57,7 @@ export function ExecutiveAlertsTab() {
             className="text-xs h-7 gap-1.5"
           >
             <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-            Rule Registry (12 Rules)
+            {t("executive:alerts.ruleRegistry", { count: formatNumber(12) })}
           </Button>
 
           <Button
@@ -64,7 +67,7 @@ export function ExecutiveAlertsTab() {
             className="text-xs h-7 gap-1 text-muted-foreground hover:text-foreground"
           >
             <RotateCcw className="h-3 w-3" />
-            Reset Dismissed
+            {t("executive:alerts.resetDismissed")}
           </Button>
         </div>
       </div>
@@ -82,47 +85,47 @@ export function ExecutiveAlertsTab() {
         <Tabs value={activeSubTab} onValueChange={(v) => setActiveSubTab(v as any)}>
           <TabsList className="h-8 text-xs">
             <TabsTrigger value="active" className="text-xs px-3">
-              Active Feed ({summary.totalActive})
+              {t("executive:alerts.activeFeed", { count: formatNumber(summary.totalActive) })}
             </TabsTrigger>
             <TabsTrigger value="snoozed" className="text-xs px-3">
-              Snoozed ({summary.snoozed})
+              {t("executive:alerts.snoozed", { count: formatNumber(summary.snoozed) })}
             </TabsTrigger>
           </TabsList>
         </Tabs>
 
         <div className="flex items-center gap-2 flex-wrap">
           <div className="relative w-44">
-            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Filter alerts..."
+              placeholder={t("executive:alerts.filterPlaceholder")}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="h-8 pl-8 text-xs"
+              className="h-8 ps-8 text-xs"
             />
           </div>
 
           <Select value={severityFilter} onValueChange={setSeverityFilter}>
             <SelectTrigger className="h-8 text-xs w-[120px]">
-              <SelectValue placeholder="Severity" />
+              <SelectValue placeholder={t("executive:alerts.severityPlaceholder")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all" className="text-xs">All Severities</SelectItem>
-              <SelectItem value="critical" className="text-xs">Critical</SelectItem>
-              <SelectItem value="warning" className="text-xs">Warning</SelectItem>
+              <SelectItem value="all" className="text-xs">{t("executive:alerts.allSeverities")}</SelectItem>
+              <SelectItem value="critical" className="text-xs">{t("executive:alerts.critical")}</SelectItem>
+              <SelectItem value="warning" className="text-xs">{t("executive:alerts.warning")}</SelectItem>
             </SelectContent>
           </Select>
 
           <Select value={categoryFilter} onValueChange={setCategoryFilter}>
             <SelectTrigger className="h-8 text-xs w-[130px]">
-              <SelectValue placeholder="Category" />
+              <SelectValue placeholder={t("executive:alerts.categoryPlaceholder")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all" className="text-xs">All Categories</SelectItem>
-              <SelectItem value="workforce" className="text-xs">Workforce</SelectItem>
-              <SelectItem value="project" className="text-xs">Project</SelectItem>
-              <SelectItem value="compliance" className="text-xs">Compliance</SelectItem>
-              <SelectItem value="security" className="text-xs">Security</SelectItem>
+              <SelectItem value="all" className="text-xs">{t("executive:alerts.allCategories")}</SelectItem>
+              <SelectItem value="workforce" className="text-xs">{t("executive:alerts.categories.workforce")}</SelectItem>
+              <SelectItem value="project" className="text-xs">{t("executive:alerts.categories.project")}</SelectItem>
+              <SelectItem value="compliance" className="text-xs">{t("executive:alerts.categories.compliance")}</SelectItem>
+              <SelectItem value="security" className="text-xs">{t("executive:alerts.categories.security")}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -132,16 +135,18 @@ export function ExecutiveAlertsTab() {
       <div className="space-y-3">
         {isLoading ? (
           <div className="py-12 text-center text-xs text-muted-foreground">
-            Evaluating alert rules against live workforce database...
+            {t("executive:alerts.evaluating")}
           </div>
         ) : filteredFeed.length === 0 ? (
           <div className="py-12 text-center space-y-2 border border-dashed border-black/[0.08] dark:border-white/[0.08] rounded-xl bg-card">
             <CheckCircle2 className="h-6 w-6 text-emerald-600 mx-auto" />
             <h4 className="text-xs font-bold text-foreground">
-              {activeSubTab === "active" ? "All Operational Metrics Healthy" : "No Snoozed Alerts"}
+              {activeSubTab === "active"
+                ? t("executive:alerts.allHealthyTitle")
+                : t("executive:alerts.noSnoozedTitle")}
             </h4>
             <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
-              Zero active SLA breaches or unmitigated capacity bottlenecks detected.
+              {t("executive:alerts.emptyDesc")}
             </p>
           </div>
         ) : (

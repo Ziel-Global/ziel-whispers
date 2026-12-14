@@ -1,7 +1,10 @@
 import React from "react";
 import { Info } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { MetricGroup } from "@/components/ui/metric-card";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
+import { formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 export interface DashboardKpiCardsProps {
   stats?: {
@@ -15,6 +18,9 @@ export interface DashboardKpiCardsProps {
 
 export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps) {
   const features = useTenantFeatures();
+  const { t } = useTranslation("dashboard");
+  const { isRtl } = useLanguage();
+  const arrow = isRtl ? "←" : "→";
   const activeEmployees = stats?.activeEmployees ?? 0;
   const activeProjects = stats?.activeProjects ?? 0;
   const todayClockedIn = stats?.todayClockedIn ?? 0;
@@ -29,15 +35,15 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
       {/* Card 1: Active Employees */}
       <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
         <div className="flex items-center gap-1.5 text-[#8B8B92] text-xs font-medium whitespace-nowrap">
-          Active Employees
+          {t("kpi.activeEmployees")}
           <Info className="h-3 w-3 text-[#C6C6CC]" />
         </div>
         <div className="flex items-end justify-between gap-2.5 min-w-0">
           <div className="min-w-0">
-            <div className="text-2xl font-bold tracking-tight text-[#17171A]">{activeEmployees}</div>
+            <div className="text-2xl font-bold tracking-tight text-[#17171A]">{formatNumber(activeEmployees)}</div>
             <div className="flex items-center gap-1 text-xs text-[#8B8B92] mt-1 whitespace-nowrap">
-              vs last week
-              <span className="text-[#1FAA59] font-semibold flex items-center gap-0.5">↑ 2</span>
+              {t("kpi.vsLastWeek")}
+              <span className="text-[#1FAA59] font-semibold flex items-center gap-0.5">↑ {toArabicDigits(2)}</span>
             </div>
           </div>
           {/* Bar sparkline */}
@@ -50,9 +56,9 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
         <button
           type="button"
           onClick={() => onNavigate("/employees")}
-          className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-left"
+          className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-start"
         >
-          See Details <span className="text-[#EB5A1E]">→</span>
+          {t("kpi.seeDetails")} <span className="text-[#EB5A1E]">{arrow}</span>
         </button>
       </div>
 
@@ -60,15 +66,15 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
       {features.projects && (
         <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
           <div className="flex items-center gap-1.5 text-[#8B8B92] text-xs font-medium whitespace-nowrap">
-            Active Projects
+            {t("kpi.activeProjects")}
             <Info className="h-3 w-3 text-[#C6C6CC]" />
           </div>
           <div className="flex items-end justify-between gap-2.5 min-w-0">
             <div className="min-w-0">
-              <div className="text-2xl font-bold tracking-tight text-[#17171A]">{activeProjects}</div>
+              <div className="text-2xl font-bold tracking-tight text-[#17171A]">{formatNumber(activeProjects)}</div>
               <div className="flex items-center gap-1 text-xs text-[#8B8B92] mt-1 whitespace-nowrap">
-                vs last week
-                <span className="text-[#1FAA59] font-semibold flex items-center gap-0.5">↑ 1</span>
+                {t("kpi.vsLastWeek")}
+                <span className="text-[#1FAA59] font-semibold flex items-center gap-0.5">↑ {toArabicDigits(1)}</span>
               </div>
             </div>
             {/* Sparkline path */}
@@ -79,9 +85,9 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
           <button
             type="button"
             onClick={() => onNavigate("/projects")}
-            className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-left"
+            className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-start"
           >
-            See Details <span className="text-[#EB5A1E]">→</span>
+            {t("kpi.seeDetails")} <span className="text-[#EB5A1E]">{arrow}</span>
           </button>
         </div>
       )}
@@ -89,17 +95,17 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
       {/* Card 3: Today's Attendance */}
       <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
         <div className="flex items-center gap-1.5 text-[#8B8B92] text-xs font-medium whitespace-nowrap">
-          Today's Attendance
+          {t("kpi.todaysAttendance")}
           <Info className="h-3 w-3 text-[#C6C6CC]" />
         </div>
         <div className="flex items-end justify-between gap-2.5 min-w-0">
           <div className="min-w-0">
             <div className="text-2xl font-bold tracking-tight text-[#17171A]">
-              {todayClockedIn}<span className="text-base text-[#8B8B92] font-medium">/{activeEmployees}</span>
+              {formatNumber(todayClockedIn)}<span className="text-base text-[#8B8B92] font-medium">/{formatNumber(activeEmployees)}</span>
             </div>
             <div className="flex items-center gap-1 text-xs text-[#8B8B92] mt-1 whitespace-nowrap">
-              vs yesterday
-              <span className="text-[#8B8B92] font-semibold flex items-center gap-0.5">· {attendancePct}%</span>
+              {t("kpi.vsYesterday")}
+              <span className="text-[#8B8B92] font-semibold flex items-center gap-0.5">· {formatPercent(attendancePct)}</span>
             </div>
           </div>
           {/* Progress circle */}
@@ -121,9 +127,9 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
         <button
           type="button"
           onClick={() => onNavigate("/attendance")}
-          className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-left"
+          className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-start"
         >
-          See Details <span className="text-[#EB5A1E]">→</span>
+          {t("kpi.seeDetails")} <span className="text-[#EB5A1E]">{arrow}</span>
         </button>
       </div>
 
@@ -131,15 +137,15 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
       {features.leave && (
         <div className="p-5 flex flex-col justify-between gap-3 min-w-0">
           <div className="flex items-center gap-1.5 text-[#8B8B92] text-xs font-medium whitespace-nowrap">
-            Pending Leave
+            {t("kpi.pendingLeave")}
             <Info className="h-3 w-3 text-[#C6C6CC]" />
           </div>
           <div className="flex items-end justify-between gap-2.5 min-w-0">
             <div className="min-w-0">
-              <div className="text-2xl font-bold tracking-tight text-[#17171A]">{pendingLeaves}</div>
+              <div className="text-2xl font-bold tracking-tight text-[#17171A]">{formatNumber(pendingLeaves)}</div>
               <div className="flex items-center gap-1 text-xs text-[#8B8B92] mt-1 whitespace-nowrap">
-                vs last week
-                <span className="text-[#E5484D] font-semibold flex items-center gap-0.5">↓ 3</span>
+                {t("kpi.vsLastWeek")}
+                <span className="text-[#E5484D] font-semibold flex items-center gap-0.5">↓ {toArabicDigits(3)}</span>
               </div>
             </div>
             {/* Multi-bar graph */}
@@ -154,9 +160,9 @@ export function DashboardKpiCards({ stats, onNavigate }: DashboardKpiCardsProps)
           <button
             type="button"
             onClick={() => onNavigate("/leave/requests")}
-            className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-left"
+            className="border-t border-black/[0.06] -mx-5 pt-3 px-5 text-xs font-semibold text-[#17171A] flex items-center gap-1.5 hover:text-[#EB5A1E] transition-colors text-start"
           >
-            See Details <span className="text-[#EB5A1E]">→</span>
+            {t("kpi.seeDetails")} <span className="text-[#EB5A1E]">{arrow}</span>
           </button>
         </div>
       )}

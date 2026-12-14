@@ -1,14 +1,16 @@
 import React, { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { detectSpofSkills } from "@/lib/spofEngine";
 import { useSkillMetricsData } from "@/hooks/useSkillMetricsData";
-import { AlertTriangle, ShieldCheck, CheckCircle2, UserCheck, Wrench } from "lucide-react";
+import { CheckCircle2, Wrench } from "lucide-react";
+import { formatNumber } from "@/lib/formatters";
 
 export function SkillsStaffingSection() {
+  const { t } = useTranslation(["executive", "common"]);
   const { allSkills } = useSkillMetricsData();
 
   // Fetch Users
@@ -51,23 +53,23 @@ export function SkillsStaffingSection() {
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground tracking-tight">
-              Skills Staffing & Redundancy Analysis (SPOF)
+              {t("executive:workforce.skills.title")}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Critical capabilities with only one expert practitioner and recommended cross-training
+              {t("executive:workforce.skills.subtitle")}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-xs">
-            {allSkills.length} Skills Tracked
+            {t("executive:workforce.skills.skillsTracked", { count: formatNumber(allSkills.length) })}
           </Badge>
           <Badge
             variant={spofAlerts.length > 0 ? "destructive" : "outline"}
             className="text-xs font-semibold"
           >
-            {spofAlerts.length} SPOF Risks
+            {t("executive:workforce.skills.spofRisks", { count: formatNumber(spofAlerts.length) })}
           </Badge>
         </div>
       </div>
@@ -75,9 +77,11 @@ export function SkillsStaffingSection() {
       {spofAlerts.length === 0 ? (
         <div className="py-6 text-center space-y-1.5">
           <CheckCircle2 className="h-5 w-5 text-emerald-600 mx-auto" />
-          <p className="text-xs font-semibold text-foreground">Operational Skills Redundancy Met</p>
+          <p className="text-xs font-semibold text-foreground">
+            {t("executive:workforce.skills.redundancyMet")}
+          </p>
           <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
-            Every required skill has two or more practitioners across active project teams.
+            {t("executive:workforce.skills.redundancyMetDesc")}
           </p>
         </div>
       ) : (
@@ -90,16 +94,17 @@ export function SkillsStaffingSection() {
               <div className="flex items-center justify-between">
                 <span className="font-bold text-foreground">{spof.skillName}</span>
                 <Badge variant="outline" className="text-[9px] text-rose-600 border-rose-300 font-bold uppercase">
-                  Level {spof.proficiencyLevel}
+                  {t("executive:workforce.skills.level", { level: formatNumber(spof.proficiencyLevel) })}
                 </Badge>
               </div>
 
               <p className="text-[11px] text-muted-foreground">
-                Sole Expert: <strong className="text-foreground">{spof.soleExpertName}</strong>
+                {t("executive:workforce.skills.soleExpert")}{" "}
+                <strong className="text-foreground">{spof.soleExpertName}</strong>
               </p>
 
               <div className="pt-1.5 border-t border-rose-200/40 text-[10px] text-muted-foreground">
-                Recommended Cross-Train:{" "}
+                {t("executive:workforce.skills.recommendedCrossTrain")}{" "}
                 <span className="font-medium text-foreground">
                   {spof.recommendedCrossTrainUsers.slice(0, 2).map((u) => u.fullName).join(", ")}
                 </span>

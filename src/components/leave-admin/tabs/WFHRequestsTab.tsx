@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
@@ -7,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Check, X, Trash2, Laptop } from "lucide-react";
 import { format } from "date-fns";
 import { getInitials } from "@/lib/utils";
+import { formatDate, formatNumber } from "@/lib/formatters";
 
 export interface WFHRequestsTabProps {
   wfhStatusFilter: string;
@@ -33,6 +35,7 @@ export function WFHRequestsTab({
   handleWfhAction,
   setWfhDeleteId,
 }: WFHRequestsTabProps) {
+  const { t } = useTranslation(["leave", "common"]);
   const todayStr = format(new Date(), "yyyy-MM-dd");
 
   const remoteTodayCount = wfhFiltered.filter(
@@ -49,22 +52,22 @@ export function WFHRequestsTab({
           variant="row"
           icon={<Laptop className="h-4.5 w-4.5 text-[#1C6FC9]" />}
           iconClassName="bg-[#EAF3FF] text-[#1C6FC9]"
-          label="Remote today"
-          value={remoteTodayCount}
+          label={t("leave:admin.wfh.kpiRemoteToday")}
+          value={formatNumber(remoteTodayCount)}
         />
         <MetricCard
           variant="row"
           icon={<Check className="h-4.5 w-4.5 text-[#1FAA59]" />}
           iconClassName="bg-[#DFF6E4] text-[#1FAA59]"
-          label="Approved requests"
-          value={approvedCount}
+          label={t("leave:admin.wfh.kpiApproved")}
+          value={formatNumber(approvedCount)}
         />
         <MetricCard
           variant="row"
           icon={<X className="h-4.5 w-4.5 text-[#C23A3A]" />}
           iconClassName="bg-[#FDECEC] text-[#C23A3A]"
-          label="Rejected requests"
-          value={rejectedCount}
+          label={t("leave:admin.wfh.kpiRejected")}
+          value={formatNumber(rejectedCount)}
         />
       </MetricGroup>
 
@@ -72,20 +75,20 @@ export function WFHRequestsTab({
       <div className="flex gap-2.5 items-center shrink-0">
         <Select value={wfhStatusFilter} onValueChange={setWfhStatusFilter}>
           <SelectTrigger className="w-full sm:w-[140px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-            <SelectValue placeholder="Status" />
+            <SelectValue placeholder={t("leave:admin.requests.status")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="approved">Approved</SelectItem>
-            <SelectItem value="rejected">Rejected</SelectItem>
+            <SelectItem value="all">{t("leave:admin.requests.allStatus")}</SelectItem>
+            <SelectItem value="pending">{t("common:statuses.pending")}</SelectItem>
+            <SelectItem value="approved">{t("common:statuses.approved")}</SelectItem>
+            <SelectItem value="rejected">{t("common:statuses.rejected")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
 
       {/* Remote Requests Table */}
       {wfhFiltered.length === 0 ? (
-        <EmptyState message="No Remote Requests found" />
+        <EmptyState message={t("leave:admin.wfh.empty")} />
       ) : (
         <div className="flex-1 min-h-0 bg-white border border-black/[0.08] rounded-[14px] overflow-hidden shadow-sm flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
@@ -101,7 +104,7 @@ export function WFHRequestsTab({
                   else setSelectedWfhIds(new Set());
                 }}
               />
-              Select all ({wfhFiltered.length})
+              {t("leave:admin.requests.selectAll", { count: formatNumber(wfhFiltered.length) })}
             </label>
           </div>
 
@@ -117,32 +120,37 @@ export function WFHRequestsTab({
                 }}
               />
             </div>
-            <span>EMPLOYEE</span>
-            <span>DATE RANGE</span>
-            <span>DAYS</span>
-            <span>SUBMITTED</span>
-            <span>STATUS</span>
-            <span>REVIEWED</span>
-            <span className="text-right pr-2">ACTIONS</span>
+            <span>{t("leave:admin.wfh.columns.employee")}</span>
+            <span>{t("leave:admin.wfh.columns.dateRange")}</span>
+            <span>{t("leave:admin.wfh.columns.days")}</span>
+            <span>{t("leave:admin.wfh.columns.submitted")}</span>
+            <span>{t("leave:admin.wfh.columns.status")}</span>
+            <span>{t("leave:admin.wfh.columns.reviewed")}</span>
+            <span className="text-end pe-2">{t("leave:admin.wfh.columns.actions")}</span>
           </div>
 
           {selectedWfhIds.size > 0 && (
             <div className="sticky top-[45px] z-10 flex items-center justify-between px-5 py-2.5 bg-[#17171A] text-white">
               <span className="text-xs font-semibold">
-                {selectedWfhIds.size} remote work request{selectedWfhIds.size > 1 ? "s" : ""} selected
+                {t(
+                  selectedWfhIds.size === 1
+                    ? "leave:admin.wfh.selectedCount"
+                    : "leave:admin.wfh.selectedCountPlural",
+                  { count: formatNumber(selectedWfhIds.size) }
+                )}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setSelectedWfhIds(new Set())}
                   className="px-3 py-1 text-xs font-medium text-white/80 hover:text-white border border-white/20 rounded-md bg-transparent"
                 >
-                  Clear selection
+                  {t("leave:admin.requests.clearSelection")}
                 </button>
                 <button
                   onClick={() => setBulkDeleteWfhOpen(true)}
                   className="px-3 py-1 text-xs bg-[#E5484D] text-white rounded-md hover:bg-red-700 flex items-center gap-1 font-semibold"
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> Delete selected
+                  <Trash2 className="h-3.5 w-3.5" /> {t("leave:admin.requests.deleteSelected")}
                 </button>
               </div>
             </div>
@@ -176,7 +184,7 @@ export function WFHRequestsTab({
                       {getInitials(r.users?.full_name)}
                     </div>
                     <div className="min-w-0">
-                      <TruncatedTitle as="p" text={r.users?.full_name || "Unknown"} className="text-[13.5px] font-bold text-[#17171A] truncate" />
+                      <TruncatedTitle as="p" text={r.users?.full_name || t("leave:admin.requests.unknown")} className="text-[13.5px] font-bold text-[#17171A] truncate" />
                       <TruncatedTitle as="p" text={r.users?.designation || "—"} className="text-[12px] text-[#8B8B92] truncate" />
                     </div>
                   </div>
@@ -187,30 +195,32 @@ export function WFHRequestsTab({
 
                 <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 mt-3 pt-2.5 border-t border-black/[0.05] text-xs">
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">Date Range</div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">{t("leave:admin.wfh.dateRangeLabel")}</div>
                     <div className="text-[#4B4B52] font-medium mt-0.5">
                       {r.start_date === r.end_date
-                        ? format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")
-                        : `${format(new Date(r.start_date + "T00:00:00"), "MMM d")} — ${format(
+                        ? formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")
+                        : `${formatDate(new Date(r.start_date + "T00:00:00"), "MMM d")} — ${formatDate(
                             new Date(r.end_date + "T00:00:00"),
                             "MMM d, yyyy"
                           )}`}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">Days</div>
-                    <div className="text-[#17171A] font-bold mt-0.5">{r.days_count}</div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">{t("leave:admin.wfh.daysLabel")}</div>
+                    <div className="text-[#17171A] font-bold mt-0.5">{formatNumber(r.days_count)}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">Submitted</div>
-                    <div className="text-[#4B4B52] mt-0.5">{format(new Date(r.created_at), "MMM d, yyyy")}</div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">{t("leave:admin.wfh.submittedLabel")}</div>
+                    <div className="text-[#4B4B52] mt-0.5">{formatDate(new Date(r.created_at), "MMM d, yyyy")}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">Reviewed</div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">{t("leave:admin.wfh.reviewedLabel")}</div>
                     <TruncatedTitle
                       as="div"
                       text={r.reviewed_at
-                        ? `${format(new Date(r.reviewed_at), "MMM d")} by ${r.reviewer?.full_name || "Admin"}`
+                        ? `${formatDate(new Date(r.reviewed_at), "MMM d")} ${t("leave:my.wfh.byAdmin", {
+                            name: r.reviewer?.full_name || t("leave:my.wfh.adminFallback"),
+                          })}`
                         : "—"}
                       className="text-[#8B8B92] mt-0.5 truncate"
                     />
@@ -228,14 +238,14 @@ export function WFHRequestsTab({
                         onClick={() => handleWfhAction(r.id, "approve", r.user_id)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] bg-[#DFF6E4] hover:bg-[#C9F0D2] text-[#1B8A46] text-xs font-semibold transition-colors"
                       >
-                        <Check className="h-3.5 w-3.5" /> Approve
+                        <Check className="h-3.5 w-3.5" /> {t("leave:admin.requests.approve")}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleWfhAction(r.id, "reject", r.user_id)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#C23A3A] text-xs font-semibold transition-colors"
                       >
-                        <X className="h-3.5 w-3.5" /> Reject
+                        <X className="h-3.5 w-3.5" /> {t("leave:admin.requests.reject")}
                       </button>
                     </>
                   )}
@@ -243,7 +253,7 @@ export function WFHRequestsTab({
                     type="button"
                     onClick={() => setWfhDeleteId(r.id)}
                     className="w-7 h-7 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#EB5A1E] flex items-center justify-center transition-colors"
-                    title="Delete"
+                    title={t("common:delete")}
                   >
                     <Trash2 className="h-3.5 w-3.5 text-[#EB5A1E]" />
                   </button>
@@ -277,7 +287,7 @@ export function WFHRequestsTab({
                     {getInitials(r.users?.full_name)}
                   </div>
                   <div className="min-w-0">
-                    <TruncatedTitle as="p" text={r.users?.full_name || "Unknown"} className="text-[13.5px] font-bold text-[#17171A] truncate" />
+                    <TruncatedTitle as="p" text={r.users?.full_name || t("leave:admin.requests.unknown")} className="text-[13.5px] font-bold text-[#17171A] truncate" />
                     <TruncatedTitle as="p" text={r.users?.designation || "—"} className="text-[12px] text-[#8B8B92] truncate" />
                   </div>
                 </div>
@@ -285,18 +295,18 @@ export function WFHRequestsTab({
                 {/* DATE RANGE */}
                 <div className="text-[13px] text-[#4B4B52]">
                   {r.start_date === r.end_date
-                    ? format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")
-                    : `${format(new Date(r.start_date + "T00:00:00"), "MMM d")} — ${format(
+                    ? formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")
+                    : `${formatDate(new Date(r.start_date + "T00:00:00"), "MMM d")} — ${formatDate(
                         new Date(r.end_date + "T00:00:00"),
                         "MMM d, yyyy"
                       )}`}
                 </div>
 
                 {/* DAYS */}
-                <div className="text-[13px] font-bold text-[#17171A]">{r.days_count}</div>
+                <div className="text-[13px] font-bold text-[#17171A]">{formatNumber(r.days_count)}</div>
 
                 {/* SUBMITTED */}
-                <div className="text-[13px] text-[#4B4B52]">{format(new Date(r.created_at), "MMM d, yyyy")}</div>
+                <div className="text-[13px] text-[#4B4B52]">{formatDate(new Date(r.created_at), "MMM d, yyyy")}</div>
 
                 {/* STATUS */}
                 <div><StatusBadge status={r.status} /></div>
@@ -305,8 +315,12 @@ export function WFHRequestsTab({
                 <div className="text-[12px] text-[#8B8B92]">
                   {r.reviewed_at ? (
                     <>
-                      {format(new Date(r.reviewed_at), "MMM d")}{" "}
-                      <span className="text-[11px] text-[#8B8B92]">by {r.reviewer?.full_name || "Admin"}</span>
+                      {formatDate(new Date(r.reviewed_at), "MMM d")}{" "}
+                      <span className="text-[11px] text-[#8B8B92]">
+                        {t("leave:my.wfh.byAdmin", {
+                          name: r.reviewer?.full_name || t("leave:my.wfh.adminFallback"),
+                        })}
+                      </span>
                     </>
                   ) : (
                     "—"
@@ -321,7 +335,7 @@ export function WFHRequestsTab({
                         type="button"
                         onClick={() => handleWfhAction(r.id, "approve", r.user_id)}
                         className="w-7 h-7 rounded-[8px] bg-[#DFF6E4] hover:bg-[#C9F0D2] text-[#1B8A46] flex items-center justify-center transition-colors"
-                        title="Approve"
+                        title={t("leave:admin.requests.approve")}
                       >
                         <Check className="h-3.5 w-3.5 text-[#1B8A46]" />
                       </button>
@@ -329,7 +343,7 @@ export function WFHRequestsTab({
                         type="button"
                         onClick={() => handleWfhAction(r.id, "reject", r.user_id)}
                         className="w-7 h-7 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#C23A3A] flex items-center justify-center transition-colors"
-                        title="Reject"
+                        title={t("leave:admin.requests.reject")}
                       >
                         <X className="h-3.5 w-3.5 text-[#C23A3A]" />
                       </button>
@@ -339,7 +353,7 @@ export function WFHRequestsTab({
                     type="button"
                     onClick={() => setWfhDeleteId(r.id)}
                     className="w-7 h-7 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#EB5A1E] flex items-center justify-center transition-colors"
-                    title="Delete"
+                    title={t("common:delete")}
                   >
                     <Trash2 className="h-3.5 w-3.5 text-[#EB5A1E]" />
                   </button>
@@ -350,40 +364,46 @@ export function WFHRequestsTab({
                 <div className="bg-[#F6F5F3]/30 border-b border-black/[0.06] px-4 py-3 md:px-6 md:py-4 space-y-3 font-sans">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
-                      <p className="text-[10.5px] uppercase tracking-wider text-[#8B8B92] font-bold">Employee</p>
+                      <p className="text-[10.5px] uppercase tracking-wider text-[#8B8B92] font-bold">{t("leave:admin.wfh.employeeLabel")}</p>
                       <p className="text-[13px] font-bold text-[#17171A] mt-0.5">{r.users?.full_name}</p>
                       <p className="text-[12px] text-[#8B8B92]">{r.users?.designation || "—"}</p>
                     </div>
                     <div>
-                      <p className="text-[10.5px] uppercase tracking-wider text-[#8B8B92] font-bold">Date Range</p>
+                      <p className="text-[10.5px] uppercase tracking-wider text-[#8B8B92] font-bold">{t("leave:admin.wfh.dateRangeLabel")}</p>
                       <p className="text-[13px] text-[#4B4B52] mt-0.5 font-medium">
                         {r.start_date === r.end_date
-                          ? format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")
-                          : `${format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")} — ${format(
+                          ? formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")
+                          : `${formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")} — ${formatDate(
                               new Date(r.end_date + "T00:00:00"),
                               "MMM d, yyyy"
                             )}`}
                       </p>
-                      <p className="text-[11.5px] text-[#8B8B92]">{r.days_count} working day(s)</p>
+                      <p className="text-[11.5px] text-[#8B8B92]">
+                        {t("leave:my.wfh.workingDays", { count: formatNumber(r.days_count) })}
+                      </p>
                     </div>
                     <div>
-                      <p className="text-[10.5px] uppercase tracking-wider text-[#8B8B92] font-bold">Submitted On</p>
+                      <p className="text-[10.5px] uppercase tracking-wider text-[#8B8B92] font-bold">{t("leave:admin.wfh.submittedOnLabel")}</p>
                       <p className="text-[13px] text-[#4B4B52] mt-0.5 font-medium">
-                        {format(new Date(r.created_at), "MMM d, yyyy 'at' h:mm a")}
+                        {formatDate(new Date(r.created_at), "MMM d, yyyy h:mm a")}
                       </p>
                     </div>
                   </div>
                   <div>
-                    <p className="text-[10.5px] uppercase tracking-wider text-[#8B8B92] font-bold">Reason</p>
-                    <p className="text-[13px] text-[#4B4B52] mt-0.5 whitespace-pre-wrap">{r.reason || "No reason provided"}</p>
+                    <p className="text-[10.5px] uppercase tracking-wider text-[#8B8B92] font-bold">{t("leave:admin.wfh.reasonLabel")}</p>
+                    <p className="text-[13px] text-[#4B4B52] mt-0.5 whitespace-pre-wrap">
+                      {r.reason || t("leave:admin.requests.noReason")}
+                    </p>
                   </div>
                   {r.status !== "pending" && (
                     <div className="flex items-center gap-2 pt-1">
                       <StatusBadge status={r.status} />
                       {r.reviewed_at && (
                         <span className="text-[11.5px] text-[#8B8B92]">
-                          Reviewed {format(new Date(r.reviewed_at), "MMM d, yyyy 'at' h:mm a")} by{" "}
-                          {r.reviewer?.full_name || "Admin"}
+                          {t("leave:admin.wfh.reviewedByAt", {
+                            date: formatDate(new Date(r.reviewed_at), "MMM d, yyyy h:mm a"),
+                            name: r.reviewer?.full_name || t("leave:my.wfh.adminFallback"),
+                          })}
                         </span>
                       )}
                     </div>

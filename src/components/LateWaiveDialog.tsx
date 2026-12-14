@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -6,6 +7,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { WAIVE_REASONS, WaiveReason, waiveLateAttendance, unwaiveLateAttendance } from "@/lib/lateDeductions";
+import { formatNumber, toArabicDigits } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 
 export interface LateWaiveTarget {
   attendanceId: string;
@@ -25,6 +28,7 @@ export function LateWaiveDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const { t } = useTranslation("attendance");
   const [reason, setReason] = useState<WaiveReason | "">("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -44,11 +48,11 @@ export function LateWaiveDialog({
     try {
       if (isWaive) await waiveLateAttendance(target.attendanceId, reason as WaiveReason, note);
       else await unwaiveLateAttendance(target.attendanceId, note);
-      toast.success(isWaive ? "Late arrival waived" : "Waiver removed");
+      toast.success(isWaive ? t("waive.waivedToast") : t("waive.unwaivedToast"));
       onDone();
       onClose();
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(translateError(e));
     } finally {
       setSaving(false);
     }
@@ -58,39 +62,54 @@ export function LateWaiveDialog({
     <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{isWaive ? "Waive Late Arrival" : "Remove Waiver"}</DialogTitle>
+          <DialogTitle>{isWaive ? t("waive.waiveTitle") : t("waive.unwaiveTitle")}</DialogTitle>
           {target && (
             <DialogDescription>
-              {target.employeeName} · {target.date} · {target.minutesLate} min late
+              {t("waive.summary", {
+                name: target.employeeName,
+                date: toArabicDigits(target.date),
+                mins: formatNumber(target.minutesLate),
+              })}
             </DialogDescription>
           )}
         </DialogHeader>
         <div className="space-y-3">
           {isWaive && (
             <div className="space-y-1">
-              <Label>Reason *</Label>
+              <Label>{t("waive.reasonLabel")}</Label>
               <Select value={reason} onValueChange={(v) => setReason(v as WaiveReason)}>
-                <SelectTrigger><SelectValue placeholder="Select a reason" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t("waive.reasonPlaceholder")} /></SelectTrigger>
                 <SelectContent>
                   {WAIVE_REASONS.map((r) => (
-                    <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
+                    <SelectItem key={r.value} value={r.value}>
+                      {t(`waive.reasons.${r.value}` as any, { defaultValue: r.label })}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
           )}
           <div className="space-y-1">
-            <Label>{isWaive ? `Note${noteRequired ? " *" : " (optional)"}` : "Reason for removing *"}</Label>
-            <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+            <Label>
+              {isWaive
+                ? noteRequired ? t("waive.noteRequired") : t("waive.noteOptional")
+                : t("waive.removeReasonLabel")}
+            </Label>
+            <Textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={isWaive ? t("waive.notePlaceholder") : t("waive.removeReasonPlaceholder")}
+              maxLength={500}
+            />
           </div>
           {!isWaive && (
-            <p className="text-xs text-muted-foreground">These minutes will count toward a leave deduction again.</p>
+            <p className="text-xs text-muted-foreground">{t("waive.removeWarning")}</p>
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button variant="outline" onClick={onClose} disabled={saving}>{t("waive.cancel")}</Button>
           <Button onClick={submit} disabled={!canSubmit || saving}>
-            {saving ? "Saving…" : isWaive ? "Waive" : "Remove Waiver"}
+            {saving ? t("waive.saving") : isWaive ? t("waive.waiveBtn") : t("waive.removeBtn")}
           </Button>
         </DialogFooter>
       </DialogContent>

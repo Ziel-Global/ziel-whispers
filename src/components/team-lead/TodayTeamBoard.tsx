@@ -1,12 +1,13 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
-import { Clock, Briefcase, FileText, Bell, CheckCircle2, AlertCircle } from "lucide-react";
+import { Clock, Briefcase, FileText, Bell } from "lucide-react";
 import { TeamMemberLiveStatus } from "@/hooks/useTeamLeadData";
-import { format } from "date-fns";
+import { formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
 
 interface TodayTeamBoardProps {
   members: TeamMemberLiveStatus[];
@@ -15,19 +16,29 @@ interface TodayTeamBoardProps {
 }
 
 export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBoardProps) {
+  const { t } = useTranslation("analytics");
+
+  const getPriorityLabel = (priority: string) => {
+    const key = priority.toLowerCase();
+    return t(`teamLead.todayBoard.priority.${key}`, { defaultValue: priority });
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-sm font-bold text-foreground tracking-tight">
-            Today's Team Live Board
+            {t("teamLead.todayBoard.title")}
           </h3>
           <p className="text-xs text-muted-foreground">
-            Real-time presence, in-flight sprint tasks, and today's logged hours
+            {t("teamLead.todayBoard.subtitle")}
           </p>
         </div>
         <Badge variant="outline" className="text-xs font-semibold">
-          {members.filter((m) => m.isClockedIn).length} / {members.length} Present Now
+          {t("teamLead.todayBoard.presentNow", {
+            present: formatNumber(members.filter((m) => m.isClockedIn).length),
+            total: formatNumber(members.length),
+          })}
         </Badge>
       </div>
 
@@ -36,6 +47,9 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
           const hoursLogged = m.loggedTodayHours;
           const targetHours = 8;
           const progressPct = Math.min(100, Math.round((hoursLogged / targetHours) * 100));
+          const clockInDisplay = m.clockInTime
+            ? toArabicDigits(m.clockInTime.length > 5 ? m.clockInTime.substring(11, 16) : m.clockInTime)
+            : null;
 
           return (
             <Card
@@ -55,7 +69,7 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                       </Avatar>
                       {/* Online dot */}
                       <span
-                        className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-card ${
+                        className={`absolute -bottom-0.5 -end-0.5 w-2.5 h-2.5 rounded-full border-2 border-card ${
                           m.isClockedIn ? "bg-emerald-500" : "bg-muted-foreground/30"
                         }`}
                       />
@@ -71,11 +85,11 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                       variant="outline"
                       className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 text-[10px] font-semibold shrink-0"
                     >
-                      {m.workMode === "remote" ? "Remote" : "Onsite"}
+                      {m.workMode === "remote" ? t("teamLead.todayBoard.remote") : t("teamLead.todayBoard.onsite")}
                     </Badge>
                   ) : (
                     <Badge variant="secondary" className="text-[10px] shrink-0 text-muted-foreground">
-                      Offline
+                      {t("teamLead.todayBoard.offline")}
                     </Badge>
                   )}
                 </div>
@@ -85,15 +99,15 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                   {/* Clock-in info */}
                   <div className="flex items-center justify-between text-muted-foreground text-[11px]">
                     <span className="flex items-center gap-1">
-                      <Clock className="h-3 w-3" /> Clocked In:
+                      <Clock className="h-3 w-3" /> {t("teamLead.todayBoard.clockedIn")}
                     </span>
                     <span className="font-medium text-foreground">
-                      {m.clockInTime ? (
+                      {clockInDisplay ? (
                         <>
-                          {m.clockInTime.length > 5 ? m.clockInTime.substring(11, 16) : m.clockInTime}
+                          {clockInDisplay}
                           {m.minutesLate > 0 && (
-                            <span className="ml-1 text-[10px] text-rose-600 dark:text-rose-400 font-semibold">
-                              ({m.minutesLate}m late)
+                            <span className="ms-1 text-[10px] text-rose-600 dark:text-rose-400 font-semibold">
+                              {t("teamLead.todayBoard.minutesLate", { mins: formatNumber(m.minutesLate) })}
                             </span>
                           )}
                         </>
@@ -106,9 +120,10 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                   {/* Today's Logged Hours Progress */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-muted-foreground">Logged Today:</span>
+                      <span className="text-muted-foreground">{t("teamLead.todayBoard.loggedToday")}</span>
                       <span className="font-mono font-semibold text-foreground">
-                        {hoursLogged}h <span className="text-muted-foreground font-normal">/ {targetHours}h</span>
+                        {formatHours(hoursLogged, hoursLogged % 1 === 0 ? 0 : 1)}{" "}
+                        <span className="text-muted-foreground font-normal">/ {formatHours(targetHours, 0)}</span>
                       </span>
                     </div>
                     <Progress value={progressPct} className="h-1.5" />
@@ -118,7 +133,7 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                   <div className="p-2 rounded-lg bg-black/[0.02] dark:bg-white/[0.02] border border-black/[0.04] dark:border-white/[0.04] space-y-1">
                     <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
                       <span className="font-semibold uppercase tracking-wider flex items-center gap-1">
-                        <Briefcase className="h-2.5 w-2.5" /> Active Task
+                        <Briefcase className="h-2.5 w-2.5" /> {t("teamLead.todayBoard.activeTask")}
                       </span>
                       {m.activeTask?.priority && (
                         <span
@@ -128,7 +143,7 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                               : "text-blue-600 dark:text-blue-400"
                           }`}
                         >
-                          {m.activeTask.priority}
+                          {getPriorityLabel(m.activeTask.priority)}
                         </span>
                       )}
                     </div>
@@ -143,7 +158,7 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                       </div>
                     ) : (
                       <p className="text-[10px] text-muted-foreground italic">
-                        No in-progress sprint task
+                        {t("teamLead.todayBoard.noActiveTask")}
                       </p>
                     )}
                   </div>
@@ -159,7 +174,7 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                   className="h-7 text-[11px] px-2 text-muted-foreground hover:text-foreground gap-1"
                 >
                   <FileText className="h-3 w-3" />
-                  1:1 Pack
+                  {t("teamLead.todayBoard.oneOnOnePack")}
                 </Button>
 
                 {!m.hasLoggedYesterday && (
@@ -170,7 +185,7 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                     className="h-7 text-[11px] px-2 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/50 hover:bg-rose-50 dark:hover:bg-rose-950/20 gap-1"
                   >
                     <Bell className="h-3 w-3" />
-                    Nudge Log
+                    {t("teamLead.todayBoard.nudgeLog")}
                   </Button>
                 )}
               </div>

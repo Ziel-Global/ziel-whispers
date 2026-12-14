@@ -1,8 +1,10 @@
 import React from "react";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useTranslation } from "react-i18next";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { formatDate, formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
+import { PortalFeatureIcon } from "@/components/portal/PortalFeatureIcon";
+import { PortalStatusBadge } from "@/components/portal/PortalStatusBadge";
 import {
-  TrendingUp,
   Clock,
   Flame,
   CheckCircle,
@@ -47,49 +49,69 @@ export function PersonalKpiCards({
   onNavigateToTasks,
   onNavigateToLeave,
 }: PersonalKpiCardsProps) {
+  const { t } = useTranslation("dashboard");
+  const { isRtl } = useLanguage();
+  const arrow = isRtl ? "←" : "→";
+  const currentMonthLabel = formatDate(new Date(), "MMMM yyyy");
+
   if (attendanceOnly) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-          <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-            <span>Attendance Rate (Month)</span>
-            <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-          </div>
-          <div className="my-2">
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              {attendanceRate}%
+      <section aria-label={t("employee.personalKpi.attendanceRateMonth")}>
+        <header className="flex items-center justify-between gap-2 mb-3">
+          <h2 className="text-[16px] font-semibold tracking-[-0.016em]">Work overview</h2>
+          <span className="text-[11px] text-[#66666d] tabular-nums">{currentMonthLabel}</span>
+        </header>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-4 flex flex-col gap-2.5">
+            <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+              <PortalFeatureIcon tone="neutral" size="sm">
+                <Calendar className="h-4 w-4" />
+              </PortalFeatureIcon>
+              <span>{t("employee.personalKpi.attendanceRateMonth")}</span>
             </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">
-              Present days this month
+            <div>
+              <div className="text-[28px] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#17171a] dark:text-foreground">
+                {formatPercent(attendanceRate)}
+              </div>
+              <p className="text-[11px] text-[#66666d] mt-0.5">
+                {t("employee.personalKpi.presentDaysMonth")}
+              </p>
+            </div>
+            <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border text-[11px] text-[#66666d]">
+              {attendanceRate >= 90
+                ? t("employee.personalKpi.strongConsistency")
+                : t("employee.personalKpi.trackCheckIns")}
             </div>
           </div>
-          <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground">
-            {attendanceRate >= 90 ? "Strong attendance consistency" : "Track your daily check-ins"}
-          </div>
-        </Card>
 
-        <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-          <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-            <span>On-Time Punctuality</span>
-            <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-          </div>
-          <div className="my-2">
-            <div className="text-2xl font-bold tracking-tight text-emerald-600">
-              {punctualityRate}%
+          <div className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-4 flex flex-col gap-2.5">
+            <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+              <PortalFeatureIcon tone="success" size="sm">
+                <Clock className="h-4 w-4" />
+              </PortalFeatureIcon>
+              <span>{t("employee.personalKpi.onTimePunctuality")}</span>
             </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">
-              On-time clock-in rate
+            <div>
+              <div className="text-[28px] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#236a41] dark:text-emerald-400">
+                {formatPercent(punctualityRate)}
+              </div>
+              <p className="text-[11px] text-[#66666d] mt-0.5">
+                {t("employee.personalKpi.onTimeClockInRate")}
+              </p>
+            </div>
+            <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border text-[11px] text-[#66666d]">
+              {punctualityRate >= 90
+                ? t("employee.personalKpi.excellentArrival")
+                : t("employee.personalKpi.watchLateMornings")}
             </div>
           </div>
-          <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground">
-            {punctualityRate >= 90 ? "Excellent arrival hygiene" : "Watch out for late mornings"}
-          </div>
-        </Card>
-      </div>
+        </div>
+      </section>
     );
   }
+
   // Utilization ring calculation
-  const radius = 24;
+  const radius = 22;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = Math.max(
     0,
@@ -97,270 +119,341 @@ export function PersonalKpiCards({
   );
 
   // Leave balances total calculation
-  const totalAllocated = leaveBalances.reduce((s, b) => s + (Number(b.allocated) || 0), 0) || annualLeaveEntitlement;
+  const totalAllocated =
+    leaveBalances.reduce((s, b) => s + (Number(b.allocated) || 0), 0) || annualLeaveEntitlement;
   const totalUsed = leaveBalances.reduce((s, b) => s + (Number(b.used) || 0), 0);
   const remainingLeave = Math.max(0, totalAllocated - totalUsed);
 
+  const utilTone =
+    monthUtilizationPct >= 75 && monthUtilizationPct <= 85
+      ? "positive"
+      : monthUtilizationPct > 105
+      ? "negative"
+      : "pending";
+
+  const cardBase =
+    "rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-[15px] flex flex-col gap-2.5 min-w-0 transition-colors";
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      {/* 1. My Utilization % */}
-      <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-        <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-          <span>My Utilization (Month)</span>
-          <Compass className="h-3.5 w-3.5 text-muted-foreground" />
-        </div>
+    <section aria-label="Work overview">
+      <header className="flex items-center justify-between gap-2 mb-3">
+        <h2 className="text-[16px] font-semibold tracking-[-0.016em]">Work overview</h2>
+        <span className="text-[11px] text-[#66666d] dark:text-muted-foreground tabular-nums">
+          {currentMonthLabel}
+        </span>
+      </header>
 
-        <div className="flex items-center justify-between my-2">
-          <div>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              {monthUtilizationPct}%
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* 1. My Utilization % */}
+        <div className={cardBase}>
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+            <PortalFeatureIcon tone="brand" size="sm">
+              <Compass className="h-4 w-4" />
+            </PortalFeatureIcon>
+            <span className="truncate">{t("employee.personalKpi.myUtilization")}</span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 my-0.5">
+            <div className="min-w-0">
+              <div className="text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#17171a] dark:text-foreground">
+                {formatPercent(monthUtilizationPct)}
+              </div>
+              <div className="text-[11px] text-[#66666d] mt-0.5">
+                {t("employee.personalKpi.targetRange", {
+                  min: formatPercent(75),
+                  max: formatPercent(85),
+                })}
+              </div>
             </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">
-              Target: 75% – 85%
+
+            <div className="relative flex items-center justify-center shrink-0">
+              <svg width="52" height="52" className="-rotate-90">
+                <circle
+                  cx="26"
+                  cy="26"
+                  r={radius}
+                  className="stroke-[#ebebeb] dark:stroke-white/10"
+                  strokeWidth="5"
+                  fill="transparent"
+                />
+                <circle
+                  cx="26"
+                  cy="26"
+                  r={radius}
+                  className={
+                    monthUtilizationPct >= 75 && monthUtilizationPct <= 85
+                      ? "stroke-[#236a41]"
+                      : monthUtilizationPct > 105
+                      ? "stroke-[#a32f34]"
+                      : monthUtilizationPct >= 50
+                      ? "stroke-[#17171a] dark:stroke-white"
+                      : "stroke-primary"
+                  }
+                  strokeWidth="5"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={strokeDashoffset}
+                  strokeLinecap="round"
+                  fill="transparent"
+                />
+              </svg>
             </div>
           </div>
 
-          {/* Mini Donut Gauge */}
-          <div className="relative flex items-center justify-center shrink-0">
-            <svg width="56" height="56" className="-rotate-90">
-              <circle
-                cx="28"
-                cy="28"
-                r={radius}
-                className="stroke-black/5 dark:stroke-white/10"
-                strokeWidth="5"
-                fill="transparent"
-              />
-              <circle
-                cx="28"
-                cy="28"
-                r={radius}
-                className={
-                  monthUtilizationPct >= 75 && monthUtilizationPct <= 85
-                    ? "stroke-emerald-500"
-                    : monthUtilizationPct > 105
-                    ? "stroke-red-500"
-                    : monthUtilizationPct >= 50
-                    ? "stroke-blue-500"
-                    : "stroke-amber-500"
-                }
-                strokeWidth="5"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
-                strokeLinecap="round"
-                fill="transparent"
-              />
-            </svg>
+          <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border">
+            <PortalStatusBadge tone={utilTone}>{utilizationColors.label}</PortalStatusBadge>
           </div>
         </div>
 
-        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
-          <Badge
-            variant="outline"
-            className={`text-[10px] font-semibold border-none ${utilizationColors.bg} ${utilizationColors.text}`}
-          >
-            {utilizationColors.label}
-          </Badge>
-        </div>
-      </Card>
+        {/* 2. Month Hours Paced */}
+        <div className={cardBase}>
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+            <PortalFeatureIcon tone="dark" size="sm">
+              <Clock className="h-4 w-4" />
+            </PortalFeatureIcon>
+            <span className="truncate">{t("employee.personalKpi.monthHoursPaced")}</span>
+          </div>
 
-      {/* 2. Hours Logged vs Expected */}
-      <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-        <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-          <span>Month Hours Paced</span>
-          <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-        </div>
+          <div className="my-0.5">
+            <div className="text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#17171a] dark:text-foreground">
+              {formatHours(monthLoggedHours, 1)}{" "}
+              <span className="text-[12px] text-[#66666d] font-normal tracking-normal">
+                {t("employee.personalKpi.netCapacity", { cap: formatHours(netMonthCapacity, 0) })}
+              </span>
+            </div>
+            <div className="w-full bg-[#ebebeb] dark:bg-white/10 rounded-full h-[5px] mt-2.5 overflow-hidden">
+              <div
+                className="bg-primary h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${Math.min(100, (monthLoggedHours / (netMonthCapacity || 1)) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
 
-        <div className="my-2">
-          <div className="text-2xl font-bold tracking-tight text-foreground">
-            {monthLoggedHours}h{" "}
-            <span className="text-xs text-muted-foreground font-normal">
-              / {netMonthCapacity}h net
+          <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border text-[11px] text-[#66666d] flex justify-between gap-2 tabular-nums">
+            <span>
+              {t("employee.personalKpi.remainingHours", {
+                hours: formatHours(Math.max(0, netMonthCapacity - monthLoggedHours), 1),
+              })}
             </span>
-          </div>
-          <div className="w-full bg-black/5 dark:bg-white/10 rounded-full h-2 mt-2 overflow-hidden">
-            <div
-              className="bg-[#17171A] dark:bg-white h-full transition-all duration-500"
-              style={{
-                width: `${Math.min(100, (monthLoggedHours / (netMonthCapacity || 1)) * 100)}%`,
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground flex justify-between">
-          <span>{Math.max(0, netMonthCapacity - monthLoggedHours)}h remaining</span>
-          <span className="font-medium text-foreground">
-            {netMonthCapacity > 0
-              ? `${Math.round((monthLoggedHours / netMonthCapacity) * 100)}% paced`
-              : "0%"}
-          </span>
-        </div>
-      </Card>
-
-      {/* 3. Attendance & Punctuality */}
-      <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-        <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-          <span>Attendance & Punctuality</span>
-          <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 my-2">
-          <div>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              {attendanceRate}%
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">
-              Attendance
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl font-bold tracking-tight text-emerald-600">
-              {punctualityRate}%
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">
-              On-Time Rate
-            </div>
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground">
-          {punctualityRate >= 90 ? "Excellent arrival hygiene" : "Watch out for late mornings"}
-        </div>
-      </Card>
-
-      {/* 4. Log Streak */}
-      <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-        <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-          <span>Logging Streak</span>
-          <Flame className="h-3.5 w-3.5 text-orange-500" />
-        </div>
-
-        <div className="flex items-baseline gap-2 my-2">
-          <div className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-1.5">
-            {logStreak}
-            <span className="text-sm font-semibold text-muted-foreground">
-              {logStreak === 1 ? "day" : "consecutive days"}
+            <span className="font-semibold text-[#17171a] dark:text-foreground">
+              {netMonthCapacity > 0
+                ? t("employee.personalKpi.percentPaced", {
+                    pct: formatPercent(Math.round((monthLoggedHours / netMonthCapacity) * 100)),
+                  })
+                : formatPercent(0)}
             </span>
           </div>
         </div>
 
-        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground flex items-center justify-between">
-          <span>Daily log discipline</span>
-          <span className="text-orange-600 font-semibold flex items-center gap-1">
-            <Flame className="w-3.5 h-3.5 text-orange-600" />
-            {logStreak > 5 ? "On Fire" : "Keep going"}
-          </span>
-        </div>
-      </Card>
+        {/* 3. Attendance & Punctuality */}
+        <div className={cardBase}>
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+            <PortalFeatureIcon tone="neutral" size="sm">
+              <Calendar className="h-4 w-4" />
+            </PortalFeatureIcon>
+            <span className="truncate">{t("employee.personalKpi.attendancePunctuality")}</span>
+          </div>
 
-      {/* 5. Tasks Due */}
-      <Card
-        className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between cursor-pointer hover:border-black/20 dark:hover:border-white/20"
-        onClick={onNavigateToTasks}
-      >
-        <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-          <span>Tasks Due Radar</span>
-          <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
-        </div>
-
-        <div className="flex items-center justify-between my-2">
-          <div>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              {tasksDueCounts.dueToday}
+          <div className="grid grid-cols-2 gap-2 my-0.5">
+            <div>
+              <div className="text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#17171a] dark:text-foreground">
+                {formatPercent(attendanceRate)}
+              </div>
+              <div className="text-[11px] text-[#66666d] mt-0.5">
+                {t("employee.personalKpi.attendance")}
+              </div>
             </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">
-              Due Today
+            <div>
+              <div className="text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#236a41] dark:text-emerald-400">
+                {formatPercent(punctualityRate)}
+              </div>
+              <div className="text-[11px] text-[#66666d] mt-0.5">
+                {t("employee.personalKpi.onTimeRate")}
+              </div>
             </div>
           </div>
-          <div className="text-right">
-            <div className="text-base font-semibold text-muted-foreground">
-              {tasksDueCounts.dueThisWeek} this wk
+
+          <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border text-[11px] text-[#66666d]">
+            {punctualityRate >= 90
+              ? t("employee.personalKpi.excellentArrival")
+              : t("employee.personalKpi.watchLateMornings")}
+          </div>
+        </div>
+
+        {/* 4. Logging Streak */}
+        <div className={cardBase}>
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+            <PortalFeatureIcon tone="brand" size="sm">
+              <Flame className="h-4 w-4" />
+            </PortalFeatureIcon>
+            <span className="truncate">{t("employee.personalKpi.loggingStreak")}</span>
+          </div>
+
+          <div className="my-0.5">
+            <div className="text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#17171a] dark:text-foreground flex items-baseline gap-1.5">
+              {formatNumber(logStreak)}
+              <span className="text-[12px] font-normal tracking-normal text-[#66666d]">
+                {logStreak === 1
+                  ? t("employee.personalKpi.day")
+                  : t("employee.personalKpi.consecutiveDays")}
+              </span>
             </div>
-            {tasksDueCounts.overdue > 0 && (
-              <Badge variant="destructive" className="text-[10px] h-5 px-1.5 font-bold">
-                {tasksDueCounts.overdue} Overdue
-              </Badge>
-            )}
+          </div>
+
+          <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border text-[11px] text-[#66666d] flex items-center justify-between gap-2">
+            <span>{t("employee.personalKpi.dailyLogDiscipline")}</span>
+            <span className="text-primary font-semibold inline-flex items-center gap-1">
+              <Flame className="w-3.5 h-3.5" />
+              {logStreak > 5
+                ? t("employee.personalKpi.onFire")
+                : t("employee.personalKpi.keepGoing")}
+            </span>
           </div>
         </div>
 
-        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground flex justify-between items-center">
-          <span>Click to open tasks</span>
-          <span className="text-foreground font-semibold">View →</span>
-        </div>
-      </Card>
-
-      {/* 6. On-Time Delivery % */}
-      <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-        <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-          <span>On-Time Delivery</span>
-          <CheckCircle className="h-3.5 w-3.5 text-emerald-500" />
-        </div>
-
-        <div className="my-2">
-          <div className="text-2xl font-bold tracking-tight text-foreground">
-            {onTimeDeliveryRate}%
+        {/* 5. Tasks Due Radar */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={onNavigateToTasks}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") onNavigateToTasks?.();
+          }}
+          className={`${cardBase} cursor-pointer hover:border-[#d9d9dd]`}
+        >
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+            <PortalFeatureIcon tone="warning" size="sm">
+              <AlertTriangle className="h-4 w-4" />
+            </PortalFeatureIcon>
+            <span className="truncate">{t("employee.personalKpi.tasksDueRadar")}</span>
           </div>
-          <div className="text-[11px] text-muted-foreground mt-0.5">
-            Tasks completed by due date (30d)
+
+          <div className="flex items-center justify-between gap-2 my-0.5">
+            <div>
+              <div className="text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#17171a] dark:text-foreground">
+                {formatNumber(tasksDueCounts.dueToday)}
+              </div>
+              <div className="text-[11px] text-[#66666d] mt-0.5">
+                {t("employee.personalKpi.dueToday")}
+              </div>
+            </div>
+            <div className="text-end space-y-1">
+              <div className="text-[13px] font-semibold text-[#66666d] tabular-nums">
+                {t("employee.personalKpi.thisWeek", {
+                  count: formatNumber(tasksDueCounts.dueThisWeek) as any,
+                })}
+              </div>
+              {tasksDueCounts.overdue > 0 && (
+                <PortalStatusBadge tone="negative">
+                  {t("employee.personalKpi.overdueCount", {
+                    count: formatNumber(tasksDueCounts.overdue) as any,
+                  })}
+                </PortalStatusBadge>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground">
-          {onTimeDeliveryRate >= 85 ? "High delivery predictability" : "Sprint deadlines slipping"}
-        </div>
-      </Card>
-
-      {/* 7. Estimate Accuracy Ratio */}
-      <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-        <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-          <span>Estimate Accuracy</span>
-          <Scale className="h-3.5 w-3.5 text-muted-foreground" />
-        </div>
-
-        <div className="my-2">
-          <div className="text-2xl font-bold tracking-tight text-foreground">
-            {estimateAccuracy}x
-          </div>
-          <div className="text-[11px] text-muted-foreground mt-0.5">
-            Logged / Estimated (1.0 = Ideal)
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground">
-          {estimateAccuracy <= 1.1 && estimateAccuracy >= 0.9
-            ? "Spot-on estimations"
-            : estimateAccuracy > 1.2
-            ? "Tendency to overrun"
-            : "Tasks padded / quick"}
-        </div>
-      </Card>
-
-      {/* 8. Leave Balances */}
-      <Card
-        className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between cursor-pointer hover:border-black/20 dark:hover:border-white/20"
-        onClick={onNavigateToLeave}
-      >
-        <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
-          <span>Leave Entitlement</span>
-          <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-        </div>
-
-        <div className="my-2">
-          <div className="text-2xl font-bold tracking-tight text-foreground">
-            {remainingLeave} <span className="text-sm font-normal text-muted-foreground">days left</span>
-          </div>
-          <div className="text-[11px] text-muted-foreground mt-0.5">
-            {totalUsed} of {totalAllocated} days used this year
+          <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border text-[11px] text-[#66666d] flex justify-between items-center">
+            <span>{t("employee.personalKpi.clickToOpenTasks")}</span>
+            <span className="text-primary font-semibold">
+              {t("employee.personalKpi.view")} {arrow}
+            </span>
           </div>
         </div>
 
-        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.06] text-[11px] text-muted-foreground flex justify-between items-center">
-          <span>Annual balance</span>
-          <span className="text-foreground font-semibold">Apply →</span>
+        {/* 6. On-Time Delivery % */}
+        <div className={cardBase}>
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+            <PortalFeatureIcon tone="success" size="sm">
+              <CheckCircle className="h-4 w-4" />
+            </PortalFeatureIcon>
+            <span className="truncate">{t("employee.personalKpi.onTimeDelivery")}</span>
+          </div>
+
+          <div className="my-0.5">
+            <div className="text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#17171a] dark:text-foreground">
+              {formatPercent(onTimeDeliveryRate)}
+            </div>
+            <div className="text-[11px] text-[#66666d] mt-0.5">
+              {t("employee.personalKpi.tasksCompletedByDue")}
+            </div>
+          </div>
+
+          <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border text-[11px] text-[#66666d]">
+            {onTimeDeliveryRate >= 85
+              ? t("employee.personalKpi.highPredictability")
+              : t("employee.personalKpi.deadlinesSlipping")}
+          </div>
         </div>
-      </Card>
-    </div>
+
+        {/* 7. Estimate Accuracy */}
+        <div className={cardBase}>
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+            <PortalFeatureIcon tone="neutral" size="sm">
+              <Scale className="h-4 w-4" />
+            </PortalFeatureIcon>
+            <span className="truncate">{t("employee.personalKpi.estimateAccuracy")}</span>
+          </div>
+
+          <div className="my-0.5">
+            <div className="text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#17171a] dark:text-foreground">
+              {toArabicDigits(`${estimateAccuracy}x`)}
+            </div>
+            <div className="text-[11px] text-[#66666d] mt-0.5">
+              {t("employee.personalKpi.loggedVsEstimated", { ideal: toArabicDigits("1.0") })}
+            </div>
+          </div>
+
+          <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border text-[11px] text-[#66666d]">
+            {estimateAccuracy <= 1.1 && estimateAccuracy >= 0.9
+              ? t("employee.personalKpi.spotOn")
+              : estimateAccuracy > 1.2
+              ? t("employee.personalKpi.tendencyOverrun")
+              : t("employee.personalKpi.paddedQuick")}
+          </div>
+        </div>
+
+        {/* 8. Leave Entitlement */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={onNavigateToLeave}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") onNavigateToLeave?.();
+          }}
+          className={`${cardBase} cursor-pointer hover:border-[#d9d9dd]`}
+        >
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[#66666d]">
+            <PortalFeatureIcon tone="neutral" size="sm">
+              <Calendar className="h-4 w-4" />
+            </PortalFeatureIcon>
+            <span className="truncate">{t("employee.personalKpi.leaveEntitlement")}</span>
+          </div>
+
+          <div className="my-0.5">
+            <div className="text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.035em] leading-[1.15] tabular-nums text-[#17171a] dark:text-foreground">
+              {formatNumber(remainingLeave)}{" "}
+              <span className="text-[12px] font-normal tracking-normal text-[#66666d]">
+                {t("employee.personalKpi.daysLeft")}
+              </span>
+            </div>
+            <div className="text-[11px] text-[#66666d] mt-0.5">
+              {t("employee.personalKpi.daysUsedYear", {
+                used: formatNumber(totalUsed),
+                total: formatNumber(totalAllocated),
+              })}
+            </div>
+          </div>
+
+          <div className="mt-auto pt-2 border-t border-[#ebebeb] dark:border-border text-[11px] text-[#66666d] flex justify-between items-center">
+            <span>{t("employee.personalKpi.annualBalance")}</span>
+            <span className="text-primary font-semibold">
+              {t("employee.personalKpi.apply")} {arrow}
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }

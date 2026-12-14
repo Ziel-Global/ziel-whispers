@@ -1,4 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,7 +30,7 @@ import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkS
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
-import { DEPARTMENTS } from "@/lib/constants";
+import { useFilterDepartments } from "@/hooks/useDepartments";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -42,10 +44,12 @@ import {
 } from "./legacyReportHelpers";
 
 export function AttendanceTrendReport() {
+  const { t } = useTranslation(["reports", "common"]);
   const chartRef = useRef<HTMLDivElement>(null);
   const [startDate, setStartDate] = useState(format(subDays(new Date(getPKTDateString()), 30), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(getPKTDateString());
   const [dept, setDept] = useState("all");
+  const { filterDepartments } = useFilterDepartments();
   const [workMode, setWorkMode] = useState("all");
   const [attStatus, setAttStatus] = useState("all");
 
@@ -150,6 +154,7 @@ export function AttendanceTrendReport() {
 
       return {
         date: format(d, "MMM d"),
+        dateLabel: formatDate(d, "MMM d"),
         dateStr,
         avgClockIn: avgClockIn === null ? null : Math.round(avgClockIn * 100) / 100,
         rate,
@@ -188,7 +193,7 @@ export function AttendanceTrendReport() {
     if (hours === null || hours <= 0) return "—";
     const h = Math.floor(hours);
     const m = Math.round((hours % 1) * 60);
-    return `${h}:${String(m).padStart(2, "0")}`;
+    return toArabicDigits(`${h}:${String(m).padStart(2, "0")}`);
   };
 
   const remoteYMax = useMemo(() => {
@@ -204,7 +209,7 @@ export function AttendanceTrendReport() {
       Math.floor(chartData.length * 0.66),
       chartData.length - 1,
     ];
-    return [...new Set(idxs)].map((i) => ({ i, label: chartData[i].date }));
+    return [...new Set(idxs)].map((i) => ({ i, label: chartData[i].dateLabel }));
   }, [chartData]);
 
   const clockInPath = useMemo(() => {
@@ -288,32 +293,32 @@ export function AttendanceTrendReport() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-2.5 min-w-0">
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Start</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:attendanceTrend.filters.start")}</div>
             <Input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[180px] min-w-[180px] text-[12px]"
             />
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">End</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:attendanceTrend.filters.end")}</div>
             <Input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[180px] min-w-[180px] text-[12px]"
             />
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Department</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:attendanceTrend.filters.department")}</div>
             <Select value={dept} onValueChange={setDept}>
               <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                <SelectValue placeholder="All Departments" />
+                <SelectValue placeholder={t("reports:attendanceTrend.filters.allDepartments")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Departments</SelectItem>
-                {DEPARTMENTS.map((d) => (
+                <SelectItem value="all">{t("reports:attendanceTrend.filters.allDepartments")}</SelectItem>
+                {filterDepartments.map((d) => (
                   <SelectItem key={d} value={d}>
                     {d}
                   </SelectItem>
@@ -322,29 +327,29 @@ export function AttendanceTrendReport() {
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Work mode</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:attendanceTrend.filters.workMode")}</div>
             <Select value={workMode} onValueChange={setWorkMode}>
               <SelectTrigger className="h-9 w-[150px] min-w-[150px] text-[12px]">
-                <SelectValue placeholder="All Modes" />
+                <SelectValue placeholder={t("reports:attendanceTrend.filters.allModes")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Modes</SelectItem>
-                <SelectItem value="onsite">Onsite</SelectItem>
-                <SelectItem value="remote">Remote</SelectItem>
+                <SelectItem value="all">{t("reports:attendanceTrend.filters.allModes")}</SelectItem>
+                <SelectItem value="onsite">{t("reports:attendanceTrend.filters.onsite")}</SelectItem>
+                <SelectItem value="remote">{t("reports:attendanceTrend.filters.remote")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Attendance</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:attendanceTrend.filters.attendance")}</div>
             <Select value={attStatus} onValueChange={setAttStatus}>
               <SelectTrigger className="h-9 w-[160px] min-w-[160px] text-[12px]">
-                <SelectValue placeholder="All Attendance" />
+                <SelectValue placeholder={t("reports:attendanceTrend.filters.allAttendance")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Attendance</SelectItem>
-                <SelectItem value="ontime">On Time</SelectItem>
-                <SelectItem value="late">Late</SelectItem>
-                <SelectItem value="absent">Absent</SelectItem>
+                <SelectItem value="all">{t("reports:attendanceTrend.filters.allAttendance")}</SelectItem>
+                <SelectItem value="ontime">{t("reports:attendanceTrend.filters.onTime")}</SelectItem>
+                <SelectItem value="late">{t("reports:attendanceTrend.filters.late")}</SelectItem>
+                <SelectItem value="absent">{t("reports:attendanceTrend.filters.absent")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -356,8 +361,8 @@ export function AttendanceTrendReport() {
             className="h-9 text-[12px]"
             onClick={() => exportPNG(chartRef as any, "attendance-trend.png")}
           >
-            <Camera className="h-3.5 w-3.5 mr-1.5" />
-            PNG
+            <Camera className="h-3.5 w-3.5 me-1.5" />
+            {t("reports:attendanceTrend.png")}
           </Button>
           <Button
             variant="outline"
@@ -376,8 +381,8 @@ export function AttendanceTrendReport() {
               )
             }
           >
-            <Download className="h-3.5 w-3.5 mr-1.5" />
-            CSV
+            <Download className="h-3.5 w-3.5 me-1.5" />
+            {t("reports:attendanceTrend.csv")}
           </Button>
         </div>
       </div>
@@ -387,27 +392,29 @@ export function AttendanceTrendReport() {
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
           {[
             {
-              label: "Average Clock-in",
+              label: t("reports:attendanceTrend.kpis.avgClockIn"),
               value: formatClockDisplay(kpis.avgClock),
               sub:
                 kpis.avgClock !== null
-                  ? `${kpis.minutesAfter} minute${kpis.minutesAfter !== 1 ? "s" : ""} after standard start`
-                  : "No clock-in data",
+                  ? kpis.minutesAfter === 1
+                    ? t("reports:attendanceTrend.kpis.minutesAfterSingular", { count: formatNumber(kpis.minutesAfter) })
+                    : t("reports:attendanceTrend.kpis.minutesAfterPlural", { count: formatNumber(kpis.minutesAfter) })
+                  : t("reports:attendanceTrend.kpis.noClockInData"),
             },
             {
-              label: "Attendance Rate",
-              value: `${kpis.avgRate}%`,
-              sub: attStatus === "absent" ? "Average daily absence rate" : "Across selected period",
+              label: t("reports:attendanceTrend.kpis.attendanceRate"),
+              value: formatPercent(kpis.avgRate),
+              sub: attStatus === "absent" ? t("reports:attendanceTrend.kpis.avgAbsenceRate") : t("reports:attendanceTrend.kpis.acrossPeriod"),
             },
             {
-              label: "Remote Share",
-              value: `${kpis.remoteShare}%`,
-              sub: "Of attended workdays",
+              label: t("reports:attendanceTrend.kpis.remoteShare"),
+              value: formatPercent(kpis.remoteShare),
+              sub: t("reports:attendanceTrend.kpis.ofAttendedWorkdays"),
             },
             {
-              label: "Late Arrivals",
-              value: String(kpis.lateArrivals),
-              sub: "Across all departments",
+              label: t("reports:attendanceTrend.kpis.lateArrivals"),
+              value: formatNumber(kpis.lateArrivals),
+              sub: t("reports:attendanceTrend.kpis.acrossAllDepts"),
             },
           ].map((k) => (
             <MetricCard key={k.label} label={k.label} value={k.value} sub={k.sub} />
@@ -418,12 +425,12 @@ export function AttendanceTrendReport() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           <div className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0">
             <div className="px-4 py-3.5 border-b border-black/[0.06]">
-              <div className="text-[12px] font-bold text-[#29292E]">Average Clock-in Time</div>
-              <div className="text-[9px] text-[#93939A] mt-0.5">Daily team arrival trend</div>
+              <div className="text-[12px] font-bold text-[#29292E]">{t("reports:attendanceTrend.charts.avgClockInTitle")}</div>
+              <div className="text-[9px] text-[#93939A] mt-0.5">{t("reports:attendanceTrend.charts.avgClockInSub")}</div>
             </div>
             <div className="p-4 h-[230px]">
               {chartData.length === 0 || !clockInPath ? (
-                <p className="text-[12px] text-[#8B8B92] py-10 text-center">No clock-in data</p>
+                <p className="text-[12px] text-[#8B8B92] py-10 text-center">{t("reports:attendanceTrend.kpis.noClockInData")}</p>
               ) : (
                 <svg viewBox="0 0 700 220" preserveAspectRatio="none" className="w-full h-full overflow-visible">
                   <g stroke="#E8E8EB" strokeWidth="1">
@@ -435,16 +442,16 @@ export function AttendanceTrendReport() {
                   <line x1="58" y1="25" x2="58" y2="180" stroke="#CFCFD5" strokeWidth="1" />
                   <line x1="58" y1="180" x2="680" y2="180" stroke="#CFCFD5" strokeWidth="1" />
                   <g fill="#A0A0A7" fontSize="10">
-                    <text x="50" y="183" textAnchor="end">09:00</text>
-                    <text x="50" y="133" textAnchor="end">10:00</text>
-                    <text x="50" y="83" textAnchor="end">11:00</text>
-                    <text x="50" y="33" textAnchor="end">12:00</text>
-                    {dateTicks.map((t, idx) => {
-                      const x = 58 + ((680 - 58) * t.i) / Math.max(1, chartData.length - 1);
+                    <text x="50" y="183" textAnchor="end">{toArabicDigits("09:00")}</text>
+                    <text x="50" y="133" textAnchor="end">{toArabicDigits("10:00")}</text>
+                    <text x="50" y="83" textAnchor="end">{toArabicDigits("11:00")}</text>
+                    <text x="50" y="33" textAnchor="end">{toArabicDigits("12:00")}</text>
+                    {dateTicks.map((tk, idx) => {
+                      const x = 58 + ((680 - 58) * tk.i) / Math.max(1, chartData.length - 1);
                       const anchor = idx === 0 ? "start" : idx === dateTicks.length - 1 ? "end" : "middle";
                       return (
-                        <text key={t.label + t.i} x={x} y={202} textAnchor={anchor}>
-                          {t.label}
+                        <text key={tk.label + tk.i} x={x} y={202} textAnchor={anchor}>
+                          {tk.label}
                         </text>
                       );
                     })}
@@ -457,7 +464,7 @@ export function AttendanceTrendReport() {
                     transform="rotate(-90 16 104)"
                     textAnchor="middle"
                   >
-                    Clock-in time
+                    {t("reports:attendanceTrend.charts.clockInAxis")}
                   </text>
                   {/* Dashed reference at 10:00 */}
                   <line x1="58" y1="130" x2="680" y2="130" stroke="#BFC0C5" strokeDasharray="5 5" />
@@ -469,16 +476,16 @@ export function AttendanceTrendReport() {
 
           <div className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0">
             <div className="px-4 py-3.5 border-b border-black/[0.06]">
-              <div className="text-[12px] font-bold text-[#29292E]">Daily Attendance Rate</div>
+              <div className="text-[12px] font-bold text-[#29292E]">{t("reports:attendanceTrend.charts.dailyRateTitle")}</div>
               <div className="text-[9px] text-[#93939A] mt-0.5">
                 {attStatus === "absent"
-                  ? "Percentage of active employees absent"
-                  : "Percentage of active employees present"}
+                  ? t("reports:attendanceTrend.charts.dailyRateAbsentSub")
+                  : t("reports:attendanceTrend.charts.dailyRatePresentSub")}
               </div>
             </div>
             <div className="p-4 h-[230px]">
               {chartData.length === 0 ? (
-                <p className="text-[12px] text-[#8B8B92] py-10 text-center">No attendance data</p>
+                <p className="text-[12px] text-[#8B8B92] py-10 text-center">{t("reports:attendanceTrend.charts.noAttendanceData")}</p>
               ) : (
                 <svg viewBox="0 0 700 220" preserveAspectRatio="none" className="w-full h-full overflow-visible">
                   <g stroke="#E8E8EB" strokeWidth="1">
@@ -491,11 +498,11 @@ export function AttendanceTrendReport() {
                   <line x1="54" y1="25" x2="54" y2="180" stroke="#CFCFD5" strokeWidth="1" />
                   <line x1="54" y1="180" x2="680" y2="180" stroke="#CFCFD5" strokeWidth="1" />
                   <g fill="#A0A0A7" fontSize="10">
-                    <text x="46" y="183" textAnchor="end">0%</text>
-                    <text x="46" y="145" textAnchor="end">25%</text>
-                    <text x="46" y="108" textAnchor="end">50%</text>
-                    <text x="46" y="70" textAnchor="end">75%</text>
-                    <text x="46" y="33" textAnchor="end">100%</text>
+                    <text x="46" y="183" textAnchor="end">{formatPercent(0)}</text>
+                    <text x="46" y="145" textAnchor="end">{formatPercent(25)}</text>
+                    <text x="46" y="108" textAnchor="end">{formatPercent(50)}</text>
+                    <text x="46" y="70" textAnchor="end">{formatPercent(75)}</text>
+                    <text x="46" y="33" textAnchor="end">{formatPercent(100)}</text>
                   </g>
                   <text
                     x="15"
@@ -505,7 +512,7 @@ export function AttendanceTrendReport() {
                     transform="rotate(-90 15 105)"
                     textAnchor="middle"
                   >
-                    Attendance rate
+                    {t("reports:attendanceTrend.charts.attendanceRateAxis")}
                   </text>
                   {(() => {
                     const n = chartData.length;
@@ -529,11 +536,11 @@ export function AttendanceTrendReport() {
                       const h = (Math.min(100, Math.max(0, d.rate)) / 100) * (y0 - yTop);
                       return (
                         <g key={d.dateStr}>
-                          <title>{`${d.date}: ${d.rate}%`}</title>
+                          <title>{`${d.dateLabel}: ${formatPercent(d.rate)}`}</title>
                           <rect x={x} y={y0 - h} width={barW} height={Math.max(0, h)} rx={4} fill="#17171A" />
                           {tickSet.has(i) && (
                             <text x={x + barW / 2} y={201} textAnchor="middle" fill="#A0A0A7" fontSize="9">
-                              {d.date}
+                              {d.dateLabel}
                             </text>
                           )}
                         </g>
@@ -549,13 +556,13 @@ export function AttendanceTrendReport() {
         {/* Remote vs Onsite */}
         <div className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0">
           <div className="px-4 py-3.5 border-b border-black/[0.06]">
-            <div className="text-[12px] font-bold text-[#29292E]">Remote vs Onsite</div>
-            <div className="text-[9px] text-[#93939A] mt-0.5">Work-mode mix by day</div>
+            <div className="text-[12px] font-bold text-[#29292E]">{t("reports:attendanceTrend.charts.remoteVsOnsiteTitle")}</div>
+            <div className="text-[9px] text-[#93939A] mt-0.5">{t("reports:attendanceTrend.charts.remoteVsOnsiteSub")}</div>
           </div>
           <div className="p-4">
             <div className="h-[180px]">
               {chartData.length === 0 ? (
-                <p className="text-[12px] text-[#8B8B92] py-10 text-center">No work-mode data</p>
+                <p className="text-[12px] text-[#8B8B92] py-10 text-center">{t("reports:attendanceTrend.charts.noWorkModeData")}</p>
               ) : (
                 <svg viewBox="0 0 1000 180" preserveAspectRatio="none" className="w-full h-full overflow-visible">
                   <g stroke="#E8E8EB" strokeWidth="1">
@@ -567,16 +574,16 @@ export function AttendanceTrendReport() {
                   <line x1="52" y1="20" x2="52" y2="154" stroke="#CFCFD5" strokeWidth="1" />
                   <line x1="52" y1="154" x2="970" y2="154" stroke="#CFCFD5" strokeWidth="1" />
                   <g fill="#A0A0A7" fontSize="10">
-                    <text x="44" y="157" textAnchor="end">0</text>
-                    <text x="44" y="114" textAnchor="end">{Math.round(remoteYMax / 3)}</text>
-                    <text x="44" y="71" textAnchor="end">{Math.round((remoteYMax * 2) / 3)}</text>
-                    <text x="44" y="28" textAnchor="end">{remoteYMax}</text>
-                    {dateTicks.map((t, idx) => {
-                      const x = 52 + ((970 - 52) * t.i) / Math.max(1, chartData.length - 1);
+                    <text x="44" y="157" textAnchor="end">{formatNumber(0)}</text>
+                    <text x="44" y="114" textAnchor="end">{formatNumber(Math.round(remoteYMax / 3))}</text>
+                    <text x="44" y="71" textAnchor="end">{formatNumber(Math.round((remoteYMax * 2) / 3))}</text>
+                    <text x="44" y="28" textAnchor="end">{formatNumber(remoteYMax)}</text>
+                    {dateTicks.map((tk, idx) => {
+                      const x = 52 + ((970 - 52) * tk.i) / Math.max(1, chartData.length - 1);
                       const anchor = idx === 0 ? "start" : idx === dateTicks.length - 1 ? "end" : "middle";
                       return (
-                        <text key={"rv" + t.label + t.i} x={x} y={173} textAnchor={anchor}>
-                          {t.label}
+                        <text key={"rv" + tk.label + tk.i} x={x} y={173} textAnchor={anchor}>
+                          {tk.label}
                         </text>
                       );
                     })}
@@ -589,7 +596,7 @@ export function AttendanceTrendReport() {
                     transform="rotate(-90 15 92)"
                     textAnchor="middle"
                   >
-                    Employees
+                    {t("reports:attendanceTrend.charts.employeesAxis")}
                   </text>
                   {remotePaths.area && <path d={remotePaths.area} fill="#EAF3FF" />}
                   {remotePaths.line && (

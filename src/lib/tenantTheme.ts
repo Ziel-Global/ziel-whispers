@@ -19,6 +19,7 @@ export interface TenantInfo {
   slug: string;
   status: 'active' | 'suspended' | 'trial' | 'archived';
   feature_mode?: TenantFeatureMode;
+  arabic_enabled?: boolean;
 }
 
 /**

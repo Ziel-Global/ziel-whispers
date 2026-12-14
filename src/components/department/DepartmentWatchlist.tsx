@@ -1,4 +1,6 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber, toArabicDigits } from "@/lib/formatters";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +21,7 @@ interface DepartmentWatchlistProps {
 }
 
 export function DepartmentWatchlist({ alerts, onMemberClick }: DepartmentWatchlistProps) {
+  const { t } = useTranslation("analytics");
   return (
     <Card className="p-5 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm flex flex-col justify-between">
       <div>
@@ -29,10 +32,10 @@ export function DepartmentWatchlist({ alerts, onMemberClick }: DepartmentWatchli
             </div>
             <div>
               <h3 className="text-sm font-bold text-foreground tracking-tight">
-                Manager Watchlist & Risk Alerts
+                {t("department.watchlist.title")}
               </h3>
               <p className="text-xs text-muted-foreground">
-                Proactive signals for burnout, under-utilization, and capacity imbalances
+                {t("department.watchlist.subtitle")}
               </p>
             </div>
           </div>
@@ -41,7 +44,9 @@ export function DepartmentWatchlist({ alerts, onMemberClick }: DepartmentWatchli
             variant={alerts.length > 0 ? "destructive" : "outline"}
             className="text-xs font-semibold"
           >
-            {alerts.length} {alerts.length === 1 ? "Alert" : "Alerts"}
+            {alerts.length === 1
+              ? t("department.watchlist.alertSingular", { count: formatNumber(alerts.length) })
+              : t("department.watchlist.alertPlural", { count: formatNumber(alerts.length) })}
           </Badge>
         </div>
 
@@ -50,9 +55,9 @@ export function DepartmentWatchlist({ alerts, onMemberClick }: DepartmentWatchli
             <div className="mx-auto w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <CheckCircle2 className="h-5 w-5" />
             </div>
-            <p className="text-xs font-semibold text-foreground">Department Capacity Balanced</p>
+            <p className="text-xs font-semibold text-foreground">{t("department.watchlist.balancedTitle")}</p>
             <p className="text-[11px] text-muted-foreground max-w-xs mx-auto">
-              All team members are pacing between 70% and 100% net capacity without burnout risk.
+              {t("department.watchlist.balancedDesc")}
             </p>
           </div>
         ) : (
@@ -87,13 +92,13 @@ export function DepartmentWatchlist({ alerts, onMemberClick }: DepartmentWatchli
                       )}
                     </div>
                     <div className="min-w-0">
-                      <TruncatedTitle as="p" text={alert.title} className="font-semibold truncate" />
-                      <p className="text-[11px] opacity-80 truncate">{alert.subtitle}</p>
+                      <TruncatedTitle as="p" text={toArabicDigits(alert.title)} className="font-semibold truncate" />
+                      <p className="text-[11px] opacity-80 truncate">{toArabicDigits(alert.subtitle)}</p>
                     </div>
                   </div>
 
                   <span className="shrink-0 text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-black/5 dark:bg-white/10">
-                    {isBurnout ? "Burnout Risk" : isUnder ? "Bench Capacity" : "Punctuality"}
+                    {isBurnout ? t("department.watchlist.burnoutRisk") : isUnder ? t("department.watchlist.benchCapacity") : t("department.watchlist.punctuality")}
                   </span>
                 </div>
               );
@@ -103,9 +108,9 @@ export function DepartmentWatchlist({ alerts, onMemberClick }: DepartmentWatchli
       </div>
 
       <div className="pt-3 mt-3 border-t border-black/[0.04] dark:border-white/[0.04] flex items-center justify-between text-[11px] text-muted-foreground">
-        <span>Evaluated against SSoT capacity metrics</span>
+        <span>{t("department.watchlist.footer")}</span>
         <span className="font-medium text-primary flex items-center gap-1">
-          Auto-updated <ArrowRight className="h-3 w-3" />
+          {t("department.watchlist.autoUpdated")} <ArrowRight className="h-3 w-3 rtl-flip" />
         </span>
       </div>
     </Card>

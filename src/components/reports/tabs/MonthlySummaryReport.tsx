@@ -1,4 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,7 +30,7 @@ import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkS
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
-import { DEPARTMENTS } from "@/lib/constants";
+import { useFilterDepartments } from "@/hooks/useDepartments";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -42,11 +44,13 @@ import {
 } from "./legacyReportHelpers";
 
 export function MonthlySummaryReport() {
+  const { t } = useTranslation(["reports", "logs", "common"]);
   const { profile } = useAuth();
   const isAdmin = profile?.role === "admin" || profile?.role === "hr_manager" || profile?.role === "project_manager";
   const [selectedUser, setSelectedUser] = useState(isAdmin ? "" : profile?.id || "");
   const [month, setMonth] = useState(format(subDays(startOfMonth(new Date(getPKTDateString())), 1), "yyyy-MM"));
   const [dept, setDept] = useState("all");
+  const { filterDepartments } = useFilterDepartments();
   const [projectId, setProjectId] = useState("all");
 
   const { data: employees } = useQuery({
@@ -91,7 +95,8 @@ export function MonthlySummaryReport() {
   const userId = isAdmin ? selectedUser : profile?.id;
   const start = `${month}-01`;
   const end = format(endOfMonth(parseISO(start)), "yyyy-MM-dd");
-  const monthLabel = format(parseISO(start), "MMMM yyyy");
+  const monthLabelEn = format(parseISO(start), "MMMM yyyy");
+  const monthLabel = formatDate(parseISO(start), "MMMM yyyy");
 
   const { data: logs } = useQuery({
     queryKey: ["summary-logs", userId, start, end],
@@ -281,7 +286,7 @@ export function MonthlySummaryReport() {
         .filter((l) => l.log_date >= format(weekStart, "yyyy-MM-dd") && l.log_date <= format(weekEnd, "yyyy-MM-dd"))
         .reduce((s, l) => s + Number(l.hours), 0);
       rows.push({
-        label: `Week ${weekIdx}`,
+        label: t("reports:monthlySummary.weekLabel", { num: formatNumber(weekIdx) }),
         expected,
         logged: Math.round(logged * 10) / 10,
       });
@@ -289,33 +294,34 @@ export function MonthlySummaryReport() {
       weekIdx += 1;
     }
     return rows;
-  }, [start, end, effectiveStart, effectiveEnd, workWeek, filteredLogs]);
+  }, [start, end, effectiveStart, effectiveEnd, workWeek, filteredLogs, t]);
 
   const activityRows = useMemo(() => {
     const map: Record<string, number> = {};
     filteredLogs.forEach((l) => {
-      const name = l.category || "Other";
+      const name = l.category || "other";
       map[name] = (map[name] || 0) + Number(l.hours);
     });
     const total = Object.values(map).reduce((s, v) => s + v, 0) || 1;
     return Object.entries(map)
-      .map(([name, hours]) => ({
-        name,
+      .map(([rawKey, hours]) => ({
+        rawKey,
+        name: t(`logs:categories.${rawKey}`, { defaultValue: humanizeCategory(rawKey) }),
         hours: Math.round(hours * 10) / 10,
         pct: Math.round((hours / total) * 100),
       }))
       .sort((a, b) => b.hours - a.hours);
-  }, [filteredLogs]);
+  }, [filteredLogs, t]);
 
-  const employeeName = empData?.full_name || "Employee";
+  const employeeName = empData?.full_name || t("reports:monthlySummary.employeeFallback");
 
   const handleExport = () => {
     if (!userId) return;
     exportCSV(
       [
         {
-          Employee: employeeName,
-          Month: monthLabel,
+          Employee: empData?.full_name || "Employee",
+          Month: monthLabelEn,
           Expected: `${expectedHours}h`,
           WorkingDays: workingDays,
           Logged: `${Math.round(loggedHours * 10) / 10}h`,
@@ -342,10 +348,10 @@ export function MonthlySummaryReport() {
         <div className="flex flex-wrap items-end gap-2.5 min-w-0">
           {isAdmin && (
             <div>
-              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Employee</div>
+              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:monthlySummary.filters.employee")}</div>
               <Select value={selectedUser} onValueChange={setSelectedUser}>
                 <SelectTrigger className="h-9 w-[220px] min-w-[220px] text-[12px]">
-                  <SelectValue placeholder="Select employee" />
+                  <SelectValue placeholder={t("reports:monthlySummary.filters.selectEmployee")} />
                 </SelectTrigger>
                 <SelectContent>
                   {filteredEmployees.map((e) => (
@@ -358,24 +364,24 @@ export function MonthlySummaryReport() {
             </div>
           )}
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Month</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:monthlySummary.filters.month")}</div>
             <Input
               type="month"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
-              className="h-9 w-[160px] min-w-[160px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[160px] min-w-[160px] text-[12px]"
             />
           </div>
           {isAdmin && (
             <div>
-              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Department</div>
+              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:monthlySummary.filters.department")}</div>
               <Select value={dept} onValueChange={setDept}>
                 <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                  <SelectValue placeholder="All Departments" />
+                  <SelectValue placeholder={t("reports:monthlySummary.filters.allDepartments")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Departments</SelectItem>
-                  {DEPARTMENTS.map((d) => (
+                  <SelectItem value="all">{t("reports:monthlySummary.filters.allDepartments")}</SelectItem>
+                  {filterDepartments.map((d) => (
                     <SelectItem key={d} value={d}>
                       {d}
                     </SelectItem>
@@ -385,13 +391,13 @@ export function MonthlySummaryReport() {
             </div>
           )}
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Project</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:monthlySummary.filters.project")}</div>
             <Select value={projectId} onValueChange={setProjectId}>
               <SelectTrigger className="h-9 w-[200px] min-w-[200px] text-[12px]">
-                <SelectValue placeholder="All Projects" />
+                <SelectValue placeholder={t("reports:monthlySummary.filters.allProjects")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Projects</SelectItem>
+                <SelectItem value="all">{t("reports:monthlySummary.filters.allProjects")}</SelectItem>
                 {projects?.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.name}
@@ -408,13 +414,13 @@ export function MonthlySummaryReport() {
           disabled={!userId}
           onClick={handleExport}
         >
-          <Download className="h-3.5 w-3.5 mr-1.5" />
-          Export Summary
+          <Download className="h-3.5 w-3.5 me-1.5" />
+          {t("reports:monthlySummary.exportSummary")}
         </Button>
       </div>
 
       {!userId && (
-        <p className="text-[12px] text-[#8B8B92] py-10 text-center">Select an employee to view their summary.</p>
+        <p className="text-[12px] text-[#8B8B92] py-10 text-center">{t("reports:monthlySummary.selectPrompt")}</p>
       )}
 
       {userId && (
@@ -422,25 +428,25 @@ export function MonthlySummaryReport() {
           {/* Hero */}
           <div className="grid grid-cols-2 xl:grid-cols-[1.2fr_repeat(4,minmax(0,0.72fr))] border border-black/[0.07] rounded-xl overflow-hidden bg-white">
             {[
-              { label: "Employee", value: employeeName, sub: monthLabel },
-              { label: "Expected", value: `${expectedHours}h`, sub: `${workingDays} work days` },
+              { label: t("reports:monthlySummary.hero.employee"), value: employeeName, sub: monthLabel },
+              { label: t("reports:monthlySummary.hero.expected"), value: formatHours(expectedHours, 0), sub: t("reports:monthlySummary.hero.workDays", { count: formatNumber(workingDays) }) },
               {
-                label: "Logged",
-                value: `${Math.round(loggedHours * 10) / 10}h`,
-                sub: `${utilPct}% utilization`,
+                label: t("reports:monthlySummary.hero.logged"),
+                value: formatHours(Math.round(loggedHours * 10) / 10, 1),
+                sub: t("reports:monthlySummary.hero.utilizationSub", { pct: formatPercent(utilPct) }),
               },
               {
-                label: "Attendance",
-                value: `${attendanceDays} days`,
-                sub: `${presencePct}% presence`,
+                label: t("reports:monthlySummary.hero.attendance"),
+                value: t("reports:monthlySummary.hero.daysValue", { count: formatNumber(attendanceDays) }),
+                sub: t("reports:monthlySummary.hero.presenceSub", { pct: formatPercent(presencePct) }),
               },
-              { label: "Leave", value: `${leaveDaysCount} days`, sub: "approved" },
+              { label: t("reports:monthlySummary.hero.leave"), value: t("reports:monthlySummary.hero.daysValue", { count: formatNumber(leaveDaysCount) }), sub: t("reports:monthlySummary.hero.approvedSub") },
             ].map((cell, i) => (
               <div
                 key={cell.label}
                 className={cn(
                   "p-[15px] min-w-0",
-                  i < 4 && "border-r border-black/[0.06]",
+                  i < 4 && "border-e border-black/[0.06]",
                   i === 0 && "col-span-2 xl:col-span-1"
                 )}
               >
@@ -457,13 +463,13 @@ export function MonthlySummaryReport() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             <div className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0">
               <div className="px-4 py-3.5 border-b border-black/[0.06]">
-                <div className="text-[12px] font-bold text-[#29292E]">Hours by Week</div>
-                <div className="text-[9px] text-[#93939A] mt-0.5">Logged versus expected working hours</div>
+                <div className="text-[12px] font-bold text-[#29292E]">{t("reports:monthlySummary.hoursByWeekTitle")}</div>
+                <div className="text-[9px] text-[#93939A] mt-0.5">{t("reports:monthlySummary.hoursByWeekSub")}</div>
               </div>
               <div className="p-4">
                 <div className="h-[210px]">
                 {hoursByWeek.length === 0 ? (
-                  <p className="text-[12px] text-[#8B8B92] py-10 text-center">No week data</p>
+                  <p className="text-[12px] text-[#8B8B92] py-10 text-center">{t("reports:monthlySummary.noWeekData")}</p>
                 ) : (
                   <svg viewBox="0 0 700 220" preserveAspectRatio="none" className="w-full h-full overflow-visible">
                     {/* Grid */}
@@ -477,10 +483,10 @@ export function MonthlySummaryReport() {
                     <line x1="55" y1="180" x2="680" y2="180" stroke="#CFCFD5" strokeWidth="1" />
                     {/* Y ticks — fixed 0/12/24/36 like mock */}
                     <g fill="#A0A0A7" fontSize="10">
-                      <text x="47" y="178" textAnchor="end">0h</text>
-                      <text x="47" y="128" textAnchor="end">12h</text>
-                      <text x="47" y="78" textAnchor="end">24h</text>
-                      <text x="47" y="28" textAnchor="end">36h</text>
+                      <text x="47" y="178" textAnchor="end">{formatHours(0, 0)}</text>
+                      <text x="47" y="128" textAnchor="end">{formatHours(12, 0)}</text>
+                      <text x="47" y="78" textAnchor="end">{formatHours(24, 0)}</text>
+                      <text x="47" y="28" textAnchor="end">{formatHours(36, 0)}</text>
                     </g>
                     <text
                       x="16"
@@ -490,7 +496,7 @@ export function MonthlySummaryReport() {
                       transform="rotate(-90 16 104)"
                       textAnchor="middle"
                     >
-                      Logged hours
+                      {t("reports:monthlySummary.loggedHoursAxis")}
                     </text>
                     {/* Overlapping bars: gray expected (back), orange logged (front) */}
                     {(() => {
@@ -508,7 +514,7 @@ export function MonthlySummaryReport() {
                         const logH = yScale(w.logged) * (yBase - yTop);
                         return (
                           <g key={w.label}>
-                            <title>{`${w.label}: Expected ${w.expected}h, Logged ${w.logged}h`}</title>
+                            <title>{t("reports:monthlySummary.weekTooltip", { label: w.label, expected: formatHours(w.expected, 0), logged: formatHours(w.logged, 1) })}</title>
                             <rect
                               x={x}
                               y={yBase - expH}
@@ -539,11 +545,11 @@ export function MonthlySummaryReport() {
                   <div className="flex items-center justify-center gap-4 mt-1.5 text-[8.5px] text-[#8B8B92]">
                     <div className="flex items-center gap-1.5">
                       <i className="w-[9px] h-[9px] rounded-[3px] not-italic shrink-0" style={{ background: "#E9E9EC" }} />
-                      Expected
+                      {t("reports:monthlySummary.expected")}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <i className="w-[9px] h-[9px] rounded-[3px] not-italic shrink-0" style={{ background: "#EB5A1E" }} />
-                      Logged
+                      {t("reports:monthlySummary.logged")}
                     </div>
                   </div>
                 )}
@@ -552,15 +558,15 @@ export function MonthlySummaryReport() {
 
             <div className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0">
               <div className="px-4 py-3.5 border-b border-black/[0.06]">
-                <div className="text-[12px] font-bold text-[#29292E]">Attendance Summary</div>
-                <div className="text-[9px] text-[#93939A] mt-0.5">Month-level employee attendance signals</div>
+                <div className="text-[12px] font-bold text-[#29292E]">{t("reports:monthlySummary.attendanceSummaryTitle")}</div>
+                <div className="text-[9px] text-[#93939A] mt-0.5">{t("reports:monthlySummary.attendanceSummarySub")}</div>
               </div>
               <div className="p-4 grid grid-cols-2 gap-2.5">
                 {[
-                  { label: "On-time days", value: onTimeDays },
-                  { label: "Late days", value: lateDays },
-                  { label: "Remote days", value: remoteDays },
-                  { label: "Missed logs", value: missedLogs },
+                  { label: t("reports:monthlySummary.onTimeDays"), value: formatNumber(onTimeDays) },
+                  { label: t("reports:monthlySummary.lateDays"), value: formatNumber(lateDays) },
+                  { label: t("reports:monthlySummary.remoteDays"), value: formatNumber(remoteDays) },
+                  { label: t("reports:monthlySummary.missedLogs"), value: formatNumber(missedLogs) },
                 ].map((k) => (
                   <MetricCard key={k.label} label={k.label} value={k.value} />
                 ))}
@@ -572,15 +578,15 @@ export function MonthlySummaryReport() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
               <div className="mb-3">
-                <div className="text-[13px] font-bold text-[#17171A]">Hours by Activity</div>
-                <div className="text-[10px] text-[#96969D] mt-0.5">Where the employee’s logged time is being spent</div>
+                <div className="text-[13px] font-bold text-[#17171A]">{t("reports:monthlySummary.hoursByActivityTitle")}</div>
+                <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:monthlySummary.hoursByActivitySub")}</div>
               </div>
               {activityRows.length === 0 ? (
-                <p className="text-[12px] text-[#8B8B92] py-8 text-center">No activity data</p>
+                <p className="text-[12px] text-[#8B8B92] py-8 text-center">{t("reports:monthlySummary.noActivityData")}</p>
               ) : (
                 <div className="space-y-3 pt-1">
                   {activityRows.map((row, i) => (
-                    <div key={row.name} className="flex items-center gap-2.5">
+                    <div key={row.rawKey} className="flex items-center gap-2.5">
                       <div className="w-[110px] shrink-0 text-[11px] font-medium text-[#55555C] truncate" title={row.name}>
                         {row.name}
                       </div>
@@ -593,7 +599,7 @@ export function MonthlySummaryReport() {
                           }}
                         />
                       </div>
-                      <div className="w-12 text-right text-[11px] font-semibold text-[#333338]">{row.hours}h</div>
+                      <div className="w-12 text-end text-[11px] font-semibold text-[#333338]">{formatHours(row.hours, 1)}</div>
                     </div>
                   ))}
                 </div>
@@ -602,8 +608,8 @@ export function MonthlySummaryReport() {
 
             <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
               <div className="mb-3">
-                <div className="text-[13px] font-bold text-[#17171A]">Attendance Mix</div>
-                <div className="text-[10px] text-[#96969D] mt-0.5">Presence, remote work and leave days</div>
+                <div className="text-[13px] font-bold text-[#17171A]">{t("reports:monthlySummary.attendanceMixTitle")}</div>
+                <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:monthlySummary.attendanceMixSub")}</div>
               </div>
               <div className="flex items-center gap-6 flex-wrap justify-center sm:justify-start pt-2">
                 <div
@@ -611,21 +617,21 @@ export function MonthlySummaryReport() {
                   style={{ background: workingDays === 0 ? "#EFEFF2" : mixDonut }}
                 >
                   <div className="absolute inset-[28px] rounded-full bg-white flex flex-col items-center justify-center shadow-[inset_0_0_0_1px_#F0F0F2]">
-                    <b className="text-[20px] font-bold text-[#17171A] leading-none">{workingDays}</b>
-                    <span className="text-[9px] text-[#8B8B92] mt-0.5">work days</span>
+                    <b className="text-[20px] font-bold text-[#17171A] leading-none">{formatNumber(workingDays)}</b>
+                    <span className="text-[9px] text-[#8B8B92] mt-0.5">{t("reports:monthlySummary.workDaysSmall")}</span>
                   </div>
                 </div>
                 <div className="flex flex-col gap-2.5 min-w-[140px]">
                   {[
-                    { label: "Onsite", value: attendanceMix.onsite, color: "#17171A" },
-                    { label: "Remote", value: attendanceMix.remote, color: "#4C8DF5" },
-                    { label: "Leave", value: attendanceMix.leave, color: "#EB5A1E" },
-                    { label: "Absent", value: attendanceMix.absent, color: "#E8E8EB" },
+                    { label: t("reports:monthlySummary.onsite"), value: attendanceMix.onsite, color: "#17171A" },
+                    { label: t("reports:monthlySummary.remote"), value: attendanceMix.remote, color: "#4C8DF5" },
+                    { label: t("reports:monthlySummary.leave"), value: attendanceMix.leave, color: "#EB5A1E" },
+                    { label: t("reports:monthlySummary.absent"), value: attendanceMix.absent, color: "#E8E8EB" },
                   ].map((s) => (
                     <div key={s.label} className="flex items-center gap-2 text-[11px] text-[#55555C]">
                       <i className="w-2 h-2 rounded-full shrink-0 not-italic" style={{ background: s.color }} />
                       <span className="flex-1">{s.label}</span>
-                      <b className="text-[11px] font-semibold text-[#17171A]">{s.value}</b>
+                      <b className="text-[11px] font-semibold text-[#17171A]">{formatNumber(s.value)}</b>
                     </div>
                   ))}
                 </div>

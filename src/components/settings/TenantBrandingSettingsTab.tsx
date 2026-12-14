@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { translateError } from "@/lib/errorTranslator";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -32,6 +34,7 @@ const COLOR_PRESETS = [
 ];
 
 export function TenantBrandingSettingsTab() {
+  const { t } = useTranslation(["settings", "common"]);
   const { profile, tenant, branding, refreshTenantBranding } = useAuth();
 
   const [appName, setAppName] = useState(branding?.appName || tenant?.name || "Ziel Whispers");
@@ -85,18 +88,18 @@ export function TenantBrandingSettingsTab() {
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      toast.error("Please upload an image file (PNG, JPG, SVG, WebP)");
+      toast.error(t("settings:branding.toasts.invalidImage"));
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      toast.error("Image file size must be less than 5MB");
+      toast.error(t("settings:branding.toasts.maxSize"));
       return;
     }
 
     const tenantId = profile?.tenant_id || tenant?.id;
     if (!tenantId) {
-      toast.error("No active tenant context found for upload");
+      toast.error(t("settings:branding.toasts.noTenantUpload"));
       return;
     }
 
@@ -119,10 +122,10 @@ export function TenantBrandingSettingsTab() {
         .getPublicUrl(data.path);
 
       setLogoUrl(publicUrlData.publicUrl);
-      toast.success("Logo uploaded successfully! Click 'Save Branding' to persist.");
+      toast.success(t("settings:branding.toasts.logoUploaded"));
     } catch (err: any) {
       console.error("Upload failed:", err);
-      toast.error(err.message || "Failed to upload logo image");
+      toast.error(translateError(err) || t("settings:branding.toasts.uploadFailed"));
     } finally {
       setUploadingLogo(false);
     }
@@ -131,7 +134,7 @@ export function TenantBrandingSettingsTab() {
   const handleSave = async () => {
     const tenantId = profile?.tenant_id || tenant?.id;
     if (!tenantId) {
-      toast.error("Cannot save: Missing tenant workspace identifier");
+      toast.error(t("settings:branding.toasts.noTenantSave"));
       return;
     }
 
@@ -158,10 +161,10 @@ export function TenantBrandingSettingsTab() {
       if (error) throw error;
 
       await refreshTenantBranding();
-      toast.success("Branding preferences saved and applied!");
+      toast.success(t("settings:branding.toasts.saved"));
     } catch (err: any) {
       console.error("Save branding error:", err);
-      toast.error(err.message || "Failed to save branding preferences");
+      toast.error(translateError(err) || t("settings:branding.toasts.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -185,9 +188,9 @@ export function TenantBrandingSettingsTab() {
                 <Palette className="w-5 h-5" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold">Workspace Branding & White-Label</CardTitle>
+                <CardTitle className="text-base font-bold">{t("settings:branding.title")}</CardTitle>
                 <CardDescription className="text-xs">
-                  Customize the appearance, logo, and color identity of your organization's workspace.
+                  {t("settings:branding.subtitle")}
                 </CardDescription>
               </div>
             </div>
@@ -198,7 +201,7 @@ export function TenantBrandingSettingsTab() {
               className="gap-2 text-xs h-9 shadow-sm"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {saving ? "Saving Changes..." : "Save Branding"}
+              {saving ? t("settings:branding.savingChanges") : t("settings:branding.saveBranding")}
             </Button>
           </div>
         </CardHeader>
@@ -207,13 +210,13 @@ export function TenantBrandingSettingsTab() {
           {/* Identity Section */}
           <div className="space-y-3">
             <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5" /> Workspace Identity
+              <Building2 className="w-3.5 h-3.5" /> {t("settings:branding.workspaceIdentity")}
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="brand-app-name" className="text-xs font-medium">
-                  Application Display Name
+                  {t("settings:branding.appDisplayName")}
                 </Label>
                 <Input
                   id="brand-app-name"
@@ -222,23 +225,23 @@ export function TenantBrandingSettingsTab() {
                     setAppName(e.target.value);
                     applyTenantTheme({ appName: e.target.value });
                   }}
-                  placeholder="e.g. Acme Hub"
+                  placeholder={t("settings:branding.appDisplayNamePlaceholder")}
                   className="text-xs h-9"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Shown in page headers, browser tab titles, and notifications.
+                  {t("settings:branding.appDisplayNameHelp")}
                 </p>
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Workspace Slug Identifier</Label>
+                <Label className="text-xs font-medium">{t("settings:branding.slugLabel")}</Label>
                 <Input
                   value={tenant?.slug || "default"}
                   disabled
                   className="text-xs h-9 font-mono bg-muted/50 cursor-not-allowed"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Assigned workspace key: <span className="font-mono">/{tenant?.slug}</span>
+                  {t("settings:branding.slugHelp")} <span className="font-mono" dir="ltr">/{tenant?.slug}</span>
                 </p>
               </div>
             </div>
@@ -247,7 +250,7 @@ export function TenantBrandingSettingsTab() {
           {/* Logo Section */}
           <div className="space-y-3 pt-2 border-t">
             <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-              <ImageIcon className="w-3.5 h-3.5" /> Workspace Logo
+              <ImageIcon className="w-3.5 h-3.5" /> {t("settings:branding.workspaceLogo")}
             </h4>
 
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 p-4 rounded-xl border bg-muted/20">
@@ -256,7 +259,7 @@ export function TenantBrandingSettingsTab() {
                 {logoUrl ? (
                   <img
                     src={logoUrl}
-                    alt="Logo"
+                    alt={t("settings:branding.logoAlt")}
                     className="w-full h-full object-contain p-2"
                   />
                 ) : (
@@ -290,7 +293,7 @@ export function TenantBrandingSettingsTab() {
                     ) : (
                       <Upload className="w-3.5 h-3.5" />
                     )}
-                    {uploadingLogo ? "Uploading..." : "Upload Custom Logo"}
+                    {uploadingLogo ? t("settings:branding.uploading") : t("settings:branding.uploadCustomLogo")}
                   </Button>
 
                   {logoUrl && (
@@ -302,13 +305,13 @@ export function TenantBrandingSettingsTab() {
                       className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50 h-8 gap-1"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      Remove Logo
+                      {t("settings:branding.removeLogo")}
                     </Button>
                   )}
                 </div>
 
                 <p className="text-[11px] text-muted-foreground">
-                  Recommended size: 256x256px or horizontal vector logo. Max size 5MB. Stored securely in your isolated workspace storage.
+                  {t("settings:branding.logoHelp")}
                 </p>
               </div>
             </div>
@@ -318,7 +321,7 @@ export function TenantBrandingSettingsTab() {
           <div className="space-y-3 pt-2 border-t">
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" /> Brand Colors & Theme
+                <Sparkles className="w-3.5 h-3.5" /> {t("settings:branding.colorsTitle")}
               </h4>
 
               <Button
@@ -329,7 +332,7 @@ export function TenantBrandingSettingsTab() {
                 className="text-xs text-muted-foreground hover:text-foreground h-7 gap-1"
               >
                 <RotateCcw className="w-3 h-3" />
-                Reset Defaults
+                {t("settings:branding.resetDefaults")}
               </Button>
             </div>
 
@@ -342,7 +345,7 @@ export function TenantBrandingSettingsTab() {
                     key={preset.name}
                     type="button"
                     onClick={() => handleApplyPreset(preset)}
-                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left text-xs transition-all ${
+                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-start text-xs transition-all ${
                       isSelected
                         ? "border-primary bg-primary/5 ring-2 ring-primary/30 shadow-sm"
                         : "border-border hover:bg-muted/40"
@@ -354,7 +357,7 @@ export function TenantBrandingSettingsTab() {
                     >
                       {isSelected && <Check className="w-3 h-3 text-white" />}
                     </span>
-                    <span className="truncate font-medium">{preset.name}</span>
+                    <span className="truncate font-medium">{t(`settings:branding.presets.${preset.name}`, { defaultValue: preset.name })}</span>
                   </button>
                 );
               })}
@@ -364,9 +367,9 @@ export function TenantBrandingSettingsTab() {
             <div className="p-4 rounded-xl border bg-muted/20 mt-3 space-y-4">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <Label className="text-xs font-semibold">Custom Primary Brand Color</Label>
+                  <Label className="text-xs font-semibold">{t("settings:branding.customPrimaryLabel")}</Label>
                   <p className="text-[11px] text-muted-foreground">
-                    Sets button fills, active navigation highlights, and key metric indicators.
+                    {t("settings:branding.customPrimaryHelp")}
                   </p>
                 </div>
 
@@ -391,19 +394,19 @@ export function TenantBrandingSettingsTab() {
           {/* Interactive Component Preview */}
           <div className="space-y-3 pt-2 border-t">
             <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-              <Eye className="w-3.5 h-3.5" /> Component Live Preview
+              <Eye className="w-3.5 h-3.5" /> {t("settings:branding.previewTitle")}
             </h4>
 
             <div className="p-5 rounded-xl border bg-neutral-900 text-white space-y-4">
               <div className="flex flex-wrap items-center gap-3">
                 <Button className="h-8 text-xs shadow-md">
-                  Primary Action Button
+                  {t("settings:branding.primaryActionBtn")}
                 </Button>
                 <Button variant="outline" className="h-8 text-xs text-white border-white/20 hover:bg-white/10 hover:text-white">
-                  Secondary Action
+                  {t("settings:branding.secondaryActionBtn")}
                 </Button>
                 <Badge className="bg-primary text-primary-foreground font-semibold px-2 py-0.5 text-xs">
-                  Active Status
+                  {t("settings:branding.activeStatusBadge")}
                 </Badge>
               </div>
 
@@ -416,7 +419,7 @@ export function TenantBrandingSettingsTab() {
                     {appName}
                   </div>
                   <div className="text-[11px] text-neutral-400">
-                    Live UI Preview with Active Brand Token
+                    {t("settings:branding.previewSub")}
                   </div>
                 </div>
               </div>

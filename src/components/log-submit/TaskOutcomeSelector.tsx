@@ -1,9 +1,11 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertTriangle } from "lucide-react";
 import { getStatusColor, getStatusDisplay, type WorkflowStatus } from "@/lib/workflow";
 import type { EmployeeProjectTask } from "@/hooks/useEmployeeProjectTasks";
+import { formatHours } from "@/lib/formatters";
 
 const PRIORITY_COLORS: Record<string, string> = {
   low: "bg-slate-100 text-slate-700",
@@ -47,13 +49,16 @@ export function TaskOutcomeSelector({
   required = false,
   checkboxId = "declare-outcome-status",
 }: TaskOutcomeSelectorProps) {
+  const { t } = useTranslation(["logs", "common"]);
+  const tPriority = (p: string) => t(`common:priorities.${p}`, { defaultValue: p });
+
   return (
     <div className="space-y-3">
       {/* Task list */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            {required ? "Task (Required) *" : "Task (Optional)"}
+            {required ? t("logs:submit.form.taskRequired") : t("logs:submit.form.taskOptional")}
           </span>
           {!required && selectedTaskId && (
             <button
@@ -65,31 +70,31 @@ export function TaskOutcomeSelector({
               }}
               className="text-xs text-muted-foreground hover:text-foreground underline"
             >
-              Clear selection
+              {t("logs:submit.form.clearSelection")}
             </button>
           )}
         </div>
 
         {loadingTasks ? (
           <div className="p-3 text-xs text-muted-foreground text-center border rounded-md bg-muted/20">
-            Loading assigned tasks…
+            {t("logs:submit.form.loadingTasks")}
           </div>
         ) : tasks.length === 0 ? (
           <div className="p-3 text-xs text-muted-foreground text-center border rounded-md bg-muted/20">
-            No active tasks assigned to this employee in this project.
+            {t("logs:submit.form.noAssignedTasks")}
           </div>
         ) : (
-          <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
-            {tasks.map((t) => {
-              const isSelected = selectedTaskId === t.id;
+          <div className="space-y-1 max-h-48 overflow-y-auto pe-1">
+            {tasks.map((task) => {
+              const isSelected = selectedTaskId === task.id;
               return (
                 <div
-                  key={t.id}
+                  key={task.id}
                   role="radio"
                   aria-checked={isSelected}
                   tabIndex={0}
                   onClick={() => {
-                    const nextId = isSelected ? null : t.id;
+                    const nextId = isSelected ? null : task.id;
                     onSelectTask(nextId);
                     onDeclareOutcomeChange(false);
                     onOutcomeStatusChange("");
@@ -97,7 +102,7 @@ export function TaskOutcomeSelector({
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      const nextId = isSelected ? null : t.id;
+                      const nextId = isSelected ? null : task.id;
                       onSelectTask(nextId);
                       onDeclareOutcomeChange(false);
                       onOutcomeStatusChange("");
@@ -116,14 +121,16 @@ export function TaskOutcomeSelector({
                       {isSelected && <div className="w-2 h-2 rounded-full bg-primary" />}
                     </div>
                     <span className="text-sm font-medium truncate">
-                      {t.parent?.title ? `${t.parent.title} / ${t.title}` : t.title}
+                      {task.parent?.title ? `${task.parent.title} / ${task.title}` : task.title}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0 ml-2">
-                    {t.remaining_hours !== null && (
-                      <span className="text-xs text-muted-foreground">{t.remaining_hours}h left</span>
+                  <div className="flex items-center gap-2 shrink-0 ms-2">
+                    {task.remaining_hours !== null && (
+                      <span className="text-xs text-muted-foreground">
+                        {t("logs:submit.form.hoursLeft", { hours: formatHours(task.remaining_hours) })}
+                      </span>
                     )}
-                    <Badge className={PRIORITY_COLORS[t.priority] || ""}>{t.priority}</Badge>
+                    <Badge className={PRIORITY_COLORS[task.priority] || ""}>{tPriority(task.priority)}</Badge>
                   </div>
                 </div>
               );
@@ -148,36 +155,36 @@ export function TaskOutcomeSelector({
               className="mt-0.5 h-4 w-4 rounded border-gray-300"
             />
             <label htmlFor={checkboxId} className="text-sm cursor-pointer select-none">
-              <span className="font-medium">Change Task Status</span>
+              <span className="font-medium">{t("logs:submit.form.changeTaskStatus")}</span>
               <span className="block text-xs text-muted-foreground">
-                Tick this to move the task to its next stage when saving this log.
+                {t("logs:submit.form.changeTaskStatusAdminSub")}
               </span>
             </label>
           </div>
 
           {selectedTask.is_flagged && (
-            <div className="ml-7 bg-amber-50 border border-amber-200 rounded-md p-2.5 text-xs text-amber-800 flex items-center gap-1.5">
+            <div className="ms-7 bg-amber-50 border border-amber-200 rounded-md p-2.5 text-xs text-amber-800 flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>This task has an active blocker and cannot advance status.</span>
+              <span>{t("logs:submit.form.blockerWarning")}</span>
             </div>
           )}
 
           {declareOutcome && !selectedTask.is_flagged && (
-            <div className="ml-7 space-y-2">
+            <div className="ms-7 space-y-2">
               <p className="text-xs text-muted-foreground">
-                This log will move{" "}
+                {t("logs:submit.form.willMoveAdminPrefix")}{" "}
                 <span className="font-medium text-foreground">
                   {selectedTask.parent?.title
                     ? `${selectedTask.parent.title} / ${selectedTask.title}`
                     : selectedTask.title}
                 </span>{" "}
-                to the next stage:
+                {t("logs:submit.form.willMoveSuffix")}
               </p>
               <div className="flex items-center flex-wrap gap-2">
                 <Badge className={getStatusColor(workflowStatuses, selectedTask.status_id)}>
                   {getStatusDisplay(workflowStatuses, selectedTask.status_id).name}
                 </Badge>
-                <span className="text-muted-foreground">→</span>
+                <span className="text-muted-foreground rtl:inline-block rtl:rotate-180">→</span>
                 {allowedTransitions.length === 1 ? (
                   <Badge className={getStatusColor(workflowStatuses, allowedTransitions[0].id)}>
                     {getStatusDisplay(workflowStatuses, allowedTransitions[0].id).name}
@@ -185,7 +192,7 @@ export function TaskOutcomeSelector({
                 ) : (
                   <Select value={selectedOutcomeStatusId} onValueChange={onOutcomeStatusChange}>
                     <SelectTrigger className="w-[220px] h-8 text-xs">
-                      <SelectValue placeholder="Select next stage" />
+                      <SelectValue placeholder={t("logs:submit.form.selectNextStage")} />
                     </SelectTrigger>
                     <SelectContent>
                       {allowedTransitions.map((s) => (

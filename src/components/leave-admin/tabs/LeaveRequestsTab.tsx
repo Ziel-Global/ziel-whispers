@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
@@ -6,8 +7,8 @@ import { MetricCard, MetricGroup } from "@/components/ui/metric-card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Check, X, Trash2, CalendarCheck, CalendarDays, AlertTriangle, ChevronRight, ChevronDown, Search } from "lucide-react";
-import { format } from "date-fns";
 import { getLeaveTypeName, getLeaveYearRange, getLeaveYearOptions, getInitials } from "@/lib/utils";
+import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
 import { LEAVE_CATEGORIES } from "@/hooks/useLeaveAdminData";
 
 export interface LeaveRequestsTabProps {
@@ -55,8 +56,10 @@ export function LeaveRequestsTab({
   setBulkDeleteLeaveOpen,
   setActionModal,
 }: LeaveRequestsTabProps) {
+  const { t } = useTranslation(["leave", "common"]);
   const [searchQ, setSearchQ] = useState("");
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
+  const tLeaveType = (name: string) => t(`leave:categories.${name}`, { defaultValue: name });
 
   const yearRange = getLeaveYearRange(selectedYear);
   const selectedYearLabel =
@@ -96,24 +99,24 @@ export function LeaveRequestsTab({
           variant="row"
           icon={<CalendarCheck className="h-4.5 w-4.5 text-[#1C6FC9]" />}
           iconClassName="bg-[#EAF3FF] text-[#1C6FC9]"
-          label="On leave today"
-          value={summaryStats.employeesOnLeaveToday}
+          label={t("leave:admin.requests.kpiOnLeaveToday")}
+          value={formatNumber(summaryStats.employeesOnLeaveToday)}
         />
         <MetricCard
           variant="row"
           icon={<CalendarDays className="h-4.5 w-4.5 text-[#1FAA59]" />}
           iconClassName="bg-[#DFF6E4] text-[#1FAA59]"
-          label="Leaves taken this month"
-          value={summaryStats.leavesThisMonth}
+          label={t("leave:admin.requests.kpiTakenMonth")}
+          value={formatNumber(summaryStats.leavesThisMonth)}
         />
         <MetricCard
           variant="row"
           icon={<AlertTriangle className="h-4.5 w-4.5 text-[#A9720B]" />}
           iconClassName="bg-[#FDF3E3] text-[#A9720B]"
-          label="Pending approvals"
-          value={filtered.filter((r: any) => r.status === "pending").length}
+          label={t("leave:admin.requests.kpiPending")}
+          value={formatNumber(filtered.filter((r: any) => r.status === "pending").length)}
           valueClassName="text-[#A9720B]"
-          trailing={<ChevronRight className="h-4 w-4 text-[#B0B0B6] shrink-0" />}
+          trailing={<ChevronRight className="h-4 w-4 text-[#B0B0B6] shrink-0 rtl-flip" />}
           onClick={() => setShowBalanceDialog(true)}
         />
       </MetricGroup>
@@ -121,10 +124,10 @@ export function LeaveRequestsTab({
       {/* Filter Toolbar */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5 sm:items-center shrink-0">
         <div className="w-full sm:flex-1 sm:min-w-[220px] relative flex items-center bg-white border border-black/[0.08] rounded-[10px] px-3.5 py-2 shadow-sm">
-          <Search className="h-3.5 w-3.5 text-[#8B8B92] shrink-0 mr-2" />
+          <Search className="h-3.5 w-3.5 text-[#8B8B92] shrink-0 me-2" />
           <input
             type="text"
-            placeholder="Search by employee name…"
+            placeholder={t("leave:admin.requests.searchPlaceholder")}
             value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
             className="w-full bg-transparent border-0 p-0 text-[13px] text-[#17171A] placeholder:text-[#B0B0B6] focus:outline-none font-sans"
@@ -134,13 +137,13 @@ export function LeaveRequestsTab({
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5 w-full sm:w-auto">
           <Select value={leaveTypeFilter} onValueChange={setLeaveTypeFilter}>
             <SelectTrigger className="w-full sm:w-[160px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-              <SelectValue placeholder="Leave Type" />
+              <SelectValue placeholder={t("leave:admin.requests.leaveType")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Types</SelectItem>
+              <SelectItem value="all">{t("leave:admin.requests.allTypes")}</SelectItem>
               {LEAVE_CATEGORIES.map((c) => (
                 <SelectItem key={c} value={c}>
-                  {c}
+                  {tLeaveType(c)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -148,14 +151,14 @@ export function LeaveRequestsTab({
 
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="w-full sm:w-[140px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm">
-              <SelectValue placeholder="Status" />
+              <SelectValue placeholder={t("leave:admin.requests.status")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Status</SelectItem>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="approved">Approved</SelectItem>
-              <SelectItem value="rejected">Rejected</SelectItem>
-              <SelectItem value="cancelled">Cancelled</SelectItem>
+              <SelectItem value="all">{t("leave:admin.requests.allStatus")}</SelectItem>
+              <SelectItem value="pending">{t("common:statuses.pending")}</SelectItem>
+              <SelectItem value="approved">{t("common:statuses.approved")}</SelectItem>
+              <SelectItem value="rejected">{t("common:statuses.rejected")}</SelectItem>
+              <SelectItem value="cancelled">{t("common:statuses.cancelled")}</SelectItem>
             </SelectContent>
           </Select>
 
@@ -166,7 +169,7 @@ export function LeaveRequestsTab({
             <SelectContent>
               {getLeaveYearOptions().map((y) => (
                 <SelectItem key={y.startYear} value={String(y.startYear)}>
-                  {y.label}
+                  {toArabicDigits(y.label)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -183,7 +186,7 @@ export function LeaveRequestsTab({
 
       {/* Leave Requests Table */}
       {displayedList.length === 0 ? (
-        <EmptyState message="No leave requests found for the selected filters" />
+        <EmptyState message={t("leave:admin.requests.empty")} />
       ) : (
         <div className="flex-1 min-h-0 bg-white border border-black/[0.08] rounded-[14px] overflow-hidden shadow-sm flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
@@ -199,7 +202,7 @@ export function LeaveRequestsTab({
                   else setSelectedLeaveIds(new Set());
                 }}
               />
-              Select all ({displayedList.length})
+              {t("leave:admin.requests.selectAll", { count: formatNumber(displayedList.length) })}
             </label>
           </div>
 
@@ -215,31 +218,36 @@ export function LeaveRequestsTab({
                 }}
               />
             </div>
-            <span>EMPLOYEE</span>
-            <span>FROM</span>
-            <span>TO</span>
-            <span>DAYS</span>
-            <span>STATUS</span>
-            <span className="text-right pr-2">ACTIONS</span>
+            <span>{t("leave:admin.requests.columns.employee")}</span>
+            <span>{t("leave:admin.requests.columns.from")}</span>
+            <span>{t("leave:admin.requests.columns.to")}</span>
+            <span>{t("leave:admin.requests.columns.days")}</span>
+            <span>{t("leave:admin.requests.columns.status")}</span>
+            <span className="text-end pe-2">{t("leave:admin.requests.columns.actions")}</span>
           </div>
 
           {selectedLeaveIds.size > 0 && (
             <div className="sticky top-[45px] z-10 flex items-center justify-between px-5 py-2.5 bg-[#17171A] text-white">
               <span className="text-xs font-semibold">
-                {selectedLeaveIds.size} leave request{selectedLeaveIds.size > 1 ? "s" : ""} selected
+                {t(
+                  selectedLeaveIds.size === 1
+                    ? "leave:admin.requests.selectedCount"
+                    : "leave:admin.requests.selectedCountPlural",
+                  { count: formatNumber(selectedLeaveIds.size) }
+                )}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setSelectedLeaveIds(new Set())}
                   className="px-3 py-1 text-xs font-medium text-white/80 hover:text-white border border-white/20 rounded-md bg-transparent"
                 >
-                  Clear selection
+                  {t("leave:admin.requests.clearSelection")}
                 </button>
                 <button
                   onClick={() => setBulkDeleteLeaveOpen(true)}
                   className="px-3 py-1 text-xs bg-[#E5484D] text-white rounded-md hover:bg-red-700 flex items-center gap-1 font-semibold"
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> Delete selected
+                  <Trash2 className="h-3.5 w-3.5" /> {t("leave:admin.requests.deleteSelected")}
                 </button>
               </div>
             </div>
@@ -281,15 +289,15 @@ export function LeaveRequestsTab({
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1">
-                          <TruncatedTitle as="p" text={r.users?.full_name || "Unknown"} className="text-[13.5px] font-bold text-[#17171A] truncate" />
+                          <TruncatedTitle as="p" text={r.users?.full_name || t("leave:admin.requests.unknown")} className="text-[13.5px] font-bold text-[#17171A] truncate" />
                           {isExpanded ? (
                             <ChevronDown className="h-3.5 w-3.5 text-[#8B8B92] shrink-0" />
                           ) : (
-                            <ChevronRight className="h-3.5 w-3.5 text-[#B0B0B6] shrink-0" />
+                            <ChevronRight className="h-3.5 w-3.5 text-[#B0B0B6] shrink-0 rtl-flip" />
                           )}
                         </div>
                         <span className="inline-block bg-[#F6F5F3] text-[#4B4B52] text-[10.5px] font-bold px-2 py-0.5 rounded-full capitalize mt-0.5">
-                          {getLeaveTypeName(r)}
+                          {tLeaveType(getLeaveTypeName(r))}
                         </span>
                       </div>
                     </div>
@@ -300,21 +308,21 @@ export function LeaveRequestsTab({
 
                   <div className="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t border-black/[0.05] text-xs">
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">From</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">{t("leave:admin.requests.columns.from")}</div>
                       <div className="text-[#4B4B52] font-medium mt-0.5">
-                        {format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}
+                        {formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">To</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">{t("leave:admin.requests.columns.to")}</div>
                       <div className="text-[#4B4B52] font-medium mt-0.5">
-                        {format(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}
+                        {formatDate(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">Days</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#B0B0B6]">{t("leave:admin.requests.columns.days")}</div>
                       <div className="text-[#17171A] font-bold mt-0.5">
-                        {r.hours ? `${r.hours} hrs` : r.days_count}
+                        {r.hours ? t("leave:my.hoursShort", { hours: formatNumber(r.hours) }) : formatNumber(r.days_count)}
                       </div>
                     </div>
                   </div>
@@ -323,13 +331,13 @@ export function LeaveRequestsTab({
                     <div className="mt-2.5 text-[11.5px] text-[#8B8B92] space-y-1">
                       {r.reason && (
                         <p className="break-words">
-                          <span className="font-semibold text-[#4B4B52]">Reason: </span>
+                          <span className="font-semibold text-[#4B4B52]">{t("leave:admin.requests.reasonLabel")}</span>
                           {r.reason}
                         </p>
                       )}
                       {(r.status === "approved" || r.status === "rejected") && r.admin_comment && (
                         <p className="text-[#1C6FC9] italic break-words">
-                          <span className="font-semibold not-italic">Admin: </span>
+                          <span className="font-semibold not-italic">{t("leave:admin.requests.adminLabel")}</span>
                           {r.admin_comment}
                         </p>
                       )}
@@ -346,14 +354,14 @@ export function LeaveRequestsTab({
                         onClick={() => setActionModal({ type: "approve", request: r })}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] bg-[#DFF6E4] hover:bg-[#C9F0D2] text-[#1B8A46] text-xs font-semibold transition-colors"
                       >
-                        <Check className="h-3.5 w-3.5" /> Approve
+                        <Check className="h-3.5 w-3.5" /> {t("leave:admin.requests.approve")}
                       </button>
                       <button
                         type="button"
                         onClick={() => setActionModal({ type: "reject", request: r })}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#C23A3A] text-xs font-semibold transition-colors"
                       >
-                        <X className="h-3.5 w-3.5" /> Reject
+                        <X className="h-3.5 w-3.5" /> {t("leave:admin.requests.reject")}
                       </button>
                     </div>
                   )}
@@ -390,32 +398,32 @@ export function LeaveRequestsTab({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <TruncatedTitle as="p" text={r.users?.full_name || "Unknown"} className="text-[13.5px] font-bold text-[#17171A] truncate" />
+                        <TruncatedTitle as="p" text={r.users?.full_name || t("leave:admin.requests.unknown")} className="text-[13.5px] font-bold text-[#17171A] truncate" />
                         {isExpanded ? (
                           <ChevronDown className="h-3.5 w-3.5 text-[#8B8B92] shrink-0" />
                         ) : (
-                          <ChevronRight className="h-3.5 w-3.5 text-[#B0B0B6] shrink-0" />
+                          <ChevronRight className="h-3.5 w-3.5 text-[#B0B0B6] shrink-0 rtl-flip" />
                         )}
                       </div>
                       <span className="inline-block bg-[#F6F5F3] text-[#4B4B52] text-[10.5px] font-bold px-2 py-0.5 rounded-full capitalize mt-0.5">
-                        {getLeaveTypeName(r)}
+                        {tLeaveType(getLeaveTypeName(r))}
                       </span>
                     </div>
                   </div>
 
                   {/* FROM */}
                   <div className="text-[13px] text-[#4B4B52]">
-                    {format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}
+                    {formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}
                   </div>
 
                   {/* TO */}
                   <div className="text-[13px] text-[#4B4B52]">
-                    {format(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}
+                    {formatDate(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}
                   </div>
 
                   {/* DAYS */}
                   <div className="text-[13px] font-bold text-[#17171A]">
-                    {r.hours ? `${r.hours} hrs` : r.days_count}
+                    {r.hours ? t("leave:my.hoursShort", { hours: formatNumber(r.hours) }) : formatNumber(r.days_count)}
                   </div>
 
                   {/* STATUS */}
@@ -432,7 +440,7 @@ export function LeaveRequestsTab({
                           type="button"
                           onClick={() => setActionModal({ type: "approve", request: r })}
                           className="w-7 h-7 rounded-[8px] bg-[#DFF6E4] hover:bg-[#C9F0D2] text-[#1B8A46] flex items-center justify-center transition-colors"
-                          title="Approve"
+                          title={t("leave:admin.requests.approve")}
                         >
                           <Check className="h-3.5 w-3.5 text-[#1B8A46]" />
                         </button>
@@ -440,7 +448,7 @@ export function LeaveRequestsTab({
                           type="button"
                           onClick={() => setActionModal({ type: "reject", request: r })}
                           className="w-7 h-7 rounded-[8px] bg-[#FDECEC] hover:bg-[#FCD8D8] text-[#C23A3A] flex items-center justify-center transition-colors"
-                          title="Reject"
+                          title={t("leave:admin.requests.reject")}
                         >
                           <X className="h-3.5 w-3.5 text-[#C23A3A]" />
                         </button>
@@ -450,16 +458,16 @@ export function LeaveRequestsTab({
 
                   {/* Reason / Admin comment sub-row */}
                   {(r.reason || ((r.status === "approved" || r.status === "rejected") && r.admin_comment)) && (
-                    <div className="col-span-full pl-[52px] pt-1 text-[11.5px] text-[#8B8B92] flex gap-4">
+                    <div className="col-span-full ps-[52px] pt-1 text-[11.5px] text-[#8B8B92] flex gap-4">
                       {r.reason && (
                         <p>
-                          <span className="font-semibold text-[#4B4B52]">Reason: </span>
+                          <span className="font-semibold text-[#4B4B52]">{t("leave:admin.requests.reasonLabel")}</span>
                           {r.reason}
                         </p>
                       )}
                       {(r.status === "approved" || r.status === "rejected") && r.admin_comment && (
                         <p className="text-[#1C6FC9] italic">
-                          <span className="font-semibold not-italic">Admin: </span>
+                          <span className="font-semibold not-italic">{t("leave:admin.requests.adminLabel")}</span>
                           {r.admin_comment}
                         </p>
                       )}
@@ -469,11 +477,14 @@ export function LeaveRequestsTab({
 
                 {/* Expanded Employee Leave Details Dropdown */}
                 {isExpanded && empDetails && (
-                  <div className="bg-[#FAF9F7] border-t border-black/[0.06] px-4 py-3 md:px-6 md:py-4 md:pl-[60px]">
+                  <div className="bg-[#FAF9F7] border-t border-black/[0.06] px-4 py-3 md:px-6 md:py-4 md:ps-[60px]">
                     <div className="flex flex-wrap items-center justify-between gap-4 mb-3">
                       <div>
                         <p className="text-[12.5px] font-bold text-[#17171A]">
-                          {r.users?.full_name || "Unknown"} — Leave Summary ({selectedYearLabel})
+                          {t("leave:admin.requests.summaryTitle", {
+                            name: r.users?.full_name || t("leave:admin.requests.unknown"),
+                            year: toArabicDigits(selectedYearLabel),
+                          })}
                         </p>
                         {(r.users?.department || r.users?.email) && (
                           <p className="text-[11.5px] text-[#8B8B92] mt-0.5">
@@ -484,19 +495,26 @@ export function LeaveRequestsTab({
 
                       <div className="flex items-center gap-3">
                         <div className="bg-white border border-black/[0.08] rounded-[10px] px-3.5 py-2 flex items-center gap-2 shadow-xs">
-                          <span className="text-[11px] font-semibold text-[#8B8B92] uppercase tracking-wider">Taken</span>
+                          <span className="text-[11px] font-semibold text-[#8B8B92] uppercase tracking-wider">
+                            {t("leave:admin.requests.taken")}
+                          </span>
                           <span className="text-[13.5px] font-bold text-[#17171A]">
-                            {empDetails.taken} <span className="text-[11.5px] font-medium text-[#8B8B92]">/ {empDetails.total} days</span>
+                            {formatNumber(empDetails.taken)}{" "}
+                            <span className="text-[11.5px] font-medium text-[#8B8B92]">
+                              {t("leave:admin.requests.ofTotalDays", { total: formatNumber(empDetails.total) })}
+                            </span>
                           </span>
                         </div>
                         <div className="bg-white border border-black/[0.08] rounded-[10px] px-3.5 py-2 flex items-center gap-2 shadow-xs">
-                          <span className="text-[11px] font-semibold text-[#8B8B92] uppercase tracking-wider">Remaining</span>
+                          <span className="text-[11px] font-semibold text-[#8B8B92] uppercase tracking-wider">
+                            {t("leave:admin.requests.remaining")}
+                          </span>
                           <span
                             className={`text-[13.5px] font-bold ${
                               empDetails.remaining === 0 ? "text-[#C23A3A]" : "text-[#1B8A46]"
                             }`}
                           >
-                            {empDetails.remaining} days
+                            {t("leave:admin.requests.daysCount", { count: formatNumber(empDetails.remaining) })}
                           </span>
                         </div>
                       </div>
@@ -505,13 +523,13 @@ export function LeaveRequestsTab({
                     <div className="bg-white border border-black/[0.08] rounded-[10px] overflow-hidden">
                       <div className="px-4 py-2 border-b border-black/[0.06] bg-[#F6F5F3]/60 flex items-center justify-between">
                         <span className="text-[11px] font-bold text-[#4B4B52] uppercase tracking-[0.04em]">
-                          Leave History ({empDetails.history.length})
+                          {t("leave:admin.requests.leaveHistory", { count: formatNumber(empDetails.history.length) })}
                         </span>
                       </div>
 
                       {empDetails.history.length === 0 ? (
                         <div className="px-4 py-3 text-[12px] text-[#8B8B92]">
-                          No leave requests found for this leave year.
+                          {t("leave:admin.requests.noHistoryYear")}
                         </div>
                       ) : (
                         <div className="divide-y divide-black/[0.05] max-h-[240px] overflow-y-auto">
@@ -525,29 +543,36 @@ export function LeaveRequestsTab({
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className="bg-[#F6F5F3] text-[#17171A] font-bold px-2 py-0.5 rounded-full text-[11px] capitalize">
-                                    {getLeaveTypeName(hist)}
+                                    {tLeaveType(getLeaveTypeName(hist))}
                                   </span>
                                   <span className="text-[#4B4B52] font-medium">
-                                    {format(new Date(hist.start_date + "T00:00:00"), "MMM d, yyyy")}
+                                    {formatDate(new Date(hist.start_date + "T00:00:00"), "MMM d, yyyy")}
                                     {hist.end_date && hist.end_date !== hist.start_date
-                                      ? ` – ${format(new Date(hist.end_date + "T00:00:00"), "MMM d, yyyy")}`
+                                      ? ` – ${formatDate(new Date(hist.end_date + "T00:00:00"), "MMM d, yyyy")}`
                                       : ""}
                                   </span>
                                   <span className="text-[#8B8B92]">•</span>
                                   <span className="font-semibold text-[#17171A]">
-                                    {hist.hours ? `${hist.hours} hrs` : `${hist.days_count} day${hist.days_count === 1 ? "" : "s"}`}
+                                    {hist.hours
+                                      ? t("leave:my.hoursShort", { hours: formatNumber(hist.hours) })
+                                      : t(
+                                          hist.days_count === 1
+                                            ? "leave:admin.requests.daySingular"
+                                            : "leave:admin.requests.daysCount",
+                                          { count: formatNumber(hist.days_count) }
+                                        )}
                                   </span>
                                   {hist.id === r.id && (
                                     <span className="text-[10px] font-bold text-[#EB5A1E] bg-[#FDECE3] px-1.5 py-0.5 rounded">
-                                      Selected
+                                      {t("leave:admin.requests.selected")}
                                     </span>
                                   )}
                                 </div>
                                 <StatusBadge status={hist.status} />
                               </div>
                               <p className="text-[11.5px] text-[#8B8B92]">
-                                <span className="font-semibold text-[#4B4B52]">Reason: </span>
-                                {hist.reason || "No reason provided"}
+                                <span className="font-semibold text-[#4B4B52]">{t("leave:admin.requests.reasonLabel")}</span>
+                                {hist.reason || t("leave:admin.requests.noReason")}
                               </p>
                             </div>
                           ))}

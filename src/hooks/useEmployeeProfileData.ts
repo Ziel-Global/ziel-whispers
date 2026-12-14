@@ -12,8 +12,8 @@ import { toast } from "sonner";
 import { format } from "date-fns";
 import { getAvatarUrl, MISC_PROJECT_ID } from "@/lib/utils";
 
-import { DEPARTMENTS, EMP_TYPES, ROLES, REMINDER_OPTIONS } from "@/lib/constants";
-export { DEPARTMENTS, EMP_TYPES, ROLES, REMINDER_OPTIONS };
+import { EMP_TYPES, ROLES, REMINDER_OPTIONS } from "@/lib/constants";
+export { EMP_TYPES, ROLES, REMINDER_OPTIONS };
 
 export const adminSchema = z.object({
   full_name: z.string().min(1).max(100),

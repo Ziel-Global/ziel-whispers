@@ -1,0 +1,106 @@
+{
+  "title": "ملفي الشخصي",
+  "tabs": {
+    "profile": "تفاصيل الملف الشخصي",
+    "skills": "المهارات"
+  },
+  "fields": {
+    "fullName": "الاسم الكامل",
+    "email": "البريد الإلكتروني",
+    "role": "الدور",
+    "department": "القسم",
+    "designation": "المسمى الوظيفي",
+    "employmentType": "نوع التوظيف",
+    "joinDate": "تاريخ الانضمام",
+    "shiftStart": "بداية الدوام",
+    "shiftEnd": "نهاية الدوام",
+    "contactAdminNote": "تواصل مع المسؤول لتغيير الاسم أو البريد الإلكتروني أو القسم أو مواعيد الدوام أو التفاصيل الأخرى."
+  },
+  "editable": {
+    "heading": "الحقول القابلة للتعديل",
+    "phone": "رقم الهاتف",
+    "phonePlaceholder": "أدخل رقم الهاتف",
+    "invalidPhone": "يرجى إدخال رقم هاتف صالح (03XXXXXXXXX)",
+    "saveChanges": "حفظ التغييرات",
+    "saving": "جاري الحفظ…",
+    "profileUpdated": "تم تحديث الملف الشخصي"
+  },
+  "password": {
+    "heading": "تغيير كلمة المرور",
+    "currentPassword": "كلمة المرور الحالية",
+    "currentPasswordPlaceholder": "أدخل كلمة المرور الحالية",
+    "newPassword": "كلمة المرور الجديدة",
+    "newPasswordPlaceholder": "أدخل كلمة المرور الجديدة",
+    "confirmPassword": "تأكيد كلمة المرور",
+    "confirmPasswordPlaceholder": "أعد إدخال كلمة المرور الجديدة",
+    "submit": "تغيير كلمة المرور",
+    "changing": "جاري التغيير…",
+    "currentRequired": "كلمة المرور الحالية مطلوبة",
+    "minChars": "٨ أحرف على الأقل",
+    "needNumber": "يجب أن تحتوي على رقم واحد على الأقل",
+    "needSpecial": "يجب أن تحتوي على رمز خاص واحد على الأقل",
+    "mismatch": "كلمتا المرور غير متطابقتين",
+    "currentIncorrect": "كلمة المرور الحالية غير صحيحة",
+    "changedSuccess": "تم تغيير كلمة المرور بنجاح"
+  },
+  "avatar": {
+    "uploadPhoto": "رفع صورة",
+    "hint": "الحد الأقصى ٢ ميجابايت، بصيغة JPG أو PNG",
+    "tooLarge": "يجب أن يكون حجم الصورة أقل من ٢ ميجابايت",
+    "invalidType": "يرجى اختيار ملف صورة صالح"
+  },
+  "skills": {
+    "title": "مصفوفة المهارات والكفاءات",
+    "subtitle": "المهارات التقنية والتخصصية والشخصية الموثقة على مقياس ١–٥.",
+    "addSkill": "إضافة مهارة",
+    "loading": "جاري تحميل المهارات…",
+    "emptyTitle": "لم يتم تسجيل مهارات بعد",
+    "emptySubtitleManage": "اضغط على \"إضافة مهارة\" لإضافة مهارات إلى هذا الملف.",
+    "emptySubtitleReadOnly": "لا توجد مهارات مسجلة في هذا الملف بعد.",
+    "skillFallback": "مهارة",
+    "verified": "موثقة",
+    "selfAssessed": "تقييم ذاتي",
+    "removeSkill": "إزالة المهارة",
+    "proficiency": "الكفاءة {{level}}/{{max}}",
+    "adjustLevel": "تعديل المستوى",
+    "categories": {
+      "Technical": "تقنية",
+      "Domain": "تخصصية",
+      "Soft Skill": "مهارات شخصية",
+      "Tools": "أدوات"
+    },
+    "levels": {
+      "1": "مبتدئ",
+      "2": "أساسي",
+      "3": "متوسط",
+      "4": "متقدم",
+      "5": "خبير"
+    },
+    "kpis": {
+      "technical": "المهارات التقنية",
+      "noTechnical": "لا توجد مهارات تقنية بعد",
+      "averageLevel": "متوسط المستوى {{avg}}",
+      "domain": "المهارات التخصصية",
+      "soft": "المهارات الشخصية",
+      "verified": "موثقة",
+      "verificationCoverage": "نسبة التوثيق {{pct}}"
+    },
+    "evaluations": {
+      "title": "تقييمات المهارات الموثقة",
+      "subtitle": "ملاحظات التوثيق المقدمة من الإدارة لهذا الموظف.",
+      "by": "بواسطة {{name}}",
+      "admin": "الإدارة"
+    },
+    "modal": {
+      "title": "إضافة أو تحديث مهارة",
+      "selectSkill": "اختر المهارة",
+      "chooseSkill": "اختر مهارة…",
+      "proficiencyLevel": "مستوى الكفاءة",
+      "levelOption": "المستوى {{level}} — {{label}}",
+      "adminNote": "ملاحظة تقييم الإدارة (اختياري)",
+      "adminNotePlaceholder": "مثال: تم التحقق من خلال تسليم المشروع الأخير",
+      "cancel": "إلغاء",
+      "saveSkill": "حفظ المهارة"
+    }
+  }
+}

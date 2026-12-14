@@ -1,4 +1,6 @@
 import { format, subDays, differenceInDays, differenceInHours } from "date-fns";
+import i18n from "@/i18n";
+import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 export interface AlertRuleDefinition {
   id: string;
@@ -154,19 +156,25 @@ export function evaluateOverutilizationRule(
       alerts.push({
         id: `alert-overutil-${u.id}`,
         ruleId: "RULE_01_OVERUTILIZATION",
-        ruleName: "Employee Overutilization (Burnout Risk)",
+        ruleName: i18n.t("analytics:alertsCenter.rules.RULE_01_OVERUTILIZATION.name"),
         category: "workforce",
         severity: "critical",
-        title: `${u.full_name} Overutilized at ${util}%`,
-        description: `${u.full_name} has exceeded 110% net working capacity (${util}% logged). Action required to rebalance workload.`,
+        title: i18n.t("analytics:alertsCenter.rules.RULE_01_OVERUTILIZATION.alertTitle", {
+          name: u.full_name,
+          pct: formatPercent(util),
+        }),
+        description: i18n.t("analytics:alertsCenter.rules.RULE_01_OVERUTILIZATION.alertDesc", {
+          name: u.full_name,
+          pct: formatPercent(util),
+        }),
         entityType: "employee",
         entityId: u.id,
         entityName: u.full_name,
         recipientRoles: ["employee", "hr_manager", "project_manager", "admin"],
-        suggestedAction: "Rebalance sprint task allocations to prevent burnout",
+        suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_01_OVERUTILIZATION.action"),
         actionHref: `/analytics/department`,
         createdAt: new Date().toISOString(),
-        metricValue: `${util}%`,
+        metricValue: formatPercent(util),
         threshold: "> 110%",
       });
     }
@@ -187,19 +195,25 @@ export function evaluateUnderutilizationRule(
       alerts.push({
         id: `alert-underutil-${u.id}`,
         ruleId: "RULE_02_UNDERUTILIZATION",
-        ruleName: "Employee Underutilization (Bench Problem)",
+        ruleName: i18n.t("analytics:alertsCenter.rules.RULE_02_UNDERUTILIZATION.name"),
         category: "workforce",
         severity: "warning",
-        title: `${u.full_name} Underutilized at ${util}%`,
-        description: `${u.full_name} has logged only ${util}% of net capacity with 0 approved leave hours.`,
+        title: i18n.t("analytics:alertsCenter.rules.RULE_02_UNDERUTILIZATION.alertTitle", {
+          name: u.full_name,
+          pct: formatPercent(util),
+        }),
+        description: i18n.t("analytics:alertsCenter.rules.RULE_02_UNDERUTILIZATION.alertDesc", {
+          name: u.full_name,
+          pct: formatPercent(util),
+        }),
         entityType: "employee",
         entityId: u.id,
         entityName: u.full_name,
         recipientRoles: ["hr_manager", "project_manager", "admin"],
-        suggestedAction: "Assign open sprint tickets or assign to cross-functional stream",
+        suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_02_UNDERUTILIZATION.action"),
         actionHref: `/analytics/department`,
         createdAt: new Date().toISOString(),
-        metricValue: `${util}%`,
+        metricValue: formatPercent(util),
         threshold: "< 50%",
       });
     }
@@ -218,16 +232,19 @@ export function evaluateMissingLogsRule(
       alerts.push({
         id: `alert-missing-log-${u.id}-${dateStr}`,
         ruleId: "RULE_03_MISSING_LOG",
-        ruleName: "Missing Daily Work Log",
+        ruleName: i18n.t("analytics:alertsCenter.rules.RULE_03_MISSING_LOG.name"),
         category: "compliance",
         severity: "warning",
-        title: `Daily Work Log Missing: ${u.full_name}`,
-        description: `${u.full_name} has not submitted their work log for ${dateStr}. Daily logging is required for project tracking.`,
+        title: i18n.t("analytics:alertsCenter.rules.RULE_03_MISSING_LOG.alertTitle", { name: u.full_name }),
+        description: i18n.t("analytics:alertsCenter.rules.RULE_03_MISSING_LOG.alertDesc", {
+          name: u.full_name,
+          date: formatDate(dateStr),
+        }),
         entityType: "employee",
         entityId: u.id,
         entityName: u.full_name,
         recipientRoles: ["employee", "hr_manager", "project_manager"],
-        suggestedAction: "Nudge employee to submit yesterday's daily log",
+        suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_03_MISSING_LOG.action"),
         actionHref: `/logs/all`,
         createdAt: new Date().toISOString(),
         metricValue: "Missing",
@@ -249,19 +266,25 @@ export function evaluateRepeatedLatenessRule(
       alerts.push({
         id: `alert-late-${u.id}`,
         ruleId: "RULE_04_REPEATED_LATENESS",
-        ruleName: "Chronic Lateness & Punctuality",
+        ruleName: i18n.t("analytics:alertsCenter.rules.RULE_04_REPEATED_LATENESS.name"),
         category: "compliance",
         severity: "warning",
-        title: `Repeated Lateness: ${u.full_name} (${lateCount} incidents)`,
-        description: `${u.full_name} has clocked in late ${lateCount} times in the past 30 days.`,
+        title: i18n.t("analytics:alertsCenter.rules.RULE_04_REPEATED_LATENESS.alertTitle", {
+          name: u.full_name,
+          count: formatNumber(lateCount),
+        }),
+        description: i18n.t("analytics:alertsCenter.rules.RULE_04_REPEATED_LATENESS.alertDesc", {
+          name: u.full_name,
+          count: formatNumber(lateCount),
+        }),
         entityType: "employee",
         entityId: u.id,
         entityName: u.full_name,
         recipientRoles: ["employee", "hr_manager"],
-        suggestedAction: "Schedule a 1:1 check-in to review shift start alignment",
+        suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_04_REPEATED_LATENESS.action"),
         actionHref: `/attendance`,
         createdAt: new Date().toISOString(),
-        metricValue: `${lateCount} times`,
+        metricValue: formatNumber(lateCount),
         threshold: ">= 3 incidents",
       });
     }
@@ -284,38 +307,53 @@ export function evaluateBudgetBurnRule(
         alerts.push({
           id: `alert-budget-90-${p.id}`,
           ruleId: "RULE_05_BUDGET_BURN",
-          ruleName: "Project Budget Burn Risk",
+          ruleName: i18n.t("analytics:alertsCenter.rules.RULE_05_BUDGET_BURN.name"),
           category: "project",
           severity: "critical",
-          title: `${p.name} at ${burnPct}% Budget Burn`,
-          description: `${p.name} has consumed ${logged}h of its ${budget}h budget (${burnPct}% burn rate).`,
+          title: i18n.t("analytics:alertsCenter.rules.RULE_05_BUDGET_BURN.alertTitle", {
+            name: p.name,
+            pct: formatPercent(burnPct),
+          }),
+          description: i18n.t("analytics:alertsCenter.rules.RULE_05_BUDGET_BURN.alertDesc90", {
+            name: p.name,
+            logged: formatHours(logged, logged % 1 === 0 ? 0 : 1),
+            budget: formatHours(budget, 0),
+            pct: formatPercent(burnPct),
+          }),
           entityType: "project",
           entityId: p.id,
           entityName: p.name,
           recipientRoles: ["project_manager", "admin"],
-          suggestedAction: "Conduct scope audit or initiate client budget change order",
+          suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_05_BUDGET_BURN.action90"),
           actionHref: `/projects`,
           createdAt: new Date().toISOString(),
-          metricValue: `${burnPct}%`,
+          metricValue: formatPercent(burnPct),
           threshold: ">= 90%",
         });
       } else if (burnPct >= 75) {
         alerts.push({
           id: `alert-budget-75-${p.id}`,
           ruleId: "RULE_05_BUDGET_BURN",
-          ruleName: "Project Budget Burn Risk",
+          ruleName: i18n.t("analytics:alertsCenter.rules.RULE_05_BUDGET_BURN.name"),
           category: "project",
           severity: "warning",
-          title: `${p.name} at ${burnPct}% Budget Burn`,
-          description: `${p.name} has reached 75% threshold (${logged}h of ${budget}h consumed).`,
+          title: i18n.t("analytics:alertsCenter.rules.RULE_05_BUDGET_BURN.alertTitle", {
+            name: p.name,
+            pct: formatPercent(burnPct),
+          }),
+          description: i18n.t("analytics:alertsCenter.rules.RULE_05_BUDGET_BURN.alertDesc75", {
+            name: p.name,
+            logged: formatHours(logged, logged % 1 === 0 ? 0 : 1),
+            budget: formatHours(budget, 0),
+          }),
           entityType: "project",
           entityId: p.id,
           entityName: p.name,
           recipientRoles: ["project_manager"],
-          suggestedAction: "Review remaining deliverables and velocity forecast",
+          suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_05_BUDGET_BURN.action75"),
           actionHref: `/projects`,
           createdAt: new Date().toISOString(),
-          metricValue: `${burnPct}%`,
+          metricValue: formatPercent(burnPct),
           threshold: ">= 75%",
         });
       }
@@ -335,20 +373,23 @@ export function evaluateScheduleSlipRule(
         alerts.push({
           id: `alert-slip-${p.id}`,
           ruleId: "RULE_06_SCHEDULE_SLIP",
-          ruleName: "Project Schedule Slippage",
+          ruleName: i18n.t("analytics:alertsCenter.rules.RULE_06_SCHEDULE_SLIP.name"),
           category: "project",
           severity: "critical",
-          title: `Schedule Overrun: ${p.name}`,
-          description: `${p.name} breached its baseline end date (${p.baseline_end_date}) while still active.`,
+          title: i18n.t("analytics:alertsCenter.rules.RULE_06_SCHEDULE_SLIP.alertTitle", { name: p.name }),
+          description: i18n.t("analytics:alertsCenter.rules.RULE_06_SCHEDULE_SLIP.alertDesc", {
+            name: p.name,
+            date: formatDate(p.baseline_end_date),
+          }),
           entityType: "project",
           entityId: p.id,
           entityName: p.name,
           recipientRoles: ["project_manager", "admin"],
-          suggestedAction: "Re-baseline milestones and notify project sponsors",
+          suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_06_SCHEDULE_SLIP.action"),
           actionHref: `/projects`,
           createdAt: new Date().toISOString(),
-          metricValue: `Past Due (${p.baseline_end_date})`,
-          threshold: `Target <= ${p.baseline_end_date}`,
+          metricValue: formatDate(p.baseline_end_date),
+          threshold: formatDate(p.baseline_end_date),
         });
       }
     }
@@ -368,19 +409,25 @@ export function evaluateBlockerAgingRule(
         alerts.push({
           id: `alert-blocker-${t.id}`,
           ruleId: "RULE_07_BLOCKER_AGING",
-          ruleName: "Unresolved Blocker Aging",
+          ruleName: i18n.t("analytics:alertsCenter.rules.RULE_07_BLOCKER_AGING.name"),
           category: "project",
           severity: "critical",
-          title: `Stale Blocker: ${t.title} (${daysOld}d old)`,
-          description: `Task in ${(t.projects as any)?.name || "project"} has been blocked for ${daysOld} days without resolution.`,
+          title: i18n.t("analytics:alertsCenter.rules.RULE_07_BLOCKER_AGING.alertTitle", {
+            title: t.title,
+            days: formatNumber(daysOld),
+          }),
+          description: i18n.t("analytics:alertsCenter.rules.RULE_07_BLOCKER_AGING.alertDesc", {
+            project: (t.projects as any)?.name || i18n.t("analytics:filters.project"),
+            days: formatNumber(daysOld),
+          }),
           entityType: "task",
           entityId: t.id,
           entityName: t.title,
           recipientRoles: ["project_manager"],
-          suggestedAction: "Escalate to tech lead or product owner for unblocking",
+          suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_07_BLOCKER_AGING.action"),
           actionHref: `/analytics/team`,
           createdAt: new Date().toISOString(),
-          metricValue: `${daysOld} days`,
+          metricValue: formatNumber(daysOld),
           threshold: ">= 3 days",
         });
       }
@@ -398,22 +445,28 @@ export function evaluateApprovalAgingRule(
     if (l.status === "pending") {
       const hoursOld = differenceInHours(now, new Date(l.created_at));
       if (hoursOld >= 48) {
+        const empName = (l.users as any)?.full_name || i18n.t("analytics:filters.employee");
         alerts.push({
           id: `alert-leave-aging-${l.id}`,
           ruleId: "RULE_09_APPROVAL_AGING",
-          ruleName: "Leave & Request Approval Aging",
+          ruleName: i18n.t("analytics:alertsCenter.rules.RULE_09_APPROVAL_AGING.name"),
           category: "compliance",
           severity: "warning",
-          title: `Pending Leave Approval: ${(l.users as any)?.full_name || "Employee"} (${Math.round(hoursOld / 24)}d)`,
-          description: `Leave request has been awaiting approval for ${hoursOld} hours.`,
+          title: i18n.t("analytics:alertsCenter.rules.RULE_09_APPROVAL_AGING.alertTitle", {
+            name: empName,
+            days: formatNumber(Math.round(hoursOld / 24)),
+          }),
+          description: i18n.t("analytics:alertsCenter.rules.RULE_09_APPROVAL_AGING.alertDesc", {
+            hours: formatNumber(hoursOld),
+          }),
           entityType: "leave",
           entityId: l.id,
-          entityName: `Leave Request: ${(l.users as any)?.full_name || "Employee"}`,
+          entityName: i18n.t("analytics:alertsCenter.rules.RULE_09_APPROVAL_AGING.entityName", { name: empName }),
           recipientRoles: ["hr_manager", "admin"],
-          suggestedAction: "Approve or reject pending leave request",
+          suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_09_APPROVAL_AGING.action"),
           actionHref: `/leave/requests`,
           createdAt: new Date().toISOString(),
-          metricValue: `${hoursOld}h`,
+          metricValue: formatHours(hoursOld, 0),
           threshold: ">= 48h",
         });
       }
@@ -432,19 +485,25 @@ export function evaluateCapacityCrunchRule(
       alerts.push({
         id: `alert-crunch-${dept.name}`,
         ruleId: "RULE_11_CAPACITY_CRUNCH",
-        ruleName: "Department Capacity Crunch",
+        ruleName: i18n.t("analytics:alertsCenter.rules.RULE_11_CAPACITY_CRUNCH.name"),
         category: "workforce",
         severity: "critical",
-        title: `Capacity Deficit: ${dept.name} (${avgAlloc}% avg FTE)`,
-        description: `Total project commitments in ${dept.name} exceed available staff capacity by ${avgAlloc - 100}%.`,
+        title: i18n.t("analytics:alertsCenter.rules.RULE_11_CAPACITY_CRUNCH.alertTitle", {
+          name: dept.name,
+          pct: formatPercent(avgAlloc),
+        }),
+        description: i18n.t("analytics:alertsCenter.rules.RULE_11_CAPACITY_CRUNCH.alertDesc", {
+          name: dept.name,
+          excess: formatPercent(avgAlloc - 100),
+        }),
         entityType: "employee",
         entityId: dept.name,
         entityName: dept.name,
         recipientRoles: ["hr_manager", "project_manager", "admin"],
-        suggestedAction: "Adjust roadmap deadlines or hire contingent resources",
+        suggestedAction: i18n.t("analytics:alertsCenter.rules.RULE_11_CAPACITY_CRUNCH.action"),
         actionHref: `/analytics/department`,
         createdAt: new Date().toISOString(),
-        metricValue: `${avgAlloc}% FTE`,
+        metricValue: formatPercent(avgAlloc),
         threshold: "> 100%",
       });
     }

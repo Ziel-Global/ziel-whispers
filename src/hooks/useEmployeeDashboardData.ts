@@ -572,6 +572,32 @@ export function useEmployeeDashboardData() {
     }));
   }, [monthLogs]);
 
+  // Recent 7 workdays submitted hours (derived from existing monthLogs)
+  const recentDailyHours = useMemo(() => {
+    const byDate: Record<string, number> = {};
+    monthLogs.forEach((l: any) => {
+      if (!l.log_date) return;
+      byDate[l.log_date] = (byDate[l.log_date] || 0) + Number(l.hours || 0);
+    });
+    const days: { date: string; hours: number }[] = [];
+    let cursor = new Date(`${today}T12:00:00`);
+    let guard = 0;
+    while (days.length < 7 && guard < 21) {
+      const dow = cursor.getDay();
+      const isWorkday = dow !== 0 && (dow !== 6 || workingDays === 6);
+      if (isWorkday) {
+        const key = format(cursor, "yyyy-MM-dd");
+        days.unshift({
+          date: key,
+          hours: Math.round((byDate[key] || 0) * 100) / 100,
+        });
+      }
+      cursor = subDays(cursor, 1);
+      guard++;
+    }
+    return days;
+  }, [monthLogs, today, workingDays]);
+
   return {
     today,
     shiftStart,
@@ -604,6 +630,7 @@ export function useEmployeeDashboardData() {
     hasTeammates,
     hoursByCategory,
     hoursByProject,
+    recentDailyHours,
     unacknowledgedAutoClockout,
     standupMutation,
     acknowledgeAutoClockoutMutation,

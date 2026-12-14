@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { ProjectPortfolioItem } from "@/hooks/useProjectAndDeliveryData";
 import { AnalyticsChartCard } from "@/components/analytics/AnalyticsChartCard";
 import {
@@ -8,19 +9,20 @@ import {
   XAxis,
   YAxis,
   Tooltip as RechartsTooltip,
-  Line,
-  ComposedChart,
   ReferenceLine,
   BarChart,
   Bar,
   Legend,
 } from "recharts";
+import { formatNumber, formatPercent } from "@/lib/formatters";
 
 interface PortfolioVisualizationsProps {
   projects: ProjectPortfolioItem[];
 }
 
 export function PortfolioVisualizations({ projects }: PortfolioVisualizationsProps) {
+  const { t } = useTranslation(["executive", "common"]);
+
   // 1. Burn vs. Progress Scatter points
   const scatterData = projects.map((p) => ({
     name: p.name,
@@ -41,33 +43,44 @@ export function PortfolioVisualizations({ projects }: PortfolioVisualizationsPro
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       {/* 1. Progress vs. Burn (Ideal diagonal reference line) */}
       <AnalyticsChartCard
-        question="Are projects burning hours faster than they deliver progress?"
-        title="Burn % vs. Progress % (Ideal Trajectory)"
-        subtitle="Points above diagonal line are delivering efficiently; points below are burning hours without equivalent progress"
-        formula="Burn % = (Logged / Budget) × 100 vs Progress % = (Done Tasks / Total Tasks) × 100"
-        target="On or above diagonal 1:1 line"
+        question={t("executive:portfolio.visuals.burnVsProgress.question")}
+        title={t("executive:portfolio.visuals.burnVsProgress.title")}
+        subtitle={t("executive:portfolio.visuals.burnVsProgress.subtitle")}
+        formula={t("executive:portfolio.visuals.burnVsProgress.formula")}
+        target={t("executive:portfolio.visuals.burnVsProgress.target")}
         targetMet={true}
         tableContent={
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-1.5 font-medium">Project</th>
-                <th className="py-1.5 font-medium text-right">Burn %</th>
-                <th className="py-1.5 font-medium text-right">Progress %</th>
-                <th className="py-1.5 font-medium text-right">Ratio</th>
+              <tr className="border-b text-start text-muted-foreground">
+                <th className="py-1.5 font-medium text-start">
+                  {t("executive:portfolio.visuals.burnVsProgress.colProject")}
+                </th>
+                <th className="py-1.5 font-medium text-end">
+                  {t("executive:portfolio.visuals.burnVsProgress.colBurn")}
+                </th>
+                <th className="py-1.5 font-medium text-end">
+                  {t("executive:portfolio.visuals.burnVsProgress.colProgress")}
+                </th>
+                <th className="py-1.5 font-medium text-end">
+                  {t("executive:portfolio.visuals.burnVsProgress.colRatio")}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04]">
-              {projects.map((p, i) => (
-                <tr key={i}>
-                  <td className="py-1.5 font-semibold">{p.name}</td>
-                  <td className="py-1.5 text-right">{p.burnPercentage}%</td>
-                  <td className="py-1.5 text-right">{p.progressPercentage}%</td>
-                  <td className="py-1.5 text-right font-bold text-primary">
-                    {p.burnPercentage > 0 ? (p.progressPercentage / p.burnPercentage).toFixed(2) : "1.00"}
-                  </td>
-                </tr>
-              ))}
+              {projects.map((p, i) => {
+                const ratio = p.burnPercentage > 0 ? p.progressPercentage / p.burnPercentage : 1;
+                return (
+                  <tr key={i}>
+                    <td className="py-1.5 font-semibold">{p.name}</td>
+                    <td className="py-1.5 text-end">{formatPercent(p.burnPercentage)}</td>
+                    <td className="py-1.5 text-end">{formatPercent(p.progressPercentage)}</td>
+                    <td className="py-1.5 text-end font-bold text-primary">
+                      {formatNumber(ratio, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         }
@@ -78,24 +91,41 @@ export function PortfolioVisualizations({ projects }: PortfolioVisualizationsPro
               <XAxis
                 type="number"
                 dataKey="burn"
-                name="Burn"
-                unit="%"
+                name={t("executive:portfolio.visuals.burnVsProgress.nameBurn")}
                 domain={[0, 120]}
                 tick={{ fontSize: 11 }}
-                label={{ value: "Budget Burn %", position: "insideBottom", offset: -5, fontSize: 11 }}
+                tickFormatter={(v: number) => formatPercent(v)}
+                label={{
+                  value: t("executive:portfolio.visuals.burnVsProgress.xAxisLabel"),
+                  position: "insideBottom",
+                  offset: -5,
+                  fontSize: 11,
+                }}
               />
               <YAxis
                 type="number"
                 dataKey="progress"
-                name="Progress"
-                unit="%"
+                name={t("executive:portfolio.visuals.burnVsProgress.nameProgress")}
                 domain={[0, 100]}
                 tick={{ fontSize: 11 }}
-                label={{ value: "Task Progress %", angle: -90, position: "insideLeft", fontSize: 11 }}
+                tickFormatter={(v: number) => formatPercent(v)}
+                label={{
+                  value: t("executive:portfolio.visuals.burnVsProgress.yAxisLabel"),
+                  angle: -90,
+                  position: "insideLeft",
+                  fontSize: 11,
+                }}
               />
               <ReferenceLine stroke="#94a3b8" strokeDasharray="3 3" segment={[{ x: 0, y: 0 }, { x: 100, y: 100 }]} />
-              <RechartsTooltip cursor={{ strokeDasharray: "3 3" }} />
-              <Scatter name="Projects" data={scatterData} fill="#3b82f6" />
+              <RechartsTooltip
+                cursor={{ strokeDasharray: "3 3" }}
+                formatter={(val: any, name: any) => [formatPercent(Number(val)), name]}
+              />
+              <Scatter
+                name={t("executive:portfolio.visuals.burnVsProgress.scatterName")}
+                data={scatterData}
+                fill="#3b82f6"
+              />
             </ScatterChart>
           </ResponsiveContainer>
         </div>
@@ -103,27 +133,37 @@ export function PortfolioVisualizations({ projects }: PortfolioVisualizationsPro
 
       {/* 2. Staffing: Allocated FTE vs. Logged FTE */}
       <AnalyticsChartCard
-        question="Are team members executing at the planned full-time equivalent allocation?"
-        title="Project Staffing (Allocated FTE vs Logged FTE)"
-        subtitle="Comparing roster allocation commitments against actual logged hours pace"
-        formula="Allocated FTE = sum(allocation_%) / 100 vs Logged FTE = logged_hours / 160h"
-        target="FTE Alignment within ±15%"
+        question={t("executive:portfolio.visuals.staffing.question")}
+        title={t("executive:portfolio.visuals.staffing.title")}
+        subtitle={t("executive:portfolio.visuals.staffing.subtitle")}
+        formula={t("executive:portfolio.visuals.staffing.formula")}
+        target={t("executive:portfolio.visuals.staffing.target")}
         targetMet={true}
         tableContent={
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-1.5 font-medium">Project</th>
-                <th className="py-1.5 font-medium text-right">Allocated FTE</th>
-                <th className="py-1.5 font-medium text-right">Logged FTE</th>
+              <tr className="border-b text-start text-muted-foreground">
+                <th className="py-1.5 font-medium text-start">
+                  {t("executive:portfolio.visuals.staffing.colProject")}
+                </th>
+                <th className="py-1.5 font-medium text-end">
+                  {t("executive:portfolio.visuals.staffing.colAllocated")}
+                </th>
+                <th className="py-1.5 font-medium text-end">
+                  {t("executive:portfolio.visuals.staffing.colLogged")}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04]">
               {staffingData.map((s, i) => (
                 <tr key={i}>
                   <td className="py-1.5 font-semibold">{s.name}</td>
-                  <td className="py-1.5 text-right">{s.allocated}</td>
-                  <td className="py-1.5 text-right text-primary font-bold">{s.logged}</td>
+                  <td className="py-1.5 text-end">
+                    {formatNumber(s.allocated, { minimumFractionDigits: s.allocated % 1 === 0 ? 0 : 1, maximumFractionDigits: 1 })}
+                  </td>
+                  <td className="py-1.5 text-end text-primary font-bold">
+                    {formatNumber(s.logged, { minimumFractionDigits: s.logged % 1 === 0 ? 0 : 1, maximumFractionDigits: 1 })}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -134,11 +174,29 @@ export function PortfolioVisualizations({ projects }: PortfolioVisualizationsPro
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={staffingData} margin={{ top: 15, right: 20, bottom: 5, left: -10 }}>
               <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-              <YAxis unit=" FTE" tick={{ fontSize: 11 }} />
-              <RechartsTooltip />
+              <YAxis
+                tick={{ fontSize: 11 }}
+                tickFormatter={(v: number) => `${formatNumber(v)}${t("executive:portfolio.visuals.staffing.unitFte")}`}
+              />
+              <RechartsTooltip
+                formatter={(val: any, name: any) => [
+                  formatNumber(Number(val), { maximumFractionDigits: 1 }),
+                  name,
+                ]}
+              />
               <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
-              <Bar dataKey="allocated" name="Allocated FTE" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="logged" name="Logged FTE" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+              <Bar
+                dataKey="allocated"
+                name={t("executive:portfolio.visuals.staffing.colAllocated")}
+                fill="#94a3b8"
+                radius={[4, 4, 0, 0]}
+              />
+              <Bar
+                dataKey="logged"
+                name={t("executive:portfolio.visuals.staffing.colLogged")}
+                fill="#3b82f6"
+                radius={[4, 4, 0, 0]}
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>

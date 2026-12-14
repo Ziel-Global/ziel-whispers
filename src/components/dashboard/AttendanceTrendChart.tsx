@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { Info, ChevronDown } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { formatPercent, toArabicDigits } from "@/lib/formatters";
 
 export interface AttendanceTrendItem {
   name: string;
@@ -36,6 +38,10 @@ export function AttendanceTrendChart({
   yearsList = ["This Year", "2025", "2024"],
   onYearChange,
 }: AttendanceTrendChartProps) {
+  const { t } = useTranslation("dashboard");
+  const localizedMonths = t("trend.months", { returnObjects: true }) as string[];
+  const formatYearLabel = (y: string) => (y === "This Year" ? t("trend.thisYear") : toArabicDigits(y));
+
   // Automatically detect the current present month (0-indexed: Sept = 8)
   const currentMonthIdx = Math.min(11, Math.max(0, new Date().getMonth()));
   const [activeIdx, setActiveIdx] = useState<number>(currentMonthIdx);
@@ -46,7 +52,7 @@ export function AttendanceTrendChart({
       {/* Top Header Controls - Only Year Dropdown */}
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2.5">
         <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-[#17171A]">
-          Attendance Trend
+          {t("trend.title")}
           <Info className="h-3.5 w-3.5 text-[#C6C6CC]" />
         </div>
 
@@ -57,11 +63,11 @@ export function AttendanceTrendChart({
             onClick={() => setYearDropdownOpen(!yearDropdownOpen)}
             className="flex items-center gap-1.5 border border-black/[0.08] rounded-[9px] px-3 py-1.75 text-[12.5px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] transition-colors"
           >
-            {selectedYear}
+            {formatYearLabel(selectedYear)}
             <ChevronDown className="h-3 w-3 text-[#4B4B52]" />
           </button>
           {yearDropdownOpen && (
-            <div className="absolute top-full right-0 mt-1 bg-white border border-black/[0.08] rounded-[9px] shadow-lg p-1 min-w-[110px] z-30">
+            <div className="absolute top-full end-0 mt-1 bg-white border border-black/[0.08] rounded-[9px] shadow-lg p-1 min-w-[110px] z-30">
               {yearsList.map((y) => (
                 <div
                   key={y}
@@ -71,7 +77,7 @@ export function AttendanceTrendChart({
                   }}
                   className="px-3 py-1.5 rounded-[6px] text-[12px] font-medium text-[#4B4B52] hover:bg-[#F6F5F3] cursor-pointer"
                 >
-                  {y}
+                  {formatYearLabel(y)}
                 </div>
               ))}
             </div>
@@ -82,12 +88,12 @@ export function AttendanceTrendChart({
       {/* Chart Layout Container */}
       <div className="flex-1 flex items-stretch gap-3.5 min-h-[220px] pt-2">
         {/* Y-Axis Ticks */}
-        <div className="flex flex-col justify-between text-[11.5px] text-[#B0B0B6] pb-5 text-right shrink-0 select-none font-medium">
-          <span>100%</span>
-          <span>75%</span>
-          <span>50%</span>
-          <span>25%</span>
-          <span>0</span>
+        <div className="flex flex-col justify-between text-[11.5px] text-[#B0B0B6] pb-5 text-end shrink-0 select-none font-medium">
+          <span>{formatPercent(100)}</span>
+          <span>{formatPercent(75)}</span>
+          <span>{formatPercent(50)}</span>
+          <span>{formatPercent(25)}</span>
+          <span>{toArabicDigits(0)}</span>
         </div>
 
         {/* 12 Bar Columns Container - On mouse leave, reverts to present month */}
@@ -100,6 +106,7 @@ export function AttendanceTrendChart({
             const barColor = isHighlighted ? "#EB5A1E" : "#F6ECE5";
             const labelColor = isHighlighted ? "#17171A" : "#8B8B92";
             const labelWeight = isHighlighted ? 700 : 500;
+            const monthLabel = Array.isArray(localizedMonths) && localizedMonths[idx] ? localizedMonths[idx] : m.name;
 
             return (
               <div
@@ -110,14 +117,14 @@ export function AttendanceTrendChart({
                 {/* Floating Tooltip */}
                 {isHighlighted && (
                   <div className="absolute bottom-full mb-2.5 bg-[#17171A] text-white rounded-[9px] p-3 text-[11.5px] whitespace-nowrap z-20 shadow-[0_8px_18px_rgba(0,0,0,0.18)] left-1/2 -translate-x-1/2 pointer-events-none">
-                    <div className="font-bold mb-1 text-white">{m.name}, 2026</div>
+                    <div className="font-bold mb-1 text-white">{monthLabel}، {toArabicDigits(2026)}</div>
                     <div className="flex justify-between gap-4 text-white/70">
-                      <span>Attendance</span>
-                      <span className="text-white font-semibold">{m.attendancePct}%</span>
+                      <span>{t("trend.attendance")}</span>
+                      <span className="text-white font-semibold">{formatPercent(m.attendancePct)}</span>
                     </div>
                     <div className="flex justify-between gap-4 text-white/70">
-                      <span>Late logs</span>
-                      <span className="text-white font-semibold">{m.late}</span>
+                      <span>{t("trend.lateLogs")}</span>
+                      <span className="text-white font-semibold">{toArabicDigits(m.late)}</span>
                     </div>
                   </div>
                 )}
@@ -137,7 +144,7 @@ export function AttendanceTrendChart({
                   className="text-[11.5px] transition-colors duration-200"
                   style={{ color: labelColor, fontWeight: labelWeight }}
                 >
-                  {m.name}
+                  {monthLabel}
                 </div>
               </div>
             );

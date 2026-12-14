@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { CheckCircle2, ChevronDown, ChevronRight, Plus, Send } from "lucide-react";
 import { toast } from "sonner";
+import { translateError } from "@/lib/errorTranslator";
+import { formatDate } from "@/lib/formatters";
 import { supabase } from "@/integrations/supabase/client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -37,19 +39,19 @@ type Props = {
   isAdmin?: boolean;
 };
 
-function statusPill(a: any) {
-  if (a.status === "completed") return { label: "Converted", bg: "#DFF6E4", color: "#1B8A46" };
-  if (!a.assigned_to) return { label: "Unassigned", bg: "#FDF3E3", color: "#A9720B" };
-  if (a.status === "waived") return { label: "Waived", bg: "#F6F5F3", color: "#8B8B92" };
-  return { label: "Open", bg: "#E6E9FF", color: "#4C57D9" };
+function statusPill(a: any, t: any) {
+  if (a.status === "completed") return { label: t("actionItems.statusConverted"), bg: "#DFF6E4", color: "#1B8A46" };
+  if (!a.assigned_to) return { label: t("actionItems.statusUnassigned"), bg: "#FDF3E3", color: "#A9720B" };
+  if (a.status === "waived") return { label: t("actionItems.statusWaived"), bg: "#F6F5F3", color: "#8B8B92" };
+  return { label: t("actionItems.statusOpen"), bg: "#E6E9FF", color: "#4C57D9" };
 }
 
-function sourceLabel(a: any, tasks: any[]) {
+function sourceLabel(a: any, tasks: any[], t: any) {
   if (a.blockers?.description) return a.blockers.description;
-  const linked = (tasks || []).find((t: any) => t.id === a.blockers?.task_id);
-  if (linked?.title) return `Task · ${linked.title}`;
-  if (a.requested_by_user?.full_name) return `Request · ${a.requested_by_user.full_name}`;
-  return "Client request";
+  const linked = (tasks || []).find((tk: any) => tk.id === a.blockers?.task_id);
+  if (linked?.title) return t("actionItems.sourceTask", { title: linked.title });
+  if (a.requested_by_user?.full_name) return t("actionItems.sourceRequest", { name: a.requested_by_user.full_name });
+  return t("actionItems.sourceClientRequest");
 }
 
 export function AdminActionItemsPanel({
@@ -70,6 +72,7 @@ export function AdminActionItemsPanel({
   renderMessageContent,
   isAdmin = true,
 }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const [showCreate, setShowCreate] = useState(false);
   const [createTitle, setCreateTitle] = useState("");
   const [creating, setCreating] = useState(false);
@@ -90,10 +93,10 @@ export function AdminActionItemsPanel({
     });
     setCreating(false);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
-    toast.success("Action item created");
+    toast.success(t("actionItems.createdToast"));
     setCreateTitle("");
     setShowCreate(false);
     queryClient.invalidateQueries({ queryKey: ["project-action-items", id] });
@@ -112,9 +115,9 @@ export function AdminActionItemsPanel({
     <div>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <div>
-          <div className="text-[18px] font-bold text-[#17171A]">Action Items</div>
+          <div className="text-[18px] font-bold text-[#17171A]">{t("actionItems.title")}</div>
           <div className="text-[12.5px] text-[#8B8B92] mt-[3px]">
-            Commitments and follow-ups from meetings, reviews, and client requests
+            {t("actionItems.subtitle")}
           </div>
         </div>
         {isAdmin && (
@@ -124,7 +127,7 @@ export function AdminActionItemsPanel({
             className="inline-flex items-center gap-[7px] bg-[#EB5A1E] text-white font-semibold text-[13px] px-4 py-[9px] rounded-[10px] hover:bg-[#d64f18] transition-colors"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-            Add Action Item
+            {t("actionItems.addActionItem")}
           </button>
         )}
       </div>
@@ -134,7 +137,7 @@ export function AdminActionItemsPanel({
           <Input
             value={createTitle}
             onChange={(e) => setCreateTitle(e.target.value)}
-            placeholder="Action item title..."
+            placeholder={t("actionItems.titlePlaceholder")}
             className="flex-1 min-w-[200px] rounded-[10px] border-black/10"
           />
           <Button
@@ -142,7 +145,7 @@ export function AdminActionItemsPanel({
             disabled={!createTitle.trim() || creating}
             className="bg-[#EB5A1E] hover:bg-[#d64f18] text-white rounded-[10px]"
           >
-            Save
+            {t("common:save")}
           </Button>
         </div>
       )}
@@ -150,7 +153,7 @@ export function AdminActionItemsPanel({
       {items.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 text-center bg-white border border-black/[0.08] rounded-[14px]">
           <CheckCircle2 className="h-10 w-10 text-[#D0D0D4] mb-2" />
-          <p className="text-[13px] text-[#8B8B92]">No action items for this project.</p>
+          <p className="text-[13px] text-[#8B8B92]">{t("actionItems.empty")}</p>
         </div>
       ) : (
         <div className="bg-white border border-black/[0.08] rounded-[14px] overflow-hidden">
@@ -158,20 +161,20 @@ export function AdminActionItemsPanel({
             className="grid gap-3 px-[22px] py-[13px] text-[11px] font-bold text-[#B0B0B6] tracking-[0.05em] border-b border-black/[0.06]"
             style={{ gridTemplateColumns: "2fr .8fr .8fr 1.2fr .9fr .9fr" }}
           >
-            <div>DESCRIPTION</div>
-            <div>OWNER</div>
-            <div>DUE DATE</div>
-            <div>SOURCE</div>
-            <div>STATUS</div>
-            <div className="text-right">ACTION</div>
+            <div>{t("actionItems.colDescription")}</div>
+            <div>{t("actionItems.colOwner")}</div>
+            <div>{t("actionItems.colDueDate")}</div>
+            <div>{t("actionItems.colSource")}</div>
+            <div>{t("actionItems.colStatus")}</div>
+            <div className="text-end">{t("actionItems.colAction")}</div>
           </div>
           {items.map((a: any) => {
             const isExpanded = expandedActionItemId === a.id;
             const owner = a.assigned_to_user?.full_name as string | undefined;
             const av = owner ? avatarStyleFor(owner) : null;
-            const st = statusPill(a);
-            const source = sourceLabel(a, tasks);
-            const linkedTask = (tasks || []).find((t: any) => t.id === a.blockers?.task_id);
+            const st = statusPill(a, t);
+            const source = sourceLabel(a, tasks, t);
+            const linkedTask = (tasks || []).find((tk: any) => tk.id === a.blockers?.task_id);
             const due = a.due_date || linkedTask?.due_date;
 
             return (
@@ -182,13 +185,13 @@ export function AdminActionItemsPanel({
                 >
                   <button
                     type="button"
-                    className="text-left min-w-0 flex items-center gap-2"
+                    className="text-start min-w-0 flex items-center gap-2"
                     onClick={() => setExpandedActionItemId(isExpanded ? null : a.id)}
                   >
                     {isExpanded ? (
                       <ChevronDown className="h-4 w-4 text-[#8B8B92] shrink-0" />
                     ) : (
-                      <ChevronRight className="h-4 w-4 text-[#8B8B92] shrink-0" />
+                      <ChevronRight className="h-4 w-4 text-[#8B8B92] shrink-0 rtl-flip" />
                     )}
                     <div className="min-w-0">
                       <TruncatedTitle
@@ -217,7 +220,7 @@ export function AdminActionItemsPanel({
                     )}
                   </div>
                   <div className="text-[13px] text-[#4B4B52]">
-                    {due ? format(new Date(due + "T00:00:00"), "MMM d") : "—"}
+                    {due ? formatDate(new Date(due + "T00:00:00"), "MMM d") : "—"}
                   </div>
                   <div className="text-[12.5px] text-[#8B8B92] truncate" title={source}>
                     {source}
@@ -236,9 +239,9 @@ export function AdminActionItemsPanel({
                         type="button"
                         onClick={() => completeActionItem(a.id)}
                         className="text-[12px] font-semibold text-[#1B8A46] whitespace-nowrap"
-                        title="Mark complete"
+                        title={t("actionItems.markComplete")}
                       >
-                        Resolve
+                        {t("actionItems.resolve")}
                       </button>
                     )}
                     {isAdmin && a.status !== "completed" && (
@@ -250,19 +253,19 @@ export function AdminActionItemsPanel({
                         }}
                         className="text-xs font-bold text-[#EB5A1E] whitespace-nowrap"
                       >
-                        Convert to Task
+                        {t("actionItems.convertToTask")}
                       </button>
                     )}
                   </div>
                 </div>
                 {isExpanded && (
-                  <div className="bg-[#F9F9F8] border-b border-black/[0.05] px-[22px] py-4 space-y-3 ml-0">
+                  <div className="bg-[#F9F9F8] border-b border-black/[0.05] px-[22px] py-4 space-y-3 ms-0">
                     {a.description && (
                       <RichTextDisplay content={a.description} className="text-sm text-[#4B4B52]" />
                     )}
                     <div className="space-y-2 max-h-64 overflow-y-auto">
                       {actionItemMessages.length === 0 ? (
-                        <p className="text-xs text-[#8B8B92]">No messages yet.</p>
+                        <p className="text-xs text-[#8B8B92]">{t("actionItems.noMessages")}</p>
                       ) : (
                         actionItemMessages.map((m: any) => (
                           <div
@@ -278,13 +281,13 @@ export function AdminActionItemsPanel({
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="text-xs font-semibold">
-                                  {m.sender?.full_name || "Unknown"}
+                                  {m.sender?.full_name || t("common.unknown")}
                                 </span>
                                 <Badge className="text-[9px] bg-blue-100 text-blue-800">
-                                  {m.sender?.role || "member"}
+                                  {m.sender?.role ? t(`common:roles.${m.sender.role}`, m.sender.role) : t("common.member")}
                                 </Badge>
                                 <span className="text-[10px] text-[#8B8B92]">
-                                  {format(new Date(m.created_at), "MMM d, h:mm a")}
+                                  {formatDate(new Date(m.created_at), "MMM d, h:mm a")}
                                 </span>
                               </div>
                               <RichTextDisplay
@@ -301,7 +304,7 @@ export function AdminActionItemsPanel({
                         <ClassicEditor
                           value={newActionItemMessage}
                           onChange={setNewActionItemMessage}
-                          placeholder="Type a reply..."
+                          placeholder={t("actionItems.replyPlaceholder")}
                           variant="compact"
                           rows={2}
                         />
@@ -312,7 +315,7 @@ export function AdminActionItemsPanel({
                             disabled={!hasRichContent(newActionItemMessage)}
                             onClick={() => sendActionItemMessage(a.id)}
                           >
-                            <Send className="h-4 w-4 mr-1.5" /> Send Reply
+                            <Send className="h-4 w-4 me-1.5" /> {t("actionItems.sendReply")}
                           </Button>
                         </div>
                       </div>

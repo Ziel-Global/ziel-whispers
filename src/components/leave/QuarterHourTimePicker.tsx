@@ -1,9 +1,11 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Clock } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatHHMM12h, normalizeHHMM } from "@/lib/hourlyLeave";
+import { formatNumber, toArabicDigits } from "@/lib/formatters";
 
 const HOURS_12 = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
 const MINUTES = [0, 15, 30, 45] as const;
@@ -44,9 +46,11 @@ export function QuarterHourTimePicker({
   validTimes,
   disabled = false,
   hasError = false,
-  placeholder = "Select time",
+  placeholder,
   isNextDayTime,
 }: QuarterHourTimePickerProps) {
+  const { t } = useTranslation(["leave", "common"]);
+  const resolvedPlaceholder = placeholder ?? t("leave:timePicker.selectTime");
   const [open, setOpen] = useState(false);
   const [draftHour, setDraftHour] = useState<number>(9);
   const [draftMinute, setDraftMinute] = useState<number>(0);
@@ -122,7 +126,7 @@ export function QuarterHourTimePicker({
     setOpen(false);
   };
 
-  const displayValue = value ? formatHHMM12h(value) : "";
+  const displayValue = value ? toArabicDigits(formatHHMM12h(value)) : "";
   const valueIsNextDay = !!value && !!isNextDayTime?.(value);
 
   return (
@@ -132,7 +136,7 @@ export function QuarterHourTimePicker({
           id={id}
           type="button"
           disabled={disabled}
-          aria-label={`${label} time (PKT)${displayValue ? `: ${displayValue}` : ""}`}
+          aria-label={`${label} (${t("leave:timePicker.pkt")})${displayValue ? `: ${displayValue}` : ""}`}
           className={cn(
             "flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors",
             "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
@@ -142,14 +146,14 @@ export function QuarterHourTimePicker({
           )}
         >
           <span className="truncate flex items-center gap-1.5">
-            <span>{displayValue || placeholder}</span>
+            <span>{displayValue || resolvedPlaceholder}</span>
             {valueIsNextDay && (
               <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                Next day
+                {t("leave:timePicker.nextDay")}
               </span>
             )}
           </span>
-          <Clock className="h-4 w-4 shrink-0 text-muted-foreground ml-2" />
+          <Clock className="h-4 w-4 shrink-0 text-muted-foreground ms-2" />
         </button>
       </PopoverTrigger>
 
@@ -160,7 +164,7 @@ export function QuarterHourTimePicker({
       >
         {/* Header preview */}
         <div className="flex items-center justify-between border-b pb-2">
-          <div className="text-xs font-medium text-muted-foreground">{label} (PKT)</div>
+          <div className="text-xs font-medium text-muted-foreground">{label} ({t("leave:timePicker.pkt")})</div>
           <div className="flex items-center gap-1.5">
             <span
               className={cn(
@@ -168,11 +172,11 @@ export function QuarterHourTimePicker({
                 isDraftValid ? "text-foreground" : "text-destructive"
               )}
             >
-              {formatHHMM12h(draftHHMM)}
+              {toArabicDigits(formatHHMM12h(draftHHMM))}
             </span>
             {draftIsNextDay && (
               <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                Next day
+                {t("leave:timePicker.nextDay")}
               </span>
             )}
           </div>
@@ -198,7 +202,7 @@ export function QuarterHourTimePicker({
                   !enabled && "opacity-35 cursor-not-allowed bg-muted text-muted-foreground hover:bg-muted"
                 )}
               >
-                {period}
+                {period === "AM" ? t("leave:timePicker.am") : t("leave:timePicker.pm")}
               </button>
             );
           })}
@@ -206,8 +210,8 @@ export function QuarterHourTimePicker({
 
         {/* Hour Grid (4 x 3) */}
         <div className="space-y-1">
-          <span className="text-[11px] font-medium text-muted-foreground">Hour</span>
-          <div className="grid grid-cols-4 gap-1" role="group" aria-label="Hour">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("leave:timePicker.hour")}</span>
+          <div className="grid grid-cols-4 gap-1" role="group" aria-label={t("leave:timePicker.hour")}>
             {HOURS_12.map((h) => {
               const enabled = isHourEnabled(h, draftPeriod);
               const selected = draftHour === h;
@@ -227,7 +231,7 @@ export function QuarterHourTimePicker({
                     !enabled && "opacity-35 cursor-not-allowed bg-muted text-muted-foreground hover:bg-muted"
                   )}
                 >
-                  {h}
+                  {formatNumber(h)}
                 </button>
               );
             })}
@@ -236,8 +240,8 @@ export function QuarterHourTimePicker({
 
         {/* Minute Buttons (00, 15, 30, 45) */}
         <div className="space-y-1">
-          <span className="text-[11px] font-medium text-muted-foreground">Minute</span>
-          <div className="grid grid-cols-4 gap-1" role="group" aria-label="Minute">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("leave:timePicker.minute")}</span>
+          <div className="grid grid-cols-4 gap-1" role="group" aria-label={t("leave:timePicker.minute")}>
             {MINUTES.map((m) => {
               const enabled = isMinuteEnabled(m);
               const selected = draftMinute === m;
@@ -258,7 +262,7 @@ export function QuarterHourTimePicker({
                     !enabled && "opacity-35 cursor-not-allowed bg-muted text-muted-foreground hover:bg-muted"
                   )}
                 >
-                  :{labelMin}
+                  :{toArabicDigits(labelMin)}
                 </button>
               );
             })}
@@ -267,12 +271,12 @@ export function QuarterHourTimePicker({
 
         {!isDraftValid && (
           <p className="text-[11px] text-destructive">
-            Selected time is unavailable. Choose a valid slot.
+            {t("leave:timePicker.unavailable")}
           </p>
         )}
 
         {/* Cancel / OK Footer */}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t">
+        <div className="flex items-center justify-end rtl:justify-start gap-2 pt-2 border-t">
           <Button
             type="button"
             variant="outline"
@@ -280,7 +284,7 @@ export function QuarterHourTimePicker({
             className="h-8 px-3 text-xs"
             onClick={() => setOpen(false)}
           >
-            Cancel
+            {t("common:cancel")}
           </Button>
           <Button
             type="button"
@@ -289,7 +293,7 @@ export function QuarterHourTimePicker({
             disabled={!isDraftValid}
             onClick={handleConfirm}
           >
-            OK
+            {t("leave:timePicker.ok")}
           </Button>
         </div>
       </PopoverContent>

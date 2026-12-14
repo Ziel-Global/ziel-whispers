@@ -1,7 +1,9 @@
+import { useTranslation } from "react-i18next";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Save } from "lucide-react";
 import { formatTime12h } from "@/hooks/useWorkSettings";
+import { toArabicDigits } from "@/lib/formatters";
 
 export interface LogRulesTabProps {
   logEditDays: string;
@@ -32,16 +34,18 @@ export function LogRulesTab({
   savingSettings,
   onSave,
 }: LogRulesTabProps) {
+  const { t } = useTranslation(["logs", "common"]);
+
   return (
     <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] space-y-6 shadow-sm font-sans">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="space-y-4">
           <h4 className="font-bold text-[14.5px] text-[#17171A] border-b border-black/[0.06] pb-2">
-            Log Submission Rules
+            {t("logs:admin.rules.submissionTitle")}
           </h4>
           <div className="space-y-1">
             <Label className="text-[13px] font-semibold text-[#4B4B52]">
-              Log Edit Window (days)
+              {t("logs:admin.rules.editWindowDays")}
             </Label>
             <Input
               type="number"
@@ -51,12 +55,12 @@ export function LogRulesTab({
               max="30"
             />
             <p className="text-[11.5px] text-[#8B8B92]">
-              Employees can submit logs for today and up to this many days in the past
+              {t("logs:admin.rules.editWindowHelp")}
             </p>
           </div>
           <div className="space-y-1">
             <Label className="text-[13px] font-semibold text-[#4B4B52]">
-              Auto Clock-Out Time
+              {t("logs:admin.rules.autoClockoutTime")}
             </Label>
             <Input
               type="time"
@@ -64,18 +68,18 @@ export function LogRulesTab({
               onChange={(e) => setAutoClockoutTime(e.target.value)}
             />
             <p className="text-[11.5px] text-[#8B8B92]">
-              Currently: {formatTime12h(autoClockoutTime)}
+              {t("logs:admin.rules.currently", { time: toArabicDigits(formatTime12h(autoClockoutTime)) })}
             </p>
           </div>
         </div>
 
         <div className="space-y-4">
           <h4 className="font-bold text-[14.5px] text-[#17171A] border-b border-black/[0.06] pb-2">
-            Reporting Thresholds
+            {t("logs:admin.rules.thresholdsTitle")}
           </h4>
           <div className="space-y-1">
             <Label className="text-[13px] font-semibold text-[#4B4B52]">
-              Expected Daily Hours
+              {t("logs:admin.rules.expectedDailyHours")}
             </Label>
             <Input
               type="number"
@@ -85,12 +89,12 @@ export function LogRulesTab({
               max="24"
             />
             <p className="text-[11.5px] text-[#8B8B92]">
-              Used to calculate utilization percentages
+              {t("logs:admin.rules.expectedDailyHoursHelp")}
             </p>
           </div>
           <div className="space-y-1">
             <Label className="text-[13px] font-semibold text-[#4B4B52]">
-              Underutilized Threshold (%)
+              {t("logs:admin.rules.underutilizedThreshold")}
             </Label>
             <Input
               type="number"
@@ -100,7 +104,7 @@ export function LogRulesTab({
           </div>
           <div className="space-y-1">
             <Label className="text-[13px] font-semibold text-[#4B4B52]">
-              Overburdened Threshold (%)
+              {t("logs:admin.rules.overburdenedThreshold")}
             </Label>
             <Input
               type="number"
@@ -118,7 +122,7 @@ export function LogRulesTab({
           className="flex items-center gap-2 bg-[#EB5A1E] hover:bg-[#C64715] text-white font-semibold rounded-[10px] px-4 py-2 text-[13px] transition-colors shadow-sm disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5 text-white" />
-          {savingSettings ? "Saving…" : "Save Rules"}
+          {savingSettings ? t("common:saving") : t("logs:admin.rules.saveRules")}
         </button>
       </div>
     </div>

@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber, toArabicDigits } from "@/lib/formatters";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -72,6 +74,7 @@ export function GlobalFilterBar({
   missingHours,
   showDataTrustBadge = true,
 }: GlobalFilterBarProps) {
+  const { t } = useTranslation(["analytics", "common"]);
   const filterHook = useAnalyticsFilters();
   const {
     filters,
@@ -123,7 +126,7 @@ export function GlobalFilterBar({
                 className="h-8 text-xs font-semibold px-3 border-black/[0.1] dark:border-white/[0.1] flex items-center gap-2"
               >
                 <CalendarIcon className="h-3.5 w-3.5 text-primary shrink-0" />
-                <span>{PRESET_LABELS[filters.preset]}</span>
+                <span>{t(`analytics:filters.presets.${filters.preset}`, { defaultValue: PRESET_LABELS[filters.preset] })}</span>
                 <ChevronDown className="h-3 w-3 opacity-60" />
               </Button>
             </DropdownMenuTrigger>
@@ -148,14 +151,14 @@ export function GlobalFilterBar({
                   onClick={() => setPreset(presetKey)}
                   className={`cursor-pointer px-2 py-1.5 ${filters.preset === presetKey ? "font-bold text-primary" : ""}`}
                 >
-                  {PRESET_LABELS[presetKey]}
+                  {t(`analytics:filters.presets.${presetKey}`, { defaultValue: PRESET_LABELS[presetKey] })}
                 </DropdownMenuItem>
               ))}
               <DropdownMenuItem
                 onClick={() => setCustomRangeOpen(true)}
                 className={`cursor-pointer px-2 py-1.5 border-t mt-1 ${filters.preset === "custom" ? "font-bold text-primary" : ""}`}
               >
-                Custom Range…
+                {t("analytics:filters.customRangeEllipsis")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -164,14 +167,14 @@ export function GlobalFilterBar({
           <Popover open={customRangeOpen} onOpenChange={setCustomRangeOpen}>
             <PopoverTrigger asChild>
               <span className="text-xs text-muted-foreground font-medium px-1 cursor-pointer hover:text-foreground">
-                {resolvedRange.label}
+                {toArabicDigits(resolvedRange.label)}
               </span>
             </PopoverTrigger>
             <PopoverContent className="w-72 p-3 text-xs space-y-3" align="start">
-              <p className="font-bold text-foreground">Select Custom Date Range</p>
+              <p className="font-bold text-foreground">{t("analytics:filters.selectCustomRange")}</p>
               <div className="space-y-2">
                 <div>
-                  <Label className="text-[11px] text-muted-foreground">Start Date</Label>
+                  <Label className="text-[11px] text-muted-foreground">{t("analytics:filters.startDate")}</Label>
                   <Input
                     type="date"
                     className="h-8 text-xs"
@@ -180,7 +183,7 @@ export function GlobalFilterBar({
                   />
                 </div>
                 <div>
-                  <Label className="text-[11px] text-muted-foreground">End Date</Label>
+                  <Label className="text-[11px] text-muted-foreground">{t("analytics:filters.endDate")}</Label>
                   <Input
                     type="date"
                     className="h-8 text-xs"
@@ -189,9 +192,9 @@ export function GlobalFilterBar({
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-1.5 pt-1">
+              <div className="flex justify-end rtl:justify-start gap-1.5 pt-1">
                 <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setCustomRangeOpen(false)}>
-                  Cancel
+                  {t("common:cancel")}
                 </Button>
                 <Button
                   size="sm"
@@ -201,7 +204,7 @@ export function GlobalFilterBar({
                     setCustomRangeOpen(false);
                   }}
                 >
-                  Apply
+                  {t("analytics:filters.apply")}
                 </Button>
               </div>
             </PopoverContent>
@@ -213,12 +216,12 @@ export function GlobalFilterBar({
             onValueChange={(val: ComparisonType) => setComparison(val)}
           >
             <SelectTrigger className="h-8 text-xs font-semibold px-2.5 w-auto border-black/[0.1] dark:border-white/[0.1] gap-1.5">
-              <SelectValue placeholder="Compare" />
+              <SelectValue placeholder={t("analytics:filters.comparePlaceholder")} />
             </SelectTrigger>
             <SelectContent className="text-xs">
-              <SelectItem value="none">No Comparison</SelectItem>
-              <SelectItem value="previous_period">vs. Previous Period</SelectItem>
-              <SelectItem value="same_period_last_year">vs. Same Period Last Year</SelectItem>
+              <SelectItem value="none">{t("analytics:filters.noComparison")}</SelectItem>
+              <SelectItem value="previous_period">{t("analytics:filters.vsPreviousPeriod")}</SelectItem>
+              <SelectItem value="same_period_last_year">{t("analytics:filters.vsLastYear")}</SelectItem>
             </SelectContent>
           </Select>
 
@@ -235,7 +238,7 @@ export function GlobalFilterBar({
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {g}
+                {t(`analytics:filters.granularity.${g}`)}
               </button>
             ))}
           </div>
@@ -254,10 +257,10 @@ export function GlobalFilterBar({
                 }`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>Filters</span>
+                <span>{t("analytics:filters.filtersBtn")}</span>
                 {activeFilterCount > 0 && (
                   <Badge variant="default" className="h-4 w-4 p-0 flex items-center justify-center text-[10px] rounded-full">
-                    {activeFilterCount}
+                    {formatNumber(activeFilterCount)}
                   </Badge>
                 )}
               </Button>
@@ -266,7 +269,7 @@ export function GlobalFilterBar({
             <PopoverContent className="w-80 p-4 space-y-3.5 text-xs shadow-lg" align="end">
               <div className="flex items-center justify-between border-b pb-2">
                 <span className="font-bold text-sm text-foreground flex items-center gap-1.5">
-                  <Filter className="h-4 w-4 text-primary" /> Filter Scope
+                  <Filter className="h-4 w-4 text-primary" /> {t("analytics:filters.filterScope")}
                 </span>
                 {activeFilterCount > 0 && (
                   <Button
@@ -275,7 +278,7 @@ export function GlobalFilterBar({
                     className="h-6 text-[11px] p-0 text-muted-foreground hover:text-foreground"
                     onClick={clearNonDateFilters}
                   >
-                    Reset filters
+                    {t("analytics:filters.resetFilters")}
                   </Button>
                 )}
               </div>
@@ -283,14 +286,14 @@ export function GlobalFilterBar({
               {/* 1. Client Filter */}
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
-                  <Building2 className="h-3 w-3" /> Client
+                  <Building2 className="h-3 w-3" /> {t("analytics:filters.client")}
                 </Label>
                 <Select value={filters.clientId || "all"} onValueChange={(v) => setClientId(v === "all" ? null : v)}>
                   <SelectTrigger className="h-8 text-xs">
-                    <SelectValue placeholder="All Clients" />
+                    <SelectValue placeholder={t("analytics:filters.allClients")} />
                   </SelectTrigger>
                   <SelectContent className="text-xs max-h-48">
-                    <SelectItem value="all">All Clients</SelectItem>
+                    <SelectItem value="all">{t("analytics:filters.allClients")}</SelectItem>
                     {clients.map((c) => (
                       <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                     ))}
@@ -301,14 +304,14 @@ export function GlobalFilterBar({
               {/* 2. Project Filter (Cascaded) */}
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
-                  <FolderKanban className="h-3 w-3" /> Project
+                  <FolderKanban className="h-3 w-3" /> {t("analytics:filters.project")}
                 </Label>
                 <Select value={filters.projectId || "all"} onValueChange={(v) => setProjectId(v === "all" ? null : v)}>
                   <SelectTrigger className="h-8 text-xs">
-                    <SelectValue placeholder="All Projects" />
+                    <SelectValue placeholder={t("analytics:filters.allProjects")} />
                   </SelectTrigger>
                   <SelectContent className="text-xs max-h-48">
-                    <SelectItem value="all">All Projects</SelectItem>
+                    <SelectItem value="all">{t("analytics:filters.allProjects")}</SelectItem>
                     {projects.map((p) => (
                       <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
                     ))}
@@ -320,14 +323,14 @@ export function GlobalFilterBar({
               {filters.projectId && sprints.length > 0 && (
                 <div className="space-y-1">
                   <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <GitCommit className="h-3 w-3" /> Sprint
+                    <GitCommit className="h-3 w-3" /> {t("analytics:filters.sprint")}
                   </Label>
                   <Select value={filters.sprintId || "all"} onValueChange={(v) => setSprintId(v === "all" ? null : v)}>
                     <SelectTrigger className="h-8 text-xs">
-                      <SelectValue placeholder="All Sprints" />
+                      <SelectValue placeholder={t("analytics:filters.allSprints")} />
                     </SelectTrigger>
                     <SelectContent className="text-xs max-h-48">
-                      <SelectItem value="all">All Sprints</SelectItem>
+                      <SelectItem value="all">{t("analytics:filters.allSprints")}</SelectItem>
                       {sprints.map((s) => (
                         <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                       ))}
@@ -339,14 +342,14 @@ export function GlobalFilterBar({
               {/* 4. Department Filter */}
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
-                  <Briefcase className="h-3 w-3" /> Department
+                  <Briefcase className="h-3 w-3" /> {t("analytics:filters.department")}
                 </Label>
                 <Select value={filters.department || "all"} onValueChange={(v) => setDepartment(v === "all" ? null : v)}>
                   <SelectTrigger className="h-8 text-xs">
-                    <SelectValue placeholder="All Departments" />
+                    <SelectValue placeholder={t("analytics:filters.allDepartments")} />
                   </SelectTrigger>
                   <SelectContent className="text-xs max-h-48">
-                    <SelectItem value="all">All Departments</SelectItem>
+                    <SelectItem value="all">{t("analytics:filters.allDepartments")}</SelectItem>
                     {departments.map((d) => (
                       <SelectItem key={d} value={d}>{d}</SelectItem>
                     ))}
@@ -357,14 +360,14 @@ export function GlobalFilterBar({
               {/* 5. Employee Filter */}
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
-                  <Users className="h-3 w-3" /> Employee
+                  <Users className="h-3 w-3" /> {t("analytics:filters.employee")}
                 </Label>
                 <Select value={filters.userId || "all"} onValueChange={(v) => setUserId(v === "all" ? null : v)}>
                   <SelectTrigger className="h-8 text-xs">
-                    <SelectValue placeholder="All Employees" />
+                    <SelectValue placeholder={t("analytics:filters.allEmployees")} />
                   </SelectTrigger>
                   <SelectContent className="text-xs max-h-48">
-                    <SelectItem value="all">All Employees</SelectItem>
+                    <SelectItem value="all">{t("analytics:filters.allEmployees")}</SelectItem>
                     {employees.map((e) => (
                       <SelectItem key={e.id} value={e.id}>{e.full_name}</SelectItem>
                     ))}
@@ -376,7 +379,7 @@ export function GlobalFilterBar({
               <div className="pt-2 border-t space-y-2.5">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="billable-switch" className="text-xs font-semibold cursor-pointer">
-                    Billable Work Only
+                    {t("analytics:filters.billableOnly")}
                   </Label>
                   <Switch
                     id="billable-switch"
@@ -386,15 +389,15 @@ export function GlobalFilterBar({
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold">Work Mode</Label>
+                  <Label className="text-xs font-semibold">{t("analytics:filters.workMode")}</Label>
                   <Select value={filters.workMode} onValueChange={(v: "all" | "onsite" | "remote") => setWorkMode(v)}>
                     <SelectTrigger className="h-7 w-28 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="text-xs">
-                      <SelectItem value="all">All Modes</SelectItem>
-                      <SelectItem value="onsite">Onsite Only</SelectItem>
-                      <SelectItem value="remote">Remote Only</SelectItem>
+                      <SelectItem value="all">{t("analytics:filters.allModes")}</SelectItem>
+                      <SelectItem value="onsite">{t("analytics:filters.onsiteOnly")}</SelectItem>
+                      <SelectItem value="remote">{t("analytics:filters.remoteOnly")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -420,11 +423,11 @@ export function GlobalFilterBar({
       {/* Active Filter Chips Strip */}
       {activeFilterCount > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap px-1 text-xs">
-          <span className="text-[11px] font-semibold text-muted-foreground mr-1">Active Filters:</span>
+          <span className="text-[11px] font-semibold text-muted-foreground me-1">{t("analytics:filters.activeFilters")}</span>
 
           {selectedClient && (
             <Badge variant="secondary" className="gap-1 text-[11px] py-0.5 font-medium">
-              Client: {selectedClient.name}
+              {t("analytics:filters.chipClient", { name: selectedClient.name })}
               <button type="button" onClick={() => setClientId(null)} className="hover:text-destructive">
                 <X className="h-3 w-3" />
               </button>
@@ -433,7 +436,7 @@ export function GlobalFilterBar({
 
           {selectedProject && (
             <Badge variant="secondary" className="gap-1 text-[11px] py-0.5 font-medium">
-              Project: {selectedProject.name}
+              {t("analytics:filters.chipProject", { name: selectedProject.name })}
               <button type="button" onClick={() => setProjectId(null)} className="hover:text-destructive">
                 <X className="h-3 w-3" />
               </button>
@@ -442,7 +445,7 @@ export function GlobalFilterBar({
 
           {selectedSprint && (
             <Badge variant="secondary" className="gap-1 text-[11px] py-0.5 font-medium">
-              Sprint: {selectedSprint.name}
+              {t("analytics:filters.chipSprint", { name: selectedSprint.name })}
               <button type="button" onClick={() => setSprintId(null)} className="hover:text-destructive">
                 <X className="h-3 w-3" />
               </button>
@@ -451,7 +454,7 @@ export function GlobalFilterBar({
 
           {filters.department && (
             <Badge variant="secondary" className="gap-1 text-[11px] py-0.5 font-medium">
-              Dept: {filters.department}
+              {t("analytics:filters.chipDept", { name: filters.department })}
               <button type="button" onClick={() => setDepartment(null)} className="hover:text-destructive">
                 <X className="h-3 w-3" />
               </button>
@@ -460,7 +463,7 @@ export function GlobalFilterBar({
 
           {filters.role && (
             <Badge variant="secondary" className="gap-1 text-[11px] py-0.5 font-medium">
-              Role: {filters.role}
+              {t("analytics:filters.chipRole", { name: filters.role })}
               <button type="button" onClick={() => setRole(null)} className="hover:text-destructive">
                 <X className="h-3 w-3" />
               </button>
@@ -469,7 +472,7 @@ export function GlobalFilterBar({
 
           {selectedEmployee && (
             <Badge variant="secondary" className="gap-1 text-[11px] py-0.5 font-medium">
-              Employee: {selectedEmployee.full_name}
+              {t("analytics:filters.chipEmployee", { name: selectedEmployee.full_name })}
               <button type="button" onClick={() => setUserId(null)} className="hover:text-destructive">
                 <X className="h-3 w-3" />
               </button>
@@ -478,7 +481,7 @@ export function GlobalFilterBar({
 
           {filters.workMode !== "all" && (
             <Badge variant="secondary" className="gap-1 text-[11px] py-0.5 font-medium capitalize">
-              Mode: {filters.workMode}
+              {t("analytics:filters.chipMode", { mode: t(`analytics:filters.${filters.workMode}`, { defaultValue: filters.workMode }) })}
               <button type="button" onClick={() => setWorkMode("all")} className="hover:text-destructive">
                 <X className="h-3 w-3" />
               </button>
@@ -487,7 +490,7 @@ export function GlobalFilterBar({
 
           {filters.billableOnly && (
             <Badge variant="secondary" className="gap-1 text-[11px] py-0.5 font-medium">
-              Billable Only
+              {t("analytics:filters.chipBillable")}
               <button type="button" onClick={() => setBillableOnly(false)} className="hover:text-destructive">
                 <X className="h-3 w-3" />
               </button>
@@ -497,10 +500,10 @@ export function GlobalFilterBar({
           <Button
             variant="ghost"
             size="sm"
-            className="h-5 px-1.5 text-[10px] text-muted-foreground hover:text-destructive ml-1"
+            className="h-5 px-1.5 text-[10px] text-muted-foreground hover:text-destructive ms-1"
             onClick={clearNonDateFilters}
           >
-            <RotateCcw className="h-2.5 w-2.5 mr-1" /> Clear all
+            <RotateCcw className="h-2.5 w-2.5 me-1" /> {t("analytics:filters.clearAll")}
           </Button>
         </div>
       )}

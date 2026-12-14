@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -7,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,21 +16,23 @@ import { z } from "zod";
 import { Plus } from "lucide-react";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { MISC_PROJECT_ID } from "@/lib/utils";
+import { translateError } from "@/lib/errorTranslator";
 import { CATEGORIES } from "@/utils/logDateUtils";
 import { useEmployeeProjectTasks } from "@/hooks/useEmployeeProjectTasks";
 import { TaskOutcomeSelector } from "@/components/log-submit/TaskOutcomeSelector";
 
-const schema = z.object({
-  user_id: z.string().min(1, "Please select an employee"),
-  project_id: z.string().min(1, "Please select a project"),
-  task_id: z.string().nullable().optional(),
-  category: z.string().min(1, "Category is required"),
-  hours: z.number().min(0.25, "Min 0.25 hours").max(24, "Max 24 hours"),
-  description: z.string().optional(),
-  log_date: z.string().min(1, "Date is required"),
-});
+type AddLogValues = {
+  user_id: string;
+  project_id: string;
+  task_id?: string | null;
+  category: string;
+  hours: number;
+  description?: string;
+  log_date: string;
+};
 
 export function AdminAddLogDialog({ employees }: { employees: any[] }) {
+  const { t } = useTranslation(["logs", "common"]);
   const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -37,7 +40,24 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
   const [declareOutcome, setDeclareOutcome] = useState(false);
   const [selectedOutcomeStatusId, setSelectedOutcomeStatusId] = useState("");
 
-  const form = useForm<z.infer<typeof schema>>({
+  const schema = useMemo(
+    () =>
+      z.object({
+        user_id: z.string().min(1, t("logs:admin.addModal.validation.selectEmployee")),
+        project_id: z.string().min(1, t("logs:admin.addModal.validation.selectProject")),
+        task_id: z.string().nullable().optional(),
+        category: z.string().min(1, t("logs:admin.addModal.validation.categoryRequired")),
+        hours: z
+          .number()
+          .min(0.25, t("logs:admin.addModal.validation.minHours"))
+          .max(24, t("logs:admin.addModal.validation.maxHours")),
+        description: z.string().optional(),
+        log_date: z.string().min(1, t("logs:admin.addModal.validation.dateRequired")),
+      }),
+    [t]
+  );
+
+  const form = useForm<AddLogValues>({
     resolver: zodResolver(schema),
     defaultValues: {
       user_id: "",
@@ -49,6 +69,9 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
       log_date: getPKTDateString(),
     },
   });
+
+  const tCategory = (c: string) =>
+    t(`logs:categories.${c}`, { defaultValue: c.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()) });
 
   const selectedUserId = form.watch("user_id");
   const selectedProjectId = form.watch("project_id");
@@ -108,13 +131,13 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
     setSelectedOutcomeStatusId("");
   };
 
-  const onSubmit = async (data: z.infer<typeof schema>) => {
+  const onSubmit = async (data: AddLogValues) => {
     if (declareOutcome && allowedTransitions.length > 1 && !selectedOutcomeStatusId) {
-      toast.error("Select the next stage before saving the log.");
+      toast.error(t("logs:admin.addModal.toasts.selectNextStage"));
       return;
     }
     if (declareOutcome && selectedTask?.is_flagged) {
-      toast.error("Cannot change status of a blocked task.");
+      toast.error(t("logs:admin.addModal.toasts.blockedTask"));
       return;
     }
 
@@ -122,7 +145,7 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
     try {
       const isAssigned = userProjects.some((p: any) => p.id === data.project_id);
       if (!isAssigned && data.project_id !== MISC_PROJECT_ID) {
-        toast.error("This project is not assigned to the selected employee");
+        toast.error(t("logs:admin.addModal.toasts.projectNotAssigned"));
         setSubmitting(false);
         return;
       }
@@ -177,7 +200,9 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
           p_changed_by_type: "admin",
         });
         if (outcomeError) {
-          toast.warning(`Log saved, but task status could not be updated: ${outcomeError.message}`);
+          toast.warning(
+            t("logs:admin.addModal.toasts.statusUpdateFailed", { message: translateError(outcomeError) })
+          );
         }
       }
 
@@ -195,13 +220,13 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
         },
       });
 
-      toast.success("Log added successfully");
+      toast.success(t("logs:admin.addModal.toasts.addedSuccess"));
       setOpen(false);
       resetDialogState();
       queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
       queryClient.invalidateQueries({ queryKey: ["employee-project-tasks"] });
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     } finally {
       setSubmitting(false);
     }
@@ -217,12 +242,12 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
     >
       <DialogTrigger asChild>
         <Button>
-          <Plus className="w-4 h-4 mr-2" /> Add Log
+          <Plus className="w-4 h-4 me-2" /> {t("logs:admin.addModal.button")}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden sm:max-w-lg">
         <DialogHeader className="px-6 pt-6 pb-4 shrink-0 border-b">
-          <DialogTitle>Add Log</DialogTitle>
+          <DialogTitle>{t("logs:admin.addModal.title")}</DialogTitle>
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col flex-1 min-h-0">
@@ -232,11 +257,11 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                 name="user_id"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Employee</FormLabel>
+                    <FormLabel>{t("logs:admin.addModal.employee")}</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
-                          <SelectValue placeholder="Select employee" />
+                          <SelectValue placeholder={t("logs:admin.addModal.selectEmployee")} />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
@@ -257,7 +282,7 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                 name="log_date"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Date</FormLabel>
+                    <FormLabel>{t("logs:admin.addModal.date")}</FormLabel>
                     <FormControl>
                       <Input type="date" {...field} max={getPKTDateString()} />
                     </FormControl>
@@ -272,17 +297,17 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                   name="project_id"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Project</FormLabel>
+                      <FormLabel>{t("logs:admin.addModal.project")}</FormLabel>
                       <Select onValueChange={field.onChange} value={field.value} disabled={!selectedUserId}>
                         <FormControl>
                           <SelectTrigger>
                             <SelectValue
                               placeholder={
                                 !selectedUserId
-                                  ? "Select employee first"
+                                  ? t("logs:admin.addModal.selectEmployeeFirst")
                                   : loadingProjects
-                                    ? "Loading..."
-                                    : "Project"
+                                    ? t("common:loading")
+                                    : t("logs:admin.addModal.project")
                               }
                             />
                           </SelectTrigger>
@@ -295,11 +320,13 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                                   {p.name}
                                 </SelectItem>
                               ))}
-                              <SelectItem value={MISC_PROJECT_ID}>Miscellaneous</SelectItem>
+                              <SelectItem value={MISC_PROJECT_ID}>{t("logs:miscellaneous")}</SelectItem>
                             </>
                           ) : (
                             <div className="p-2 text-xs text-muted-foreground text-center">
-                              {selectedUserId ? "No projects assigned to this employee" : "Please select an employee"}
+                              {selectedUserId
+                                ? t("logs:admin.addModal.noAssignedProjects")
+                                : t("logs:admin.addModal.pleaseSelectEmployee")}
                             </div>
                           )}
                         </SelectContent>
@@ -314,17 +341,17 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                   name="category"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Category</FormLabel>
+                      <FormLabel>{t("logs:admin.addModal.category")}</FormLabel>
                       <Select onValueChange={field.onChange} value={field.value}>
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Category" />
+                            <SelectValue placeholder={t("logs:admin.addModal.category")} />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
                           {CATEGORIES.map((c) => (
                             <SelectItem key={c} value={c}>
-                              {c.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase())}
+                              {tCategory(c)}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -358,7 +385,7 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                 name="hours"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Hours</FormLabel>
+                    <FormLabel>{t("logs:admin.addModal.hours")}</FormLabel>
                     <FormControl>
                       <Input
                         type="number"
@@ -379,14 +406,14 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                 name="description"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Description (Optional)</FormLabel>
+                    <FormLabel>{t("logs:admin.addModal.descriptionOptional")}</FormLabel>
                     <FormControl>
                       <ClassicEditor
                         rows={3}
                         variant="full"
                         value={field.value || ""}
                         onChange={field.onChange}
-                        placeholder="Explain work logged..."
+                        placeholder={t("logs:admin.addModal.descriptionPlaceholder")}
                       />
                     </FormControl>
                     <FormMessage />
@@ -395,14 +422,14 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
               />
             </div>
 
-            <div className="flex justify-end px-6 py-4 shrink-0 border-t bg-background">
-              <Button type="button" variant="outline" onClick={() => setOpen(false)} className="mr-2">
-                Cancel
+            <DialogFooter className="px-6 py-4 shrink-0 border-t bg-background">
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                {t("common:cancel")}
               </Button>
               <Button type="submit" disabled={submitting}>
-                {submitting ? "Saving..." : "Save Log"}
+                {submitting ? t("common:saving") : t("logs:admin.addModal.saveLog")}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         </Form>
       </DialogContent>

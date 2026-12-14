@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,7 @@ export interface ProjectSettingsModalProps {
 }
 
 export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
+  const { t } = useTranslation(["projectModals", "common"]);
   const {
     settingsOpen,
     setSettingsOpen,
@@ -61,7 +63,7 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
     <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
       <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-base font-bold">Project Configuration & Analytics Parameters</DialogTitle>
+          <DialogTitle className="text-base font-bold">{t("settings.title")}</DialogTitle>
         </DialogHeader>
 
         {projectSettings ? (
@@ -70,55 +72,55 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
             <div className="space-y-3">
               <div className="pb-1.5 border-b">
                 <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider">
-                  Commercials & Capacity Budget
+                  {t("settings.commercialsHeading")}
                 </h4>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1">
-                  <Label className="text-xs font-medium">Budget Hours (Capacity Cap)</Label>
+                  <Label className="text-xs font-medium">{t("settings.budgetHours")}</Label>
                   <Input
                     name="budget_hours"
                     type="number"
                     min="0"
                     step="1"
-                    placeholder="e.g. 160"
+                    placeholder={t("settings.budgetHoursPlaceholder")}
                     defaultValue={project?.budget_hours ?? ""}
                     className="h-8 text-xs"
                   />
-                  <p className="text-[10px] text-muted-foreground">Used to calculate Project Burn % in Analytics</p>
+                  <p className="text-[10px] text-muted-foreground">{t("settings.budgetHoursHelp")}</p>
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs font-medium">Baseline Delivery Date</Label>
+                  <Label className="text-xs font-medium">{t("settings.baselineEndDate")}</Label>
                   <Input
                     name="baseline_end_date"
                     type="date"
                     defaultValue={project?.baseline_end_date ?? ""}
                     className="h-8 text-xs"
                   />
-                  <p className="text-[10px] text-muted-foreground">Contract target for Schedule Variance calculation</p>
+                  <p className="text-[10px] text-muted-foreground">{t("settings.baselineEndDateHelp")}</p>
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs font-medium">Billing Type</Label>
+                  <Label className="text-xs font-medium">{t("settings.billingType")}</Label>
                   <Select name="billing_type" defaultValue={project?.billing_type || "t_and_m"}>
                     <SelectTrigger className="h-8 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="t_and_m">Time & Materials (T&M)</SelectItem>
-                      <SelectItem value="fixed">Fixed Price</SelectItem>
-                      <SelectItem value="retainer">Retainer</SelectItem>
-                      <SelectItem value="internal">Internal Project</SelectItem>
+                      <SelectItem value="t_and_m">{t("settings.billingTypes.t_and_m")}</SelectItem>
+                      <SelectItem value="fixed">{t("settings.billingTypes.fixed")}</SelectItem>
+                      <SelectItem value="retainer">{t("settings.billingTypes.retainer")}</SelectItem>
+                      <SelectItem value="internal">{t("settings.billingTypes.internal")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
-                <div className="flex items-center justify-between pt-4 pr-1">
+                <div className="flex items-center justify-between pt-4 pe-1">
                   <div>
-                    <Label className="text-xs font-medium">Billable Project</Label>
-                    <p className="text-[10px] text-muted-foreground">Logged hours count as billable</p>
+                    <Label className="text-xs font-medium">{t("settings.billableProject")}</Label>
+                    <p className="text-[10px] text-muted-foreground">{t("settings.billableProjectHelp")}</p>
                   </div>
                   <input
                     type="checkbox"
@@ -134,13 +136,13 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
             <div className="space-y-3 pt-1">
               <div className="pb-1.5 border-b">
                 <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider">
-                  Health & Risk Thresholds
+                  {t("settings.thresholdsHeading")}
                 </h4>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1">
-                  <Label className="text-xs font-medium">At Risk Variance (%)</Label>
+                  <Label className="text-xs font-medium">{t("settings.atRiskVariance")}</Label>
                   <Input
                     name="at_risk_variance_percent"
                     type="number"
@@ -149,11 +151,11 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
                     defaultValue={projectSettings.at_risk_variance_percent}
                     className="h-8 text-xs"
                   />
-                  <p className="text-[10px] text-muted-foreground">Burndown variance % moving health to "At Risk"</p>
+                  <p className="text-[10px] text-muted-foreground">{t("settings.atRiskVarianceHelp")}</p>
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs font-medium">Delayed Variance (%)</Label>
+                  <Label className="text-xs font-medium">{t("settings.delayedVariance")}</Label>
                   <Input
                     name="delayed_variance_percent"
                     type="number"
@@ -162,11 +164,11 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
                     defaultValue={projectSettings.delayed_variance_percent}
                     className="h-8 text-xs"
                   />
-                  <p className="text-[10px] text-muted-foreground">Burndown variance % moving health to "Delayed"</p>
+                  <p className="text-[10px] text-muted-foreground">{t("settings.delayedVarianceHelp")}</p>
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs font-medium">Blocker Warning (days)</Label>
+                  <Label className="text-xs font-medium">{t("settings.blockerWarningDays")}</Label>
                   <Input
                     name="blocker_warning_days"
                     type="number"
@@ -175,11 +177,11 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
                     defaultValue={projectSettings.blocker_warning_days}
                     className="h-8 text-xs"
                   />
-                  <p className="text-[10px] text-muted-foreground">Open blocker age threshold</p>
+                  <p className="text-[10px] text-muted-foreground">{t("settings.blockerWarningDaysHelp")}</p>
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs font-medium">Critical Blocker Warning (days)</Label>
+                  <Label className="text-xs font-medium">{t("settings.criticalBlockerWarningDays")}</Label>
                   <Input
                     name="critical_blocker_warning_days"
                     type="number"
@@ -188,11 +190,11 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
                     defaultValue={projectSettings.critical_blocker_warning_days}
                     className="h-8 text-xs"
                   />
-                  <p className="text-[10px] text-muted-foreground">Critical path blocker age threshold</p>
+                  <p className="text-[10px] text-muted-foreground">{t("settings.criticalBlockerWarningDaysHelp")}</p>
                 </div>
 
                 <div className="space-y-1 sm:col-span-2">
-                  <Label className="text-xs font-medium">Working Hours Per Day</Label>
+                  <Label className="text-xs font-medium">{t("settings.hoursPerDay")}</Label>
                   <Input
                     name="hours_per_day"
                     type="number"
@@ -201,22 +203,22 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
                     defaultValue={projectSettings.hours_per_day}
                     className="h-8 text-xs"
                   />
-                  <p className="text-[10px] text-muted-foreground">Converts estimated hours to calendar days</p>
+                  <p className="text-[10px] text-muted-foreground">{t("settings.hoursPerDayHelp")}</p>
                 </div>
               </div>
             </div>
 
             <DialogFooter className="pt-2 border-t">
               <Button type="button" variant="outline" size="sm" onClick={() => setSettingsOpen(false)}>
-                Cancel
+                {t("common:cancel")}
               </Button>
               <Button type="submit" size="sm" className="font-semibold px-5">
-                Save Settings
+                {t("settings.saveButton")}
               </Button>
             </DialogFooter>
           </form>
         ) : (
-          <p className="text-xs text-muted-foreground py-4">Loading settings...</p>
+          <p className="text-xs text-muted-foreground py-4">{t("settings.loadingSettings")}</p>
         )}
       </DialogContent>
     </Dialog>

@@ -1,14 +1,18 @@
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, toast } from "sonner";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme();
+  const { dir } = useLanguage();
 
   return (
     <Sonner
       theme={theme as ToasterProps["theme"]}
+      dir={dir}
+      position={dir === "rtl" ? "bottom-left" : "bottom-right"}
       className="toaster group"
       toastOptions={{
         classNames: {

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -77,6 +78,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 export function StatusBadge({ status, label, dot = false, className, ...props }: StatusBadgeProps) {
+  const { t } = useTranslation("common");
   if (!status) {
     return (
       <Badge
@@ -93,7 +95,8 @@ export function StatusBadge({ status, label, dot = false, className, ...props }:
 
   const normalized = status.toLowerCase().trim().replace(/[-\s]+/g, "_");
   const colorClass = STATUS_COLORS[normalized] || "bg-[#F6F5F3] text-[#8B8B92]";
-  const displayLabel = label ?? STATUS_LABELS[normalized] ?? status.replace(/_/g, " ");
+  const fallback = STATUS_LABELS[normalized] ?? status.replace(/_/g, " ");
+  const displayLabel = label ?? t(`statuses.${normalized}`, { defaultValue: fallback });
 
   return (
     <Badge

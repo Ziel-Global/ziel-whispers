@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,9 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Calendar, Plus, Trash2 } from "lucide-react";
-import { format } from "date-fns";
+import { formatDate, formatNumber } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 
 export function CompanyHolidaysCard() {
+  const { t } = useTranslation("leave");
   const queryClient = useQueryClient();
   const [holidayDate, setHolidayDate] = useState("");
   const [holidayName, setHolidayName] = useState("");
@@ -30,7 +33,7 @@ export function CompanyHolidaysCard() {
   const handleAddHoliday = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!holidayDate || !holidayName.trim()) {
-      toast.error("Please provide both date and holiday name");
+      toast.error(t("admin.settings.holidayValidation"));
       return;
     }
 
@@ -42,12 +45,12 @@ export function CompanyHolidaysCard() {
       });
       if (error) throw error;
 
-      toast.success("Holiday added successfully");
+      toast.success(t("admin.settings.holidayAdded"));
       setHolidayDate("");
       setHolidayName("");
       queryClient.invalidateQueries({ queryKey: ["company-holidays-admin"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to add holiday");
+      toast.error(err?.message ? translateError(err) : t("admin.settings.holidayAddFailed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -57,10 +60,10 @@ export function CompanyHolidaysCard() {
     try {
       const { error } = await supabase.from("holidays").delete().eq("id", id);
       if (error) throw error;
-      toast.success(`Removed holiday: ${name}`);
+      toast.success(t("admin.settings.holidayRemoved", { name }));
       queryClient.invalidateQueries({ queryKey: ["company-holidays-admin"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to remove holiday");
+      toast.error(err?.message ? translateError(err) : t("admin.settings.holidayRemoveFailed"));
     }
   };
 
@@ -68,20 +71,20 @@ export function CompanyHolidaysCard() {
     <Card className="p-6 border border-black/[0.08] dark:border-white/[0.08] rounded-xl bg-card space-y-5">
       <div className="flex items-center justify-between pb-3 border-b">
         <div>
-          <h3 className="text-sm font-bold text-foreground">Official Company Holidays</h3>
+          <h3 className="text-sm font-bold text-foreground">{t("admin.settings.holidaysTitle")}</h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Dates recognized as official non-working holidays. Subtracted from gross working capacity in Analytics.
+            {t("admin.settings.holidaysDesc")}
           </p>
         </div>
         <Badge variant="secondary" className="text-xs font-semibold">
-          {holidays.length} Configured
+          {t("admin.settings.configuredCount", { count: formatNumber(holidays.length) })}
         </Badge>
       </div>
 
       {/* Add Holiday Form */}
       <form onSubmit={handleAddHoliday} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
         <div className="space-y-1">
-          <label className="text-xs font-medium text-foreground">Holiday Date *</label>
+          <label className="text-xs font-medium text-foreground">{t("admin.settings.holidayDateLabel")}</label>
           <Input
             type="date"
             value={holidayDate}
@@ -91,9 +94,9 @@ export function CompanyHolidaysCard() {
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs font-medium text-foreground">Holiday Name *</label>
+          <label className="text-xs font-medium text-foreground">{t("admin.settings.holidayNameLabel")}</label>
           <Input
-            placeholder="e.g. Eid-ul-Fitr, Independence Day"
+            placeholder={t("admin.settings.holidayNamePlaceholder")}
             value={holidayName}
             onChange={(e) => setHolidayName(e.target.value)}
             className="h-8 text-xs"
@@ -107,17 +110,17 @@ export function CompanyHolidaysCard() {
           className="h-8 text-xs font-semibold gap-1.5"
         >
           <Plus className="h-3.5 w-3.5" />
-          {isSubmitting ? "Adding…" : "Add Holiday"}
+          {isSubmitting ? t("admin.settings.adding") : t("admin.settings.addHoliday")}
         </Button>
       </form>
 
       {/* Holidays List */}
       <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04] mt-2">
         {isLoading ? (
-          <p className="text-xs text-muted-foreground py-4 text-center">Loading holidays...</p>
+          <p className="text-xs text-muted-foreground py-4 text-center">{t("admin.settings.loadingHolidays")}</p>
         ) : holidays.length === 0 ? (
           <p className="text-xs text-muted-foreground py-6 text-center">
-            No official company holidays added yet.
+            {t("admin.settings.noHolidays")}
           </p>
         ) : (
           holidays.map((h) => (
@@ -127,7 +130,7 @@ export function CompanyHolidaysCard() {
                 <div>
                   <span className="font-semibold text-foreground">{h.name}</span>
                   <span className="text-[11px] text-muted-foreground block font-mono">
-                    {format(new Date(h.date + "T00:00:00"), "EEEE, MMMM d, yyyy")}
+                    {formatDate(new Date(h.date + "T00:00:00"), "EEEE, MMMM d, yyyy")}
                   </span>
                 </div>
               </div>

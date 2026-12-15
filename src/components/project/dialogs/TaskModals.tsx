@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FileInput } from "@/components/ui/file-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,7 +24,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
-import { Flag, Paperclip, Send, Trash2, Download, Upload, FileText, CheckCircle2, Clock, AlertCircle, Calendar as CalendarIcon, MessageSquare, Plus, Search, Eye, EyeOff, XCircle, Pencil, ArrowRightCircle, Info, List, Link2, LayoutGrid } from "lucide-react";
+import { Flag, Paperclip, Send, Trash2, Download, CheckCircle2, Clock, AlertCircle, Calendar as CalendarIcon, MessageSquare, Plus, Search, Eye, EyeOff, XCircle, Pencil, ArrowRightCircle, Info, List, Link2, LayoutGrid } from "lucide-react";
 import { format } from "date-fns";
 import { formatDate, formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
@@ -552,23 +553,13 @@ export function TaskModals(props: TaskModalsProps) {
 
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.bulk.uploadCsv")}</label>
-              <div className="flex items-center gap-3 rounded-lg border border-dashed border-input bg-muted/20 px-3 py-2.5 transition-colors hover:border-primary/50 hover:bg-primary/[0.03]">
-                <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90">
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>{t("task.bulk.chooseFile", { defaultValue: "Choose File" })}</span>
-                  <input type="file" accept=".csv" onChange={handleCSVUpload} className="sr-only" />
-                </label>
-                {csvFileName ? (
-                  <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
-                    <span className="truncate">{csvFileName}</span>
-                  </div>
-                ) : (
-                  <span className="text-xs text-muted-foreground">
-                    {t("task.bulk.noFileChosen", { defaultValue: "No file chosen" })}
-                  </span>
-                )}
-              </div>
+              <FileInput
+                accept=".csv"
+                onChange={handleCSVUpload}
+                fileName={csvFileName}
+                buttonLabel={t("task.bulk.chooseFile", { defaultValue: "Choose File" })}
+                placeholder={t("task.bulk.noFileChosen", { defaultValue: "No file chosen" })}
+              />
             </div>
 
             {csvRows.length > 0 && (

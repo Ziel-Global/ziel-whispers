@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -29,21 +29,15 @@ export function LateDeductionsTab() {
   const [year, setYear] = useState(getCurrentLeaveYear().startYear);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [department, setDepartment] = useState("all");
   const [selected, setSelected] = useState<LateReportRow | null>(null);
   const [reverseRow, setReverseRow] = useState<LateDeductionRow | null>(null);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
 
   const { data: rows = [], isLoading, error } = useQuery({
-    queryKey: ["late-deduction-report", year, from, to, department],
-    queryFn: () => getLateDeductionReport(year, from, to, department),
+    queryKey: ["late-deduction-report", year, from, to],
+    queryFn: () => getLateDeductionReport(year, from, to),
   });
-
-  const departments = useMemo(
-    () => Array.from(new Set(rows.map((r) => r.department).filter(Boolean))).sort(),
-    [rows]
-  );
 
   const { data: detail } = useQuery({
     queryKey: ["late-deduction-summary", year, selected?.user_id],
@@ -100,13 +94,6 @@ export function LateDeductionsTab() {
         </Select>
         <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={`w-[150px] ${ctl}`} title={t("leave:admin.requests.columns.from")} />
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={`w-[150px] ${ctl}`} title={t("leave:admin.requests.columns.to")} />
-        <Select value={department} onValueChange={setDepartment}>
-          <SelectTrigger className={`w-[170px] ${ctl}`}><SelectValue placeholder={t("leave:admin.late.department")} /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("leave:admin.late.allDepartments")}</SelectItem>
-            {departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-          </SelectContent>
-        </Select>
         <button type="button" onClick={exportCSV} className={`flex items-center gap-2 ${ctl} hover:bg-[#F6F5F3]`}>
           <Download className="h-3.5 w-3.5" /> {t("leave:admin.late.exportCsv")}
         </button>

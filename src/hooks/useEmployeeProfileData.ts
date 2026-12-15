@@ -191,7 +191,7 @@ export function useEmployeeProfileData(id: string | undefined) {
   });
 
   // Client Member edit: current project memberships
-  const { data: clientProjectIds = [] } = useQuery({
+  const { data: clientProjectIds = [], isFetched: clientProjectsLoaded } = useQuery({
     queryKey: ["client-member-projects", id],
     queryFn: async () => {
       const { data } = await supabase
@@ -515,6 +515,10 @@ export function useEmployeeProfileData(id: string | undefined) {
       toast.success("Profile updated");
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["employees"] });
+      queryClient.invalidateQueries({ queryKey: ["all-employees"] });
+      queryClient.invalidateQueries({ queryKey: ["project-members"] });
+      queryClient.invalidateQueries({ queryKey: ["employee-projects"] });
+      queryClient.invalidateQueries({ queryKey: ["employee-projects-tab", id] });
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -557,46 +561,68 @@ export function useEmployeeProfileData(id: string | undefined) {
         await supabase.from("users").update({ avatar_url: path }).eq("id", employee.id);
       }
 
-      const currentIds = clientProjectIds || [];
-      const newIds = data.project_ids || [];
+      if (clientProjectsLoaded) {
+        const currentIds = clientProjectIds || [];
+        const newIds = data.project_ids || [];
 
-      const toRemove = currentIds.filter((pId) => !newIds.includes(pId));
-      const toAdd = newIds.filter((pId) => !currentIds.includes(pId));
+        const toRemove = currentIds.filter((pId) => !newIds.includes(pId));
+        const toAdd = newIds.filter((pId) => !currentIds.includes(pId));
 
-      if (toRemove.length > 0) {
-        await supabase
-          .from("project_members")
-          .update({ removed_at: new Date().toISOString() } as any)
-          .eq("user_id", employee.id)
-          .in("project_id", toRemove)
-          .is("removed_at", null);
-      }
-
-      for (const newProjectId of toAdd) {
-        let roleId: string | null = null;
-        const { data: existingRole } = await supabase
-          .from("project_roles")
-          .select("id")
-          .eq("project_id", newProjectId)
-          .eq("name", "Client")
-          .maybeSingle();
-
-        if (existingRole) {
-          roleId = existingRole.id;
-        } else {
-          const { data: newRole } = await supabase
-            .from("project_roles")
-            .insert({ project_id: newProjectId, name: "Client" })
-            .select("id")
-            .single();
-          roleId = newRole?.id || null;
+        if (toRemove.length > 0) {
+          const { error: removeError } = await supabase
+            .from("project_members")
+            .update({ removed_at: new Date().toISOString() } as any)
+            .eq("user_id", employee.id)
+            .in("project_id", toRemove)
+            .is("removed_at", null);
+          if (removeError) throw removeError;
         }
 
-        await supabase.from("project_members").insert({
-          project_id: newProjectId,
-          user_id: employee.id,
-          project_role_id: roleId,
-        });
+        for (const newProjectId of toAdd) {
+          let roleId: string | null = null;
+          const { data: existingRole } = await supabase
+            .from("project_roles")
+            .select("id")
+            .eq("project_id", newProjectId)
+            .eq("name", "Client")
+            .maybeSingle();
+
+          if (existingRole) {
+            roleId = existingRole.id;
+          } else {
+            const { data: newRole } = await supabase
+              .from("project_roles")
+              .insert({ project_id: newProjectId, name: "Client" })
+              .select("id")
+              .single();
+            roleId = newRole?.id || null;
+          }
+
+          const { data: existingMember, error: lookupError } = await supabase
+            .from("project_members")
+            .select("id, removed_at")
+            .eq("project_id", newProjectId)
+            .eq("user_id", employee.id)
+            .maybeSingle();
+          if (lookupError) throw lookupError;
+
+          if (existingMember) {
+            if (existingMember.removed_at) {
+              const { error: reactivateError } = await supabase
+                .from("project_members")
+                .update({ removed_at: null, project_role_id: roleId } as any)
+                .eq("id", existingMember.id);
+              if (reactivateError) throw reactivateError;
+            }
+          } else {
+            const { error: insertError } = await supabase.from("project_members").insert({
+              project_id: newProjectId,
+              user_id: employee.id,
+              project_role_id: roleId,
+            });
+            if (insertError) throw insertError;
+          }
+        }
       }
 
       await supabase.from("audit_logs").insert({
@@ -609,6 +635,10 @@ export function useEmployeeProfileData(id: string | undefined) {
       toast.success("Client Member profile updated");
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["employees"] });
+      queryClient.invalidateQueries({ queryKey: ["all-employees"] });
+      queryClient.invalidateQueries({ queryKey: ["project-members"] });
+      queryClient.invalidateQueries({ queryKey: ["employee-projects"] });
+      queryClient.invalidateQueries({ queryKey: ["employee-projects-tab", id] });
       queryClient.invalidateQueries({ queryKey: ["client-member-projects", id] });
       queryClient.invalidateQueries({ queryKey: ["client-members-project-map"] });
     } catch (err: any) {

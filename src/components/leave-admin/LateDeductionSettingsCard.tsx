@@ -34,6 +34,7 @@ export function LateDeductionSettingsCard() {
       );
       queryClient.invalidateQueries({ queryKey: ["late-deduction-settings"] });
       queryClient.invalidateQueries({ queryKey: ["late-deduction-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-late-deduction-periods"] });
     } catch (e: any) {
       toast.error(translateError(e));
     } finally {

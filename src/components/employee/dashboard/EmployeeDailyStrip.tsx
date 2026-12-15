@@ -27,7 +27,7 @@ import { PortalStatusBadge } from "@/components/portal/PortalStatusBadge";
 import { getAvatarUrl, getInitials } from "@/lib/utils";
 import { formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
 import { useQuery } from "@tanstack/react-query";
-import { getLateDeductionSummary, fmtMinutes, waiveReasonLabel } from "@/lib/lateDeductions";
+import { getLateDeductionSummary, fmtMinutes, waiveReasonLabel, countUnwaivedLateDays } from "@/lib/lateDeductions";
 
 export interface EmployeeDailyStripProps {
   todayAttendance: any;
@@ -98,7 +98,7 @@ export function EmployeeDailyStrip({
   // Same math as PersonalKpiCards: "used" already includes late-deduction days.
   const leaveTotal = leaveBalances.reduce((s, b) => s + (Number(b.allocated) || 0), 0) || annualLeaveEntitlement;
   const leaveRemaining = Math.max(0, leaveTotal - leaveBalances.reduce((s, b) => s + (Number(b.used) || 0), 0));
-  const lateCount = lateSummary?.history.filter((h) => h.counted).length ?? 0;
+  const lateCount = countUnwaivedLateDays(lateSummary?.history);
   const effectiveShiftHours = todayHourlyLeaveCap ? todayHourlyLeaveCap.maxRegularHours : shiftHours;
   const progressPct =
     effectiveShiftHours > 0

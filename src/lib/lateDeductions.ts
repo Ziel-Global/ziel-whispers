@@ -16,6 +16,11 @@ export const WAIVE_REASONS: { value: WaiveReason; label: string }[] = [
 export const waiveReasonLabel = (r?: string | null) =>
   WAIVE_REASONS.find((x) => x.value === r)?.label ?? r ?? "";
 
+export interface LateDeductionPeriod {
+  enabled_on: string;
+  disabled_on: string | null;
+}
+
 export interface LateDeductionSettings {
   enabled: boolean;
   enabled_on: string | null;
@@ -120,6 +125,35 @@ export async function fetchLateDeductionDays(leaveYear: number, userId?: string)
     out[r.user_id] = (out[r.user_id] || 0) + 1;
   });
   return out;
+}
+
+/**
+ * On/off periods for the current tenant (RLS enforces tenant_id = user_tenant_id();
+ * passing tenantId adds an explicit client-side tenant filter as defense in depth).
+ */
+export async function fetchLateDeductionPeriods(tenantId?: string | null): Promise<LateDeductionPeriod[]> {
+  let q = (supabase.from as any)("late_deduction_periods").select("enabled_on, disabled_on");
+  if (tenantId) q = q.eq("tenant_id", tenantId);
+  const { data, error } = await q;
+  if (error) return [];
+  return (data || []) as LateDeductionPeriod[];
+}
+
+/** True when a YYYY-MM-DD date falls inside any active/historical enabled period. */
+export function isDateInLateDeductionPeriods(
+  date: string | null | undefined,
+  periods: LateDeductionPeriod[] | null | undefined
+): boolean {
+  if (!date || !periods || periods.length === 0) return false;
+  return periods.some(
+    (p) => date >= p.enabled_on && (!p.disabled_on || date < p.disabled_on)
+  );
+}
+
+/** Count of counted late arrivals that have NOT been waived (matches counted_minutes). */
+export function countUnwaivedLateDays(history?: LateHistoryRow[] | null): number {
+  if (!history || history.length === 0) return 0;
+  return history.filter((h) => h.counted && !h.waived).length;
 }
 
 /** Minutes → "5h 20m" */

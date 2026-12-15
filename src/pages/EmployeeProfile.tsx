@@ -138,7 +138,7 @@ export default function EmployeeProfilePage() {
         <Tabs defaultValue="profile" className="flex flex-col flex-1 min-h-0 w-full min-w-0 gap-4 overflow-hidden">
           {/* ud-tabs strip — matches zielAdmin user-detail tab row */}
           {!features.isAttendanceOnly && (
-          <TabsList className="flex h-auto w-full min-h-[46px] items-center gap-1 bg-[#F6F5F3] border border-black/[0.06] rounded-[11px] p-[5px] overflow-x-auto scrollbar-none shrink-0 shadow-none">
+          <TabsList className="flex h-auto w-full min-h-[46px] items-center justify-start gap-1 bg-[#F6F5F3] border border-black/[0.06] rounded-[11px] p-[5px] overflow-x-auto scrollbar-none shrink-0 shadow-none">
             <TabsTrigger
               value="profile"
               className="h-[34px] px-2.5 rounded-lg flex-1 min-w-[108px] text-[12px] font-medium text-[#7D7D84] data-[state=active]:bg-[#17171A] data-[state=active]:text-white data-[state=active]:font-bold data-[state=active]:shadow-none hover:text-[#3F3F45] hover:bg-white/55"

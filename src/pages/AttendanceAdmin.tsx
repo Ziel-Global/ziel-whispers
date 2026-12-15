@@ -24,7 +24,7 @@ import { formatLateness, getPKTDateString, formatPKTTime } from "@/hooks/useWork
 import { msToPKTHHMM, toPKTDateString } from "@/lib/hourlyLeave";
 import { sortPresentFirst } from "@/lib/attendance";
 import { LateWaiveDialog, LateWaiveTarget } from "@/components/LateWaiveDialog";
-import { waiveReasonLabel } from "@/lib/lateDeductions";
+import { waiveReasonLabel, fetchLateDeductionPeriods, isDateInLateDeductionPeriods } from "@/lib/lateDeductions";
 
 export default function AttendanceAdminPage() {
   const { user, profile } = useAuth();
@@ -93,22 +93,33 @@ export default function AttendanceAdminPage() {
 
   // Active late waivers for this date, keyed by attendance id (empty if the feature isn't installed)
   const { data: waivers = {} as Record<string, any> } = useQuery({
-    queryKey: ["admin-late-waivers", selectedDate],
+    queryKey: ["admin-late-waivers", profile?.tenant_id, selectedDate],
     queryFn: async () => {
-      const { data, error } = await (supabase.from as any)("late_waivers")
+      let q = (supabase.from as any)("late_waivers")
         .select("attendance_id, reason, note, waived_at, waiver:users!late_waivers_waived_by_fkey(full_name)")
         .eq("attendance_date", selectedDate)
         .is("unwaived_at", null);
+      if (profile?.tenant_id) q = q.eq("tenant_id", profile.tenant_id);
+      const { data, error } = await q;
       if (error) return {};
       return Object.fromEntries((data || []).map((w: any) => [w.attendance_id, w]));
     },
     enabled: isPrivileged,
   });
 
-  // Mirrors the DB rule: HR can't act on own lateness or on another HR manager's.
+  // Enabled late-deduction periods for the current tenant (hide Waive on pre-enablement dates)
+  const { data: latePeriods = [] } = useQuery({
+    queryKey: ["admin-late-deduction-periods", profile?.tenant_id],
+    queryFn: () => fetchLateDeductionPeriods(profile?.tenant_id),
+    enabled: isPrivileged,
+  });
+
+  // Mirrors the DB rule: HR can't act on own lateness or on another HR manager's,
+  // and Waive is only available on dates counted inside an enabled late-deduction period.
   const canWaive = (r: any) =>
     isPrivileged &&
     r.clock_in && r.is_late && (r.minutes_late ?? 0) > 0 && !String(r.id).startsWith("absent-") &&
+    (!!waivers[r.id] || isDateInLateDeductionPeriods(r.date, latePeriods)) &&
     (isAdmin || (r.user_id !== user?.id && r.users?.role !== "hr_manager"));
 
   const filtered = useMemo(() => {
@@ -489,7 +500,12 @@ export default function AttendanceAdminPage() {
       <LateWaiveDialog
         target={waiveTarget}
         onClose={() => setWaiveTarget(null)}
-        onDone={() => queryClient.invalidateQueries({ queryKey: ["admin-late-waivers"] })}
+        onDone={() => {
+          queryClient.invalidateQueries({ queryKey: ["admin-late-waivers"] });
+          queryClient.invalidateQueries({ queryKey: ["late-deduction-report"] });
+          queryClient.invalidateQueries({ queryKey: ["late-deduction-summary"] });
+          queryClient.invalidateQueries({ queryKey: ["admin-employee-usage"] });
+        }}
       />
     </div>
   );

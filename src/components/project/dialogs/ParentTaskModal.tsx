@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { parseCSVLine, cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FileInput } from "@/components/ui/file-input";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
@@ -385,8 +386,7 @@ export function ParentTaskModal({
             <p className="text-xs text-muted-foreground">
               {t("parentTask.csvHint")}
             </p>
-            <Input type="file" accept=".csv" onChange={handleCSVUpload} className="h-9" />
-            {csvFileName && <p className="text-xs text-muted-foreground">{t("parentTask.fileLabel", { name: csvFileName })}</p>}
+            <FileInput accept=".csv" onChange={handleCSVUpload} fileName={csvFileName} />
             {csvRows.some((r) => r.errors.length === 0) && (
               <p className="text-sm font-medium">
                 {t("parentTask.estimatedHoursSum", { hours: formatNumber(csvEstimateSum) })}

@@ -95,12 +95,36 @@ export function ProjectMembersSheet({
 
         const allocation = userAllocations[uid] ?? 100;
 
-        await supabase.from("project_members").insert({
-          project_id: id,
-          user_id: uid,
-          project_role_id: roleId,
-          allocation_percentage: allocation,
-        });
+        const { data: existingMember, error: lookupError } = await supabase
+          .from("project_members")
+          .select("id, removed_at")
+          .eq("project_id", id)
+          .eq("user_id", uid)
+          .maybeSingle();
+
+        if (lookupError) throw lookupError;
+
+        if (existingMember) {
+          if (existingMember.removed_at) {
+            const { error: reactivateError } = await supabase
+              .from("project_members")
+              .update({
+                removed_at: null,
+                project_role_id: roleId,
+                allocation_percentage: allocation,
+              } as any)
+              .eq("id", existingMember.id);
+            if (reactivateError) throw reactivateError;
+          }
+        } else {
+          const { error: insertError } = await supabase.from("project_members").insert({
+            project_id: id,
+            user_id: uid,
+            project_role_id: roleId,
+            allocation_percentage: allocation,
+          });
+          if (insertError) throw insertError;
+        }
 
         await supabase.from("audit_logs").insert({
           actor_id: profile?.id,
@@ -115,6 +139,7 @@ export function ProjectMembersSheet({
       setUserAllocations({});
       setAddMemberOpen(false);
       queryClient.invalidateQueries({ queryKey: ["project-members", id] });
+      queryClient.invalidateQueries({ queryKey: ["employee-projects"] });
       queryClient.invalidateQueries({ queryKey: ["module5-project-members"] });
     } catch (err: any) {
       toast.error(translateError(err));

@@ -41,6 +41,8 @@
   "description": "Description",
   "noResults": "No results found",
   "viewAll": "View all",
+  "chooseFile": "Choose File",
+  "noFileChosen": "No file chosen",
   "language": {
     "english": "English",
     "arabic": "العربية",

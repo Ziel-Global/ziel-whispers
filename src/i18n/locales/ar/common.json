@@ -41,6 +41,8 @@
   "description": "الوصف",
   "noResults": "لم يتم العثور على نتائج",
   "viewAll": "عرض الكل",
+  "chooseFile": "اختر ملفًا",
+  "noFileChosen": "لم يتم اختيار ملف",
   "language": {
     "english": "English",
     "arabic": "العربية",

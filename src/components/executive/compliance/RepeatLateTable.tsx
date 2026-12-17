@@ -71,7 +71,9 @@ export function RepeatLateTable({ offenders }: RepeatLateTableProps) {
                   </td>
                   <td className="py-2.5 text-muted-foreground">{o.department}</td>
                   <td className="py-2.5 text-end font-bold text-amber-600">
-                    {t("executive:compliance.repeatLate.daysValue", { count: formatNumber(o.lateDaysCount) })}
+                    {o.lateDaysCount === 1
+                      ? `${formatNumber(1)} day`
+                      : t("executive:compliance.repeatLate.daysValue", { count: formatNumber(o.lateDaysCount) })}
                   </td>
                   <td className="py-2.5 text-end text-muted-foreground font-mono">
                     {t("executive:compliance.repeatLate.minsValue", { count: formatNumber(o.totalMinutesLate) })}

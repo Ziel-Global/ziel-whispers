@@ -89,6 +89,20 @@ export function useAnalyticsFilters() {
     staleTime: 60000,
   });
 
+  // Tenant Dynamic Departments (synced with Settings -> Global Settings -> Departments)
+  const { data: tenantDepartments = [] } = useQuery({
+    queryKey: ["analytics-filter-departments"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("departments" as any)
+        .select("name")
+        .order("name", { ascending: true });
+      if (error) return [];
+      return (data || []).map((d: any) => String(d.name).trim()).filter(Boolean);
+    },
+    staleTime: 60000,
+  });
+
   // Employees & Departments
   const { data: allEmployees = [] } = useQuery({
     queryKey: ["analytics-filter-employees"],
@@ -115,12 +129,12 @@ export function useAnalyticsFilters() {
   }, [allSprints, filters.projectId]);
 
   const departments = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(tenantDepartments);
     allEmployees.forEach((e) => {
       if (e.department) set.add(e.department);
     });
     return Array.from(set).sort();
-  }, [allEmployees]);
+  }, [tenantDepartments, allEmployees]);
 
   const roles = useMemo(() => {
     const set = new Set<string>();
@@ -277,8 +291,8 @@ export function useAnalyticsFilters() {
 
   const applySavedFilterState = useCallback(
     (savedState: Partial<AnalyticsFilterState>) => {
-      updateFilters((prev) => ({
-        ...prev,
+      updateFilters(() => ({
+        ...DEFAULT_ANALYTICS_FILTERS,
         ...savedState,
       }));
     },

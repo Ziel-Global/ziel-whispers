@@ -639,7 +639,7 @@
     },
     "exec": {
       "activeHeadcountTitle": "Active Headcount",
-      "activeHeadcountSub": "{{total}} total users",
+      "activeHeadcountSub": "{{total}} workforce staff",
       "activeHeadcountTarget": "Full Staff",
       "activeHeadcountFormula": "Count of all active profiles matching current department/role filters",
       "companyUtilTitle": "Company Utilization",

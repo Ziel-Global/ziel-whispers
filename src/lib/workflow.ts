@@ -72,6 +72,7 @@ export type WorkflowTransition = {
   id: string;
   from_status_id: string | null;
   to_status_id: string;
+  allowed_role_ids?: string[] | null;
 };
 
 export type WorkflowTemplate = {
@@ -136,10 +137,15 @@ export async function fetchWorkflowTemplate(projectId: string): Promise<{
 export function getAllowedTransitions(
   statuses: WorkflowStatus[],
   transitions: WorkflowTransition[],
-  fromStatusId: string | null
+  fromStatusId: string | null,
+  userRoleId: string | null = null,
+  isSystemAdmin = false
 ): WorkflowStatus[] {
   const eligibleTransitions = transitions.filter((t) => {
     if (t.from_status_id !== fromStatusId) return false;
+    if (!isSystemAdmin && Array.isArray(t.allowed_role_ids) && t.allowed_role_ids.length > 0) {
+      if (!userRoleId || !t.allowed_role_ids.includes(userRoleId)) return false;
+    }
     return true;
   });
 

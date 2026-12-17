@@ -26,7 +26,8 @@ import {
   max as maxDate,
   min as minDate,
 } from "date-fns";
-import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkSettings";
+import { getPKTDateString, formatPKTTime, formatTime12h, useWorkSettings } from "@/hooks/useWorkSettings";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
@@ -45,8 +46,9 @@ import {
 
 export function AttendanceTrendReport() {
   const { t } = useTranslation(["reports", "common"]);
+  const { workingDays: tenantWorkingDays } = useWorkSettings();
   const chartRef = useRef<HTMLDivElement>(null);
-  const [startDate, setStartDate] = useState(format(subDays(new Date(getPKTDateString()), 30), "yyyy-MM-dd"));
+  const [startDate, setStartDate] = useState(format(startOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(getPKTDateString());
   const [dept, setDept] = useState("all");
   const { filterDepartments } = useFilterDepartments();
@@ -58,12 +60,12 @@ export function AttendanceTrendReport() {
     queryFn: async () => {
       let q = supabase
         .from("users")
-        .select("id, full_name, department, shift_start, working_days")
+        .select("id, full_name, department, role, designation, shift_start, working_days")
         .eq("status", "active")
-        .neq("role", "admin");
+        .in("role", [...WORKFORCE_ROLES]);
       if (dept !== "all") q = q.eq("department", dept);
       const { data } = await q.order("full_name");
-      return data || [];
+      return (data || []).filter((u: any) => isWorkforceMember(u));
     },
   });
 
@@ -104,9 +106,10 @@ export function AttendanceTrendReport() {
     let base = attendance.filter((a) => a.user_id && empIds.has(a.user_id));
     if (workMode !== "all") base = base.filter((a) => a.work_mode === workMode);
 
-    const days = eachDayOfInterval({ start: parseISO(startDate), end: parseISO(endDate) }).filter(
-      (d) => d.getDay() !== 0
-    );
+    const days = eachDayOfInterval({ start: parseISO(startDate), end: parseISO(endDate) }).filter((d) => {
+      const dow = d.getDay();
+      return dow !== 0 && (dow !== 6 || tenantWorkingDays === 6);
+    });
 
     return days.map((d) => {
       const dateStr = format(d, "yyyy-MM-dd");
@@ -128,9 +131,17 @@ export function AttendanceTrendReport() {
         }
       });
 
+      const pktTimeFmt = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Karachi",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
       const clockInTimes = Object.values(firstClockInsByUser).map((ci) => {
-        const date = new Date(ci);
-        return date.getHours() + date.getMinutes() / 60;
+        const parts = pktTimeFmt.format(new Date(ci)).split(":").map(Number);
+        const h = Number.isNaN(parts[0]) ? 0 : parts[0];
+        const m = Number.isNaN(parts[1]) ? 0 : parts[1];
+        return h + m / 60;
       });
       const avgClockIn =
         clockInTimes.length > 0 ? clockInTimes.reduce((s, v) => s + v, 0) / clockInTimes.length : null;
@@ -163,7 +174,7 @@ export function AttendanceTrendReport() {
         presentCount,
       };
     });
-  }, [attendance, employees, startDate, endDate, workMode, attStatus]);
+  }, [attendance, employees, startDate, endDate, workMode, attStatus, tenantWorkingDays]);
 
   const kpis = useMemo(() => {
     const clockDays = chartData.filter((d) => d.avgClockIn !== null && d.avgClockIn > 0);

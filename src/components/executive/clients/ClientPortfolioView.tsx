@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnalyticsChartCard } from "@/components/analytics/AnalyticsChartCard";
 import { Card } from "@/components/ui/card";
@@ -14,9 +14,9 @@ import {
   Cell,
   ReferenceLine,
 } from "recharts";
-import { Briefcase, AlertTriangle, ExternalLink } from "lucide-react";
+import { Briefcase, AlertTriangle, Filter } from "lucide-react";
 import { ClientPortfolioItem } from "@/hooks/useComplianceAndClientData";
-import { useNavigate } from "react-router-dom";
+import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
 import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 interface ClientPortfolioViewProps {
@@ -25,17 +25,23 @@ interface ClientPortfolioViewProps {
 
 export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
   const { t } = useTranslation(["executive", "common"]);
-  const navigate = useNavigate();
+  const { filters, setClientId } = useAnalyticsFilters();
+  const [showArchived, setShowArchived] = useState(false);
 
-  // Pareto Concentration Data
-  const paretoData = clients.slice(0, 8).map((c) => ({
+  const activeClients = clients.filter((c) => (c.status || "").toLowerCase() !== "archived");
+  const archivedCount = clients.length - activeClients.length;
+  const visibleDirectoryClients = showArchived ? clients : activeClients;
+
+  // Pareto Concentration Data (active clients only)
+  const paretoData = activeClients.slice(0, 8).map((c) => ({
     name: c.name.length > 12 ? `${c.name.substring(0, 10)}...` : c.name,
+    fullName: c.name,
     concentration: c.concentrationPercent,
     hours: c.periodHours,
     isFlagged: c.isHighConcentration,
   }));
 
-  const hasHighConcentrationRisk = clients.some((c) => c.isHighConcentration);
+  const hasHighConcentrationRisk = activeClients.some((c) => c.isHighConcentration);
   const pct25 = formatPercent(25);
 
   return (
@@ -75,7 +81,7 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04]">
-              {clients.map((c) => (
+              {activeClients.map((c) => (
                 <tr key={c.id}>
                   <td className="py-1.5 font-semibold">{c.name}</td>
                   <td className="py-1.5 text-end font-mono">{formatHours(c.periodHours, c.periodHours % 1 === 0 ? 0 : 1)}</td>
@@ -108,6 +114,10 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
                   tickFormatter={(val: number) => formatPercent(val)}
                 />
                 <RechartsTooltip
+                  contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                  labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+                  itemStyle={{ fontSize: "11px", padding: 0 }}
+                  labelFormatter={(label, payload) => payload?.[0]?.payload?.fullName || label}
                   formatter={(val: any) => [
                     formatPercent(Number(val)),
                     t("executive:clients.pareto.companyShare"),
@@ -149,9 +159,21 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
               </p>
             </div>
           </div>
-          <Badge variant="secondary" className="text-[10px]">
-            {t("executive:clients.directory.clientsCount", { count: formatNumber(clients.length) })}
-          </Badge>
+          <div className="flex items-center gap-2">
+            {archivedCount > 0 && (
+              <Button
+                variant={showArchived ? "secondary" : "ghost"}
+                size="sm"
+                className="h-6 px-2 text-[10px]"
+                onClick={() => setShowArchived((v) => !v)}
+              >
+                {showArchived ? "Hide Archived" : `Show Archived (${formatNumber(archivedCount)})`}
+              </Button>
+            )}
+            <Badge variant="secondary" className="text-[10px]">
+              {t("executive:clients.directory.clientsCount", { count: formatNumber(visibleDirectoryClients.length) })}
+            </Badge>
+          </div>
         </div>
 
         <div className="mt-2 overflow-x-auto">
@@ -168,14 +190,14 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
-              {clients.length === 0 ? (
+              {visibleDirectoryClients.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-muted-foreground">
                     {t("executive:clients.directory.empty")}
                   </td>
                 </tr>
               ) : (
-                clients.map((c) => (
+                visibleDirectoryClients.map((c) => (
                   <tr key={c.id} className="hover:bg-black/[0.015] dark:hover:bg-white/[0.015]">
                     <td className="py-2.5 font-semibold text-foreground">{c.name}</td>
                     <td className="py-2.5 text-center">
@@ -203,13 +225,13 @@ export function ClientPortfolioView({ clients }: ClientPortfolioViewProps) {
                     </td>
                     <td className="py-2.5 text-end pe-1">
                       <Button
-                        variant="ghost"
+                        variant={filters.clientId === c.id ? "secondary" : "ghost"}
                         size="sm"
                         className="h-7 px-2 text-xs text-primary font-medium"
-                        onClick={() => navigate("/clients")}
+                        onClick={() => setClientId(filters.clientId === c.id ? null : c.id)}
                       >
-                        {t("executive:clients.directory.viewAccount")}{" "}
-                        <ExternalLink className="h-3 w-3 ms-1 rtl-flip" />
+                        <Filter className="h-3 w-3 me-1" />
+                        {filters.clientId === c.id ? "Clear Filter" : "Filter Scope"}
                       </Button>
                     </td>
                   </tr>

@@ -26,7 +26,9 @@ import {
   max as maxDate,
   min as minDate,
 } from "date-fns";
-import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkSettings";
+import { getPKTDateString, formatPKTTime, formatTime12h, useWorkSettings } from "@/hooks/useWorkSettings";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
+import { calculateShiftHoursPerDay } from "@/lib/metrics";
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
@@ -46,9 +48,11 @@ import {
 export function MonthlySummaryReport() {
   const { t } = useTranslation(["reports", "logs", "common"]);
   const { profile } = useAuth();
+  const todayStr = getPKTDateString();
+  const { shiftStart: defaultShiftStart, shiftEnd: defaultShiftEnd, workingDays: defaultWorkingDays } = useWorkSettings();
   const isAdmin = profile?.role === "admin" || profile?.role === "hr_manager" || profile?.role === "project_manager";
   const [selectedUser, setSelectedUser] = useState(isAdmin ? "" : profile?.id || "");
-  const [month, setMonth] = useState(format(subDays(startOfMonth(new Date(getPKTDateString())), 1), "yyyy-MM"));
+  const [month, setMonth] = useState(todayStr.slice(0, 7));
   const [dept, setDept] = useState("all");
   const { filterDepartments } = useFilterDepartments();
   const [projectId, setProjectId] = useState("all");
@@ -58,11 +62,11 @@ export function MonthlySummaryReport() {
     queryFn: async () => {
       const { data } = await supabase
         .from("users")
-        .select("id, full_name, department, created_at, working_days")
+        .select("id, full_name, department, role, designation, join_date, created_at, working_days, shift_start, shift_end")
         .eq("status", "active")
-        .neq("role", "admin")
+        .in("role", [...WORKFORCE_ROLES])
         .order("full_name");
-      return data || [];
+      return (data || []).filter((u: any) => isWorkforceMember(u));
     },
     enabled: isAdmin,
   });
@@ -107,10 +111,22 @@ export function MonthlySummaryReport() {
         .eq("user_id", userId!)
         .gte("log_date", start)
         .lte("log_date", end)
-        .eq("status", "submitted");
+        .in("status", ["submitted", "approved"]);
       return data || [];
     },
     enabled: !!userId,
+  });
+
+  const { data: holidays = [] } = useQuery({
+    queryKey: ["summary-holidays", start, end],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("holidays")
+        .select("date")
+        .gte("date", start)
+        .lte("date", end);
+      return (data || []).map((h: any) => h.date as string);
+    },
   });
 
   const { data: leave } = useQuery({
@@ -142,35 +158,60 @@ export function MonthlySummaryReport() {
     enabled: !!userId,
   });
 
-  const empData = useMemo(() => {
+  const empData: any = useMemo(() => {
     if (isAdmin) return filteredEmployees.find((e) => e.id === userId) || employees?.find((e) => e.id === userId);
     return {
       id: profile?.id || "",
       full_name: profile?.full_name || "You",
       department: profile?.department || "Other",
+      join_date: (profile as any)?.join_date,
       created_at: profile?.created_at,
       working_days: profile?.working_days,
+      shift_start: (profile as any)?.shift_start,
+      shift_end: (profile as any)?.shift_end,
     };
   }, [isAdmin, filteredEmployees, employees, userId, profile]);
 
-  const workWeek = empData?.working_days ?? 5;
+  const workWeek = empData?.working_days ?? defaultWorkingDays;
+  const shiftHours = calculateShiftHoursPerDay(
+    empData?.shift_start || defaultShiftStart,
+    empData?.shift_end || defaultShiftEnd
+  );
+  const holidaySet = useMemo(() => new Set(holidays), [holidays]);
 
-  const effectiveStart =
-    empData?.created_at && empData.created_at.split("T")[0] > start
-      ? empData.created_at.split("T")[0]
-      : start;
-  const effectiveEnd = end;
+  const empJoinDate = empData?.join_date || (empData?.created_at ? empData.created_at.split("T")[0] : null);
+  const effectiveStart = empJoinDate && empJoinDate > start ? empJoinDate : start;
+  const effectiveEnd = end > todayStr ? todayStr : end;
 
   const workingDayList = useMemo(() => {
     if (effectiveStart > effectiveEnd) return [] as Date[];
     return eachDayOfInterval({ start: parseISO(effectiveStart), end: parseISO(effectiveEnd) }).filter((d) => {
+      const ds = format(d, "yyyy-MM-dd");
+      if (holidaySet.has(ds)) return false;
       const day = d.getDay();
       return day !== 0 && (day !== 6 || workWeek === 6);
     });
-  }, [effectiveStart, effectiveEnd, workWeek]);
+  }, [effectiveStart, effectiveEnd, workWeek, holidaySet]);
 
   const workingDays = workingDayList.length;
-  const expectedHours = workingDays * 8;
+
+  const leaveDaySet = useMemo(() => {
+    const set = new Set<string>();
+    leave?.forEach((l) => {
+      const s = maxDate([parseISO(l.start_date), parseISO(start)]);
+      const e = minDate([parseISO(l.end_date), parseISO(effectiveEnd)]);
+      if (s > e) return;
+      eachDayOfInterval({ start: s, end: e }).forEach((d) => set.add(format(d, "yyyy-MM-dd")));
+    });
+    return set;
+  }, [leave, start, effectiveEnd]);
+
+  const leaveDaysCount = useMemo(
+    () => workingDayList.filter((d) => leaveDaySet.has(format(d, "yyyy-MM-dd"))).length,
+    [workingDayList, leaveDaySet]
+  );
+
+  const expectedHours = Math.round(Math.max(0, workingDays - leaveDaysCount) * shiftHours * 10) / 10;
 
   const filteredLogs = useMemo(() => {
     if (!logs) return [];
@@ -183,22 +224,6 @@ export function MonthlySummaryReport() {
     [filteredLogs]
   );
   const utilPct = expectedHours > 0 ? Math.round((loggedHours / expectedHours) * 100) : 0;
-
-  const leaveDaySet = useMemo(() => {
-    const set = new Set<string>();
-    leave?.forEach((l) => {
-      const s = maxDate([parseISO(l.start_date), parseISO(start)]);
-      const e = minDate([parseISO(l.end_date), parseISO(end)]);
-      if (s > e) return;
-      eachDayOfInterval({ start: s, end: e }).forEach((d) => set.add(format(d, "yyyy-MM-dd")));
-    });
-    return set;
-  }, [leave, start, end]);
-
-  const leaveDaysCount = useMemo(
-    () => workingDayList.filter((d) => leaveDaySet.has(format(d, "yyyy-MM-dd"))).length,
-    [workingDayList, leaveDaySet]
-  );
 
   const attendanceByDate = useMemo(() => {
     const map: Record<string, { onsite: boolean; remote: boolean; late: boolean }> = {};

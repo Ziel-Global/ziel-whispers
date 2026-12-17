@@ -66,7 +66,7 @@ export function useComplianceAndClientData() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("daily_logs")
-        .select("id, user_id, project_id, log_date, hours, status, is_late, is_missed, submitted_at, projects (client_id)")
+        .select("id, user_id, project_id, log_date, hours, status, is_late, is_missed, submitted_at, projects (client_id, is_billable)")
         .gte("log_date", startDate)
         .lte("log_date", endDate);
       if (error) throw error;
@@ -117,7 +117,7 @@ export function useComplianceAndClientData() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("daily_standups")
-        .select("id, user_id, date, is_done")
+        .select("user_id, date, is_done")
         .gte("date", startDate)
         .lte("date", endDate);
       if (error) throw error;
@@ -139,25 +139,69 @@ export function useComplianceAndClientData() {
     },
   });
 
+  // ─── SCOPING (Global Filter Bar) ─────────────────────────────────────────────
+
+  const scopedUsers = useMemo(() => {
+    return users.filter((u) => {
+      if (filters.department && u.department !== filters.department) return false;
+      if (filters.role && u.role !== filters.role) return false;
+      if (filters.userId && u.id !== filters.userId) return false;
+      return true;
+    });
+  }, [users, filters.department, filters.role, filters.userId]);
+
+  const scopedUserIds = useMemo(() => new Set(scopedUsers.map((u) => u.id)), [scopedUsers]);
+  const hasUserFilter = !!(filters.department || filters.role || filters.userId);
+
+  const scopedAttendance = useMemo(() => {
+    return attendanceRecords.filter((a) => {
+      if (hasUserFilter && (!a.user_id || !scopedUserIds.has(a.user_id))) return false;
+      if (filters.workMode !== "all") {
+        const m = (a.work_mode || "").toLowerCase();
+        if (filters.workMode === "onsite" && m !== "onsite" && m !== "office") return false;
+        if (filters.workMode === "remote" && m !== "remote" && m !== "wfh") return false;
+      }
+      return true;
+    });
+  }, [attendanceRecords, hasUserFilter, scopedUserIds, filters.workMode]);
+
+  const scopedLogs = useMemo(() => {
+    return dailyLogs.filter((l: any) => {
+      if (hasUserFilter && (!l.user_id || !scopedUserIds.has(l.user_id))) return false;
+      if (filters.clientId && l.projects?.client_id !== filters.clientId) return false;
+      if (filters.projectId && l.project_id !== filters.projectId) return false;
+      if (filters.billableOnly && l.projects?.is_billable === false) return false;
+      return true;
+    });
+  }, [dailyLogs, hasUserFilter, scopedUserIds, filters.clientId, filters.projectId, filters.billableOnly]);
+
+  const scopedStandups = useMemo(() => {
+    if (!hasUserFilter) return standups;
+    return standups.filter((s) => !!s.user_id && scopedUserIds.has(s.user_id));
+  }, [standups, hasUserFilter, scopedUserIds]);
+
+  const scopedClients = useMemo(() => {
+    if (!filters.clientId) return clients;
+    return clients.filter((c) => c.id === filters.clientId);
+  }, [clients, filters.clientId]);
+
   // ─── COMPUTATIONS ─────────────────────────────────────────────────────────────
 
   // Repeat Late Attendance (Repeat Offenders >= 3 late days)
   const repeatLateOffenders = useMemo<RepeatLateEmployee[]>(() => {
     const userLateMap = new Map<string, { count: number; totalMinutes: number; lastDate: string }>();
 
-    for (const rec of attendanceRecords) {
-      if ((rec.minutes_late && rec.minutes_late > 0) || (rec.clock_in && !rec.minutes_late)) {
-        if (rec.minutes_late && rec.minutes_late > 0) {
-          const curr = userLateMap.get(rec.user_id) || { count: 0, totalMinutes: 0, lastDate: rec.date };
-          curr.count++;
-          curr.totalMinutes += Number(rec.minutes_late);
-          if (rec.date > curr.lastDate) curr.lastDate = rec.date;
-          userLateMap.set(rec.user_id, curr);
-        }
+    for (const rec of scopedAttendance) {
+      if (rec.minutes_late && rec.minutes_late > 0) {
+        const curr = userLateMap.get(rec.user_id) || { count: 0, totalMinutes: 0, lastDate: rec.date };
+        curr.count++;
+        curr.totalMinutes += Number(rec.minutes_late);
+        if (rec.date > curr.lastDate) curr.lastDate = rec.date;
+        userLateMap.set(rec.user_id, curr);
       }
     }
 
-    const userMap = new Map(users.map((u) => [u.id, u]));
+    const userMap = new Map(scopedUsers.map((u) => [u.id, u]));
 
     const list: RepeatLateEmployee[] = [];
     userLateMap.forEach((val, userId) => {
@@ -176,12 +220,12 @@ export function useComplianceAndClientData() {
     });
 
     return list.sort((a, b) => b.lateDaysCount - a.lateDaysCount);
-  }, [attendanceRecords, users]);
+  }, [scopedAttendance, scopedUsers]);
 
   // Auto Clock-Out Summary
   const autoClockOutCount = useMemo(() => {
-    return attendanceRecords.filter((a) => a.auto_clocked_out).length;
-  }, [attendanceRecords]);
+    return scopedAttendance.filter((a) => a.auto_clocked_out).length;
+  }, [scopedAttendance]);
 
   // Log Compliance & Late Submissions Share
   const { lateLogsCount, missedLogsCount, onTimeLogsCount } = useMemo(() => {
@@ -189,33 +233,33 @@ export function useComplianceAndClientData() {
     let missed = 0;
     let onTime = 0;
 
-    for (const l of dailyLogs) {
+    for (const l of scopedLogs) {
       if (l.is_missed) missed++;
       else if (l.is_late) late++;
       else onTime++;
     }
 
     return { lateLogsCount: late, missedLogsCount: missed, onTimeLogsCount: onTime };
-  }, [dailyLogs]);
+  }, [scopedLogs]);
 
   // WFH Usage vs Office Mix
   const { wfhCount, officeCount } = useMemo(() => {
     let wfh = 0;
     let office = 0;
-    for (const a of attendanceRecords) {
+    for (const a of scopedAttendance) {
       const mode = (a.work_mode || "").toLowerCase();
       if (mode === "remote" || mode === "wfh") wfh++;
       else if (mode === "onsite" || mode === "office") office++;
     }
     return { wfhCount: wfh, officeCount: office };
-  }, [attendanceRecords]);
+  }, [scopedAttendance]);
 
   // Standup Adherence %
   const standupAdherenceRate = useMemo(() => {
-    if (standups.length === 0) return 100;
-    const done = standups.filter((s) => s.is_done).length;
-    return Math.round((done / standups.length) * 100);
-  }, [standups]);
+    if (scopedStandups.length === 0) return 100;
+    const done = scopedStandups.filter((s) => s.is_done).length;
+    return Math.round((done / scopedStandups.length) * 100);
+  }, [scopedStandups]);
 
   // Security Events (failed logins)
   const failedLogins = useMemo(() => {
@@ -228,7 +272,7 @@ export function useComplianceAndClientData() {
     let totalCompanyHours = 0;
     const clientHoursMap = new Map<string, number>();
 
-    for (const log of dailyLogs) {
+    for (const log of scopedLogs) {
       const hours = Number(log.hours) || 0;
       totalCompanyHours += hours;
       const clientId = (log.projects as any)?.client_id;
@@ -254,7 +298,7 @@ export function useComplianceAndClientData() {
       }
     }
 
-    return clients.map((c) => {
+    return scopedClients.map((c) => {
       const periodHours = Math.round((clientHoursMap.get(c.id) || 0) * 10) / 10;
       const concentration = totalCompanyHours > 0 ? Math.round((periodHours / totalCompanyHours) * 100) : 0;
       const activeProjs = clientProjectsMap.get(c.id) || 0;
@@ -272,7 +316,7 @@ export function useComplianceAndClientData() {
         isHighConcentration: concentration > 25,
       };
     }).sort((a, b) => b.periodHours - a.periodHours);
-  }, [clients, dailyLogs, projects, clientActionItems]);
+  }, [scopedClients, scopedLogs, projects, clientActionItems]);
 
   return {
     isLoading: isLoadingUsers || isLoadingAttendance || isLoadingLogs || isLoadingClients,

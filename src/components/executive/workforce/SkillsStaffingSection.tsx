@@ -6,12 +6,14 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { detectSpofSkills } from "@/lib/spofEngine";
 import { useSkillMetricsData } from "@/hooks/useSkillMetricsData";
+import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
 import { CheckCircle2, Wrench } from "lucide-react";
 import { formatNumber } from "@/lib/formatters";
 
 export function SkillsStaffingSection() {
   const { t } = useTranslation(["executive", "common"]);
   const { allSkills } = useSkillMetricsData();
+  const { filters } = useAnalyticsFilters();
 
   // Fetch Users
   const { data: users = [] } = useQuery({
@@ -39,10 +41,31 @@ export function SkillsStaffingSection() {
     },
   });
 
+  // Fetch Project Skill Requirements
+  const { data: projectRequirements = [] } = useQuery({
+    queryKey: ["skills-sec-proj-reqs"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("project_skill_requirements" as any)
+        .select("project_id, skill_id, projects(name)");
+      if (error || !data) return [];
+      return data as { project_id: string; skill_id: string; projects?: { name: string } }[];
+    },
+  });
+
+  // Scoped users matching Global Filter Bar
+  const scopedUsers = useMemo(() => {
+    return users.filter((u) => {
+      if (filters.department && u.department !== filters.department) return false;
+      if (filters.userId && u.id !== filters.userId) return false;
+      return true;
+    });
+  }, [users, filters.department, filters.userId]);
+
   // SPOF Alerts
   const spofAlerts = useMemo(() => {
-    return detectSpofSkills(allSkills, employeeSkills, users);
-  }, [allSkills, employeeSkills, users]);
+    return detectSpofSkills(allSkills, employeeSkills, scopedUsers, projectRequirements);
+  }, [allSkills, employeeSkills, scopedUsers, projectRequirements]);
 
   return (
     <Card className="p-5 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm space-y-4">
@@ -86,7 +109,7 @@ export function SkillsStaffingSection() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {spofAlerts.slice(0, 3).map((spof) => (
+          {spofAlerts.map((spof) => (
             <div
               key={spof.skillId}
               className="p-3 rounded-lg border border-rose-200/80 bg-rose-50/20 dark:bg-rose-950/10 dark:border-rose-900/40 text-xs space-y-1.5"

@@ -11,11 +11,34 @@ import { formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
 
 interface TodayTeamBoardProps {
   members: TeamMemberLiveStatus[];
+  shiftHours?: number;
+  isNudging?: boolean;
   onOpenOneOnOne: (memberId: string) => void;
   onNudge: (userId: string, name: string) => void;
 }
 
-export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBoardProps) {
+function formatPktClockIn(isoOrTime: string | null): string | null {
+  if (!isoOrTime) return null;
+  const parsed = new Date(isoOrTime);
+  if (!Number.isNaN(parsed.getTime())) {
+    const formatted = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Karachi",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(parsed);
+    return toArabicDigits(formatted);
+  }
+  return toArabicDigits(isoOrTime.length > 5 ? isoOrTime.substring(11, 16) : isoOrTime);
+}
+
+export function TodayTeamBoard({
+  members,
+  shiftHours = 8,
+  isNudging = false,
+  onOpenOneOnOne,
+  onNudge,
+}: TodayTeamBoardProps) {
   const { t } = useTranslation("analytics");
 
   const getPriorityLabel = (priority: string) => {
@@ -45,11 +68,9 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
         {members.map((m) => {
           const hoursLogged = m.loggedTodayHours;
-          const targetHours = 8;
+          const targetHours = shiftHours > 0 ? shiftHours : 8;
           const progressPct = Math.min(100, Math.round((hoursLogged / targetHours) * 100));
-          const clockInDisplay = m.clockInTime
-            ? toArabicDigits(m.clockInTime.length > 5 ? m.clockInTime.substring(11, 16) : m.clockInTime)
-            : null;
+          const clockInDisplay = formatPktClockIn(m.clockInTime);
 
           return (
             <Card
@@ -70,7 +91,11 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                       {/* Online dot */}
                       <span
                         className={`absolute -bottom-0.5 -end-0.5 w-2.5 h-2.5 rounded-full border-2 border-card ${
-                          m.isClockedIn ? "bg-emerald-500" : "bg-muted-foreground/30"
+                          m.isClockedIn
+                            ? "bg-emerald-500"
+                            : m.hasClockedOutToday
+                            ? "bg-blue-500"
+                            : "bg-muted-foreground/30"
                         }`}
                       />
                     </div>
@@ -86,6 +111,13 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                       className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 text-[10px] font-semibold shrink-0"
                     >
                       {m.workMode === "remote" ? t("teamLead.todayBoard.remote") : t("teamLead.todayBoard.onsite")}
+                    </Badge>
+                  ) : m.hasClockedOutToday ? (
+                    <Badge
+                      variant="outline"
+                      className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400 text-[10px] font-semibold shrink-0"
+                    >
+                      {t("teamLead.todayBoard.clockedOut", { defaultValue: "Clocked Out" })}
                     </Badge>
                   ) : (
                     <Badge variant="secondary" className="text-[10px] shrink-0 text-muted-foreground">
@@ -177,10 +209,11 @@ export function TodayTeamBoard({ members, onOpenOneOnOne, onNudge }: TodayTeamBo
                   {t("teamLead.todayBoard.oneOnOnePack")}
                 </Button>
 
-                {!m.hasLoggedYesterday && (
+                {!m.hasLoggedYesterday && !m.wasOnLeaveYesterday && (
                   <Button
                     variant="outline"
                     size="sm"
+                    disabled={isNudging}
                     onClick={() => onNudge(m.id, m.fullName)}
                     className="h-7 text-[11px] px-2 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/50 hover:bg-rose-50 dark:hover:bg-rose-950/20 gap-1"
                   >

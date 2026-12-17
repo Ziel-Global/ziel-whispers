@@ -52,6 +52,13 @@ export default function DashboardPage() {
   const isClient = profile?.role === "client" || profile?.role === "client member";
   const hasProfile = !!profile?.id;
   const today = getPKTDateString();
+  const currentPktYear = Number(today.slice(0, 4));
+  const [trendYear, setTrendYear] = useState<string>("This Year");
+  const trendYearsList = useMemo(
+    () => ["This Year", String(currentPktYear - 1), String(currentPktYear - 2)],
+    [currentPktYear]
+  );
+  const numericTrendYear = trendYear === "This Year" ? currentPktYear : Number(trendYear) || currentPktYear;
   const { annualLeaveEntitlement, shiftStart, shiftEnd, workingDays, graceMinutes } = useWorkSettings();
   
   const dayOfWeek = new Date(today + "T00:00:00").getDay();
@@ -81,40 +88,217 @@ export default function DashboardPage() {
 
   // ——— Admin queries ———
   const { data: stats } = useQuery({
-    queryKey: ["dashboard-stats"],
+    queryKey: ["dashboard-stats", today],
     queryFn: async () => {
-      const [activeEmployeesResult, todayAttendanceResult, pendingLeavesResult, activeProjectsResult] = await Promise.all([
+      const yesterdayStr = addDaysToDateStr(today, -1);
+      const sevenDaysAgoStr = addDaysToDateStr(today, -7);
+      const sevenDaysAgoIso = `${sevenDaysAgoStr}T00:00:00Z`;
+      const [
+        activeEmployeesResult,
+        todayAttendanceResult,
+        yesterdayAttendanceResult,
+        pendingLeavesResult,
+        activeProjectsResult,
+      ] = await Promise.all([
         supabase
           .from("users")
-          .select("id, role, designation")
+          .select("id, role, designation, join_date")
           .eq("status", "active")
           .in("role", [...WORKFORCE_ROLES])
           .lte("join_date", today),
         supabase.from("attendance").select("user_id").eq("date", today).not("clock_in", "is", null),
-        supabase.from("leave_requests").select("*", { count: "exact", head: true }).eq("status", "pending"),
-        supabase.from("projects").select("*", { count: "exact", head: true }).eq("status", "active"),
+        supabase.from("attendance").select("user_id").eq("date", yesterdayStr).not("clock_in", "is", null),
+        supabase.from("leave_requests").select("id, created_at").eq("status", "pending"),
+        supabase.from("projects").select("id, created_at").eq("status", "active"),
       ]);
       const activeWorkforceUsers = (activeEmployeesResult.data || []).filter((u: any) => isWorkforceMember(u));
       const activeWorkforceIds = new Set(activeWorkforceUsers.map((u: any) => u.id));
+      const todayClockedIn = new Set(
+        (todayAttendanceResult.data || [])
+          .map((r: any) => r.user_id)
+          .filter((uid: string) => activeWorkforceIds.has(uid))
+      ).size;
+      const yesterdayClockedIn = new Set(
+        (yesterdayAttendanceResult.data || [])
+          .map((r: any) => r.user_id)
+          .filter((uid: string) => activeWorkforceIds.has(uid))
+      ).size;
+      const employeesAddedLast7d = activeWorkforceUsers.filter(
+        (u: any) => u.join_date && u.join_date > sevenDaysAgoStr
+      ).length;
+      const projectsList = activeProjectsResult.data || [];
+      const projectsAddedLast7d = projectsList.filter(
+        (p: any) => p.created_at && p.created_at >= sevenDaysAgoIso
+      ).length;
+      const pendingList = pendingLeavesResult.data || [];
+      const pendingNewLast7d = pendingList.filter(
+        (l: any) => l.created_at && l.created_at >= sevenDaysAgoIso
+      ).length;
+
       return {
         activeEmployees: activeWorkforceUsers.length,
-        todayClockedIn: new Set(
-          (todayAttendanceResult.data || [])
-            .map((r: any) => r.user_id)
-            .filter((id: string) => activeWorkforceIds.has(id))
-        ).size,
-        pendingLeaves: pendingLeavesResult.count || 0,
-        activeProjects: activeProjectsResult.count || 0,
+        employeesDelta: employeesAddedLast7d,
+        todayClockedIn,
+        yesterdayClockedIn,
+        attendanceDelta: todayClockedIn - yesterdayClockedIn,
+        pendingLeaves: pendingList.length,
+        pendingNewLast7d,
+        activeProjects: projectsList.length,
+        projectsDelta: projectsAddedLast7d,
       };
     },
     enabled: isAdmin && hasProfile,
     refetchInterval: 60000,
   });
 
-  const { data: lateLogs } = useQuery({
-    queryKey: ["dashboard-late-logs"],
+  const { data: attendanceTrendData } = useQuery({
+    queryKey: ["dashboard-attendance-trend", numericTrendYear, today, workingDays, shiftEnd],
     queryFn: async () => {
-      const { data, error } = await supabase.from("daily_logs").select("*, users!daily_logs_user_id_fkey(full_name)").eq("log_date", today).eq("status", "submitted").limit(50);
+      const yearStart = `${numericTrendYear}-01-01`;
+      const yearEnd = `${numericTrendYear}-12-31`;
+      const [usersRes, attRes, logsRes, holidaysRes] = await Promise.all([
+        supabase
+          .from("users")
+          .select("id, role, designation, join_date")
+          .eq("status", "active")
+          .in("role", [...WORKFORCE_ROLES]),
+        supabase
+          .from("attendance")
+          .select("user_id, date")
+          .gte("date", yearStart)
+          .lte("date", yearEnd)
+          .not("clock_in", "is", null),
+        supabase
+          .from("daily_logs")
+          .select("user_id, log_date, submitted_at")
+          .gte("log_date", yearStart)
+          .lte("log_date", yearEnd)
+          .in("status", ["submitted", "approved"]),
+        supabase
+          .from("holidays")
+          .select("date")
+          .gte("date", yearStart)
+          .lte("date", yearEnd),
+      ]);
+
+      const workforce = (usersRes.data || []).filter((u: any) => isWorkforceMember(u));
+      const workforceIds = new Set(workforce.map((u: any) => u.id));
+      const holidaySet = new Set((holidaysRes.data || []).map((h: any) => h.date));
+
+      const presentByMonth: Set<string>[] = Array.from({ length: 12 }, () => new Set<string>());
+      (attRes.data || []).forEach((r: any) => {
+        if (!r.user_id || !r.date || !workforceIds.has(r.user_id)) return;
+        const mIdx = Number(String(r.date).slice(5, 7)) - 1;
+        if (mIdx >= 0 && mIdx < 12) {
+          presentByMonth[mIdx].add(`${r.user_id}:${r.date}`);
+        }
+      });
+
+      const lateByMonth = Array(12).fill(0);
+      (logsRes.data || []).forEach((l: any) => {
+        if (!l.user_id || !l.log_date || !workforceIds.has(l.user_id)) return;
+        if (l.submitted_at && isLogSubmissionLate(l.submitted_at, shiftEnd, l.log_date)) {
+          const mIdx = Number(String(l.log_date).slice(5, 7)) - 1;
+          if (mIdx >= 0 && mIdx < 12) lateByMonth[mIdx] += 1;
+        }
+      });
+
+      const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      return MONTH_SHORT.map((name, mIdx) => {
+        const monthNum = String(mIdx + 1).padStart(2, "0");
+        const daysInMonth = new Date(numericTrendYear, mIdx + 1, 0).getDate();
+        const monthStart = `${numericTrendYear}-${monthNum}-01`;
+        const monthEnd = `${numericTrendYear}-${monthNum}-${String(daysInMonth).padStart(2, "0")}`;
+
+        // Future month in current year -> 0%
+        if (monthStart > today) {
+          return { name, attendancePct: 0, late: 0, heightPct: 0 };
+        }
+        const effectiveEnd = monthEnd > today ? today : monthEnd;
+
+        // Collect all working dates in [monthStart, effectiveEnd]
+        const workDates: string[] = [];
+        for (let d = 1; d <= daysInMonth; d++) {
+          const ds = `${numericTrendYear}-${monthNum}-${String(d).padStart(2, "0")}`;
+          if (ds > effectiveEnd) break;
+          if (holidaySet.has(ds)) continue;
+          const dow = new Date(`${ds}T00:00:00`).getDay();
+          const isWknd = dow === 0 || (dow === 6 && workingDays === 5);
+          if (!isWknd) workDates.push(ds);
+        }
+
+        let expectedStaffDays = 0;
+        for (const u of workforce) {
+          const joinStr = u.join_date || "1970-01-01";
+          if (joinStr > effectiveEnd) continue;
+          for (const ds of workDates) {
+            if (ds >= joinStr) expectedStaffDays += 1;
+          }
+        }
+
+        const presentStaffDays = presentByMonth[mIdx].size;
+        const pct = expectedStaffDays > 0 ? Math.min(100, Math.round((presentStaffDays / expectedStaffDays) * 100)) : 0;
+        return {
+          name,
+          attendancePct: pct,
+          late: lateByMonth[mIdx],
+          heightPct: pct,
+        };
+      });
+    },
+    enabled: isAdmin && hasProfile,
+  });
+
+  const { data: logsHeatmapRows } = useQuery({
+    queryKey: ["dashboard-logs-heatmap", today],
+    queryFn: async () => {
+      // Find Monday of current PKT week (Mon=0..Sun=6)
+      const dow = new Date(`${today}T00:00:00`).getDay();
+      const offsetToMonday = dow === 0 ? -6 : 1 - dow;
+      const thisMonday = addDaysToDateStr(today, offsetToMonday);
+      const startMonday = addDaysToDateStr(thisMonday, -21);
+      const endSunday = addDaysToDateStr(thisMonday, 6);
+
+      const { data, error } = await supabase
+        .from("daily_logs")
+        .select("log_date")
+        .gte("log_date", startMonday)
+        .lte("log_date", endSunday)
+        .in("status", ["submitted", "approved"]);
+      if (error) throw error;
+
+      const countByDate: Record<string, number> = {};
+      (data || []).forEach((row: any) => {
+        if (row.log_date) {
+          countByDate[row.log_date] = (countByDate[row.log_date] || 0) + 1;
+        }
+      });
+
+      const weekLabels = ["3 Wks Ago", "2 Wks Ago", "Last Week", "This Week"];
+      return weekLabels.map((label, wIdx) => {
+        const weekMonday = addDaysToDateStr(startMonday, wIdx * 7);
+        const cells = Array.from({ length: 7 }, (_, dIdx) => {
+          const dateStr = addDaysToDateStr(weekMonday, dIdx);
+          return {
+            dateStr,
+            count: countByDate[dateStr] || 0,
+          };
+        });
+        return { label, cells };
+      });
+    },
+    enabled: isAdmin && hasProfile && features.logs,
+  });
+
+  const { data: lateLogs } = useQuery({
+    queryKey: ["dashboard-late-logs", today],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("daily_logs")
+        .select("*, users!daily_logs_user_id_fkey(full_name)")
+        .eq("log_date", today)
+        .in("status", ["submitted", "approved"])
+        .limit(50);
       if (error) throw error;
       return (data || []).filter((l: any) => l.submitted_at && isLogSubmissionLate(l.submitted_at, shiftEnd, l.log_date)).slice(0, 10);
     },
@@ -358,7 +542,7 @@ export default function DashboardPage() {
       const minD = addDaysToDateStr(today, -1);
       const maxD = addDaysToDateStr(today, 1);
       const [{ data: users }, { data: attendance }, { data: todayLeaves }] = await Promise.all([
-        supabase.from("users").select("id, full_name, designation, avatar_url, role, is_on_leave, is_on_leave_from, is_on_leave_to").eq("role", "employee").eq("status", "active"),
+        supabase.from("users").select("id, full_name, designation, avatar_url, role, is_on_leave, is_on_leave_from, is_on_leave_to").in("role", [...WORKFORCE_ROLES]).eq("status", "active"),
         supabase.from("attendance").select("user_id, work_mode, clock_in, clock_out").eq("date", today),
         supabase.from("leave_requests").select("user_id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)").lte("start_date", maxD).gte("end_date", minD).eq("status", "approved")
       ]);
@@ -523,7 +707,7 @@ export default function DashboardPage() {
             </p>
           </div>
           <div className="text-end hidden sm:block">
-            <span className="text-xs font-semibold text-[#8B8B92] block">{formatDate(new Date(), "EEEE, MMMM d, yyyy")}</span>
+            <span className="text-xs font-semibold text-[#8B8B92] block">{formatDate(new Date(today + "T00:00:00"), "EEEE, MMMM d, yyyy")}</span>
             <span className="text-[11.5px] font-medium text-[#1FAA59] inline-flex items-center gap-1 mt-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#1FAA59] animate-pulse" />
               {t("dashboard:admin.systemOperational")}
@@ -537,11 +721,22 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div className="lg:col-span-1 flex flex-col">
             <AttendanceScoreGauge
-              score={stats?.activeEmployees ? Math.min(100, Math.max(0, Math.round(((stats?.todayClockedIn || 0) / stats.activeEmployees) * 100))) || 94 : 94}
+              score={
+                stats?.activeEmployees
+                  ? Math.min(100, Math.max(0, Math.round(((stats.todayClockedIn || 0) / stats.activeEmployees) * 100)))
+                  : 0
+              }
+              isWeekend={isWeekendDay}
             />
           </div>
           <div className="lg:col-span-2 flex flex-col">
-            <AttendanceTrendChart />
+            <AttendanceTrendChart
+              data={attendanceTrendData}
+              selectedYear={trendYear}
+              displayYear={numericTrendYear}
+              yearsList={trendYearsList}
+              onYearChange={setTrendYear}
+            />
           </div>
         </div>
 
@@ -562,9 +757,20 @@ export default function DashboardPage() {
 
         {features.leave && (
         <Card className={`p-[22px] rounded-[14px] border-black/[0.08] ${(pendingLeaveList?.length ?? 0) > 0 ? "border-yellow-200 bg-yellow-50/20" : ""}`}>
-            <div className="flex items-center gap-2 mb-3">
-              <Calendar className="h-4 w-4 text-muted-foreground" />
-              <h3 className="font-medium text-sm">{t("dashboard:admin.pendingLeaveRequests")}</h3>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-muted-foreground" />
+                <h3 className="font-medium text-sm">{t("dashboard:admin.pendingLeaveRequests")}</h3>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+                onClick={() => navigate("/leave/requests")}
+              >
+                {t("common:viewAll", { defaultValue: "View All" })}
+                <ArrowRight className="h-3 w-3 rtl-flip" />
+              </Button>
             </div>
             {(!pendingLeaveList || pendingLeaveList.length === 0) ? (
               <p className="text-sm text-muted-foreground">{t("dashboard:admin.noPendingRequests")}</p>
@@ -630,7 +836,7 @@ export default function DashboardPage() {
         <div className={`grid grid-cols-1 ${features.logs ? "lg:grid-cols-3" : "lg:grid-cols-1"} gap-5`}>
           {features.logs && (
             <div className="lg:col-span-2 flex flex-col">
-              <DailyLogsHeatmap />
+              <DailyLogsHeatmap rows={logsHeatmapRows} />
             </div>
           )}
           <div className="lg:col-span-1 flex flex-col">
@@ -638,6 +844,7 @@ export default function DashboardPage() {
               totalEmployees={stats?.activeEmployees || 0}
               onsiteCount={(teamStatus || []).filter((m: any) => m.attendance?.work_mode === "onsite" || m.attendance?.work_mode === "office").length}
               remoteCount={(teamStatus || []).filter((m: any) => m.attendance?.work_mode === "remote" || m.attendance?.work_mode === "wfh").length}
+              growthPct={stats?.employeesDelta && stats.employeesDelta > 0 ? `↑ ${stats.employeesDelta} this wk` : undefined}
             />
           </div>
         </div>

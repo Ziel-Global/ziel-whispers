@@ -12,7 +12,15 @@ import { MetricCard } from "@/components/ui/metric-card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Download, Camera, Search, TrendingUp, Check, AlertCircle, Clock } from "lucide-react";
+import { Download, Camera, Search, TrendingUp, Check, AlertCircle, Clock, Info } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
+import {
+  calculateWorkingDaysInPeriod,
+  calculateShiftHoursPerDay,
+  calculateGrossCapacity,
+  calculateNetCapacity,
+} from "@/lib/metrics";
 import {
   format,
   eachDayOfInterval,
@@ -26,7 +34,7 @@ import {
   max as maxDate,
   min as minDate,
 } from "date-fns";
-import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkSettings";
+import { getPKTDateString, formatPKTTime, formatTime12h, useWorkSettings } from "@/hooks/useWorkSettings";
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
@@ -45,17 +53,61 @@ import {
 
 export function UtilizationReport() {
   const { t } = useTranslation(["reports", "common"]);
-  const [startDate, setStartDate] = useState(format(startOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
-  const [endDate, setEndDate] = useState(format(endOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
+  const todayStr = getPKTDateString();
+  const { shiftStart: defaultShiftStart, shiftEnd: defaultShiftEnd, workingDays: defaultWorkingDays } = useWorkSettings();
+  const [startDate, setStartDate] = useState(format(startOfMonth(new Date(todayStr)), "yyyy-MM-dd"));
+  const [endDate, setEndDate] = useState(format(endOfMonth(new Date(todayStr)), "yyyy-MM-dd"));
   const [dept, setDept] = useState("all");
   const { filterDepartments } = useFilterDepartments();
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
 
-  const { data: employees } = useQuery({ queryKey: ["report-employees"], queryFn: async () => { const { data } = await supabase.from("users").select("id, full_name, department, shift_start, shift_end, created_at, working_days").eq("status", "active").neq("role", "admin").order("full_name"); return data || []; } });
+  const { data: employees } = useQuery({
+    queryKey: ["report-employees"],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("users")
+        .select("id, full_name, department, role, designation, shift_start, shift_end, join_date, created_at, working_days")
+        .eq("status", "active")
+        .in("role", [...WORKFORCE_ROLES])
+        .order("full_name");
+      return (data || []).filter((u: any) => isWorkforceMember(u));
+    },
+  });
   const { data: logs } = useQuery({
     queryKey: ["report-logs", startDate, endDate],
-    queryFn: async () => { const { data } = await supabase.from("daily_logs").select("user_id, hours").gte("log_date", startDate).lte("log_date", endDate).eq("status", "submitted"); return data || []; },
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("daily_logs")
+        .select("user_id, hours")
+        .gte("log_date", startDate)
+        .lte("log_date", endDate)
+        .in("status", ["submitted", "approved"]);
+      return data || [];
+    },
+  });
+  const { data: holidays = [] } = useQuery({
+    queryKey: ["report-holidays", startDate, endDate],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("holidays")
+        .select("date")
+        .gte("date", startDate)
+        .lte("date", endDate);
+      return (data || []).map((h: any) => h.date as string);
+    },
+  });
+  const { data: approvedLeaves = [] } = useQuery({
+    queryKey: ["report-approved-leaves", startDate, endDate],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("leave_requests")
+        .select("user_id, start_date, end_date, hours")
+        .eq("status", "approved")
+        .lte("start_date", endDate)
+        .gte("end_date", startDate);
+      return data || [];
+    },
   });
 
   const rows = useMemo(() => {
@@ -63,14 +115,42 @@ export function UtilizationReport() {
     const loggedByUser: Record<string, number> = {};
     logs.forEach((l) => { if (l.user_id) loggedByUser[l.user_id] = (loggedByUser[l.user_id] || 0) + Number(l.hours); });
 
-    return employees.map((e) => {
-      const effectiveStart = e.created_at && e.created_at.split("T")[0] > startDate ? e.created_at.split("T")[0] : startDate;
-      const effectiveEnd = endDate;
+    const effectiveCapEnd = endDate > todayStr ? todayStr : endDate;
+
+    return employees.map((e: any) => {
+      const joinDate = e.join_date || (e.created_at ? e.created_at.split("T")[0] : undefined);
+      const empWorkDays = e.working_days ?? defaultWorkingDays;
+      const shiftHrs = calculateShiftHoursPerDay(e.shift_start || defaultShiftStart, e.shift_end || defaultShiftEnd);
 
       let available = 0;
-      if (effectiveStart <= effectiveEnd) {
-        const effectiveWorkingDays = getWorkingDays(parseISO(effectiveStart), parseISO(effectiveEnd), e.working_days ?? 5);
-        available = effectiveWorkingDays * 8;
+      if (startDate <= effectiveCapEnd) {
+        const effectiveWorkingDays = calculateWorkingDaysInPeriod(
+          { start: startDate, end: effectiveCapEnd },
+          { workingDaysPerWeek: empWorkDays, holidays, joinDate }
+        );
+        const gross = calculateGrossCapacity(effectiveWorkingDays, shiftHrs);
+
+        // Subtract approved leave hours clipped to [startDate, effectiveCapEnd]
+        const userLeaves = approvedLeaves.filter((l: any) => l.user_id === e.id);
+        let leaveHours = 0;
+        for (const lv of userLeaves) {
+          if (lv.hours) {
+            if (lv.start_date >= startDate && lv.start_date <= effectiveCapEnd) {
+              leaveHours += Number(lv.hours);
+            }
+          } else {
+            const clipStart = lv.start_date > startDate ? lv.start_date : startDate;
+            const clipEnd = lv.end_date < effectiveCapEnd ? lv.end_date : effectiveCapEnd;
+            if (clipStart <= clipEnd) {
+              const clippedDays = calculateWorkingDaysInPeriod(
+                { start: clipStart, end: clipEnd },
+                { workingDaysPerWeek: empWorkDays, holidays, joinDate }
+              );
+              leaveHours += clippedDays * shiftHrs;
+            }
+          }
+        }
+        available = Math.round(calculateNetCapacity(gross, leaveHours) * 10) / 10;
       }
 
       const logged = loggedByUser[e.id] || 0;
@@ -88,7 +168,7 @@ export function UtilizationReport() {
         initials: initialsFromName(e.full_name || "?"),
       };
     }).sort((a, b) => b.pct - a.pct);
-  }, [employees, logs, startDate, endDate]);
+  }, [employees, logs, holidays, approvedLeaves, startDate, endDate, todayStr, defaultWorkingDays, defaultShiftStart, defaultShiftEnd]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -148,42 +228,60 @@ export function UtilizationReport() {
   return (
     <div className="space-y-3.5">
       {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
-        {[
-          {
-            label: t("reports:utilization.kpis.avgUtilization"),
-            value: formatPercent(kpis.avg),
-            sub: t("reports:utilization.kpis.acrossActiveIn", { period: periodLabel }),
-            icon: TrendingUp,
-          },
-          {
-            label: t("reports:utilization.kpis.healthyHigh"),
-            value: formatNumber(kpis.healthyHigh),
-            sub: t("reports:utilization.kpis.above70"),
-            icon: Check,
-          },
-          {
-            label: t("reports:utilization.kpis.needsAttention"),
-            value: formatNumber(kpis.needsAttention),
-            sub: t("reports:utilization.kpis.below70"),
-            icon: AlertCircle,
-          },
-          {
-            label: t("reports:utilization.kpis.availableCapacity"),
-            value: formatHours(kpis.availableCapacity, 0),
-            sub: t("reports:utilization.kpis.unutilized"),
-            icon: Clock,
-          },
-        ].map((k) => (
-          <MetricCard
-            key={k.label}
-            label={k.label}
-            value={k.value}
-            sub={k.sub}
-            icon={<k.icon className="h-3.5 w-3.5" />}
-          />
-        ))}
-      </div>
+      <TooltipProvider delayDuration={150}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+          {[
+            {
+              label: t("reports:utilization.kpis.avgUtilization"),
+              value: formatPercent(kpis.avg),
+              sub: t("reports:utilization.kpis.acrossActiveIn", { period: periodLabel }),
+              icon: TrendingUp,
+              tip: "Average utilization across active workforce staff: (Submitted + Approved Logged Hours ÷ Net Elapsed Capacity after weekends, holidays, and approved leave).",
+            },
+            {
+              label: t("reports:utilization.kpis.healthyHigh"),
+              value: formatNumber(kpis.healthyHigh),
+              sub: t("reports:utilization.kpis.above70"),
+              icon: Check,
+              tip: "Active workforce staff with utilization ≥ 70% in the selected elapsed period.",
+            },
+            {
+              label: t("reports:utilization.kpis.needsAttention"),
+              value: formatNumber(kpis.needsAttention),
+              sub: t("reports:utilization.kpis.below70"),
+              icon: AlertCircle,
+              tip: "Active workforce staff with utilization below 70% in the selected elapsed period.",
+            },
+            {
+              label: t("reports:utilization.kpis.availableCapacity"),
+              value: formatHours(kpis.availableCapacity, 0),
+              sub: t("reports:utilization.kpis.unutilized"),
+              icon: Clock,
+              tip: "Total remaining unutilized net capacity hours (Net Elapsed Capacity minus Logged Hours, floored at 0 per person).",
+            },
+          ].map((k) => (
+            <div key={k.label} className="relative">
+              <MetricCard
+                label={k.label}
+                value={k.value}
+                sub={k.sub}
+                icon={
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex items-center justify-center cursor-help">
+                        <Info className="h-3.5 w-3.5 text-[#8B8B92]" />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="max-w-[240px] whitespace-normal break-words text-[11px] leading-snug">
+                      {k.tip}
+                    </TooltipContent>
+                  </Tooltip>
+                }
+              />
+            </div>
+          ))}
+        </div>
+      </TooltipProvider>
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-end justify-between gap-3">

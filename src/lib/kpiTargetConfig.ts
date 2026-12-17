@@ -1,3 +1,5 @@
+import { useState, useEffect } from "react";
+
 export interface KpiTargetConfig {
   companyUtilizationMin: number;
   companyUtilizationMax: number;
@@ -25,6 +27,7 @@ export const DEFAULT_KPI_TARGETS: KpiTargetConfig = {
 };
 
 const STORAGE_KEY = "ziel_kpi_targets_config_v1";
+const KPI_TARGETS_EVENT = "ziel:kpi-targets-updated";
 
 export function loadKpiTargets(): KpiTargetConfig {
   try {
@@ -39,6 +42,9 @@ export function loadKpiTargets(): KpiTargetConfig {
 export function saveKpiTargets(config: KpiTargetConfig): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(KPI_TARGETS_EVENT, { detail: config }));
+    }
   } catch (e) {
     console.error("Failed to save KPI targets to localStorage:", e);
   }
@@ -47,9 +53,34 @@ export function saveKpiTargets(config: KpiTargetConfig): void {
 export function resetKpiTargets(): KpiTargetConfig {
   try {
     localStorage.removeItem(STORAGE_KEY);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(KPI_TARGETS_EVENT, { detail: DEFAULT_KPI_TARGETS }));
+    }
   } catch (e) {
     console.error("Failed to reset KPI targets:", e);
   }
   return DEFAULT_KPI_TARGETS;
+}
+
+export function useKpiTargets(): KpiTargetConfig {
+  const [targets, setTargets] = useState<KpiTargetConfig>(loadKpiTargets);
+
+  useEffect(() => {
+    const handleUpdate = (e: Event) => {
+      const custom = e as CustomEvent<KpiTargetConfig>;
+      setTargets(custom.detail ? { ...DEFAULT_KPI_TARGETS, ...custom.detail } : loadKpiTargets());
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY) setTargets(loadKpiTargets());
+    };
+    window.addEventListener(KPI_TARGETS_EVENT, handleUpdate);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener(KPI_TARGETS_EVENT, handleUpdate);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, []);
+
+  return targets;
 }
 

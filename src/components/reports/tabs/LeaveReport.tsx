@@ -30,6 +30,7 @@ import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkS
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { useFilterDepartments } from "@/hooks/useDepartments";
 import {
   humanizeCategory,
@@ -63,13 +64,18 @@ export function LeaveReport() {
   const { data: requests } = useQuery({
     queryKey: ["leave-report", startDate, endDate],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("leave_requests")
-        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, reason, leave_type_id, user_id, users(full_name, department), leave_types(name)")
+        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, reason, leave_type_id, user_id, users!leave_requests_user_id_fkey(full_name, department, role, designation), leave_types(name)")
         .lte("start_date", endDate)
         .gte("end_date", startDate)
         .order("start_date", { ascending: false });
-      return data || [];
+      if (error) throw error;
+      return (data || []).filter((r: any) => {
+        const u = r.users as any;
+        if (!u) return false;
+        return WORKFORCE_ROLES.includes(u.role) && isWorkforceMember(u);
+      });
     },
   });
 

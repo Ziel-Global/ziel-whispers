@@ -76,6 +76,9 @@ export function UtilizationHistogram({ histogram }: UtilizationHistogramProps) {
               tickFormatter={(v: number) => formatNumber(v)}
             />
             <RechartsTooltip
+              contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+              labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+              itemStyle={{ fontSize: "11px", padding: 0 }}
               formatter={(val: any) => [
                 t("executive:workforce.histogram.staffTooltip", { count: formatNumber(Number(val)) }),
                 t("executive:workforce.histogram.headcountLabel"),

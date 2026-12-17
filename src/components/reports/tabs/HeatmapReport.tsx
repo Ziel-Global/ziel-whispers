@@ -30,6 +30,7 @@ import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkS
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { useFilterDepartments } from "@/hooks/useDepartments";
 import {
   humanizeCategory,
@@ -86,12 +87,12 @@ export function HeatmapReport() {
     queryFn: async () => {
       let q = supabase
         .from("users")
-        .select("id, full_name, department, created_at, working_days")
+        .select("id, full_name, department, role, designation, join_date, created_at, working_days")
         .eq("status", "active")
-        .neq("role", "admin");
+        .in("role", [...WORKFORCE_ROLES]);
       if (dept !== "all") q = q.eq("department", dept);
       const { data } = await q.order("full_name");
-      return data || [];
+      return (data || []).filter((u: any) => isWorkforceMember(u));
     },
   });
 
@@ -103,7 +104,7 @@ export function HeatmapReport() {
         .select("user_id, log_date, hours, is_late")
         .gte("log_date", start)
         .lte("log_date", end)
-        .eq("status", "submitted");
+        .in("status", ["submitted", "approved"]);
       return data || [];
     },
   });
@@ -116,10 +117,10 @@ export function HeatmapReport() {
       if (!map[l.user_id]) map[l.user_id] = {};
       map[l.user_id][l.log_date] = (map[l.user_id][l.log_date] || 0) + Number(l.hours);
     });
-    return employees.map((e) => ({
+    return employees.map((e: any) => ({
       id: e.id,
       name: e.full_name || "",
-      created_at: e.created_at,
+      join_date: e.join_date || (e.created_at ? e.created_at.split("T")[0] : null),
       working_days: e.working_days ?? 5,
       hours: map[e.id] || {},
     }));
@@ -133,7 +134,7 @@ export function HeatmapReport() {
 
       const values = days.map((d) => {
         const dateStr = format(d, "yyyy-MM-dd");
-        const notJoined = !!(row.created_at && dateStr <= row.created_at.split("T")[0]);
+        const notJoined = !!(row.join_date && dateStr < row.join_date);
         const isWeekend = d.getDay() === 0 || (d.getDay() === 6 && row.working_days === 5);
         if (notJoined || isWeekend) return null;
         return row.hours[dateStr] || 0;
@@ -154,7 +155,7 @@ export function HeatmapReport() {
       let sum = 0;
       let count = 0;
       filtered.forEach((row) => {
-        const notJoined = !!(row.created_at && dateStr <= row.created_at.split("T")[0]);
+        const notJoined = !!(row.join_date && dateStr < row.join_date);
         const isWeekend = d.getDay() === 0 || (d.getDay() === 6 && row.working_days === 5);
         if (notJoined || isWeekend) return;
         sum += row.hours[dateStr] || 0;
@@ -329,7 +330,7 @@ export function HeatmapReport() {
                     {days.map((d) => {
                       const dateStr = format(d, "yyyy-MM-dd");
                       const h = row.hours[dateStr] || 0;
-                      const notJoined = !!(row.created_at && dateStr <= row.created_at.split("T")[0]);
+                      const notJoined = !!(row.join_date && dateStr < row.join_date);
                       const isWeekend = d.getDay() === 0 || (d.getDay() === 6 && row.working_days === 5);
                       return (
                         <div

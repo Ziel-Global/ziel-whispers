@@ -14,6 +14,7 @@ interface YesterdayLoggingStripProps {
   submittedCount: number;
   missingCount: number;
   members: TeamMemberLiveStatus[];
+  isNudging?: boolean;
   onNudgeAll: () => void;
   onNudgeOne: (userId: string, name: string) => void;
 }
@@ -24,14 +25,16 @@ export function YesterdayLoggingStrip({
   submittedCount,
   missingCount,
   members,
+  isNudging = false,
   onNudgeAll,
   onNudgeOne,
 }: YesterdayLoggingStripProps) {
   const { t } = useTranslation("analytics");
-  const complianceRate = totalCount > 0 ? Math.round((submittedCount / totalCount) * 100) : 100;
+  const expectedCount = submittedCount + missingCount;
+  const complianceRate = expectedCount > 0 ? Math.round((submittedCount / expectedCount) * 100) : 100;
   const isAllGood = missingCount === 0;
 
-  const missingMembers = members.filter((m) => !m.hasLoggedYesterday);
+  const missingMembers = members.filter((m) => !m.hasLoggedYesterday && !m.wasOnLeaveYesterday);
 
   return (
     <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm">
@@ -86,9 +89,10 @@ export function YesterdayLoggingStrip({
                   <button
                     key={m.id}
                     type="button"
+                    disabled={isNudging}
                     title={t("teamLead.yesterday.clickToNudge", { name: m.fullName })}
                     onClick={() => onNudgeOne(m.id, m.fullName)}
-                    className="hover:scale-110 transition-transform focus:outline-none"
+                    className="hover:scale-110 transition-transform focus:outline-none disabled:opacity-50"
                   >
                     <Avatar className="h-6 w-6 border-2 border-background text-[10px]">
                       <AvatarImage src={m.avatarUrl || undefined} alt={m.fullName} />
@@ -103,6 +107,7 @@ export function YesterdayLoggingStrip({
               <Button
                 variant="default"
                 size="sm"
+                disabled={isNudging}
                 onClick={onNudgeAll}
                 className="text-xs h-8 gap-1.5 font-semibold bg-rose-600 hover:bg-rose-700 text-white"
               >

@@ -77,6 +77,10 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
     projectRoles = []
   } = props;
 
+  const assignableMembers = (members || []).filter(
+    (m: any) => m.users && (m.users.role === "employee" || m.users.role === "project_manager")
+  );
+
   return (
       <Dialog open={automationRulesOpen} onOpenChange={(o) => { if (!o) { resetRuleForm(); } setAutomationRulesOpen(o); }}>
         <DialogContent className="sm:max-w-[640px] max-h-[90vh] overflow-y-auto rounded-[20px] border-black/[0.08] p-0 gap-0">
@@ -274,7 +278,7 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                         <Select value={cond.value} onValueChange={(v) => updateCondition(idx, "value", v)}>
                           <SelectTrigger className="flex-1 bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.conditions.chooseMember")} /></SelectTrigger>
                           <SelectContent>
-                            {(members || []).map((m: any) => (
+                            {assignableMembers.map((m: any) => (
                               <SelectItem key={m.user_id} value={m.user_id}>{m.users?.full_name}</SelectItem>
                             ))}
                           </SelectContent>
@@ -359,7 +363,7 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                       <Select value={act.params.user_id || ""} onValueChange={(v) => setActionParam(idx, "user_id", v)}>
                         <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.actions.chooseMember")} /></SelectTrigger>
                         <SelectContent>
-                          {(members || []).map((m: any) => (
+                          {assignableMembers.map((m: any) => (
                             <SelectItem key={m.user_id} value={m.user_id}>{m.users?.full_name}</SelectItem>
                           ))}
                         </SelectContent>

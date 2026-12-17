@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -55,7 +56,31 @@ export function StageOutcomeSelector({
     onTargetChange(pendingTarget || null);
   }, [selectedStatusId, allowedTransitions, onTargetChange]);
 
-  if (allowedTransitions.length === 0) return null;
+  if (allowedTransitions.length === 0) {
+    const hasAnyTransitions = transitions.length > 0;
+    return (
+      <div className={compact ? "flex items-center gap-2.5 flex-wrap text-xs text-muted-foreground" : "space-y-2 p-4 border rounded-lg bg-muted/30 text-xs text-muted-foreground"}>
+        <Badge className={getStatusColor(workflowStatuses, currentStatusId)}>
+          {getStatusDisplay(workflowStatuses, currentStatusId).name}
+        </Badge>
+        {!hasAnyTransitions ? (
+          <span>
+            No workflow transitions are configured for this template yet.
+            {isSystemAdmin && (
+              <>
+                {" "}
+                <Link to="/workflows" className="font-semibold text-primary underline underline-offset-2">
+                  Configure transitions
+                </Link>
+              </>
+            )}
+          </span>
+        ) : (
+          <span>No outgoing transitions available from this stage.</span>
+        )}
+      </div>
+    );
+  }
 
   const handleDeclare = async () => {
     const targetId = selectedStatusId || (allowedTransitions.length === 1 ? allowedTransitions[0].id : "");

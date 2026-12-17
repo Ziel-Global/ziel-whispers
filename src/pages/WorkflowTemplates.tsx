@@ -375,6 +375,35 @@ export default function WorkflowTemplatesPage() {
         const ids = displayStatuses.map((s) => s.id);
         ids.splice(position - 1, 0, created.id);
         await persistStatusOrder(ids);
+
+        // Auto-seed sequential transition(s) so newly added stages are immediately usable
+        const newTransitions: Array<{
+          workflow_template_id: string;
+          from_status_id: string;
+          to_status_id: string;
+          allowed_role_ids: null;
+        }> = [];
+        const prevId = position - 2 >= 0 ? ids[position - 2] : null;
+        const nextId = position < ids.length ? ids[position] : null;
+        if (prevId && !expandedTransitions.some((tr) => tr.from_status_id === prevId && tr.to_status_id === created.id)) {
+          newTransitions.push({
+            workflow_template_id: expandedId,
+            from_status_id: prevId,
+            to_status_id: created.id,
+            allowed_role_ids: null,
+          });
+        }
+        if (nextId && !expandedTransitions.some((tr) => tr.from_status_id === created.id && tr.to_status_id === nextId)) {
+          newTransitions.push({
+            workflow_template_id: expandedId,
+            from_status_id: created.id,
+            to_status_id: nextId,
+            allowed_role_ids: null,
+          });
+        }
+        if (newTransitions.length > 0) {
+          await supabase.from("workflow_transitions").insert(newTransitions as any);
+        }
       }
       invalidateWorkflowConsumers();
       setStatusDialogOpen(false);
@@ -447,6 +476,38 @@ export default function WorkflowTemplatesPage() {
       }
     }
     invalidateWorkflowConsumers();
+  }
+
+  async function seedSequentialTransitions() {
+    if (!expandedId || displayStatuses.length < 2) return;
+    const active = displayStatuses.filter((s) => !s.retired);
+    const toInsert: Array<{
+      workflow_template_id: string;
+      from_status_id: string;
+      to_status_id: string;
+      allowed_role_ids: null;
+    }> = [];
+    for (let i = 0; i < active.length - 1; i++) {
+      const fromId = active[i].id;
+      const toId = active[i + 1].id;
+      const exists = expandedTransitions.some((tr) => tr.from_status_id === fromId && tr.to_status_id === toId);
+      if (!exists) {
+        toInsert.push({
+          workflow_template_id: expandedId,
+          from_status_id: fromId,
+          to_status_id: toId,
+          allowed_role_ids: null,
+        });
+      }
+    }
+    if (toInsert.length === 0) return;
+    const { error } = await supabase.from("workflow_transitions").insert(toInsert as any);
+    if (error) {
+      toast.error(translateError(error));
+      return;
+    }
+    invalidateWorkflowConsumers();
+    toast.success("Sequential transitions connected");
   }
 
   function currentStatusIds() {
@@ -632,6 +693,23 @@ export default function WorkflowTemplatesPage() {
               </div>
               <Button variant="outline" size="sm" onClick={openNewStatus}>{t("projects:workflow.addStatus")}</Button>
             </div>
+
+            {displayStatuses.filter((s) => !s.retired).length > 1 && expandedTransitions.length === 0 && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <span>
+                  This workflow has no transitions configured yet. Tasks cannot move between stages until transitions are connected.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={seedSequentialTransitions}
+                  className="h-7 border-amber-300 bg-white text-amber-900 hover:bg-amber-100 text-xs font-semibold"
+                >
+                  Auto-connect stages
+                </Button>
+              </div>
+            )}
 
             <WorkflowPathPreview
               statuses={displayStatuses}

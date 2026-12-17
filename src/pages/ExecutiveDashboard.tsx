@@ -1,6 +1,8 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { formatNumber } from "@/lib/formatters";
+import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
+import { Badge } from "@/components/ui/badge";
 import { GlobalFilterBar } from "@/components/analytics/GlobalFilterBar";
 import { ExecutiveOverviewTab } from "@/components/executive/overview/ExecutiveOverviewTab";
 import { ExecutiveWorkforceTab } from "@/components/executive/workforce/ExecutiveWorkforceTab";
@@ -31,11 +33,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 
 export default function ExecutiveDashboardPage() {
   const { t } = useTranslation(["analytics", "common"]);
+  const navigate = useNavigate();
   const analyticsData = useExecutiveAnalyticsData();
   const projectDeliveryData = useProjectAndDeliveryData();
   const complianceData = useComplianceAndClientData();
   const [activeTab, setActiveTab] = useState<string>("overview");
-  const [drilldownModalTitle, setDrilldownModalTitle] = useState<string | null>(null);
+  const [drilldownKey, setDrilldownKey] = useState<string | null>(null);
 
   const { summary } = analyticsData;
 
@@ -118,11 +121,7 @@ export default function ExecutiveDashboardPage() {
 
       {/* 2. Global Filter Bar */}
       <GlobalFilterBar
-        complianceRate={
-          summary.totalNetCapacity > 0
-            ? Math.min(100, Math.round((summary.totalLoggedHours / summary.totalNetCapacity) * 100))
-            : 95
-        }
+        complianceRate={summary.logComplianceRate}
         loggedHours={Math.round(summary.totalLoggedHours)}
         expectedHours={Math.round(summary.totalNetCapacity)}
         missingHours={Math.max(0, Math.round(summary.totalNetCapacity - summary.totalLoggedHours))}
@@ -196,7 +195,7 @@ export default function ExecutiveDashboardPage() {
         <TabsContent value="overview" className="outline-none focus:outline-none">
           <ExecutiveOverviewTab
             analyticsData={analyticsData}
-            onDrilldown={(title) => setDrilldownModalTitle(title)}
+            onDrilldown={(key) => setDrilldownKey(key)}
           />
         </TabsContent>
 
@@ -232,20 +231,131 @@ export default function ExecutiveDashboardPage() {
         </div>
       </Tabs>
 
-      {/* Drill-down modal */}
-      <Dialog open={!!drilldownModalTitle} onOpenChange={(open) => !open && setDrilldownModalTitle(null)}>
-        <DialogContent className="max-w-xl">
+      {/* Drill-down modal (Real Underlying Rows) */}
+      <Dialog open={!!drilldownKey} onOpenChange={(open) => !open && setDrilldownKey(null)}>
+        <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">{drilldownModalTitle}</DialogTitle>
+            <DialogTitle className="text-base font-bold">
+              {drilldownKey === "portfolio_health"
+                ? "Active Project Portfolio Breakdown"
+                : drilldownKey === "work_mode"
+                ? "Today's Clocked-In Workforce"
+                : drilldownKey === "client_hours"
+                ? "Logged Hours by Client / Stream"
+                : drilldownKey}
+            </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {t("analytics:executive.drilldownDesc")}
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4 text-xs text-muted-foreground">
-            {t("analytics:executive.drilldownBody", {
-              projects: formatNumber(analyticsData.summary.activeProjectsCount),
-              departments: formatNumber(analyticsData.departmentBreakdown.length),
-            })}
+
+          <div className="flex-1 overflow-y-auto py-2">
+            {drilldownKey === "portfolio_health" && (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b text-start text-muted-foreground">
+                    <th className="py-2 text-start font-medium">Project</th>
+                    <th className="py-2 text-start font-medium">Client</th>
+                    <th className="py-2 text-end font-medium">Baseline End</th>
+                    <th className="py-2 text-center font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+                  {analyticsData.drilldownData.activeProjects.length === 0 ? (
+                    <tr><td colSpan={4} className="py-6 text-center text-muted-foreground">No active projects match current filters.</td></tr>
+                  ) : (
+                    analyticsData.drilldownData.activeProjects.map((p) => (
+                      <tr
+                        key={p.id}
+                        className="hover:bg-muted/40 cursor-pointer"
+                        onClick={() => {
+                          setDrilldownKey(null);
+                          navigate(`/projects/${p.slug || p.id}`);
+                        }}
+                      >
+                        <td className="py-2 font-semibold text-primary hover:underline">{p.name}</td>
+                        <td className="py-2 text-muted-foreground">{p.clientName}</td>
+                        <td className="py-2 text-end font-mono text-muted-foreground">
+                          {p.baselineEndDate ? formatDate(p.baselineEndDate) : "—"}
+                        </td>
+                        <td className="py-2 text-center">
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] ${
+                              p.isDelayed
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            }`}
+                          >
+                            {p.isDelayed ? "Delayed" : "On Track"}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+
+            {drilldownKey === "work_mode" && (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b text-start text-muted-foreground">
+                    <th className="py-2 text-start font-medium">Employee</th>
+                    <th className="py-2 text-start font-medium">Department</th>
+                    <th className="py-2 text-center font-medium">Work Mode</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+                  {analyticsData.drilldownData.todayAttendance.length === 0 ? (
+                    <tr><td colSpan={3} className="py-6 text-center text-muted-foreground">No clock-ins recorded today for current filters.</td></tr>
+                  ) : (
+                    analyticsData.drilldownData.todayAttendance.map((a) => (
+                      <tr key={a.id} className="hover:bg-muted/40">
+                        <td className="py-2 font-semibold text-foreground">{a.name}</td>
+                        <td className="py-2 text-muted-foreground">{a.department}</td>
+                        <td className="py-2 text-center">
+                          <Badge variant="outline" className="text-[10px] capitalize">
+                            {a.workMode === "remote" || a.workMode === "wfh" ? "Remote / WFH" : "Onsite / Office"}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+
+            {drilldownKey === "client_hours" && (() => {
+              const rows = analyticsData.drilldownData.clientHours;
+              const totalHrs = rows.reduce((acc, r) => acc + r.hours, 0);
+              return (
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-start text-muted-foreground">
+                      <th className="py-2 text-start font-medium">Client / Stream</th>
+                      <th className="py-2 text-end font-medium">Logged Hours</th>
+                      <th className="py-2 text-end font-medium">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+                    {rows.length === 0 ? (
+                      <tr><td colSpan={3} className="py-6 text-center text-muted-foreground">No logged hours for current filters.</td></tr>
+                    ) : (
+                      rows.map((c, idx) => (
+                        <tr key={idx} className="hover:bg-muted/40">
+                          <td className="py-2 font-semibold text-foreground">{c.name}</td>
+                          <td className="py-2 text-end font-mono">{formatHours(c.hours, 0)}</td>
+                          <td className="py-2 text-end text-muted-foreground">
+                            {formatPercent(totalHrs > 0 ? Math.round((c.hours / totalHrs) * 100) : 0)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              );
+            })()}
           </div>
         </DialogContent>
       </Dialog>

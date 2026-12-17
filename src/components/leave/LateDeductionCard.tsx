@@ -21,7 +21,7 @@ export function LateDeductionCard({ leaveYear }: { leaveYear: number }) {
 
   const day = s.day_length_minutes || 1;
   const pct = Math.min(100, Math.round((s.carry_minutes / day) * 100));
-  const warn = s.settings.enabled && pct >= 80;
+  const warn = s.settings.enabled && pct >= 80 && pct < 100;
   const counted = s.history.filter((h) => h.counted);
 
   return (

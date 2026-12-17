@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HelpCircle, BarChart3, Table as TableIcon, ExternalLink, Target } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -66,25 +66,23 @@ export function AnalyticsChartCard({
             </h3>
 
             {formula && (
-              <TooltipProvider>
-                <Tooltip delayDuration={150}>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={t("chartCard.viewFormulaAria")}
-                      className="text-muted-foreground hover:text-foreground transition-colors"
-                    >
-                      <HelpCircle className="h-3.5 w-3.5" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="max-w-xs text-xs p-2.5">
-                    <p className="font-semibold text-foreground mb-1">{t("chartCard.formulaHeader")}</p>
-                    <code className="text-[11px] bg-muted px-1.5 py-0.5 rounded font-mono text-primary">
-                      {formula}
-                    </code>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t("chartCard.viewFormulaAria")}
+                    className="text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent side="top" align="start" className="w-72 text-xs p-2.5">
+                  <p className="font-semibold text-foreground mb-1">{t("chartCard.formulaHeader")}</p>
+                  <code className="text-[11px] bg-muted px-1.5 py-0.5 rounded font-mono text-primary block break-words">
+                    {formula}
+                  </code>
+                </PopoverContent>
+              </Popover>
             )}
 
             {target && (

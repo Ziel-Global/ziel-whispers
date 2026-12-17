@@ -25,6 +25,7 @@ interface DisciplineOverviewCardsProps {
   onTimeLogs: number;
   wfhCount: number;
   officeCount: number;
+  failedLoginsCount?: number;
 }
 
 const WFH_COLORS = ["#3b82f6", "#8b5cf6"];
@@ -37,8 +38,11 @@ export function DisciplineOverviewCards({
   onTimeLogs,
   wfhCount,
   officeCount,
+  failedLoginsCount = 0,
 }: DisciplineOverviewCardsProps) {
   const { t } = useTranslation(["executive", "common"]);
+  const totalLogsCount = onTimeLogs + lateLogs + missedLogs;
+  const onTimeLogPct = totalLogsCount > 0 ? (onTimeLogs / totalLogsCount) * 100 : 100;
 
   const logData = [
     { name: t("executive:compliance.logPunctuality.onTime"), count: onTimeLogs },
@@ -99,7 +103,14 @@ export function DisciplineOverviewCards({
           </div>
           <div className="pt-2 border-t text-[11px] flex justify-between items-center text-muted-foreground">
             <span>{t("executive:compliance.cards.standupTarget", { pct: formatPercent(90) })}</span>
-            <Badge variant="outline" className="text-[9.5px] bg-emerald-50 text-emerald-700 border-emerald-200">
+            <Badge
+              variant="outline"
+              className={`text-[9.5px] ${
+                standupAdherence >= 90
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-amber-50 text-amber-700 border-amber-200"
+              }`}
+            >
               {standupAdherence >= 90
                 ? t("executive:compliance.cards.targetMet")
                 : t("executive:compliance.cards.warning")}
@@ -142,17 +153,42 @@ export function DisciplineOverviewCards({
             </div>
           </div>
           <div className="my-2">
-            <span className="text-2xl font-bold tracking-tight text-emerald-600">
-              {t("executive:compliance.cards.secure")}
+            <span
+              className={`text-2xl font-bold tracking-tight ${
+                failedLoginsCount === 0
+                  ? "text-emerald-600"
+                  : failedLoginsCount < 5
+                  ? "text-amber-600"
+                  : "text-rose-600"
+              }`}
+            >
+              {failedLoginsCount === 0
+                ? t("executive:compliance.cards.secure")
+                : `${formatNumber(failedLoginsCount)} Failed`}
             </span>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              {t("executive:compliance.cards.securityDesc")}
+              {failedLoginsCount === 0
+                ? t("executive:compliance.cards.securityDesc")
+                : `${formatNumber(failedLoginsCount)} failed login ${failedLoginsCount === 1 ? "attempt" : "attempts"} in recent audit log`}
             </p>
           </div>
           <div className="pt-2 border-t text-[11px] flex justify-between items-center text-muted-foreground">
             <span>{t("executive:compliance.cards.lockoutActive")}</span>
-            <Badge variant="outline" className="text-[9.5px] bg-emerald-50 text-emerald-700 border-emerald-200">
-              {t("executive:compliance.cards.protected")}
+            <Badge
+              variant="outline"
+              className={`text-[9.5px] ${
+                failedLoginsCount === 0
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : failedLoginsCount < 5
+                  ? "bg-amber-50 text-amber-700 border-amber-200"
+                  : "bg-rose-50 text-rose-700 border-rose-200"
+              }`}
+            >
+              {failedLoginsCount === 0
+                ? t("executive:compliance.cards.protected")
+                : failedLoginsCount < 5
+                ? "Monitored"
+                : "Alert"}
             </Badge>
           </div>
         </Card>
@@ -167,7 +203,7 @@ export function DisciplineOverviewCards({
           subtitle={t("executive:compliance.logPunctuality.subtitle")}
           formula={t("executive:compliance.logPunctuality.formula")}
           target={t("executive:compliance.logPunctuality.target", { pct: formatPercent(95) })}
-          targetMet={lateLogs + missedLogs === 0}
+          targetMet={onTimeLogPct >= 95}
           tableContent={
             <table className="w-full text-xs">
               <thead>
@@ -201,6 +237,9 @@ export function DisciplineOverviewCards({
                   tickFormatter={(v: number) => formatNumber(v)}
                 />
                 <RechartsTooltip
+                  contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                  labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+                  itemStyle={{ fontSize: "11px", padding: 0 }}
                   formatter={(val: any) => [
                     formatNumber(Number(val)),
                     t("executive:compliance.logPunctuality.colLogs"),
@@ -271,6 +310,8 @@ export function DisciplineOverviewCards({
                     ))}
                   </Pie>
                   <RechartsTooltip
+                    contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                    itemStyle={{ fontSize: "11px", padding: 0 }}
                     formatter={(val: any, name: any) => [formatNumber(Number(val)), name]}
                   />
                 </PieChart>

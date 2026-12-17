@@ -71,7 +71,7 @@ export function useProjectDetailData() {
           .from("daily_logs")
           .select("user_id, hours")
           .eq("project_id", id!)
-          .eq("status", "submitted"),
+          .in("status", ["submitted", "approved"]),
       ]);
       if (membersResult.error) throw membersResult.error;
       const membersData = (membersResult.data || []).map((m: any) => ({
@@ -173,7 +173,7 @@ export function useProjectDetailData() {
         .from("daily_logs")
         .select("*, users(full_name), tasks(title)")
         .eq("project_id", id!)
-        .eq("status", "submitted")
+        .in("status", ["submitted", "approved"])
         .order("log_date", { ascending: false });
       return data || [];
     },
@@ -201,7 +201,7 @@ export function useProjectDetailData() {
       });
     },
     enabled: !!id,
-    refetchInterval: 3000,
+    refetchInterval: 30000,
   });
 
   // Auto-open task modal when taskId is present in searchParams
@@ -449,7 +449,7 @@ export function useProjectDetailData() {
       return data || [];
     },
     enabled: !!id,
-    refetchInterval: 3000,
+    refetchInterval: 30000,
   });
 
   const { data: actionItemMessages = [] } = useQuery({
@@ -544,7 +544,7 @@ export function useProjectDetailData() {
       return data || [];
     },
     enabled: !!id,
-    refetchInterval: 3000,
+    refetchInterval: 30000,
   });
 
   // 15. Sprints & memoized summaries

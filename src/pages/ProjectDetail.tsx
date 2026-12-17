@@ -16,7 +16,13 @@ import { ArrowLeft } from "lucide-react";
 import { format } from "date-fns";
 import { getAvatarUrl, parseCSVLine, hasRichContent } from "@/lib/utils";
 
-import { PROJECT_STATUS_OPTIONS as STATUS_OPTIONS, PROJECT_STATUS_COLORS as STATUS_COLORS } from "@/lib/workflow";
+import {
+  PROJECT_STATUS_OPTIONS as STATUS_OPTIONS,
+  PROJECT_STATUS_COLORS as STATUS_COLORS,
+  changeTaskStatus,
+  getStatusDisplay,
+  ESTIMATE_REQUIRED_MESSAGE,
+} from "@/lib/workflow";
 import { BlockerAlertModal, BlockerDetail } from "@/components/BlockerAlertModal";
 import { useProjectDetailData } from "@/hooks/useProjectDetailData";
 import { AdminProjectDetailChrome } from "@/components/project/AdminProjectDetailChrome";
@@ -83,6 +89,7 @@ export default function ProjectDetailPage() {
     tasks,
     phases,
     workflowStatuses,
+    workflowTransitions,
     doneStatusIds,
     initialStatus,
     statusColor,
@@ -153,6 +160,8 @@ export default function ProjectDetailPage() {
   const [editTaskTitle, setEditTaskTitle] = useState("");
   const [editTaskDescription, setEditTaskDescription] = useState("");
   const [editTaskPriority, setEditTaskPriority] = useState("medium");
+  const [editTaskStatusId, setEditTaskStatusId] = useState("");
+  const [editTaskOriginalStatusId, setEditTaskOriginalStatusId] = useState("");
   const [editTaskEstimatedHours, setEditTaskEstimatedHours] = useState("");
   const [editTaskDueDate, setEditTaskDueDate] = useState("");
   const [editTaskClientVisible, setEditTaskClientVisible] = useState(true);
@@ -435,6 +444,8 @@ export default function ProjectDetailPage() {
     setEditTaskTitle(task.title);
     setEditTaskDescription(task.description || "");
     setEditTaskPriority(task.priority);
+    setEditTaskStatusId(task.status_id || "");
+    setEditTaskOriginalStatusId(task.status_id || "");
     const isContainer =
       !task.parent_id && (tasks || []).some((t: any) => t.parent_id === task.id);
     const childSum = isContainer
@@ -513,6 +524,31 @@ export default function ProjectDetailPage() {
         throw error;
       }
 
+      // Apply workflow status change via RPC so history and automation triggers fire
+      if (!editTaskIsContainer && editTaskStatusId && editTaskStatusId !== oldTask?.status_id) {
+        const isStatusBlocked = await checkAndTriggerBlockerAlert(editTaskId, editTaskTitle.trim(), "status");
+        if (isStatusBlocked) return;
+        const targetStatus = (workflowStatuses || []).find((s: any) => s.id === editTaskStatusId);
+        if (targetStatus?.category === "in_progress" && !(Number(updates.estimated_hours) > 0)) {
+          toast.error(ESTIMATE_REQUIRED_MESSAGE);
+          return;
+        }
+        try {
+          await changeTaskStatus(editTaskId, editTaskStatusId, isAdmin ? "admin" : "system");
+          queryClient.invalidateQueries({ queryKey: ["project-automation-rule-runs", id] });
+          queryClient.invalidateQueries({ queryKey: ["task-comments-view", editTaskId] });
+        } catch (statusErr: any) {
+          const msg = String(statusErr?.message || "");
+          if (msg.toLowerCase().includes("invalid task status transition") || msg.toLowerCase().includes("invalid stage outcome")) {
+            const fromName = getStatusDisplay(workflowStatuses || [], oldTask?.status_id || null).name;
+            const toName = getStatusDisplay(workflowStatuses || [], editTaskStatusId).name;
+            toast.error(`Cannot move directly from "${fromName}" to "${toName}". Please follow the configured workflow stages.`);
+            return;
+          }
+          throw statusErr;
+        }
+      }
+
       // Keep parent estimate in sync when a subtask's hours change
       const parentId = editTaskParentId || oldTask?.parent_id;
       if (parentId && !editTaskIsContainer) {
@@ -577,6 +613,8 @@ export default function ProjectDetailPage() {
 
       setEditTaskOpen(false);
       setEditTaskId(null);
+      setEditTaskStatusId("");
+      setEditTaskOriginalStatusId("");
       setEditTaskDueDate("");
       setEditTaskClientVisible(true);
       setEditTaskAssignedTo("");
@@ -1732,6 +1770,10 @@ export default function ProjectDetailPage() {
         setEditTaskDescription={setEditTaskDescription}
         editTaskPriority={editTaskPriority}
         setEditTaskPriority={setEditTaskPriority}
+        editTaskStatusId={editTaskStatusId}
+        setEditTaskStatusId={setEditTaskStatusId}
+        editTaskOriginalStatusId={editTaskOriginalStatusId}
+        workflowTransitions={workflowTransitions || []}
         editTaskAssignedTo={editTaskAssignedTo}
         setEditTaskAssignedTo={setEditTaskAssignedTo}
         editTaskSprintId={editTaskSprintId}

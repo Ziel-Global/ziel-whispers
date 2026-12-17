@@ -184,7 +184,7 @@ export default function ProjectNewPage() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-xs font-semibold">{t("projects:create.client")}</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={field.onChange} value={field.value || undefined}>
                         <FormControl>
                           <SelectTrigger>
                             <SelectValue placeholder={t("projects:create.selectClient")} />
@@ -209,7 +209,7 @@ export default function ProjectNewPage() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-xs font-semibold">{t("projects:create.workflowTemplate")}</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={field.onChange} value={field.value || undefined}>
                         <FormControl>
                           <SelectTrigger>
                             <SelectValue placeholder={t("projects:create.selectTemplate")} />

@@ -57,6 +57,7 @@ export function ThroughputAndWipCharts({ weeklyThroughput, wipByStatus }: Throug
                 <th className="py-1.5 font-medium text-end">{t("executive:delivery.throughput.colFeatures")}</th>
                 <th className="py-1.5 font-medium text-end">{t("executive:delivery.throughput.colBugs")}</th>
                 <th className="py-1.5 font-medium text-end">{t("executive:delivery.throughput.colChores")}</th>
+                <th className="py-1.5 font-medium text-end">Other</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04]">
@@ -66,6 +67,7 @@ export function ThroughputAndWipCharts({ weeklyThroughput, wipByStatus }: Throug
                   <td className="py-1.5 text-end text-emerald-600">{formatNumber(w.features)}</td>
                   <td className="py-1.5 text-end text-rose-600">{formatNumber(w.bugs)}</td>
                   <td className="py-1.5 text-end text-blue-600">{formatNumber(w.chores)}</td>
+                  <td className="py-1.5 text-end text-slate-600">{formatNumber(w.other)}</td>
                 </tr>
               ))}
             </tbody>
@@ -87,6 +89,9 @@ export function ThroughputAndWipCharts({ weeklyThroughput, wipByStatus }: Throug
                   tickFormatter={(v: number) => formatNumber(v)}
                 />
                 <RechartsTooltip
+                  contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                  labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+                  itemStyle={{ fontSize: "11px", padding: 0 }}
                   formatter={(val: any, name: any) => [formatNumber(Number(val)), name]}
                 />
                 <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
@@ -107,6 +112,12 @@ export function ThroughputAndWipCharts({ weeklyThroughput, wipByStatus }: Throug
                   name={t("executive:delivery.throughput.legendChores")}
                   stackId="a"
                   fill="#3b82f6"
+                />
+                <Bar
+                  dataKey="other"
+                  name="Other"
+                  stackId="a"
+                  fill="#94a3b8"
                   radius={[4, 4, 0, 0]}
                 />
               </BarChart>
@@ -162,6 +173,9 @@ export function ThroughputAndWipCharts({ weeklyThroughput, wipByStatus }: Throug
                 tickFormatter={(v: number) => formatNumber(v)}
               />
               <RechartsTooltip
+                contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+                itemStyle={{ fontSize: "11px", padding: 0 }}
                 formatter={(val: any, name: any) => [formatNumber(Number(val)), name]}
               />
               <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />

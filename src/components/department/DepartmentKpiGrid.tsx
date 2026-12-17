@@ -2,9 +2,8 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { toArabicDigits } from "@/lib/formatters";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { HelpCircle, CheckCircle2, AlertTriangle, AlertCircle, Target } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { HelpCircle, CheckCircle2, AlertTriangle, AlertCircle } from "lucide-react";
 import { DepartmentKpiItem } from "@/hooks/useDepartmentAnalyticsData";
 
 interface DepartmentKpiGridProps {
@@ -31,25 +30,28 @@ export function DepartmentKpiGrid({ items }: DepartmentKpiGridProps) {
                   {kpi.title}
                 </span>
 
-                <TooltipProvider>
-                  <Tooltip delayDuration={150}>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={t("department.kpi.viewFormulaAria")}
-                        className="text-muted-foreground/60 hover:text-foreground transition-colors p-0.5"
-                      >
-                        <HelpCircle className="h-3.5 w-3.5" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-xs text-xs p-2.5">
-                      <p className="font-semibold text-foreground mb-1">{t("department.kpi.formulaHeader")}</p>
-                      <code className="text-[11px] bg-muted px-1.5 py-0.5 rounded font-mono text-primary">
-                        {kpi.formula}
-                      </code>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={t("department.kpi.viewFormulaAria")}
+                      className="text-muted-foreground/60 hover:text-foreground transition-colors p-0.5"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent side="top" align="end" className="w-72 text-xs p-2.5">
+                    <p className="font-semibold text-foreground mb-1">{t("department.kpi.formulaHeader")}</p>
+                    <code className="text-[11px] bg-muted px-1.5 py-0.5 rounded font-mono text-primary block break-words">
+                      {kpi.formula}
+                    </code>
+                    {kpi.target && (
+                      <p className="mt-1.5 pt-1.5 border-t border-border/40 text-[10px] text-muted-foreground">
+                        Target: <strong className="text-foreground">{toArabicDigits(kpi.target)}</strong>
+                      </p>
+                    )}
+                  </PopoverContent>
+                </Popover>
               </div>
 
               {/* Metric Value */}

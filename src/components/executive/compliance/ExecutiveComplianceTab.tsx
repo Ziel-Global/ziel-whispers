@@ -19,6 +19,7 @@ export function ExecutiveComplianceTab({ data }: ExecutiveComplianceTabProps) {
     onTimeLogsCount,
     wfhCount,
     officeCount,
+    failedLogins,
   } = data;
 
   if (isLoading) {
@@ -45,6 +46,7 @@ export function ExecutiveComplianceTab({ data }: ExecutiveComplianceTabProps) {
         onTimeLogs={onTimeLogsCount}
         wfhCount={wfhCount}
         officeCount={officeCount}
+        failedLoginsCount={failedLogins.length}
       />
 
       {/* 2. Repeat Late Arrivals Punctuality Watch */}

@@ -3,12 +3,14 @@ import { StageOutcomeSelector } from "@/components/StageOutcomeSelector";
 import {
   getStatusDisplay,
   getStatusColor,
+  getAllowedTransitions,
   taskKanbanProgressPercent,
   declareStageOutcome,
 } from "@/lib/workflow";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FileInput } from "@/components/ui/file-input";
@@ -60,6 +62,9 @@ export interface TaskModalsProps {
   editTaskTitle: string; setEditTaskTitle: (v: string) => void;
   editTaskDescription: string; setEditTaskDescription: (v: string) => void;
   editTaskPriority: string; setEditTaskPriority: (v: string) => void;
+  editTaskStatusId?: string; setEditTaskStatusId?: (v: string) => void;
+  editTaskOriginalStatusId?: string;
+  workflowTransitions?: any[];
   editTaskAssignedTo: string; setEditTaskAssignedTo: (v: string) => void;
   editTaskSprintId: string; setEditTaskSprintId: (v: string) => void;
   editTaskEstimatedHours: string; setEditTaskEstimatedHours: (v: string) => void;
@@ -127,6 +132,8 @@ export function TaskModals(props: TaskModalsProps) {
   const [viewAddDepType, setViewAddDepType] = useState("finish_to_start");
   const [confirmDepDelId, setConfirmDepDelId] = useState<string | null>(null);
   const [confirmDepDelTaskId, setConfirmDepDelTaskId] = useState<string | null>(null);
+  const [savingDep, setSavingDep] = useState(false);
+  const [deletingDep, setDeletingDep] = useState(false);
 
   const [viewBlockersLoading, setViewBlockersLoading] = useState(false);
   const [viewBlockers, setViewBlockers] = useState<any[]>([]);
@@ -185,7 +192,10 @@ export function TaskModals(props: TaskModalsProps) {
     if (props.viewBlockersLoadingData !== undefined) setViewBlockersLoading(props.viewBlockersLoadingData);
   }, [props.viewTaskData?.id, props.viewBlockersData, props.viewBlockersLoadingData]);
 
-  const resourceMembers = (props.members || []).map((m: any) => m.users).filter(Boolean);
+  const assignableMembers = (props.members || []).filter(
+    (m: any) => m.users && (m.users.role === "employee" || m.users.role === "project_manager")
+  );
+  const resourceMembers = assignableMembers.map((m: any) => m.users).filter(Boolean);
 
   const addViewComment = async () => {
     const row = buildTaskCommentInsert(props.viewTaskData?.id, props.profile?.id, newViewComment);
@@ -200,12 +210,64 @@ export function TaskModals(props: TaskModalsProps) {
     queryClient.invalidateQueries({ queryKey: ["task-comments-view", row.task_id] });
   };
 
-  const addViewDependency = () => {
-    if (!viewAddDepTaskId) return;
-    const depTask = (props.tasks || []).find((t: any) => t.id === viewAddDepTaskId);
-    setViewDeps([...viewDeps, { id: Date.now().toString(), dependency_type: viewAddDepType, depends_on: depTask }]);
-    setViewAddDepOpen(false);
-    setViewAddDepTaskId("");
+  const addViewDependency = async () => {
+    const taskId = props.viewTaskData?.id;
+    if (!viewAddDepTaskId || !taskId) return;
+    if (viewDeps.some((d: any) => d.depends_on_task_id === viewAddDepTaskId || d.depends_on?.id === viewAddDepTaskId)) {
+      toast.error("This dependency is already linked to the task.");
+      return;
+    }
+    setSavingDep(true);
+    try {
+      const { data: inserted, error } = await supabase
+        .from("task_dependencies")
+        .insert({
+          task_id: taskId,
+          depends_on_task_id: viewAddDepTaskId,
+          dependency_type: viewAddDepType,
+          created_by: props.profile?.id || null,
+        })
+        .select("*, depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, title)")
+        .single();
+
+      if (error || !inserted) {
+        toast.error(translateError(error));
+        return;
+      }
+
+      setViewDeps((prev) => [...prev, inserted]);
+      setViewAddDepOpen(false);
+      setViewAddDepTaskId("");
+      setViewAddDepType("finish_to_start");
+      queryClient.invalidateQueries({ queryKey: ["task-deps-view", taskId] });
+      toast.success("Dependency added");
+    } finally {
+      setSavingDep(false);
+    }
+  };
+
+  const handleConfirmDeleteDependency = async () => {
+    if (!confirmDepDelId) return;
+    setDeletingDep(true);
+    try {
+      const { error } = await supabase
+        .from("task_dependencies")
+        .delete()
+        .eq("id", confirmDepDelId);
+      if (error) {
+        toast.error(translateError(error));
+        return;
+      }
+      setViewDeps((prev) => prev.filter((d: any) => d.id !== confirmDepDelId));
+      if (confirmDepDelTaskId) {
+        queryClient.invalidateQueries({ queryKey: ["task-deps-view", confirmDepDelTaskId] });
+      }
+      setConfirmDepDelId(null);
+      setConfirmDepDelTaskId(null);
+      toast.success("Dependency removed");
+    } finally {
+      setDeletingDep(false);
+    }
   };
 
   const queryClient = props.queryClient || { invalidateQueries: (_arg: any) => { } };
@@ -355,8 +417,27 @@ export function TaskModals(props: TaskModalsProps) {
   const checkAndTriggerBlockerAlert =
     props.checkAndTriggerBlockerAlert ||
     (async (_taskId: string, _title: string, _type?: string) => false);
-  const isDependencyWarnTarget = (_category: string) => false;
-  const getUnfinishedDependencies = async (_taskId: string, _statuses: any[]) => [];
+  const isDependencyWarnTarget = (category: string) =>
+    category === "in_progress" || category === "done";
+  const getUnfinishedDependencies = async (taskId: string, statuses: any[]) => {
+    if (!taskId) return [] as { id: string; title: string }[];
+    const { data } = await supabase
+      .from("task_dependencies")
+      .select("depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, title, status_id, completed_at)")
+      .eq("task_id", taskId);
+    const doneIds = new Set(
+      (statuses || []).filter((s: any) => s.category === "done").map((s: any) => s.id)
+    );
+    return (data || [])
+      .map((row: any) => row.depends_on)
+      .filter(
+        (dep: any) =>
+          dep &&
+          !dep.completed_at &&
+          !(dep.status_id && doneIds.has(dep.status_id))
+      )
+      .map((dep: any) => ({ id: dep.id, title: dep.title || "Untitled task" }));
+  };
   const id = props.viewTaskData?.project_id || "";
 
   const {
@@ -375,6 +456,7 @@ export function TaskModals(props: TaskModalsProps) {
     editTaskTitle, setEditTaskTitle,
     editTaskDescription, setEditTaskDescription,
     editTaskPriority, setEditTaskPriority,
+    editTaskStatusId, setEditTaskStatusId,
     editTaskAssignedTo, setEditTaskAssignedTo,
     editTaskSprintId, setEditTaskSprintId,
     editTaskEstimatedHours, setEditTaskEstimatedHours,
@@ -490,7 +572,7 @@ export function TaskModals(props: TaskModalsProps) {
               <Select value={taskAssignedTo} onValueChange={setTaskAssignedTo}>
                 <SelectTrigger><SelectValue placeholder={t("common.unassigned")} /></SelectTrigger>
                 <SelectContent>
-                  {members?.map((m: any) => (
+                  {assignableMembers.map((m: any) => (
                     <SelectItem key={m.user_id} value={m.user_id}>
                       {(m as any).users?.full_name || t("common.unknown")}
                     </SelectItem>
@@ -683,6 +765,45 @@ export function TaskModals(props: TaskModalsProps) {
                 </SelectContent>
               </Select>
             </div>
+            {!editTaskIsContainer && setEditTaskStatusId && (workflowStatuses || []).length > 0 && (() => {
+              const baseStatusId = props.editTaskOriginalStatusId || editTaskStatusId || null;
+              const allowedNext = getAllowedTransitions(
+                workflowStatuses || [],
+                props.workflowTransitions || [],
+                baseStatusId,
+                currentUserProjectRoleId ?? null,
+                isAdmin
+              );
+              const currentStatusObj = (workflowStatuses || []).find((s: any) => s.id === baseStatusId);
+              const selectableStatuses = [
+                ...(currentStatusObj ? [currentStatusObj] : []),
+                ...allowedNext.filter((s: any) => s.id !== baseStatusId),
+              ];
+              return (
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">{t("common:status")}</label>
+                  <Select
+                    value={editTaskStatusId || undefined}
+                    onValueChange={setEditTaskStatusId}
+                    disabled={allowedNext.length === 0}
+                  >
+                    <SelectTrigger><SelectValue placeholder={t("common:status")} /></SelectTrigger>
+                    <SelectContent>
+                      {selectableStatuses.map((s: any) => (
+                        <SelectItem key={s.id} value={s.id}>
+                          {s.name.replace(/_/g, " ")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {allowedNext.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      No outgoing workflow transitions are available from this stage.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.estimatedTime")}</label>
               {editTaskIsContainer ? (
@@ -719,7 +840,7 @@ export function TaskModals(props: TaskModalsProps) {
                   <Select value={editTaskAssignedTo} onValueChange={setEditTaskAssignedTo}>
                     <SelectTrigger><SelectValue placeholder={t("common.unassigned")} /></SelectTrigger>
                     <SelectContent>
-                      {members?.map((m: any) => (
+                      {assignableMembers.map((m: any) => (
                         <SelectItem key={m.user_id} value={m.user_id}>
                           {(m as any).users?.full_name || t("common.unknown")}
                         </SelectItem>
@@ -1249,6 +1370,90 @@ export function TaskModals(props: TaskModalsProps) {
                 {viewTaskData?.sprint_id && (() => { const s = sprints.find((sp: any) => sp.id === viewTaskData.sprint_id); return s ? <Badge className="bg-blue-100 text-blue-800 text-[10px]">{s.name}</Badge> : null; })()}
               </div>
 
+              {(viewTaskData?.assigned_to === profile?.id || isAdmin || viewTaskData?.created_by === profile?.id) && viewTaskData?.status_id && workflowStatuses && !isClient && (
+                <div className="mt-3 rounded-lg border bg-muted/20 p-3 space-y-2.5">
+                  <h4 className="text-sm font-semibold flex items-center gap-2">
+                    <ArrowRightCircle className="h-4 w-4 text-primary rtl-flip" /> {t("task.details.stageAndWorkflow")}
+                  </h4>
+                  <StageOutcomeSelector
+                    taskId={viewTaskData.id}
+                    currentStatusId={viewTaskData.status_id}
+                    workflowStatuses={workflowStatuses}
+                    transitions={workflowTransitions}
+                    onDeclare={async (toStatusId) => {
+                      const isBlocked = await checkAndTriggerBlockerAlert(viewTaskData.id, viewTaskData.title, "status");
+                      if (isBlocked) return;
+                      const { error } = await declareStageOutcome(viewTaskData.id, toStatusId, isAdmin ? "admin" : "employee");
+                      if (error) {
+                        toast.error(translateError(error));
+                        if (error.message.toLowerCase().includes("blocker")) {
+                          await checkAndTriggerBlockerAlert(viewTaskData.id, viewTaskData.title, "status");
+                        }
+                        return;
+                      }
+                      toast.success(t("task.toasts.statusUpdated"));
+                      const prevStatusId = viewTaskData.status_id;
+                      const { data: updated } = await supabase.from("tasks").select("*").eq("id", viewTaskData.id).single();
+                      if (updated) setViewTaskData(updated);
+                      queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
+                      queryClient.invalidateQueries({ queryKey: ["project-automation-rule-runs", id] });
+                      queryClient.invalidateQueries({ queryKey: ["task-comments-view", viewTaskData.id] });
+
+                      const projectId = viewTaskData.project_id || props.project?.id || id;
+                      if (projectId && profile?.id) {
+                        const doneSet = doneStatusIds instanceof Set ? doneStatusIds : new Set(doneStatusIds || []);
+                        const wasDone = prevStatusId ? doneSet.has(prevStatusId) : false;
+                        const isNowDone = doneSet.has(toStatusId);
+                        if (!wasDone && isNowDone) {
+                          await createProjectRelatedNotifications({
+                            createdByUserId: profile.id,
+                            projectId,
+                            type: "task_completed",
+                            title: "Task Completed",
+                            message: `${profile.full_name || "A user"} completed task "${viewTaskData.title}"`,
+                            recipientUserIds: [viewTaskData.assigned_to],
+                          });
+                        } else if (wasDone && !isNowDone) {
+                          await createProjectRelatedNotifications({
+                            createdByUserId: profile.id,
+                            projectId,
+                            type: "task_returned",
+                            title: "Task Returned",
+                            message: `${profile.full_name || "A user"} moved task "${viewTaskData.title}" back from completed`,
+                            recipientUserIds: [viewTaskData.assigned_to],
+                          });
+                        }
+                      }
+                    }}
+                    onTargetChange={(toStatusId) => {
+                      if (!toStatusId) {
+                        setViewDependencyWarning("");
+                        return;
+                      }
+                      const target = workflowStatuses.find((s: any) => s.id === toStatusId);
+                      if (!target || !isDependencyWarnTarget(target.category)) {
+                        setViewDependencyWarning("");
+                        return;
+                      }
+                      getUnfinishedDependencies(viewTaskData.id, workflowStatuses).then((deps) => {
+                        setViewDependencyWarning(
+                          deps.length > 0 ? t("task.details.unfinishedDeps", { deps: deps.map((d) => d.title).join(", ") }) : ""
+                        );
+                      });
+                    }}
+                    compact
+                    userRoleId={currentUserProjectRoleId ?? null}
+                    isSystemAdmin={isAdmin}
+                  />
+                  {viewDependencyWarning && (
+                    <div className="mt-2 bg-yellow-50 border border-yellow-200 rounded-md p-3 text-sm text-yellow-800 flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 text-yellow-700 shrink-0" />
+                      <span className="font-medium">{viewDependencyWarning}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {viewTaskData?.parent_id && (
                 <p className="text-xs text-muted-foreground mt-2">
                   {t("task.details.subtaskOf")}{" "}
@@ -1436,7 +1641,13 @@ export function TaskModals(props: TaskModalsProps) {
                         <SelectTrigger><SelectValue placeholder={t("task.details.selectTaskPlaceholder")} /></SelectTrigger>
                         <SelectContent>
                           {(tasks || [])
-                            .filter((tk: any) => tk.id !== viewTaskData?.id && !(tk.status_id && (doneStatusIds instanceof Set ? doneStatusIds.has(tk.status_id) : (doneStatusIds || []).includes(tk.status_id))) && tk.assigned_to !== profile?.id)
+                            .filter((tk: any) => {
+                              if (tk.id === viewTaskData?.id) return false;
+                              const isDone = tk.status_id && (doneStatusIds instanceof Set ? doneStatusIds.has(tk.status_id) : (doneStatusIds || []).includes(tk.status_id));
+                              if (isDone) return false;
+                              const alreadyLinked = viewDeps.some((d: any) => d.depends_on_task_id === tk.id || d.depends_on?.id === tk.id);
+                              return !alreadyLinked;
+                            })
                             .map((tk: any) => (
                               <SelectItem key={tk.id} value={tk.id}>
                                 <div className="flex items-center gap-2">
@@ -1462,8 +1673,10 @@ export function TaskModals(props: TaskModalsProps) {
                       </Select>
                     </div>
                     <div className="flex gap-2">
-                      <Button type="button" size="sm" onClick={addViewDependency} disabled={!viewAddDepTaskId}>{t("common:add")}</Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => { setViewAddDepOpen(false); setViewAddDepTaskId(""); }}>{t("common:cancel")}</Button>
+                      <Button type="button" size="sm" onClick={addViewDependency} disabled={!viewAddDepTaskId || savingDep}>
+                        {savingDep ? t("common:saving", { defaultValue: "Saving..." }) : t("common:add")}
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" disabled={savingDep} onClick={() => { setViewAddDepOpen(false); setViewAddDepTaskId(""); }}>{t("common:cancel")}</Button>
                     </div>
                   </div>
                 ) : (
@@ -1548,8 +1761,8 @@ export function TaskModals(props: TaskModalsProps) {
                         <SelectContent>
                           {(members || [])
                             .filter((m: any) => {
-                              if (newBlockerAssignType === "employee") return m.users?.role === "employee";
-                              return m.users?.role === "client member";
+                              if (newBlockerAssignType === "employee") return m.users?.role === "employee" || m.users?.role === "project_manager";
+                              return m.users?.role === "client" || m.users?.role === "client member";
                             })
                             .map((m: any) => (
                               <SelectItem key={m.user_id} value={m.user_id}>{m.users?.full_name}</SelectItem>
@@ -1568,95 +1781,27 @@ export function TaskModals(props: TaskModalsProps) {
                   </Button>
                 ))}
               </div>
-
-              {(viewTaskData?.assigned_to === profile?.id || isAdmin || viewTaskData?.created_by === profile?.id) && viewTaskData?.status_id && workflowStatuses && !isClient && (
-                <>
-                  <Separator className="my-4" />
-                  <div className="space-y-3">
-                    <h4 className="text-sm font-semibold flex items-center gap-2">
-                      <ArrowRightCircle className="h-4 w-4 text-primary rtl-flip" /> {t("task.details.stageAndWorkflow")}
-                    </h4>
-                    <StageOutcomeSelector
-                      taskId={viewTaskData.id}
-                      currentStatusId={viewTaskData.status_id}
-                      workflowStatuses={workflowStatuses}
-                      transitions={workflowTransitions}
-                      onDeclare={async (toStatusId) => {
-                        const isBlocked = await checkAndTriggerBlockerAlert(viewTaskData.id, viewTaskData.title, "status");
-                        if (isBlocked) return;
-                        const { error } = await declareStageOutcome(viewTaskData.id, toStatusId, isAdmin ? "admin" : "employee");
-                        if (error) {
-                          toast.error(translateError(error));
-                          if (error.message.toLowerCase().includes("blocker")) {
-                            await checkAndTriggerBlockerAlert(viewTaskData.id, viewTaskData.title, "status");
-                          }
-                          return;
-                        }
-                        toast.success(t("task.toasts.statusUpdated"));
-                        const prevStatusId = viewTaskData.status_id;
-                        const { data: updated } = await supabase.from("tasks").select("*").eq("id", viewTaskData.id).single();
-                        if (updated) setViewTaskData(updated);
-                        queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
-
-                        const projectId = viewTaskData.project_id || props.project?.id || id;
-                        if (projectId && profile?.id) {
-                          const doneSet = doneStatusIds instanceof Set ? doneStatusIds : new Set(doneStatusIds || []);
-                          const wasDone = prevStatusId ? doneSet.has(prevStatusId) : false;
-                          const isNowDone = doneSet.has(toStatusId);
-                          if (!wasDone && isNowDone) {
-                            await createProjectRelatedNotifications({
-                              createdByUserId: profile.id,
-                              projectId,
-                              type: "task_completed",
-                              title: "Task Completed",
-                              message: `${profile.full_name || "A user"} completed task "${viewTaskData.title}"`,
-                              recipientUserIds: [viewTaskData.assigned_to],
-                            });
-                          } else if (wasDone && !isNowDone) {
-                            await createProjectRelatedNotifications({
-                              createdByUserId: profile.id,
-                              projectId,
-                              type: "task_returned",
-                              title: "Task Returned",
-                              message: `${profile.full_name || "A user"} moved task "${viewTaskData.title}" back from completed`,
-                              recipientUserIds: [viewTaskData.assigned_to],
-                            });
-                          }
-                        }
-                      }}
-                      onTargetChange={(toStatusId) => {
-                        if (!toStatusId) {
-                          setViewDependencyWarning("");
-                          return;
-                        }
-                        const target = workflowStatuses.find((s: any) => s.id === toStatusId);
-                        if (!target || !isDependencyWarnTarget(target.category)) {
-                          setViewDependencyWarning("");
-                          return;
-                        }
-                        getUnfinishedDependencies(viewTaskData.id, workflowStatuses).then((deps) => {
-                          setViewDependencyWarning(
-                            deps.length > 0 ? t("task.details.unfinishedDeps", { deps: deps.map((d) => d.title).join(", ") }) : ""
-                          );
-                        });
-                      }}
-                      compact
-                      userRoleId={currentUserProjectRoleId ?? null}
-                      isSystemAdmin={isAdmin}
-                    />
-                    {viewDependencyWarning && (
-                      <div className="mt-2 bg-yellow-50 border border-yellow-200 rounded-md p-3 text-sm text-yellow-800 flex items-center gap-1.5">
-                        <AlertCircle className="w-4 h-4 text-yellow-700 shrink-0" />
-                        <span className="font-medium">{viewDependencyWarning}</span>
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
             </>
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Confirm Dependency Removal */}
+      <ConfirmDialog
+        open={Boolean(confirmDepDelId)}
+        onOpenChange={(open) => {
+          if (!open && !deletingDep) {
+            setConfirmDepDelId(null);
+            setConfirmDepDelTaskId(null);
+          }
+        }}
+        variant="destructive"
+        loading={deletingDep}
+        title={t("task.details.removeDependency", { defaultValue: "Remove dependency?" })}
+        description="This will unlink the prerequisite task dependency from this task."
+        confirmLabel={t("common:remove", { defaultValue: "Remove" })}
+        onConfirm={handleConfirmDeleteDependency}
+      />
     </>
   );
 }

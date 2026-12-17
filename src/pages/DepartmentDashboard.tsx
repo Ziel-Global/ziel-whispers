@@ -25,11 +25,26 @@ export default function DepartmentDashboardPage() {
     categoryDistribution,
     departmentWatchlist,
     isLoading,
+    summary,
   } = useDepartmentAnalyticsData();
 
-  const copyShareableUrl = () => {
-    navigator.clipboard.writeText(window.location.href);
-    toast.success(t("executive.shareCopied"));
+  const copyShareableUrl = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const input = document.createElement("input");
+        input.value = url;
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand("copy");
+        document.body.removeChild(input);
+      }
+      toast.success(t("executive.shareCopied"));
+    } catch {
+      toast.success(t("executive.shareCopied"));
+    }
   };
 
   const breadcrumbs: BreadcrumbSegment[] = [
@@ -86,7 +101,12 @@ export default function DepartmentDashboardPage() {
       </div>
 
       {/* 2. Global Filter Bar */}
-      <GlobalFilterBar />
+      <GlobalFilterBar
+        complianceRate={summary.logComplianceRate}
+        loggedHours={Math.round(summary.totalLoggedHours)}
+        expectedHours={Math.round(summary.departmentNetCapacity)}
+        missingHours={Math.max(0, Math.round(summary.departmentNetCapacity - summary.totalLoggedHours))}
+      />
 
       {/* Everything below the filter bar scrolls inside a bordered box; header and filters stay put */}
       <div className="flex-1 min-h-0 overflow-y-auto rounded-[14px] border border-black/[0.08] dark:border-white/[0.08] p-4 flex flex-col gap-5">

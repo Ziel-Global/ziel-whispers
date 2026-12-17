@@ -20,6 +20,8 @@ import {
   getUtilizationRAGColor,
 } from "@/lib/metrics";
 import { parseISO, differenceInDays } from "date-fns";
+import { toSlug } from "@/lib/utils";
+import { useKpiTargets } from "@/lib/kpiTargetConfig";
 
 export interface ExecutiveKpiItem {
   id: string;
@@ -47,13 +49,14 @@ export interface NeedsAttentionItem {
 export function useExecutiveAnalyticsData() {
   const { t, i18n } = useTranslation("analytics");
   const filterHook = useAnalyticsFilters();
+  const kpiTargets = useKpiTargets();
   const { filters, resolvedRange } = filterHook;
   const today = getPKTDateString();
   const {
-    shiftStart,
-    shiftEnd,
+    tenantShiftStart,
+    tenantShiftEnd,
     workingDays: orgWorkingDays,
-    graceMinutes,
+    breakMinutes,
   } = useWorkSettings();
 
   const { startDate, endDate, comparisonStartDate, comparisonEndDate } = resolvedRange;
@@ -64,11 +67,25 @@ export function useExecutiveAnalyticsData() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("users")
-        .select("id, full_name, email, role, designation, department, join_date, status, avatar_url")
+        .select("id, full_name, email, role, designation, department, join_date, status, avatar_url, shift_start, shift_end, has_custom_shift, working_days")
         .in("role", [...WORKFORCE_ROLES])
         .order("full_name");
       if (error) throw error;
       return (data || []).filter((u) => isWorkforceMember(u));
+    },
+  });
+
+  // 1b. Fetch Company Holidays in Period (Blueprint 1.4)
+  const { data: holidays = [] } = useQuery({
+    queryKey: ["executive-holidays", startDate, endDate],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("holidays" as any)
+        .select("date")
+        .gte("date", startDate)
+        .lte("date", endDate);
+      if (error) return [];
+      return (data || []).map((h: any) => String(h.date).slice(0, 10));
     },
   });
 
@@ -87,14 +104,14 @@ export function useExecutiveAnalyticsData() {
 
   // 3. Fetch Primary Period Daily Logs
   const { data: currentLogs = [], isLoading: isLoadingLogs } = useQuery({
-    queryKey: ["executive-logs", startDate, endDate, filters.department, filters.projectId, filters.clientId],
+    queryKey: ["executive-logs", startDate, endDate, filters.projectId],
     queryFn: async () => {
       let query = supabase
         .from("daily_logs")
-        .select("id, user_id, project_id, log_date, hours, category, status, submitted_at, users(department), projects(client_id, is_billable, name, clients(name))")
+        .select("id, user_id, project_id, task_id, log_date, hours, category, status, submitted_at, users(department), projects(client_id, is_billable, name, clients(name))")
         .gte("log_date", startDate)
         .lte("log_date", endDate)
-        .eq("status", "submitted");
+        .in("status", ["submitted", "approved"]);
 
       if (filters.projectId) query = query.eq("project_id", filters.projectId);
 
@@ -111,10 +128,10 @@ export function useExecutiveAnalyticsData() {
       if (!comparisonStartDate || !comparisonEndDate || filters.comparison === "none") return [];
       let query = supabase
         .from("daily_logs")
-        .select("id, hours, status")
+        .select("id, user_id, project_id, task_id, log_date, hours, status, projects(client_id, is_billable)")
         .gte("log_date", comparisonStartDate)
         .lte("log_date", comparisonEndDate)
-        .eq("status", "submitted");
+        .in("status", ["submitted", "approved"]);
 
       if (filters.projectId) query = query.eq("project_id", filters.projectId);
 
@@ -167,13 +184,13 @@ export function useExecutiveAnalyticsData() {
     },
   });
 
-  // 8. Fetch Tasks in Scope (for On-Time Delivery and Blockers)
+  // 8. Fetch Tasks in Scope (for On-Time Delivery, Sprint mapping, and Blockers)
   const { data: tasks = [] } = useQuery({
     queryKey: ["executive-tasks", filters.projectId],
     queryFn: async () => {
       let query = supabase
         .from("tasks")
-        .select("id, title, project_id, status, status_id, due_date, completed_at, is_flagged, created_at, workflow_statuses:status_id(name, category)");
+        .select("id, title, project_id, sprint_id, assigned_to, status, status_id, due_date, completed_at, is_flagged, created_at, workflow_statuses:status_id(name, category)");
 
       if (filters.projectId) query = query.eq("project_id", filters.projectId);
 
@@ -183,11 +200,11 @@ export function useExecutiveAnalyticsData() {
     },
   });
 
-  // Filter scoped users based on department / role
+  // Filter scoped users based on department / role / userId
   const scopedUsers = useMemo(() => {
     return users.filter((u) => {
       if (filters.department && u.department !== filters.department) return false;
-      if (filters.role && u.role !== filters.role) return false;
+      if (filters.role && u.role !== filters.role && u.designation !== filters.role) return false;
       if (filters.userId && u.id !== filters.userId) return false;
       return true;
     });
@@ -197,46 +214,194 @@ export function useExecutiveAnalyticsData() {
     return scopedUsers.filter((u) => u.status === "active");
   }, [scopedUsers]);
 
-  // Capacity Math
-  const shiftHours = useMemo(
-    () => calculateShiftHoursPerDay(shiftStart, shiftEnd, 60),
-    [shiftStart, shiftEnd]
+  const activeUserIds = useMemo(() => new Set(activeEmployees.map((u) => u.id)), [activeEmployees]);
+  const hasUserFilter = !!(filters.department || filters.role || filters.userId);
+
+  // Normalize workMode helper
+  const matchesWorkMode = (rawMode?: string | null) => {
+    if (filters.workMode === "all") return true;
+    const m = (rawMode || "").toLowerCase();
+    if (filters.workMode === "onsite") return m === "onsite" || m === "office";
+    if (filters.workMode === "remote") return m === "remote" || m === "wfh";
+    return true;
+  };
+
+  // Attendance work mode lookup by (user_id + date) for filtering logs by workMode
+  const attendanceModeMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of attendanceRecords) {
+      if (a.user_id && a.date && a.work_mode) {
+        map.set(`${a.user_id}_${a.date}`, a.work_mode);
+      }
+    }
+    return map;
+  }, [attendanceRecords]);
+
+  // Task sprint lookup for filtering logs by sprintId
+  const taskSprintMap = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const t of tasks) {
+      map.set(t.id, (t as any).sprint_id || null);
+    }
+    return map;
+  }, [tasks]);
+
+  // Scoped Projects (filtered by clientId, projectId, billableOnly)
+  const scopedProjects = useMemo(() => {
+    return projects.filter((p) => {
+      if (filters.clientId && p.client_id !== filters.clientId) return false;
+      if (filters.projectId && p.id !== filters.projectId) return false;
+      if (filters.billableOnly && p.is_billable === false) return false;
+      return true;
+    });
+  }, [projects, filters.clientId, filters.projectId, filters.billableOnly]);
+
+  const scopedProjectIds = useMemo(() => new Set(scopedProjects.map((p) => p.id)), [scopedProjects]);
+
+  // Scoped Logs (apply all Global Filter Bar dimensions)
+  const scopedLogs = useMemo(() => {
+    return currentLogs.filter((l: any) => {
+      if (l.user_id && !activeUserIds.has(l.user_id)) return false;
+      if (filters.clientId && l.projects?.client_id !== filters.clientId) return false;
+      if (filters.projectId && l.project_id !== filters.projectId) return false;
+      if (filters.billableOnly && l.projects?.is_billable === false) return false;
+      if (filters.sprintId) {
+        if (!l.task_id || taskSprintMap.get(l.task_id) !== filters.sprintId) return false;
+      }
+      if (filters.workMode !== "all") {
+        const mode = attendanceModeMap.get(`${l.user_id}_${l.log_date}`);
+        if (!matchesWorkMode(mode)) return false;
+      }
+      return true;
+    });
+  }, [currentLogs, activeUserIds, filters.clientId, filters.projectId, filters.billableOnly, filters.sprintId, filters.workMode, taskSprintMap, attendanceModeMap]);
+
+  // Scoped Comparison Logs
+  const scopedComparisonLogs = useMemo(() => {
+    return comparisonLogs.filter((l: any) => {
+      if (l.user_id && !activeUserIds.has(l.user_id)) return false;
+      if (filters.clientId && l.projects?.client_id !== filters.clientId) return false;
+      if (filters.projectId && l.project_id !== filters.projectId) return false;
+      if (filters.billableOnly && l.projects?.is_billable === false) return false;
+      if (filters.sprintId && (!l.task_id || taskSprintMap.get(l.task_id) !== filters.sprintId)) return false;
+      return true;
+    });
+  }, [comparisonLogs, activeUserIds, filters.clientId, filters.projectId, filters.billableOnly, filters.sprintId, taskSprintMap]);
+
+  // Scoped Tasks
+  const scopedTasks = useMemo(() => {
+    return tasks.filter((t: any) => {
+      if ((filters.clientId || filters.projectId || filters.billableOnly) && !scopedProjectIds.has(t.project_id)) {
+        return false;
+      }
+      if (filters.sprintId && t.sprint_id !== filters.sprintId) return false;
+      if (hasUserFilter && t.assigned_to && !activeUserIds.has(t.assigned_to)) return false;
+      return true;
+    });
+  }, [tasks, filters.clientId, filters.projectId, filters.billableOnly, filters.sprintId, scopedProjectIds, hasUserFilter, activeUserIds]);
+
+  // Scoped Leave Requests (only for scoped active workforce)
+  const scopedLeaveRequests = useMemo(() => {
+    return leaveRequests.filter((r) => !!r.user_id && activeUserIds.has(r.user_id));
+  }, [leaveRequests, activeUserIds]);
+
+  // Capacity Math (Blueprint Section 1.4 Single Source of Truth)
+  const defaultShiftHours = useMemo(
+    () => calculateShiftHoursPerDay(tenantShiftStart || "09:00", tenantShiftEnd || "18:00", breakMinutes),
+    [tenantShiftStart, tenantShiftEnd, breakMinutes]
   );
 
   const workingDaysCount = useMemo(() => {
-    return calculateWorkingDaysInPeriod(startDate, endDate, [], orgWorkingDays);
-  }, [startDate, endDate, orgWorkingDays]);
+    return calculateWorkingDaysInPeriod(
+      { start: startDate, end: endDate },
+      { workingDaysPerWeek: orgWorkingDays || 5, holidays }
+    );
+  }, [startDate, endDate, orgWorkingDays, holidays]);
 
-  const totalGrossCapacity = useMemo(() => {
-    return activeEmployees.length * shiftHours * workingDaysCount;
-  }, [activeEmployees.length, shiftHours, workingDaysCount]);
+  // Per-employee capacity map (accounts for join_date, per-user shift & working_days, holidays, and clipped approved leaves)
+  const userCapacityMap = useMemo(() => {
+    const map = new Map<string, { gross: number; leave: number; net: number; workingDays: number; shiftHours: number }>();
 
-  const totalLeaveHours = useMemo(() => {
-    return leaveRequests.reduce((sum, r) => sum + (Number(r.hours) || (Number(r.days_count) * shiftHours) || 0), 0);
-  }, [leaveRequests, shiftHours]);
+    const leavesByUser = new Map<string, typeof scopedLeaveRequests>();
+    for (const r of scopedLeaveRequests) {
+      if (!r.user_id) continue;
+      const list = leavesByUser.get(r.user_id) || [];
+      list.push(r);
+      leavesByUser.set(r.user_id, list);
+    }
 
-  const totalNetCapacity = useMemo(() => {
-    return Math.max(0, totalGrossCapacity - totalLeaveHours);
-  }, [totalGrossCapacity, totalLeaveHours]);
+    for (const u of activeEmployees) {
+      const uWorkingDaysPerWeek = Number((u as any).working_days) || orgWorkingDays || 5;
+      const uShiftHours = (u as any).has_custom_shift && (u as any).shift_start && (u as any).shift_end
+        ? calculateShiftHoursPerDay((u as any).shift_start, (u as any).shift_end, breakMinutes)
+        : defaultShiftHours;
+
+      const uWorkDays = calculateWorkingDaysInPeriod(
+        { start: startDate, end: endDate },
+        { workingDaysPerWeek: uWorkingDaysPerWeek, holidays, joinDate: u.join_date }
+      );
+      const gross = calculateGrossCapacity(uWorkDays, uShiftHours);
+
+      let uLeaveHours = 0;
+      for (const lr of leavesByUser.get(u.id) || []) {
+        if (lr.hours && Number(lr.hours) > 0) {
+          uLeaveHours += Number(lr.hours);
+        } else {
+          const clippedStart = lr.start_date > startDate ? lr.start_date : startDate;
+          const clippedEnd = lr.end_date < endDate ? lr.end_date : endDate;
+          if (clippedStart <= clippedEnd) {
+            const leaveWorkDays = calculateWorkingDaysInPeriod(
+              { start: clippedStart, end: clippedEnd },
+              { workingDaysPerWeek: uWorkingDaysPerWeek, holidays, joinDate: u.join_date }
+            );
+            uLeaveHours += calculateLeaveHours(leaveWorkDays, 0, uShiftHours);
+          }
+        }
+      }
+
+      const net = calculateNetCapacity(gross, uLeaveHours);
+      map.set(u.id, { gross, leave: uLeaveHours, net, workingDays: uWorkDays, shiftHours: uShiftHours });
+    }
+
+    return map;
+  }, [activeEmployees, scopedLeaveRequests, startDate, endDate, orgWorkingDays, holidays, breakMinutes, defaultShiftHours]);
+
+  const { totalGrossCapacity, totalLeaveHours, totalNetCapacity } = useMemo(() => {
+    let gross = 0;
+    let leave = 0;
+    let net = 0;
+    userCapacityMap.forEach((c) => {
+      gross += c.gross;
+      leave += c.leave;
+      net += c.net;
+    });
+    return {
+      totalGrossCapacity: Math.round(gross * 100) / 100,
+      totalLeaveHours: Math.round(leave * 100) / 100,
+      totalNetCapacity: Math.round(net * 100) / 100,
+    };
+  }, [userCapacityMap]);
+
+  const shiftHours = defaultShiftHours;
 
   // Logged Hours Aggregation
   const { totalLoggedHours, totalBillableHours } = useMemo(() => {
     let logged = 0;
     let billable = 0;
 
-    for (const l of currentLogs) {
+    for (const l of scopedLogs) {
       const h = Number((l as any).hours) || 0;
       const isBillable = (l as any).projects?.is_billable ?? true;
       logged += h;
       billable += isBillable ? h : 0;
     }
     return { totalLoggedHours: logged, totalBillableHours: billable };
-  }, [currentLogs]);
+  }, [scopedLogs]);
 
   // Prior period logged hours for delta
   const comparisonLoggedHours = useMemo(() => {
-    return comparisonLogs.reduce((acc, l: any) => acc + (Number(l.hours) || 0), 0);
-  }, [comparisonLogs]);
+    return scopedComparisonLogs.reduce((acc, l: any) => acc + (Number(l.hours) || 0), 0);
+  }, [scopedComparisonLogs]);
 
   // Utilization Calculations
   const companyUtilization = useMemo(() => {
@@ -247,36 +412,80 @@ export function useExecutiveAnalyticsData() {
     return calculateUtilizationPercentage(totalBillableHours, totalNetCapacity);
   }, [totalBillableHours, totalNetCapacity]);
 
+  const priorNetCapacity = useMemo(() => {
+    if (!comparisonStartDate || !comparisonEndDate || filters.comparison === "none") return 0;
+    let priorCap = 0;
+    for (const u of activeEmployees) {
+      const uWorkingDaysPerWeek = Number((u as any).working_days) || orgWorkingDays || 5;
+      const uShiftHours = (u as any).has_custom_shift && (u as any).shift_start && (u as any).shift_end
+        ? calculateShiftHoursPerDay((u as any).shift_start, (u as any).shift_end, breakMinutes)
+        : defaultShiftHours;
+      const uPriorDays = calculateWorkingDaysInPeriod(
+        { start: comparisonStartDate, end: comparisonEndDate },
+        { workingDaysPerWeek: uWorkingDaysPerWeek, joinDate: u.join_date }
+      );
+      priorCap += calculateGrossCapacity(uPriorDays, uShiftHours);
+    }
+    return priorCap;
+  }, [activeEmployees, comparisonStartDate, comparisonEndDate, filters.comparison, orgWorkingDays, breakMinutes, defaultShiftHours]);
+
   const priorUtilization = useMemo(() => {
-    if (!comparisonLoggedHours || !totalNetCapacity) return null;
-    return calculateUtilizationPercentage(comparisonLoggedHours, totalNetCapacity);
-  }, [comparisonLoggedHours, totalNetCapacity]);
+    if (!priorNetCapacity || filters.comparison === "none") return null;
+    return calculateUtilizationPercentage(comparisonLoggedHours, priorNetCapacity);
+  }, [comparisonLoggedHours, priorNetCapacity, filters.comparison]);
 
   const utilizationDelta = useMemo(() => {
     if (priorUtilization === null) return undefined;
     return Number((companyUtilization - priorUtilization).toFixed(1));
   }, [companyUtilization, priorUtilization]);
 
-  // Today's Attendance & WFH
-  const { attendanceRateToday, onsiteCount, remoteCount, clockedInCount } = useMemo(() => {
-    const clockedIn = todayAttendance.filter((a) => !!a.clock_in);
-    const onsite = clockedIn.filter((a) => a.work_mode === "onsite" || a.work_mode === "office").length;
-    const remote = clockedIn.filter((a) => a.work_mode === "remote" || a.work_mode === "wfh").length;
-    const rate = activeEmployees.length > 0 ? (clockedIn.length / activeEmployees.length) * 100 : 0;
+  // Today's Attendance & WFH (scoped to activeEmployees + workMode, excluding staff on approved leave today)
+  const { attendanceRateToday, onsiteCount, remoteCount, clockedInCount, todayAttendanceDetail } = useMemo(() => {
+    const onLeaveToday = new Set<string>();
+    for (const lr of scopedLeaveRequests) {
+      if (lr.user_id && !lr.hours && lr.start_date <= today && lr.end_date >= today) {
+        onLeaveToday.add(lr.user_id);
+      }
+    }
+    const expectedTodayCount = Math.max(0, activeEmployees.length - onLeaveToday.size);
+    const userMap = new Map(activeEmployees.map((u) => [u.id, u]));
+    const clockedIn = todayAttendance.filter(
+      (a) => !!a.clock_in && !!a.user_id && activeUserIds.has(a.user_id) && matchesWorkMode(a.work_mode)
+    );
+    const onsite = clockedIn.filter((a) => {
+      const m = (a.work_mode || "").toLowerCase();
+      return m === "onsite" || m === "office";
+    }).length;
+    const remote = clockedIn.filter((a) => {
+      const m = (a.work_mode || "").toLowerCase();
+      return m === "remote" || m === "wfh";
+    }).length;
+    const rate = expectedTodayCount > 0 ? Math.min(100, (clockedIn.length / expectedTodayCount) * 100) : 0;
+    const detail = clockedIn.map((a) => {
+      const u = userMap.get(a.user_id!);
+      return {
+        id: a.id,
+        name: u?.full_name || "Employee",
+        department: u?.department || "General",
+        workMode: (a.work_mode || "onsite").toLowerCase(),
+        clockIn: a.clock_in,
+      };
+    });
     return {
       attendanceRateToday: Math.round(rate),
       onsiteCount: onsite,
       remoteCount: remote,
       clockedInCount: clockedIn.length,
+      todayAttendanceDetail: detail,
     };
-  }, [todayAttendance, activeEmployees.length]);
+  }, [todayAttendance, activeEmployees, activeUserIds, scopedLeaveRequests, today, filters.workMode]);
 
   // On-time task delivery
   const { onTimeRate, completedTasksCount } = useMemo(() => {
     let completed = 0;
     let onTime = 0;
 
-    for (const t of tasks) {
+    for (const t of scopedTasks) {
       if (t.completed_at) {
         completed++;
         if (t.due_date) {
@@ -291,7 +500,7 @@ export function useExecutiveAnalyticsData() {
       onTimeRate: completed > 0 ? Math.round((onTime / completed) * 100) : 100,
       completedTasksCount: completed,
     };
-  }, [tasks]);
+  }, [scopedTasks]);
 
   // Blockers
   const { openBlockersCount, staleBlockersCount } = useMemo(() => {
@@ -299,21 +508,19 @@ export function useExecutiveAnalyticsData() {
     let stale = 0;
     const now = new Date();
 
-    for (const t of tasks) {
+    for (const t of scopedTasks) {
       if (t.is_flagged) {
         open++;
-        if (t.is_flagged) {
-          const daysOld = t.created_at ? differenceInDays(now, parseISO(t.created_at)) : 1;
-          if (daysOld >= 3) stale++;
-        }
+        const daysOld = t.created_at ? differenceInDays(now, parseISO(t.created_at)) : 1;
+        if (daysOld >= 3) stale++;
       }
     }
     return { openBlockersCount: open, staleBlockersCount: stale };
-  }, [tasks]);
+  }, [scopedTasks]);
 
   // Active Projects Breakdown
   const { activeProjectsCount, delayedProjectsCount, healthyProjectsCount } = useMemo(() => {
-    const active = projects.filter((p) => p.status === "active");
+    const active = scopedProjects.filter((p) => p.status === "active");
     let delayed = 0;
     for (const p of active) {
       if (p.baseline_end_date && p.baseline_end_date < today) delayed++;
@@ -323,19 +530,50 @@ export function useExecutiveAnalyticsData() {
       delayedProjectsCount: delayed,
       healthyProjectsCount: Math.max(0, active.length - delayed),
     };
-  }, [projects, today]);
+  }, [scopedProjects, today]);
 
-  // Log Compliance (last 7 days)
+  // Log Compliance % (Blueprint 1.4 & 1.2 Data Trust Score: working days with submitted log / expected working days)
   const logComplianceRate = useMemo(() => {
-    if (activeEmployees.length === 0) return 100;
-    const expectedExpected = activeEmployees.length * shiftHours * 5; // roughly 5 working days
-    return Math.min(100, Math.round((totalLoggedHours / (expectedExpected || 1)) * 100));
-  }, [activeEmployees.length, shiftHours, totalLoggedHours]);
+    if (activeEmployees.length === 0) return 0;
+    const effectiveEnd = endDate < today ? endDate : today;
+    if (effectiveEnd < startDate) return 0;
 
-  // Bench Hours
+    let expectedEmployeeDays = 0;
+    userCapacityMap.forEach((cap) => {
+      const leaveDays = cap.shiftHours > 0 ? cap.leave / cap.shiftHours : 0;
+      expectedEmployeeDays += Math.max(0, cap.workingDays - leaveDays);
+    });
+    if (expectedEmployeeDays <= 0) return 0;
+
+    const loggedUserDays = new Set<string>();
+    for (const l of scopedLogs) {
+      if (l.user_id && l.log_date && l.log_date <= effectiveEnd) {
+        loggedUserDays.add(`${l.user_id}_${l.log_date}`);
+      }
+    }
+    return Math.min(100, Math.round((loggedUserDays.size / expectedEmployeeDays) * 100));
+  }, [activeEmployees.length, startDate, endDate, today, userCapacityMap, scopedLogs]);
+
+  // Bench Hours (Blueprint 2.1: Net capacity minus logged hours, ONLY for staff with utilization < 50%)
   const benchHours = useMemo(() => {
-    return Math.max(0, totalNetCapacity - totalLoggedHours);
-  }, [totalNetCapacity, totalLoggedHours]);
+    const userLogMap = new Map<string, number>();
+    for (const l of scopedLogs) {
+      if (l.user_id) {
+        userLogMap.set(l.user_id, (userLogMap.get(l.user_id) || 0) + (Number((l as any).hours) || 0));
+      }
+    }
+    let totalBench = 0;
+    for (const u of activeEmployees) {
+      const cap = userCapacityMap.get(u.id)?.net || 0;
+      if (cap <= 0) continue;
+      const logged = userLogMap.get(u.id) || 0;
+      const utilPct = (logged / cap) * 100;
+      if (utilPct < 50) {
+        totalBench += Math.max(0, cap - logged);
+      }
+    }
+    return totalBench;
+  }, [activeEmployees, scopedLogs, userCapacityMap]);
 
   // 10 Executive KPI Cards (Section 2.1)
   const kpiCards: ExecutiveKpiItem[] = useMemo(() => {
@@ -361,9 +599,17 @@ export function useExecutiveAnalyticsData() {
           cap: formatHours(Math.round(totalNetCapacity), 0),
         }),
         deltaPercent: utilizationDelta,
-        target: t("hookKpis.exec.companyUtilTarget"),
-        targetMet: companyUtilization >= 75 && companyUtilization <= 85,
-        status: companyUtilization >= 75 && companyUtilization <= 85 ? "success" : companyUtilization > 85 ? "danger" : "warning",
+        target: `${formatPercent(kpiTargets.companyUtilizationMin)} – ${formatPercent(kpiTargets.companyUtilizationMax)}`,
+        targetMet:
+          companyUtilization >= kpiTargets.companyUtilizationMin &&
+          companyUtilization <= kpiTargets.companyUtilizationMax,
+        status:
+          companyUtilization >= kpiTargets.companyUtilizationMin &&
+          companyUtilization <= kpiTargets.companyUtilizationMax
+            ? "success"
+            : companyUtilization > kpiTargets.companyUtilizationMax
+            ? "danger"
+            : "warning",
         formula: t("hookKpis.exec.companyUtilFormula"),
       },
       {
@@ -372,9 +618,9 @@ export function useExecutiveAnalyticsData() {
         value: billableUtilization,
         unit: t("hookKpis.units.percent"),
         subValue: t("hookKpis.exec.billableUtilSub", { hours: formatHours(Math.round(totalBillableHours), 0) }),
-        target: t("hookKpis.exec.billableUtilTarget"),
-        targetMet: billableUtilization >= 65 && billableUtilization <= 75,
-        status: billableUtilization >= 65 ? "success" : "warning",
+        target: `≥ ${formatPercent(kpiTargets.billableUtilizationTarget)}`,
+        targetMet: billableUtilization >= kpiTargets.billableUtilizationTarget,
+        status: billableUtilization >= kpiTargets.billableUtilizationTarget ? "success" : "warning",
         formula: t("hookKpis.exec.billableUtilFormula"),
       },
       {
@@ -397,8 +643,11 @@ export function useExecutiveAnalyticsData() {
           pct: formatPercent(activeProjectsCount > 0 ? Math.round((delayedProjectsCount / activeProjectsCount) * 100) : 0),
         }),
         target: t("hookKpis.exec.projectsAtRiskTarget"),
-        targetMet: delayedProjectsCount === 0,
-        status: delayedProjectsCount === 0 ? "success" : "danger",
+        targetMet: activeProjectsCount === 0 || (delayedProjectsCount / activeProjectsCount) * 100 < 15,
+        status:
+          activeProjectsCount === 0 || (delayedProjectsCount / activeProjectsCount) * 100 < 15
+            ? "success"
+            : "danger",
         formula: t("hookKpis.exec.projectsAtRiskFormula"),
       },
       {
@@ -422,9 +671,9 @@ export function useExecutiveAnalyticsData() {
         value: logComplianceRate,
         unit: t("hookKpis.units.percent"),
         subValue: t("hookKpis.exec.logComplianceSub", { hours: formatHours(Math.round(totalLoggedHours), 0) }),
-        target: t("hookKpis.exec.logComplianceTarget"),
-        targetMet: logComplianceRate >= 95,
-        status: logComplianceRate >= 95 ? "success" : "warning",
+        target: `≥ ${formatPercent(kpiTargets.logComplianceTarget)}`,
+        targetMet: logComplianceRate >= kpiTargets.logComplianceTarget,
+        status: logComplianceRate >= kpiTargets.logComplianceTarget ? "success" : "warning",
         formula: t("hookKpis.exec.logComplianceFormula"),
       },
       {
@@ -433,9 +682,9 @@ export function useExecutiveAnalyticsData() {
         value: onTimeRate,
         unit: t("hookKpis.units.percent"),
         subValue: t("hookKpis.exec.onTimeDeliverySub", { count: formatNumber(completedTasksCount) }),
-        target: t("hookKpis.exec.onTimeDeliveryTarget"),
-        targetMet: onTimeRate >= 85,
-        status: onTimeRate >= 85 ? "success" : "warning",
+        target: `≥ ${formatPercent(kpiTargets.onTimeDeliveryTarget)}`,
+        targetMet: onTimeRate >= kpiTargets.onTimeDeliveryTarget,
+        status: onTimeRate >= kpiTargets.onTimeDeliveryTarget ? "success" : "warning",
         formula: t("hookKpis.exec.onTimeDeliveryFormula"),
       },
       {
@@ -487,6 +736,7 @@ export function useExecutiveAnalyticsData() {
     openBlockersCount,
     staleBlockersCount,
     benchHours,
+    kpiTargets,
   ]);
 
   // "Needs Attention Now" Exception Items
@@ -494,7 +744,7 @@ export function useExecutiveAnalyticsData() {
     const list: NeedsAttentionItem[] = [];
 
     // 1. Projects delayed or past baseline
-    projects.forEach((p) => {
+    scopedProjects.forEach((p) => {
       if (p.status === "active" && p.baseline_end_date && p.baseline_end_date < today) {
         list.push({
           id: `proj-${p.id}`,
@@ -503,13 +753,13 @@ export function useExecutiveAnalyticsData() {
           subtitle: t("hookKpis.exec.pastBaselineSub", { date: formatDate(p.baseline_end_date) }),
           metric: t("hookKpis.exec.delayedMetric"),
           severity: "danger",
-          linkUrl: `/projects/${p.code || p.id}`,
+          linkUrl: `/projects/${toSlug(p.name) || p.id}`,
         });
       }
     });
 
     // 2. Stale Blockers
-    tasks.forEach((tTask) => {
+    scopedTasks.forEach((tTask) => {
       if (tTask.is_flagged) {
         const daysOld = tTask.created_at ? differenceInDays(new Date(), parseISO(tTask.created_at)) : 1;
         if (daysOld >= 3) {
@@ -526,80 +776,84 @@ export function useExecutiveAnalyticsData() {
     });
 
     return list.slice(0, 6);
-  }, [projects, tasks, today, t, i18n.language]);
+  }, [scopedProjects, scopedTasks, today, t, i18n.language]);
 
-  // Chart Data Collections
+  // Chart Data Collections (sorted descending)
   const clientHoursDistribution = useMemo(() => {
     const clientMap = new Map<string, number>();
-    for (const l of currentLogs) {
+    for (const l of scopedLogs) {
       const clientName = (l.projects as any)?.clients?.name || (l.projects as any)?.name || "Direct / Internal";
       const hours = Number((l as any).hours) || 0;
       clientMap.set(clientName, (clientMap.get(clientName) || 0) + hours);
     }
-    return Array.from(clientMap.entries()).map(([client, hours]) => ({
-      name: client,
-      hours: Math.round(hours),
-    }));
-  }, [currentLogs]);
+    return Array.from(clientMap.entries())
+      .map(([client, hours]) => ({
+        name: client,
+        hours: Math.round(hours),
+      }))
+      .sort((a, b) => b.hours - a.hours);
+  }, [scopedLogs]);
 
   const categoryDistribution = useMemo(() => {
     const catMap = new Map<string, number>();
-    for (const l of currentLogs) {
+    for (const l of scopedLogs) {
       const cat = l.category || "General";
       const hours = Number((l as any).hours) || 0;
       catMap.set(cat, (catMap.get(cat) || 0) + hours);
     }
-    return Array.from(catMap.entries()).map(([name, hours]) => ({
-      name,
-      hours: Math.round(hours),
-    }));
-  }, [currentLogs]);
+    return Array.from(catMap.entries())
+      .map(([name, hours]) => ({
+        name,
+        hours: Math.round(hours),
+      }))
+      .sort((a, b) => b.hours - a.hours);
+  }, [scopedLogs]);
 
   // Department Utilization Breakdown
   const departmentBreakdown = useMemo(() => {
-    const deptMap = new Map<string, { logged: number; staffCount: number }>();
+    const deptMap = new Map<string, { logged: number; capacity: number; staffCount: number }>();
 
     for (const u of activeEmployees) {
       const dept = u.department || "General";
-      const curr = deptMap.get(dept) || { logged: 0, staffCount: 0 };
+      const curr = deptMap.get(dept) || { logged: 0, capacity: 0, staffCount: 0 };
       curr.staffCount++;
+      curr.capacity += userCapacityMap.get(u.id)?.net || 0;
       deptMap.set(dept, curr);
     }
 
-    for (const l of currentLogs) {
+    for (const l of scopedLogs) {
       const dept = (l.users as any)?.department || "General";
-      const curr = deptMap.get(dept) || { logged: 0, staffCount: 1 };
-      curr.logged += Number((l as any).hours) || 0;
-      deptMap.set(dept, curr);
+      const curr = deptMap.get(dept);
+      if (curr) {
+        curr.logged += Number((l as any).hours) || 0;
+      }
     }
 
     return Array.from(deptMap.entries()).map(([department, data]) => {
-      const deptCap = data.staffCount * shiftHours * workingDaysCount;
-      const rate = deptCap > 0 ? Math.round((data.logged / deptCap) * 100) : 0;
+      const rate = calculateUtilizationPercentage(data.logged, data.capacity);
       return {
         department,
         loggedHours: Math.round(data.logged),
-        capacityHours: Math.round(deptCap),
-        utilizationRate: rate,
+        capacityHours: Math.round(data.capacity),
+        utilizationRate: Math.round(rate),
         staffCount: data.staffCount,
       };
     }).sort((a, b) => b.utilizationRate - a.utilizationRate);
-  }, [activeEmployees, currentLogs, shiftHours, workingDaysCount]);
+  }, [activeEmployees, scopedLogs, userCapacityMap]);
 
   // Individual Utilization Roster (Top/Bottom 10)
   const individualUtilization = useMemo(() => {
     const userLogMap = new Map<string, number>();
-    for (const l of currentLogs) {
+    for (const l of scopedLogs) {
       if (l.user_id) {
         userLogMap.set(l.user_id, (userLogMap.get(l.user_id) || 0) + (Number((l as any).hours) || 0));
       }
     }
 
-    const personalNetCap = shiftHours * workingDaysCount;
-
     return activeEmployees.map((u) => {
       const logged = userLogMap.get(u.id) || 0;
-      const rate = personalNetCap > 0 ? Math.round((logged / personalNetCap) * 100) : 0;
+      const personalNetCap = userCapacityMap.get(u.id)?.net || 0;
+      const rate = Math.round(calculateUtilizationPercentage(logged, personalNetCap));
       return {
         id: u.id,
         name: u.full_name || "Employee",
@@ -611,18 +865,19 @@ export function useExecutiveAnalyticsData() {
         band: classifyUtilization(rate),
       };
     }).sort((a, b) => b.utilizationRate - a.utilizationRate);
-  }, [activeEmployees, currentLogs, shiftHours, workingDaysCount]);
+  }, [activeEmployees, scopedLogs, userCapacityMap]);
 
   const overUtilizedList = useMemo(() => {
-    return individualUtilization.filter((u) => u.utilizationRate > 85).slice(0, 10);
-  }, [individualUtilization]);
+    return individualUtilization.filter((u) => u.utilizationRate > kpiTargets.companyUtilizationMax).slice(0, 10);
+  }, [individualUtilization, kpiTargets.companyUtilizationMax]);
 
   const underUtilizedList = useMemo(() => {
     return individualUtilization.filter((u) => u.utilizationRate < 70).slice(0, 10);
   }, [individualUtilization]);
 
   const benchReportList = useMemo(() => {
-    return individualUtilization.filter((u) => u.utilizationRate <= 60);
+    // Blueprint 2.2: Free allocation / capacity > 30% => utilizationRate < 70%
+    return individualUtilization.filter((u) => u.utilizationRate < 70);
   }, [individualUtilization]);
 
   // 5-bucket Utilization Histogram
@@ -659,6 +914,20 @@ export function useExecutiveAnalyticsData() {
     underUtilizedList,
     benchReportList,
     utilizationHistogram,
+    drilldownData: {
+      activeProjects: scopedProjects
+        .filter((p) => p.status === "active")
+        .map((p) => ({
+          id: p.id,
+          slug: toSlug(p.name),
+          name: p.name,
+          clientName: (p.clients as any)?.name || "Direct / Internal",
+          baselineEndDate: p.baseline_end_date,
+          isDelayed: !!p.baseline_end_date && p.baseline_end_date < today,
+        })),
+      todayAttendance: todayAttendanceDetail,
+      clientHours: clientHoursDistribution,
+    },
     summary: {
       totalLoggedHours,
       totalBillableHours,
@@ -670,6 +939,7 @@ export function useExecutiveAnalyticsData() {
       remoteCount,
       activeProjectsCount,
       delayedProjectsCount,
+      logComplianceRate,
     },
   };
 }

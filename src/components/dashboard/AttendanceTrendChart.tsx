@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { Info, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { formatPercent, toArabicDigits } from "@/lib/formatters";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { formatPercent, isArabicActive, toArabicDigits } from "@/lib/formatters";
 
 export interface AttendanceTrendItem {
   name: string;
@@ -13,34 +14,38 @@ export interface AttendanceTrendItem {
 export interface AttendanceTrendChartProps {
   data?: AttendanceTrendItem[];
   selectedYear?: string;
+  displayYear?: number;
   yearsList?: string[];
   onYearChange?: (year: string) => void;
 }
 
-const DEFAULT_TREND_MONTHS: AttendanceTrendItem[] = [
-  { name: "Jan", attendancePct: 65, late: 4, heightPct: 65 },
-  { name: "Feb", attendancePct: 68, late: 3, heightPct: 68 },
-  { name: "Mar", attendancePct: 62, late: 5, heightPct: 62 },
-  { name: "Apr", attendancePct: 72, late: 2, heightPct: 72 },
-  { name: "May", attendancePct: 75, late: 2, heightPct: 75 },
-  { name: "Jun", attendancePct: 96, late: 1, heightPct: 96 },
-  { name: "Jul", attendancePct: 64, late: 4, heightPct: 64 },
-  { name: "Aug", attendancePct: 58, late: 6, heightPct: 58 },
-  { name: "Sept", attendancePct: 92, late: 1, heightPct: 92 },
-  { name: "Okt", attendancePct: 69, late: 3, heightPct: 69 },
-  { name: "Nov", attendancePct: 67, late: 4, heightPct: 67 },
-  { name: "Dec", attendancePct: 71, late: 2, heightPct: 71 },
+const EMPTY_TREND_MONTHS: AttendanceTrendItem[] = [
+  { name: "Jan", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Feb", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Mar", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Apr", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "May", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Jun", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Jul", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Aug", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Sep", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Oct", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Nov", attendancePct: 0, late: 0, heightPct: 0 },
+  { name: "Dec", attendancePct: 0, late: 0, heightPct: 0 },
 ];
 
 export function AttendanceTrendChart({
-  data = DEFAULT_TREND_MONTHS,
+  data = EMPTY_TREND_MONTHS,
   selectedYear = "This Year",
+  displayYear,
   yearsList = ["This Year", "2025", "2024"],
   onYearChange,
 }: AttendanceTrendChartProps) {
   const { t } = useTranslation("dashboard");
   const localizedMonths = t("trend.months", { returnObjects: true }) as string[];
   const formatYearLabel = (y: string) => (y === "This Year" ? t("trend.thisYear") : toArabicDigits(y));
+  const resolvedYear = displayYear ?? (selectedYear === "This Year" ? new Date().getFullYear() : Number(selectedYear) || new Date().getFullYear());
+  const dateSeparator = isArabicActive() ? "، " : ", ";
 
   // Automatically detect the current present month (0-indexed: Sept = 8)
   const currentMonthIdx = Math.min(11, Math.max(0, new Date().getMonth()));
@@ -53,7 +58,22 @@ export function AttendanceTrendChart({
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2.5">
         <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-[#17171A]">
           {t("trend.title")}
-          <Info className="h-3.5 w-3.5 text-[#C6C6CC]" />
+          <TooltipProvider delayDuration={150}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex items-center text-[#C6C6CC] hover:text-[#8B8B92] transition-colors focus:outline-none"
+                  aria-label="Attendance trend definition"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="max-w-[250px] whitespace-normal break-words text-[11px] leading-snug font-normal">
+                Monthly average attendance rate (present staff-days ÷ expected working staff-days) and total late daily log submissions for the selected year.
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </div>
 
         {/* Year Selector Dropdown Only */}
@@ -117,7 +137,7 @@ export function AttendanceTrendChart({
                 {/* Floating Tooltip */}
                 {isHighlighted && (
                   <div className="absolute bottom-full mb-2.5 bg-[#17171A] text-white rounded-[9px] p-3 text-[11.5px] whitespace-nowrap z-20 shadow-[0_8px_18px_rgba(0,0,0,0.18)] left-1/2 -translate-x-1/2 pointer-events-none">
-                    <div className="font-bold mb-1 text-white">{monthLabel}، {toArabicDigits(2026)}</div>
+                    <div className="font-bold mb-1 text-white">{monthLabel}{dateSeparator}{toArabicDigits(resolvedYear)}</div>
                     <div className="flex justify-between gap-4 text-white/70">
                       <span>{t("trend.attendance")}</span>
                       <span className="text-white font-semibold">{formatPercent(m.attendancePct)}</span>

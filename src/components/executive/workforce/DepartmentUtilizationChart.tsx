@@ -11,6 +11,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
+import { useKpiTargets } from "@/lib/kpiTargetConfig";
 
 interface DepartmentUtilizationChartProps {
   departments: {
@@ -24,18 +25,27 @@ interface DepartmentUtilizationChartProps {
 
 export function DepartmentUtilizationChart({ departments }: DepartmentUtilizationChartProps) {
   const { t } = useTranslation(["executive", "common"]);
+  const kpiTargets = useKpiTargets();
+  const midpointTarget = Math.round((kpiTargets.companyUtilizationMin + kpiTargets.companyUtilizationMax) / 2);
 
   return (
     <AnalyticsChartCard
       question={t("executive:workforce.departmentChart.question")}
       title={t("executive:workforce.departmentChart.title")}
-      subtitle={t("executive:workforce.departmentChart.subtitle", { pct: formatPercent(80) })}
+      subtitle={t("executive:workforce.departmentChart.subtitle", { pct: formatPercent(midpointTarget) })}
       formula={t("executive:workforce.departmentChart.formula")}
       target={t("executive:workforce.departmentChart.target", {
-        min: formatPercent(75),
-        max: formatPercent(85),
+        min: formatPercent(kpiTargets.companyUtilizationMin),
+        max: formatPercent(kpiTargets.companyUtilizationMax),
       })}
-      targetMet={departments.every((d) => d.utilizationRate >= 70 && d.utilizationRate <= 90)}
+      targetMet={
+        departments.length > 0 &&
+        departments.every(
+          (d) =>
+            d.utilizationRate >= kpiTargets.companyUtilizationMin &&
+            d.utilizationRate <= kpiTargets.companyUtilizationMax
+        )
+      }
       tableContent={
         <table className="w-full text-xs">
           <thead>
@@ -93,17 +103,20 @@ export function DepartmentUtilizationChart({ departments }: DepartmentUtilizatio
               />
               <YAxis dataKey="department" type="category" width={110} tick={{ fontSize: 11 }} />
               <RechartsTooltip
+                contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+                itemStyle={{ fontSize: "11px", padding: 0 }}
                 formatter={(val: any) => [
                   formatPercent(Number(val)),
                   t("executive:workforce.departmentChart.utilizationLabel"),
                 ]}
               />
               <ReferenceLine
-                x={80}
+                x={midpointTarget}
                 stroke="#10b981"
                 strokeDasharray="3 3"
                 label={{
-                  value: t("executive:workforce.departmentChart.targetRef", { pct: formatPercent(80) }),
+                  value: t("executive:workforce.departmentChart.targetRef", { pct: formatPercent(midpointTarget) }),
                   fill: "#10b981",
                   fontSize: 10,
                   position: "top",

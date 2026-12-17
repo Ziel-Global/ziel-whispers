@@ -23,21 +23,25 @@ interface PortfolioVisualizationsProps {
 export function PortfolioVisualizations({ projects }: PortfolioVisualizationsProps) {
   const { t } = useTranslation(["executive", "common"]);
 
-  // 1. Burn vs. Progress Scatter points
+  // 1. Burn vs. Progress Scatter points (Blueprint Sec 2.3 & 6.2: X = Progress %, Y = Burn %)
   const scatterData = projects.map((p) => ({
     name: p.name,
-    burn: p.burnPercentage,
     progress: p.progressPercentage,
+    burn: p.burnPercentage,
     health: p.scheduleHealth,
     z: 100,
   }));
+  const maxBurn = Math.max(120, ...scatterData.map((d) => d.burn));
 
   // 2. Staffing: Allocated FTE vs. Logged FTE
-  const staffingData = projects.slice(0, 6).map((p) => ({
-    name: p.code || p.name.substring(0, 8),
-    allocated: p.allocatedFTE,
-    logged: p.loggedFTE,
-  }));
+  const staffingData = projects.slice(0, 6).map((p) => {
+    const cleanName = p.name.replace(/^\[SEED\]\s*/i, "");
+    return {
+      name: cleanName.length > 14 ? `${cleanName.slice(0, 13)}…` : cleanName,
+      allocated: p.allocatedFTE,
+      logged: p.loggedFTE,
+    };
+  });
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -90,20 +94,6 @@ export function PortfolioVisualizations({ projects }: PortfolioVisualizationsPro
             <ScatterChart margin={{ top: 15, right: 25, bottom: 10, left: 0 }}>
               <XAxis
                 type="number"
-                dataKey="burn"
-                name={t("executive:portfolio.visuals.burnVsProgress.nameBurn")}
-                domain={[0, 120]}
-                tick={{ fontSize: 11 }}
-                tickFormatter={(v: number) => formatPercent(v)}
-                label={{
-                  value: t("executive:portfolio.visuals.burnVsProgress.xAxisLabel"),
-                  position: "insideBottom",
-                  offset: -5,
-                  fontSize: 11,
-                }}
-              />
-              <YAxis
-                type="number"
                 dataKey="progress"
                 name={t("executive:portfolio.visuals.burnVsProgress.nameProgress")}
                 domain={[0, 100]}
@@ -111,6 +101,20 @@ export function PortfolioVisualizations({ projects }: PortfolioVisualizationsPro
                 tickFormatter={(v: number) => formatPercent(v)}
                 label={{
                   value: t("executive:portfolio.visuals.burnVsProgress.yAxisLabel"),
+                  position: "insideBottom",
+                  offset: -5,
+                  fontSize: 11,
+                }}
+              />
+              <YAxis
+                type="number"
+                dataKey="burn"
+                name={t("executive:portfolio.visuals.burnVsProgress.nameBurn")}
+                domain={[0, Math.ceil(maxBurn / 20) * 20]}
+                tick={{ fontSize: 11 }}
+                tickFormatter={(v: number) => formatPercent(v)}
+                label={{
+                  value: t("executive:portfolio.visuals.burnVsProgress.xAxisLabel"),
                   angle: -90,
                   position: "insideLeft",
                   fontSize: 11,
@@ -118,7 +122,11 @@ export function PortfolioVisualizations({ projects }: PortfolioVisualizationsPro
               />
               <ReferenceLine stroke="#94a3b8" strokeDasharray="3 3" segment={[{ x: 0, y: 0 }, { x: 100, y: 100 }]} />
               <RechartsTooltip
+                contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+                itemStyle={{ fontSize: "11px", padding: 0 }}
                 cursor={{ strokeDasharray: "3 3" }}
+                labelFormatter={(_, payload) => (payload?.[0]?.payload?.name ? String(payload[0].payload.name) : "")}
                 formatter={(val: any, name: any) => [formatPercent(Number(val)), name]}
               />
               <Scatter
@@ -179,6 +187,9 @@ export function PortfolioVisualizations({ projects }: PortfolioVisualizationsPro
                 tickFormatter={(v: number) => `${formatNumber(v)}${t("executive:portfolio.visuals.staffing.unitFte")}`}
               />
               <RechartsTooltip
+                contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+                itemStyle={{ fontSize: "11px", padding: 0 }}
                 formatter={(val: any, name: any) => [
                   formatNumber(Number(val), { maximumFractionDigits: 1 }),
                   name,

@@ -38,7 +38,7 @@ import {
   GitCommit,
 } from "lucide-react";
 import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
-import { DateRangePreset, ComparisonType, Granularity } from "@/lib/analytics-filter-utils";
+import { DateRangePreset, ComparisonType } from "@/lib/analytics-filter-utils";
 import { DataTrustBadge } from "./DataTrustBadge";
 import { SavedViewsDropdown } from "./SavedViewsDropdown";
 
@@ -88,7 +88,6 @@ export function GlobalFilterBar({
     employees,
     setPreset,
     setComparison,
-    setGranularity,
     setClientId,
     setProjectId,
     setSprintId,
@@ -224,24 +223,6 @@ export function GlobalFilterBar({
               <SelectItem value="same_period_last_year">{t("analytics:filters.vsLastYear")}</SelectItem>
             </SelectContent>
           </Select>
-
-          {/* Granularity Selector */}
-          <div className="hidden lg:flex items-center bg-muted/60 p-0.5 rounded-lg border border-black/[0.04]">
-            {(["day", "week", "month", "quarter"] as Granularity[]).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGranularity(g)}
-                className={`h-7 px-2.5 text-[11px] font-semibold rounded-md capitalize transition-all ${
-                  filters.granularity === g
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {t(`analytics:filters.granularity.${g}`)}
-              </button>
-            ))}
-          </div>
         </div>
 
         {/* Right Side: Cascading Filters Popover, Saved Views, Data Trust */}

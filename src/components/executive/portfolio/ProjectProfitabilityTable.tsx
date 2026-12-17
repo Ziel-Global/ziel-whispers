@@ -10,9 +10,14 @@ import {
   DEFAULT_BILL_RATE,
 } from "@/lib/financialEngine";
 import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
+import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
+import { useKpiTargets } from "@/lib/kpiTargetConfig";
 
 export function ProjectProfitabilityTable() {
   const { t } = useTranslation(["executive", "common"]);
+  const { filters, resolvedRange } = useAnalyticsFilters();
+  const kpiTargets = useKpiTargets();
+  const { startDate, endDate } = resolvedRange;
 
   // 1. Fetch Projects
   const { data: projects = [] } = useQuery({
@@ -27,14 +32,16 @@ export function ProjectProfitabilityTable() {
     },
   });
 
-  // 2. Fetch Logs
+  // 2. Fetch Logs (scoped to selected date range)
   const { data: logs = [] } = useQuery({
-    queryKey: ["profitability-logs"],
+    queryKey: ["profitability-logs", startDate, endDate],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("daily_logs")
-        .select("id, user_id, project_id, hours")
-        .eq("status", "submitted");
+        .select("id, user_id, project_id, hours, log_date, users(department)")
+        .gte("log_date", startDate)
+        .lte("log_date", endDate)
+        .in("status", ["submitted", "approved"]);
       if (error) throw error;
       return data || [];
     },
@@ -61,11 +68,37 @@ export function ProjectProfitabilityTable() {
     return map;
   }, [users]);
 
-  const { projectFinancials, portfolioSummary } = useMemo(() => {
-    return evaluateProjectFinancials(projects as any, logs as any, costRates);
-  }, [projects, logs, costRates]);
+  const scopedProjects = useMemo(() => {
+    return projects.filter((p) => {
+      if (filters.clientId && p.client_id !== filters.clientId) return false;
+      if (filters.projectId && p.id !== filters.projectId) return false;
+      if (filters.billableOnly && p.is_billable === false) return false;
+      return true;
+    });
+  }, [projects, filters.clientId, filters.projectId, filters.billableOnly]);
 
-  const formatUsd = (amount: number) => `$${formatNumber(amount)}`;
+  const scopedLogs = useMemo(() => {
+    return logs.filter((l: any) => {
+      if (filters.userId && l.user_id !== filters.userId) return false;
+      if (filters.department && l.users?.department !== filters.department) return false;
+      return true;
+    });
+  }, [logs, filters.userId, filters.department]);
+
+  const { projectFinancials, portfolioSummary } = useMemo(() => {
+    return evaluateProjectFinancials(scopedProjects as any, scopedLogs as any, costRates);
+  }, [scopedProjects, scopedLogs, costRates]);
+
+  const getMarginBand = (pct: number): "healthy" | "watch" | "danger" => {
+    if (pct >= kpiTargets.grossMarginTarget) return "healthy";
+    if (pct >= Math.max(0, kpiTargets.grossMarginTarget - 15)) return "watch";
+    return "danger";
+  };
+
+  const portfolioMarginBand = getMarginBand(portfolioSummary.portfolioGrossMarginPct);
+
+  const formatUsd = (amount: number) =>
+    amount < 0 ? `-$${formatNumber(Math.abs(amount))}` : `$${formatNumber(amount)}`;
 
   return (
     <Card className="p-5 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm space-y-4">
@@ -88,16 +121,16 @@ export function ProjectProfitabilityTable() {
           <Badge
             variant="outline"
             className={`text-xs font-semibold ${
-              portfolioSummary.marginBand === "healthy"
+              portfolioMarginBand === "healthy"
                 ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                : portfolioSummary.marginBand === "watch"
+                : portfolioMarginBand === "watch"
                 ? "bg-amber-50 text-amber-700 border-amber-200"
                 : "bg-rose-50 text-rose-700 border-rose-200"
             }`}
           >
-            {portfolioSummary.marginBand === "healthy"
+            {portfolioMarginBand === "healthy"
               ? t("executive:portfolio.profitability.healthyTargetMet")
-              : portfolioSummary.marginBand === "watch"
+              : portfolioMarginBand === "watch"
               ? t("executive:portfolio.profitability.watchMargin")
               : t("executive:portfolio.profitability.lowMargin")}
           </Badge>
@@ -135,7 +168,7 @@ export function ProjectProfitabilityTable() {
             {t("executive:portfolio.profitability.targetMargin")}
           </span>
           <p className="text-base font-bold text-primary mt-0.5">
-            {t("executive:portfolio.profitability.targetMarginValue", { pct: formatPercent(45) })}
+            {t("executive:portfolio.profitability.targetMarginValue", { pct: formatPercent(kpiTargets.grossMarginTarget) })}
           </p>
         </div>
       </div>
@@ -156,7 +189,14 @@ export function ProjectProfitabilityTable() {
             </tr>
           </thead>
           <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
-            {projectFinancials.map((p) => (
+            {projectFinancials.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="py-8 text-center text-muted-foreground">
+                  No projects matching current filter criteria.
+                </td>
+              </tr>
+            ) : (
+              projectFinancials.map((p) => (
               <tr key={p.projectId} className="hover:bg-black/[0.015]">
                 <td className="py-2.5 font-semibold text-foreground">{p.projectName}</td>
                 <td className="py-2.5 text-muted-foreground">{p.clientName}</td>
@@ -174,25 +214,31 @@ export function ProjectProfitabilityTable() {
                 </td>
                 <td className="py-2.5 text-center font-mono font-bold">{formatPercent(p.grossMarginPct)}</td>
                 <td className="py-2.5 text-center">
-                  <Badge
-                    variant="outline"
-                    className={`text-[10px] font-semibold ${
-                      p.marginBand === "healthy"
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : p.marginBand === "watch"
-                        ? "bg-amber-50 text-amber-700 border-amber-200"
-                        : "bg-rose-50 text-rose-700 border-rose-200"
-                    }`}
-                  >
-                    {p.marginBand === "healthy"
-                      ? t("executive:portfolio.profitability.bandHealthy")
-                      : p.marginBand === "watch"
-                      ? t("executive:portfolio.profitability.bandWatch")
-                      : t("executive:portfolio.profitability.bandLow")}
-                  </Badge>
+                  {(() => {
+                    const rowBand = getMarginBand(p.grossMarginPct);
+                    return (
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] font-semibold ${
+                          rowBand === "healthy"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : rowBand === "watch"
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                        }`}
+                      >
+                        {rowBand === "healthy"
+                          ? t("executive:portfolio.profitability.bandHealthy")
+                          : rowBand === "watch"
+                          ? t("executive:portfolio.profitability.bandWatch")
+                          : t("executive:portfolio.profitability.bandLow")}
+                      </Badge>
+                    );
+                  })()}
                 </td>
               </tr>
-            ))}
+            ))
+            )}
           </tbody>
         </table>
       </div>

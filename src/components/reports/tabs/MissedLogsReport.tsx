@@ -32,6 +32,7 @@ import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { useFilterDepartments } from "@/hooks/useDepartments";
 import {
   humanizeCategory,
@@ -47,7 +48,7 @@ import {
 
 export function MissedLogsReport() {
   const { t } = useTranslation(["reports", "common"]);
-  const [startDate, setStartDate] = useState(format(subDays(new Date(getPKTDateString()), 30), "yyyy-MM-dd"));
+  const [startDate, setStartDate] = useState(format(startOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(getPKTDateString());
   const [dept, setDept] = useState("all");
   const { filterDepartments } = useFilterDepartments();
@@ -62,11 +63,23 @@ export function MissedLogsReport() {
     queryFn: async () => {
       const { data } = await supabase
         .from("missed_logs")
-        .select("*, users(full_name, department, created_at, working_days)")
+        .select("*, users(full_name, department, role, status, designation, join_date, created_at, working_days)")
         .gte("log_date", startDate)
         .lte("log_date", endDate)
         .order("log_date", { ascending: false });
       return data || [];
+    },
+  });
+
+  const { data: activeWorkforce = [] } = useQuery({
+    queryKey: ["missed-report-workforce"],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("users")
+        .select("id, full_name, department, role, designation, join_date, created_at, working_days")
+        .eq("status", "active")
+        .in("role", [...WORKFORCE_ROLES]);
+      return (data || []).filter((u: any) => isWorkforceMember(u));
     },
   });
 
@@ -91,7 +104,7 @@ export function MissedLogsReport() {
         .select("user_id, log_date, hours")
         .gte("log_date", startDate)
         .lte("log_date", endDate)
-        .eq("status", "submitted");
+        .in("status", ["submitted", "approved"]);
       return data || [];
     },
   });
@@ -111,14 +124,17 @@ export function MissedLogsReport() {
   const baseMissed = useMemo(() => {
     if (!missed) return [];
     return missed.filter((m) => {
+      const u = m.users as any;
+      if (!u || !u.full_name) return false;
+      if (u.status !== "active") return false;
+      if (!WORKFORCE_ROLES.includes(u.role) || !isWorkforceMember(u)) return false;
+
       const day = parseISO(m.log_date).getDay();
-      const userWd = (m.users as any)?.working_days ?? 5;
+      const userWd = u.working_days ?? 5;
       if (day === 0 || (day === 6 && userWd === 5)) return false;
 
-      const createdAtDate = (m.users as any)?.created_at
-        ? (m.users as any).created_at.split("T")[0]
-        : null;
-      if (createdAtDate && m.log_date <= createdAtDate) return false;
+      const joinDate = u.join_date || (u.created_at ? u.created_at.split("T")[0] : null);
+      if (joinDate && m.log_date < joinDate) return false;
 
       const dayLeave = leaves.find(
         (l: any) =>
@@ -162,7 +178,29 @@ export function MissedLogsReport() {
   }, [baseMissed, dept, search, repeatFilter, missCountByUser]);
 
   const kpis = useMemo(() => {
-    const todayCount = filteredMissed.filter((m) => m.log_date === todayStr).length;
+    const detectedTodayCount = filteredMissed.filter((m) => m.log_date === todayStr).length;
+    const todayDow = parseISO(todayStr).getDay();
+    const loggedTodayUserIds = new Set(
+      dailyLogs.filter((l: any) => l.log_date === todayStr && l.user_id).map((l: any) => l.user_id)
+    );
+    const liveUnloggedToday = activeWorkforce.filter((u: any) => {
+      const uDept = u.department || "Other";
+      if (dept !== "all" && uDept !== dept) return false;
+      const uWd = u.working_days ?? 5;
+      if (todayDow === 0 || (todayDow === 6 && uWd === 5)) return false;
+      const joinDate = u.join_date || (u.created_at ? u.created_at.split("T")[0] : null);
+      if (joinDate && joinDate > todayStr) return false;
+      const onFullLeaveToday = leaves.some(
+        (l: any) => l.user_id === u.id && !l.hours && l.start_date <= todayStr && l.end_date >= todayStr
+      );
+      if (onFullLeaveToday) return false;
+      return !loggedTodayUserIds.has(u.id);
+    }).length;
+    const todayCount = detectedTodayCount > 0 ? detectedTodayCount : liveUnloggedToday;
+    const todaySub =
+      detectedTodayCount > 0
+        ? t("reports:missedLogs.kpis.detectedAfterCutoff")
+        : "Not yet logged today (live)";
     const monthStart = format(startOfMonth(parseISO(todayStr)), "yyyy-MM-dd");
     const monthMisses = baseMissed.filter((m) => m.log_date >= monthStart && m.log_date <= todayStr);
     const monthByUser: Record<string, number> = {};
@@ -188,12 +226,13 @@ export function MissedLogsReport() {
 
     return {
       todayCount,
+      todaySub,
       repeatMisses,
       topDeptName: topDept?.[0] || "—",
       topDeptCount: topDept?.[1] || 0,
       cutoffDisplay: toArabicDigits(cutoffDisplay),
     };
-  }, [filteredMissed, baseMissed, todayStr, cutoffSetting]);
+  }, [filteredMissed, baseMissed, todayStr, cutoffSetting, activeWorkforce, dailyLogs, leaves, dept, t]);
 
   const deptRows = useMemo(() => {
     const map: Record<string, number> = {};
@@ -247,7 +286,7 @@ export function MissedLogsReport() {
           message: `Please submit your daily log for ${format(parseISO(m.log_date), "MMM d, yyyy")}.`,
           log_date: m.log_date,
         },
-        status: "pending",
+        read: false,
       });
       if (error) throw error;
       toast.success(t("reports:missedLogs.reminderQueued"));
@@ -263,7 +302,7 @@ export function MissedLogsReport() {
       {/* KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
         {[
-          { label: t("reports:missedLogs.kpis.missedToday"), value: formatNumber(kpis.todayCount), sub: t("reports:missedLogs.kpis.detectedAfterCutoff") },
+          { label: t("reports:missedLogs.kpis.missedToday"), value: formatNumber(kpis.todayCount), sub: kpis.todaySub },
           { label: t("reports:missedLogs.kpis.repeatMisses"), value: formatNumber(kpis.repeatMisses), sub: t("reports:missedLogs.kpis.moreThanOnce") },
           {
             label: kpis.topDeptName === "—" ? t("reports:missedLogs.kpis.topDepartment") : kpis.topDeptName,

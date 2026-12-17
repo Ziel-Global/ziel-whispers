@@ -30,6 +30,7 @@ import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkS
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -44,7 +45,7 @@ import {
 
 export function DailyLogsReport() {
   const { t } = useTranslation(["reports", "logs", "common"]);
-  const [startDate, setStartDate] = useState(format(subDays(new Date(getPKTDateString()), 30), "yyyy-MM-dd"));
+  const [startDate, setStartDate] = useState(format(startOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(getPKTDateString());
   const [empFilter, setEmpFilter] = useState("all");
   const [projectFilter, setProjectFilter] = useState("all");
@@ -56,11 +57,11 @@ export function DailyLogsReport() {
     queryFn: async () => {
       const { data } = await supabase
         .from("users")
-        .select("id, full_name")
+        .select("id, full_name, role, designation")
         .eq("status", "active")
-        .neq("role", "admin")
+        .in("role", [...WORKFORCE_ROLES])
         .order("full_name");
-      return data || [];
+      return (data || []).filter((u: any) => isWorkforceMember(u));
     },
   });
 
@@ -80,7 +81,7 @@ export function DailyLogsReport() {
         .select("id, log_date, hours, category, is_late, user_id, project_id, users(full_name), projects(name)")
         .gte("log_date", startDate)
         .lte("log_date", endDate)
-        .eq("status", "submitted")
+        .in("status", ["submitted", "approved"])
         .order("log_date", { ascending: false });
       return data || [];
     },

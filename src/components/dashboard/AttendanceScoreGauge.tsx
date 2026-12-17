@@ -1,17 +1,20 @@
 import React from "react";
 import { Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatNumber } from "@/lib/formatters";
 
 export interface AttendanceScoreGaugeProps {
   score?: number;
+  isWeekend?: boolean;
   scoreChange?: string;
   recommendationTitle?: string;
   recommendationDesc?: string;
 }
 
 export function AttendanceScoreGauge({
-  score = 94,
+  score = 0,
+  isWeekend = false,
   recommendationTitle,
   recommendationDesc,
 }: AttendanceScoreGaugeProps) {
@@ -22,7 +25,12 @@ export function AttendanceScoreGauge({
   const strokeDashoffset = arcLength - (arcLength * clampedScore) / 100;
 
   const dynamicDetails =
-    clampedScore >= 90
+    isWeekend && clampedScore === 0
+      ? {
+          title: "Weekend / Non-Working Day",
+          description: "No scheduled shifts today. Attendance score tracks live check-ins on working days.",
+        }
+      : clampedScore >= 90
       ? { title: t("gauge.greatTitle"), description: t("gauge.greatDesc") }
       : clampedScore >= 75
       ? { title: t("gauge.goodTitle"), description: t("gauge.goodDesc") }
@@ -38,7 +46,22 @@ export function AttendanceScoreGauge({
       {/* Title */}
       <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-[#17171A] mb-[20px]">
         {t("gauge.title")}
-        <Info className="h-3.5 w-3.5 text-[#C6C6CC]" />
+        <TooltipProvider delayDuration={150}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center text-[#C6C6CC] hover:text-[#8B8B92] transition-colors focus:outline-none"
+                aria-label="Attendance score definition"
+              >
+                <Info className="h-3.5 w-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-[240px] whitespace-normal break-words text-[11px] leading-snug">
+              Live today snapshot: percentage of active workforce staff who have clocked in today (PKT).
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </div>
 
       {/* Semi-circle Arc Gauge */}

@@ -74,7 +74,7 @@ export function getLeaveTypeName(r: any) {
     }
     return `Hourly Leave — ${r.hours} hours`;
   }
-  return r.reason?.split(":")[0]?.split(" - ")[0] || r.leave_types?.name || "Annual";
+  return r.leave_types?.name || r.reason?.split(":")[0]?.split(" - ")[0] || "Annual";
 }
 
 export function getCurrentLeaveYear() {

@@ -88,6 +88,13 @@ export function DepartmentRosterTable({ members }: DepartmentRosterTableProps) {
                           mode: t(`filters.${workModeKey}`, { defaultValue: m.workMode || "Onsite" }),
                         })}
                       </Badge>
+                    ) : m.hasClockedOutToday ? (
+                      <Badge
+                        variant="outline"
+                        className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400 text-[10px] font-semibold"
+                      >
+                        Clocked Out ({t(`filters.${workModeKey}`, { defaultValue: m.workMode || "Onsite" })})
+                      </Badge>
                     ) : (
                       <Badge variant="secondary" className="text-[10px] text-muted-foreground">
                         {t("department.roster.notClockedIn")}

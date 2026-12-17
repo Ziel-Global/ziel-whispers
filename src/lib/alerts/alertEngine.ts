@@ -511,3 +511,146 @@ export function evaluateCapacityCrunchRule(
   return alerts;
 }
 
+export function evaluateTaskIdleRule(
+  tasks: {
+    id: string;
+    title: string;
+    status?: string | null;
+    completed_at?: string | null;
+    is_flagged?: boolean | null;
+    started_at?: string | null;
+    created_at: string;
+    projects?: { name: string } | null;
+  }[],
+  latestActivityByTask: Map<string, string>,
+  now: Date = new Date()
+): SystemAlertItem[] {
+  const alerts: SystemAlertItem[] = [];
+  tasks.forEach((t) => {
+    if (t.completed_at || t.is_flagged) return;
+    if (t.status !== "in_progress") return;
+    const lastActivity = latestActivityByTask.get(t.id) || t.started_at || t.created_at;
+    const idleDays = differenceInDays(now, new Date(lastActivity));
+    if (idleDays >= 3) {
+      alerts.push({
+        id: `alert-task-idle-${t.id}`,
+        ruleId: "RULE_08_TASK_IDLE",
+        ruleName: i18n.t("analytics:alertsCenter.rules.RULE_08_TASK_IDLE.name", {
+          defaultValue: "Stale In-Progress Task",
+        }),
+        category: "project",
+        severity: "warning",
+        title: `Task Idle (${formatNumber(idleDays)}d): ${t.title}`,
+        description: `In-progress task on ${(t.projects as any)?.name || "project"} has had no status change or work log for ${formatNumber(idleDays)} days.`,
+        entityType: "task",
+        entityId: t.id,
+        entityName: t.title,
+        recipientRoles: ["employee", "project_manager", "admin"],
+        suggestedAction: "Check with assignee to confirm progress or unblock.",
+        actionHref: `/projects`,
+        createdAt: now.toISOString(),
+        metricValue: `${formatNumber(idleDays)}d`,
+        threshold: ">= 3 days",
+      });
+    }
+  });
+  return alerts;
+}
+
+export function evaluateClientInputOverdueRule(
+  actionItems: {
+    id: string;
+    title: string;
+    status?: string | null;
+    due_date?: string | null;
+    projects?: { name: string } | null;
+  }[],
+  todayStr: string
+): SystemAlertItem[] {
+  const alerts: SystemAlertItem[] = [];
+  actionItems.forEach((item) => {
+    if (item.status === "pending" && item.due_date && item.due_date < todayStr) {
+      alerts.push({
+        id: `alert-client-overdue-${item.id}`,
+        ruleId: "RULE_10_CLIENT_INPUT_OVERDUE",
+        ruleName: i18n.t("analytics:alertsCenter.rules.RULE_10_CLIENT_INPUT_OVERDUE.name", {
+          defaultValue: "Client Feedback / Signoff Overdue",
+        }),
+        category: "project",
+        severity: "warning",
+        title: `Overdue Client Action: ${item.title}`,
+        description: `Client action item on ${(item.projects as any)?.name || "project"} was due on ${formatDate(item.due_date)} and is still pending.`,
+        entityType: "project",
+        entityId: item.id,
+        entityName: (item.projects as any)?.name || item.title,
+        recipientRoles: ["project_manager", "admin"],
+        suggestedAction: "Follow up with client stakeholder to unblock delivery.",
+        actionHref: `/clients`,
+        createdAt: new Date().toISOString(),
+        metricValue: formatDate(item.due_date),
+        threshold: "Past due date",
+      });
+    }
+  });
+  return alerts;
+}
+
+export function evaluateSecuritySignalRule(
+  loginAttempts: {
+    id: string;
+    email: string;
+    success?: boolean | null;
+    attempted_at: string;
+    ip_address?: string | null;
+  }[]
+): SystemAlertItem[] {
+  const alerts: SystemAlertItem[] = [];
+  const failedByEmail = new Map<string, { attemptedAt: number; ip?: string | null }[]>();
+
+  loginAttempts.forEach((attempt) => {
+    if (attempt.success === false && attempt.email && attempt.attempted_at) {
+      const list = failedByEmail.get(attempt.email.toLowerCase()) || [];
+      list.push({ attemptedAt: new Date(attempt.attempted_at).getTime(), ip: attempt.ip_address });
+      failedByEmail.set(attempt.email.toLowerCase(), list);
+    }
+  });
+
+  // Blueprint Sec 5.2: 5 failed logins for one email in 15 minutes
+  const WINDOW_MS = 15 * 60 * 1000;
+  failedByEmail.forEach((attempts, email) => {
+    attempts.sort((a, b) => a.attemptedAt - b.attemptedAt);
+    let maxInWindow = 0;
+    let left = 0;
+    for (let right = 0; right < attempts.length; right++) {
+      while (attempts[right].attemptedAt - attempts[left].attemptedAt > WINDOW_MS) {
+        left++;
+      }
+      maxInWindow = Math.max(maxInWindow, right - left + 1);
+    }
+    if (maxInWindow >= 5) {
+      alerts.push({
+        id: `alert-security-${email}`,
+        ruleId: "RULE_12_SECURITY_SIGNAL",
+        ruleName: i18n.t("analytics:alertsCenter.rules.RULE_12_SECURITY_SIGNAL.name", {
+          defaultValue: "Security & System Access Anomaly",
+        }),
+        category: "security",
+        severity: "critical",
+        title: `Brute-Force Attempt Detected: ${email}`,
+        description: `${formatNumber(maxInWindow)} failed login attempts for ${email} within a 15-minute window.`,
+        entityType: "security",
+        entityId: email,
+        entityName: email,
+        recipientRoles: ["admin"],
+        suggestedAction: "Inspect login audit log and verify account lockout status.",
+        actionHref: `/audit`,
+        createdAt: new Date().toISOString(),
+        metricValue: `${formatNumber(maxInWindow)} failed`,
+        threshold: ">= 5 in 15m",
+      });
+    }
+  });
+
+  return alerts;
+}
+

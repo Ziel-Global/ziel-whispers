@@ -63,8 +63,8 @@ export function ExecutiveOverviewCharts({
         subtitle={t("executive:overview.charts.portfolioHealth.subtitle")}
         formula={t("executive:overview.charts.portfolioHealth.formula")}
         target={t("executive:overview.charts.portfolioHealth.target", { pct: formatPercent(15) })}
-        targetMet={portfolioHealth.delayed === 0}
-        onDrilldown={() => onDrilldown?.(t("executive:overview.charts.portfolioHealth.title"))}
+        targetMet={totalProjects === 0 || (portfolioHealth.delayed / totalProjects) * 100 < 15}
+        onDrilldown={() => onDrilldown?.("portfolio_health")}
         tableContent={
           <table className="w-full text-xs">
             <thead>
@@ -127,6 +127,8 @@ export function ExecutiveOverviewCharts({
                   ))}
                 </Pie>
                 <RechartsTooltip
+                  contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                  itemStyle={{ fontSize: "11px", padding: 0 }}
                   formatter={(val: any, name: any) => [formatNumber(Number(val)), name]}
                 />
                 <Legend
@@ -149,7 +151,7 @@ export function ExecutiveOverviewCharts({
         formula={t("executive:overview.charts.workMode.formula")}
         target={t("executive:overview.charts.workMode.target")}
         targetMet={true}
-        onDrilldown={() => onDrilldown?.(t("executive:overview.charts.workMode.drilldownTitle"))}
+        onDrilldown={() => onDrilldown?.("work_mode")}
         tableContent={
           <table className="w-full text-xs">
             <thead>
@@ -212,6 +214,8 @@ export function ExecutiveOverviewCharts({
                   ))}
                 </Pie>
                 <RechartsTooltip
+                  contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                  itemStyle={{ fontSize: "11px", padding: 0 }}
                   formatter={(val: any, name: any) => [formatNumber(Number(val)), name]}
                 />
                 <Legend
@@ -234,7 +238,7 @@ export function ExecutiveOverviewCharts({
         formula={t("executive:overview.charts.clientHours.formula")}
         target={t("executive:overview.charts.clientHours.target")}
         targetMet={true}
-        onDrilldown={() => onDrilldown?.(t("executive:overview.charts.clientHours.drilldownTitle"))}
+        onDrilldown={() => onDrilldown?.("client_hours")}
         tableContent={
           <table className="w-full text-xs">
             <thead>
@@ -279,6 +283,9 @@ export function ExecutiveOverviewCharts({
                   tickFormatter={(val: string) => (val.length > 18 ? val.substring(0, 18) + "…" : val)}
                 />
                 <RechartsTooltip
+                  contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                  labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+                  itemStyle={{ fontSize: "11px", padding: 0 }}
                   formatter={(val: any) => [
                     formatHours(Number(val), 0),
                     t("executive:overview.charts.clientHours.colHours"),

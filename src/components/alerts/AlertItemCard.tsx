@@ -172,10 +172,6 @@ export function AlertItemCard({
                 <Bell className="h-3.5 w-3.5 text-blue-600" />
                 {t("alertsCenter.card.dispatchInApp")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onDispatchSlack(alert)} className="gap-2">
-                <Send className="h-3.5 w-3.5 text-emerald-600" />
-                {t("alertsCenter.card.sendToSlack")}
-              </DropdownMenuItem>
 
               <DropdownMenuSeparator />
 

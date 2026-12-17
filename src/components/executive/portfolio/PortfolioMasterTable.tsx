@@ -288,7 +288,7 @@ export function PortfolioMasterTable({ projects }: PortfolioMasterTableProps) {
                         variant="ghost"
                         size="sm"
                         className="h-7 px-2 text-xs text-primary font-medium"
-                        onClick={() => navigate(`/projects/${p.code || p.id}`)}
+                        onClick={() => navigate(`/projects/${p.slug || p.id}`)}
                       >
                         {t("executive:portfolio.master.details")}{" "}
                         <ExternalLink className="h-3 w-3 ms-1 rtl-flip" />

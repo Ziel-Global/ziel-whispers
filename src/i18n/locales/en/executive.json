@@ -219,7 +219,7 @@
           "title": "Active Headcount",
           "target": "Full Staff",
           "formula": "Count of all active profiles matching current department/role filters",
-          "subValue": "{{total}} total users"
+          "subValue": "{{total}} workforce staff"
         },
         "company_utilization": {
           "title": "Company Utilization",

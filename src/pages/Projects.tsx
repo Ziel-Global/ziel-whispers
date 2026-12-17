@@ -143,7 +143,7 @@ export default function ProjectsPage() {
     queryFn: async () => {
       const [{ data: members }, { data: logs }] = await Promise.all([
         supabase.from("project_members").select("project_id").is("removed_at", null),
-        supabase.from("daily_logs").select("project_id, hours").eq("status", "submitted"),
+        supabase.from("daily_logs").select("project_id, hours").in("status", ["submitted", "approved"]),
       ]);
       const teamSize: Record<string, number> = {};
       const totalHours: Record<string, number> = {};

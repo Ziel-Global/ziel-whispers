@@ -2,8 +2,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "@/lib/formatters";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
-import { Calendar, FileText, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 
@@ -17,8 +15,7 @@ import { DailyLogsReport } from "@/components/reports/tabs/DailyLogsReport";
 import { LeaveReport } from "@/components/reports/tabs/LeaveReport";
 import { MissedLogsReport } from "@/components/reports/tabs/MissedLogsReport";
 
-// Modals
-import { ScheduledReportsModal } from "@/components/reports/ScheduledReportsModal";
+// Modal (used by Catalog cards; top header buttons remain hidden for now)
 import { ReportGeneratorModal } from "@/components/reports/ReportGeneratorModal";
 
 export default function ReportsPage() {
@@ -41,7 +38,6 @@ export default function ReportsPage() {
       ];
 
   const [tab, setTab] = useState<string>(features.attendanceReportsOnly ? "attendance" : "catalog");
-  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [isGeneratorModalOpen, setIsGeneratorModalOpen] = useState(false);
   const [selectedReportId, setSelectedReportId] = useState<string>(
     features.attendanceReportsOnly ? "REPORT_08_ATTENDANCE" : "REPORT_01_EXEC_WEEKLY"
@@ -61,11 +57,11 @@ export default function ReportsPage() {
   };
 
   const tabBodyClass =
-    "mt-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden focus-visible:outline-none";
+    "mt-0 flex-1 min-h-0 overflow-y-auto focus-visible:outline-none";
 
   return (
     <div className="flex flex-col flex-1 h-full min-h-0 gap-4 overflow-hidden">
-      {/* Top Header & Global Actions */}
+      {/* Top Header (Scheduled Deliveries & Export Any Report buttons hidden for now) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
         <div>
           <h1 className="text-[26px] font-bold tracking-[-0.55px] leading-[1.15] text-[#17171A]">
@@ -77,79 +73,52 @@ export default function ReportsPage() {
               : t("reports:subtitleFull")}
           </p>
         </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setIsScheduleModalOpen(true)}
-            className="text-xs h-8 gap-1.5 font-semibold"
-          >
-            <Calendar className="h-3.5 w-3.5 text-primary" />
-            {t("reports:scheduledDeliveries")}
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={() => handleOpenGenerator()}
-            className="text-xs h-8 gap-1.5 font-semibold bg-rose-600 hover:bg-rose-700 text-white"
-          >
-            <Download className="h-3.5 w-3.5" />
-            {features.attendanceReportsOnly ? t("reports:exportAttendance") : t("reports:exportAny")}
-          </Button>
-        </div>
       </div>
 
       {/* Tabs Navigation */}
       <Tabs value={activeTab} onValueChange={setTab} className="flex flex-col flex-1 min-h-0 overflow-hidden gap-4">
-        <TabsList className="flex w-full h-auto gap-1 bg-[#F6F5F3] border border-black/[0.06] rounded-[11px] p-[5px] overflow-x-auto justify-start scrollbar-none shrink-0">
-          {visibleTabs.map((t) => (
+        <TabsList className="flex flex-wrap w-full h-auto gap-1 bg-[#F6F5F3] border border-black/[0.06] rounded-[11px] p-[5px] justify-start shrink-0">
+          {visibleTabs.map((item) => (
             <TabsTrigger
-              key={t.value}
-              value={t.value}
+              key={item.value}
+              value={item.value}
               className={cn(
                 "h-[34px] px-3.5 rounded-lg text-[11.5px] font-medium text-[#7D7D84] whitespace-nowrap shrink-0 shadow-none",
                 "data-[state=active]:bg-[#17171A] data-[state=active]:text-white data-[state=active]:font-bold",
                 "hover:text-[#3F3F45] data-[state=inactive]:bg-transparent"
               )}
             >
-              {t.label}
+              {item.label}
             </TabsTrigger>
           ))}
         </TabsList>
 
-        {/* Tab Contents */}
+        {/* Active Tab Content (mounted lazily to prevent background query contention & layout jank) */}
         <TabsContent value="catalog" className={tabBodyClass}>
-          <CatalogReportTab onSelectReport={handleOpenGenerator} />
+          {activeTab === "catalog" && <CatalogReportTab onSelectReport={handleOpenGenerator} />}
         </TabsContent>
         <TabsContent value="utilization" className={tabBodyClass}>
-          <UtilizationReport />
+          {activeTab === "utilization" && <UtilizationReport />}
         </TabsContent>
         <TabsContent value="heatmap" className={tabBodyClass}>
-          <HeatmapReport />
+          {activeTab === "heatmap" && <HeatmapReport />}
         </TabsContent>
         <TabsContent value="monthly" className={tabBodyClass}>
-          <MonthlySummaryReport />
+          {activeTab === "monthly" && <MonthlySummaryReport />}
         </TabsContent>
         <TabsContent value="attendance" className={tabBodyClass}>
-          <AttendanceTrendReport />
+          {activeTab === "attendance" && <AttendanceTrendReport />}
         </TabsContent>
         <TabsContent value="logs" className={tabBodyClass}>
-          <DailyLogsReport />
+          {activeTab === "logs" && <DailyLogsReport />}
         </TabsContent>
         <TabsContent value="leave" className={tabBodyClass}>
-          <LeaveReport />
+          {activeTab === "leave" && <LeaveReport />}
         </TabsContent>
         <TabsContent value="missed" className={tabBodyClass}>
-          <MissedLogsReport />
+          {activeTab === "missed" && <MissedLogsReport />}
         </TabsContent>
       </Tabs>
-
-      {/* Scheduled Deliveries Modal */}
-      <ScheduledReportsModal
-        isOpen={isScheduleModalOpen}
-        onClose={() => setIsScheduleModalOpen(false)}
-      />
 
       {/* On-Demand Report Generator Modal */}
       <ReportGeneratorModal

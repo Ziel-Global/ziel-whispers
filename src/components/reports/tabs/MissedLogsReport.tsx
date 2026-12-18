@@ -34,6 +34,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { useFilterDepartments } from "@/hooks/useDepartments";
+import { isWorkingDay } from "@/lib/workingDays";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -63,7 +64,7 @@ export function MissedLogsReport() {
     queryFn: async () => {
       const { data } = await supabase
         .from("missed_logs")
-        .select("*, users(full_name, department, role, status, designation, join_date, created_at, working_days)")
+        .select("*, users(full_name, department, role, status, designation, join_date, created_at, working_days, working_days_of_week)")
         .gte("log_date", startDate)
         .lte("log_date", endDate)
         .order("log_date", { ascending: false });
@@ -129,9 +130,8 @@ export function MissedLogsReport() {
       if (u.status !== "active") return false;
       if (!WORKFORCE_ROLES.includes(u.role) || !isWorkforceMember(u)) return false;
 
-      const day = parseISO(m.log_date).getDay();
       const userWd = u.working_days ?? 5;
-      if (day === 0 || (day === 6 && userWd === 5)) return false;
+      if (!isWorkingDay(m.log_date, u.working_days_of_week, userWd)) return false;
 
       const joinDate = u.join_date || (u.created_at ? u.created_at.split("T")[0] : null);
       if (joinDate && m.log_date < joinDate) return false;

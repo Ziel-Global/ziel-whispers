@@ -134,6 +134,9 @@ export default function LogSubmitPage() {
         setIsCalendarOpen={data.setIsCalendarOpen}
         overtimeEnabled={data.overtimeEnabled}
         workingDays={data.workingDays}
+        workingDaysOfWeek={data.workingDaysOfWeek}
+        isTodayNonWorkingDay={data.isTodayNonWorkingDay}
+        isSelectedDateNonWorkingDay={data.isSelectedDateNonWorkingDay}
         effectiveLogEditDays={data.effectiveLogEditDays}
         today={data.today}
         logsTotals={data.logsTotals}

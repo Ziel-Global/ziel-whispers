@@ -33,6 +33,7 @@ import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
 import { useFilterDepartments } from "@/hooks/useDepartments";
+import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -62,7 +63,7 @@ export function MonthlySummaryReport() {
     queryFn: async () => {
       const { data } = await supabase
         .from("users")
-        .select("id, full_name, department, role, designation, join_date, created_at, working_days, shift_start, shift_end")
+        .select("id, full_name, department, role, designation, join_date, created_at, working_days, working_days_of_week, shift_start, shift_end")
         .eq("status", "active")
         .in("role", [...WORKFORCE_ROLES])
         .order("full_name");
@@ -167,12 +168,17 @@ export function MonthlySummaryReport() {
       join_date: (profile as any)?.join_date,
       created_at: profile?.created_at,
       working_days: profile?.working_days,
+      working_days_of_week: (profile as any)?.working_days_of_week,
       shift_start: (profile as any)?.shift_start,
       shift_end: (profile as any)?.shift_end,
     };
   }, [isAdmin, filteredEmployees, employees, userId, profile]);
 
   const workWeek = empData?.working_days ?? defaultWorkingDays;
+  const workDaysOfWeek = useMemo(
+    () => normalizeWorkingDaysOfWeek((empData as any)?.working_days_of_week, workWeek),
+    [empData, workWeek]
+  );
   const shiftHours = calculateShiftHoursPerDay(
     empData?.shift_start || defaultShiftStart,
     empData?.shift_end || defaultShiftEnd
@@ -188,10 +194,9 @@ export function MonthlySummaryReport() {
     return eachDayOfInterval({ start: parseISO(effectiveStart), end: parseISO(effectiveEnd) }).filter((d) => {
       const ds = format(d, "yyyy-MM-dd");
       if (holidaySet.has(ds)) return false;
-      const day = d.getDay();
-      return day !== 0 && (day !== 6 || workWeek === 6);
+      return isWorkingDay(d, workDaysOfWeek, workWeek);
     });
-  }, [effectiveStart, effectiveEnd, workWeek, holidaySet]);
+  }, [effectiveStart, effectiveEnd, workDaysOfWeek, workWeek, holidaySet]);
 
   const workingDays = workingDayList.length;
 
@@ -301,12 +306,12 @@ export function MonthlySummaryReport() {
       const weekStart = maxDate([startOfWeek(cursor, { weekStartsOn: 1 }), monthStart]);
       const weekEnd = minDate([endOfWeek(cursor, { weekStartsOn: 1 }), monthEnd]);
       const weekWorking = eachDayOfInterval({ start: weekStart, end: weekEnd }).filter((d) => {
-        const day = d.getDay();
         const ds = format(d, "yyyy-MM-dd");
         if (ds < effectiveStart || ds > effectiveEnd) return false;
-        return day !== 0 && (day !== 6 || workWeek === 6);
+        if (holidaySet.has(ds)) return false;
+        return isWorkingDay(d, workDaysOfWeek, workWeek);
       });
-      const expected = weekWorking.length * 8;
+      const expected = Math.round(weekWorking.length * shiftHours * 10) / 10;
       const logged = filteredLogs
         .filter((l) => l.log_date >= format(weekStart, "yyyy-MM-dd") && l.log_date <= format(weekEnd, "yyyy-MM-dd"))
         .reduce((s, l) => s + Number(l.hours), 0);
@@ -319,7 +324,7 @@ export function MonthlySummaryReport() {
       weekIdx += 1;
     }
     return rows;
-  }, [start, end, effectiveStart, effectiveEnd, workWeek, filteredLogs, t]);
+  }, [start, end, effectiveStart, effectiveEnd, workDaysOfWeek, workWeek, holidaySet, shiftHours, filteredLogs, t]);
 
   const activityRows = useMemo(() => {
     const map: Record<string, number> = {};
@@ -668,5 +673,3 @@ export function MonthlySummaryReport() {
     </div>
   );
 }
-
-// ——— G6: Attendance Trends ———

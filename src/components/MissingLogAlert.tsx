@@ -9,7 +9,10 @@ import { AlertCircle, ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useWorkSettings } from "@/hooks/useWorkSettings";
 import { getPreviousWorkingDay } from "@/utils/logDateUtils";
+import { getWeekdayName, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
+import { formatDate, formatHours, toArabicDigits } from "@/lib/formatters";
 import { addDaysToDateStr, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
+
 import { formatHours, toArabicDigits } from "@/lib/formatters";
 
 export function MissingLogAlert() {
@@ -20,14 +23,17 @@ export function MissingLogAlert() {
   const [open, setOpen] = useState(false);
 
   // 1. Determine the previous working day in PKT
-  const workingDays = Number(profile?.working_days || 5);
-  const { todayPKTStr, dayOfWeek, isWeekend, targetDateStr, targetDayOfWeek } = getPreviousWorkingDay(workingDays);
+  const workingDaysOfWeek = normalizeWorkingDaysOfWeek(
+    profile?.working_days_of_week,
+    profile?.working_days || 5
+  );
+  const { todayPKTStr, isNonWorkingToday, targetDateStr, targetDayOfWeek } = getPreviousWorkingDay(workingDaysOfWeek);
 
   const { data: logsData } = useQuery({
-    queryKey: ["missing-log-check", user?.id, targetDateStr, profile?.created_at, workingDays, expectedDailyHours],
+    queryKey: ["missing-log-check", user?.id, targetDateStr, profile?.created_at, workingDaysOfWeek.join(","), expectedDailyHours],
     queryFn: async () => {
-      // Suppress on Sun for everyone, and Sat for 5-day workers
-      if (dayOfWeek === 0 || (dayOfWeek === 6 && workingDays === 5)) return { totalLogged: expectedDailyHours, expectedHours: expectedDailyHours };
+      // Suppress on user's assigned non-working days
+      if (isNonWorkingToday) return { totalLogged: expectedDailyHours, expectedHours: expectedDailyHours };
 
       // Use created_at as the strict boundary
       const createdAtDate = profile?.created_at ? profile.created_at.split("T")[0] : null;
@@ -67,7 +73,7 @@ export function MissingLogAlert() {
       return { totalLogged, expectedHours };
     },
     staleTime: 30000,
-    enabled: !!user?.id && !!profile && profile.role !== "admin" && !isWeekend,
+    enabled: !!user?.id && !!profile && profile.role !== "admin" && !isNonWorkingToday,
   });
 
   useEffect(() => {
@@ -104,11 +110,13 @@ export function MissingLogAlert() {
   const { totalLogged, expectedHours } = logsData;
   const missingHours = Math.max(0, expectedHours - totalLogged);
   
-  let dateLabel = t("alerts.missingLog.yesterday");
-  if (workingDays === 5 && dayOfWeek === 1) dateLabel = t("alerts.missingLog.friday");
-  else if (workingDays === 6 && dayOfWeek === 1) dateLabel = t("alerts.missingLog.saturday");
-  else if (targetDayOfWeek === 5) dateLabel = t("alerts.missingLog.friday");
-  else if (targetDayOfWeek === 6) dateLabel = t("alerts.missingLog.saturday");
+  const targetDateObj = new Date(targetDateStr + "T00:00:00");
+  const todayObj = new Date(todayPKTStr + "T00:00:00");
+  const diffDays = Math.round((todayObj.getTime() - targetDateObj.getTime()) / 86400000);
+  const dateLabel =
+    diffDays === 1
+      ? t("alerts.missingLog.yesterday")
+      : formatDate(targetDateObj, "EEEE");
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

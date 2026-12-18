@@ -64,7 +64,7 @@ Deno.serve(async (req: Request) => {
     // 2. Fetch all active users with their shift settings and tenant_id
     const { data: users, error: userError } = await supabase
       .from("users")
-      .select("id, tenant_id, full_name, has_custom_shift, shift_start, shift_end, created_at, working_days")
+      .select("id, tenant_id, full_name, has_custom_shift, shift_start, shift_end, created_at, working_days, working_days_of_week")
       .eq("status", "active");
 
     if (userError) throw userError;
@@ -173,8 +173,13 @@ Deno.serve(async (req: Request) => {
       }
 
       const userWorkingDays = Number(user.working_days || 5);
-      if (pktDayOfWeek === 0) continue;
-      if (pktDayOfWeek === 6 && userWorkingDays === 5) continue;
+      const userWorkingDaysOfWeek: number[] =
+        Array.isArray(user.working_days_of_week) && user.working_days_of_week.length > 0
+          ? user.working_days_of_week.map(Number)
+          : userWorkingDays === 6
+            ? [1, 2, 3, 4, 5, 6]
+            : [1, 2, 3, 4, 5];
+      if (!userWorkingDaysOfWeek.includes(pktDayOfWeek)) continue;
 
       // Deadline: later of shift end + 30 min or leave end + 30 min
       const deadlineMs = Math.max(shiftEndMs + 30 * 60000, latestAffectingLeaveEndMs > 0 ? latestAffectingLeaveEndMs + 30 * 60000 : 0);

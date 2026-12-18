@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { calculateShiftHoursPerDay } from "@/lib/metrics";
 import { getTenantWorkingDayMinutes } from "@/lib/hourlyLeave";
+import { normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 
 type WorkSettings = {
   shiftStart: string;
@@ -20,6 +21,7 @@ type WorkSettings = {
   annualLeaveEntitlement: number;
   timezone: string;
   workingDays: number;
+  workingDaysOfWeek: number[];
   graceMinutes: number;
   breakMinutes: number;
   expectedDailyHours: number;
@@ -74,7 +76,7 @@ export function useWorkSettings() {
     queryFn: async () => {
       const { data } = await supabase
         .from("users")
-        .select("shift_start, shift_end, has_custom_shift, working_days")
+        .select("shift_start, shift_end, has_custom_shift, working_days, working_days_of_week")
         .eq("id", user!.id)
         .single();
       return data;
@@ -111,6 +113,11 @@ export function useWorkSettings() {
     shiftStart || tenantShiftStart,
     shiftEnd || tenantShiftEnd,
     breakMinutes
+    );
+  const workingDaysCount = Number((userShift as any)?.working_days || 5);
+  const workingDaysOfWeek = normalizeWorkingDaysOfWeek(
+    (userShift as any)?.working_days_of_week,
+    workingDaysCount
   );
 
   const resolved: WorkSettings = {
@@ -124,7 +131,8 @@ export function useWorkSettings() {
     hasCustomShift,
     annualLeaveEntitlement,
     timezone,
-    workingDays: Number((userShift as any)?.working_days || 5),
+    workingDays: workingDaysOfWeek.length,
+    workingDaysOfWeek,
     graceMinutes,
     breakMinutes,
     expectedDailyHours: Number(globalSettings?.expected_daily_hours ?? 8),

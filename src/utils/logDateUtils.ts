@@ -1,5 +1,10 @@
 import { format } from "date-fns";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
+import {
+  getPreviousWorkingDayForSchedule,
+  isWithinLogEditWindowForSchedule,
+  normalizeWorkingDaysOfWeek,
+} from "@/lib/workingDays";
 
 export const CATEGORIES = [
   "development",
@@ -25,60 +30,23 @@ export function getMinDateStr(days: number): string {
 }
 
 // Previous working day in PKT (the day the missing-log alert checks).
-// 5-day: Mon -> Fri, 6-day: Mon -> Sat, otherwise yesterday. Alerts are suppressed on weekends.
-export function getPreviousWorkingDay(workingDays: number) {
+// Supports both custom workingDaysOfWeek (number[]) and legacy workingDays count (5 or 6).
+export function getPreviousWorkingDay(workingDaysOrSchedule: number | readonly number[]) {
   const todayPKTStr = getPKTDateString();
-  const todayPKT = new Date(todayPKTStr + "T00:00:00");
-  const dayOfWeek = todayPKT.getDay();
-  const isWeekend = dayOfWeek === 0 || (dayOfWeek === 6 && workingDays === 5);
-
-  let daysToSubtract = 1;
-  if (workingDays === 5) {
-    if (dayOfWeek === 1) daysToSubtract = 3;
-    else if (dayOfWeek === 0) daysToSubtract = 2;
-  } else if (workingDays === 6) {
-    if (dayOfWeek === 1) daysToSubtract = 2;
-  }
-
-  const targetDate = new Date(todayPKT);
-  targetDate.setDate(targetDate.getDate() - daysToSubtract);
-  return {
-    todayPKTStr,
-    dayOfWeek,
-    isWeekend,
-    targetDateStr: getPKTDateString(targetDate),
-    targetDayOfWeek: targetDate.getDay(),
-  };
+  const schedule = Array.isArray(workingDaysOrSchedule)
+    ? workingDaysOrSchedule
+    : normalizeWorkingDaysOfWeek(null, workingDaysOrSchedule);
+  return getPreviousWorkingDayForSchedule(todayPKTStr, schedule);
 }
 
 export function isWithinLogEditWindow(
   dateStr: string,
   todayStr: string,
   windowDays: number,
-  workingDays: number
+  workingDaysOrSchedule: number | readonly number[]
 ): boolean {
-  if (dateStr === todayStr) return true;
-  if (windowDays <= 0) return false;
-
-  const checkDate = new Date(dateStr + "T00:00:00");
-  const today = new Date(todayStr + "T00:00:00");
-
-  if (checkDate >= today) return false;
-
-  let workingDayCount = 0;
-  const cursor = new Date(today);
-
-  while (true) {
-    cursor.setDate(cursor.getDate() - 1);
-    if (cursor < checkDate) break;
-
-    const day = cursor.getDay();
-    const isWorkingDay = day !== 0 && (day !== 6 || workingDays === 6);
-    if (isWorkingDay) {
-      workingDayCount++;
-      if (workingDayCount > windowDays) return false;
-    }
-  }
-
-  return true;
+  const schedule = Array.isArray(workingDaysOrSchedule)
+    ? workingDaysOrSchedule
+    : normalizeWorkingDaysOfWeek(null, workingDaysOrSchedule);
+  return isWithinLogEditWindowForSchedule(dateStr, todayStr, windowDays, schedule);
 }

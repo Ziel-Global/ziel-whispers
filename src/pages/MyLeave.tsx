@@ -22,6 +22,7 @@ import { EmployeeLeaveTab } from "@/components/employee/requests/EmployeeLeaveTa
 import { EmployeeWfhTab } from "@/components/employee/requests/EmployeeWfhTab";
 import { PortalFeatureIcon } from "@/components/portal/PortalFeatureIcon";
 import { useWorkSettings, getPKTDateString, getPKTISOString, formatTime12h } from "@/hooks/useWorkSettings";
+import { countWorkingDaysInRange, isWorkingDay } from "@/lib/workingDays";
 import { useServerClock } from "@/hooks/useServerClock";
 import { getCurrentLeaveYear, getLeaveYearRange, getLeaveYearOptions, getLeaveTypeName } from "@/lib/utils";
 import { formatDate, formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
@@ -77,7 +78,7 @@ export default function MyLeavePage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [historyYear, setHistoryYear] = useState<number>(getCurrentLeaveYear().startYear);
-  const { shiftStart, shiftEnd, workingDays, tenantWorkingDayMinutes } = useWorkSettings();
+  const { shiftStart, shiftEnd, workingDays, workingDaysOfWeek, tenantWorkingDayMinutes } = useWorkSettings();
   const { serverNowMs, pktDateStr: today } = useServerClock();
   const tomorrow = addDaysToDateStr(today, 1);
   const earliestHourlyDate = useMemo(
@@ -90,6 +91,10 @@ export default function MyLeavePage() {
     () => calculateHourlyDuration(leaveStartTime, leaveEndTime),
     [leaveStartTime, leaveEndTime]
   );
+
+  // Helper using custom workingDaysOfWeek (also passed to EmployeeWfhTab)
+  const countWorkingDays = (start: string, end: string, fallbackWd?: number) =>
+    Math.max(1, countWorkingDaysInRange(start, end, workingDaysOfWeek, { fallbackCount: fallbackWd ?? workingDays }));
 
   // Work From Home state
   const [wfhStartDate, setWfhStartDate] = useState("");
@@ -113,7 +118,7 @@ export default function MyLeavePage() {
     if (wfhEndDate < wfhStartDate) { toast.error(t("leave:my.toasts.endAfterStart")); return; }
     if (!wfhReason.trim()) { toast.error(t("leave:my.toasts.enterReason")); return; }
 
-    const wfhDaysCount = countWorkingDays(wfhStartDate, wfhEndDate, workingDays);
+    const wfhDaysCount = Math.max(1, countWorkingDaysInRange(wfhStartDate, wfhEndDate, workingDaysOfWeek, { fallbackCount: workingDays }));
 
     // Check if there is already a pending or approved request overlapping this range
     const existing = wfhRequests.find((r: any) =>
@@ -184,27 +189,27 @@ export default function MyLeavePage() {
     const sMin = s.hours * 60 + s.minutes;
     let eMin = e.hours * 60 + e.minutes;
     if (eMin < sMin) eMin += 24 * 60; // overnight
-    
+
     const isToday = dateStr === today;
     let remainingMinutes = eMin - sMin;
-    
+
     if (isToday) {
       const pktIso = getPKTISOString();
       const pktTimePart = pktIso.split("T")[1].split("+")[0];
       const currentPkt = parseShiftTime(pktTimePart);
       let nowMin = currentPkt.hours * 60 + currentPkt.minutes;
-      
+
       if (eMin > 24 * 60 && nowMin < (eMin - 24 * 60)) {
         nowMin += 24 * 60;
       }
-      
+
       if (nowMin >= sMin && nowMin < eMin) {
         remainingMinutes = eMin - nowMin;
       } else if (nowMin >= eMin) {
         remainingMinutes = 0;
       }
     }
-    
+
     return Math.max(0, Number((remainingMinutes / 60).toFixed(1)));
   };
 
@@ -327,8 +332,6 @@ export default function MyLeavePage() {
     leaveCategory === "half_day" &&
     (!!hourlySlotAvailability?.shiftEnded || !!hourlySlotAvailability?.noSlotsLeft);
 
-
-
   const availableLeaveTypes = useMemo(() => {
     const set = new Set<string>(LEAVE_CATEGORIES.map((c) => c.label));
     requests.forEach((r: any) => {
@@ -350,36 +353,19 @@ export default function MyLeavePage() {
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  function countWorkingDays(start: string, end: string, daysPerWeek: number) {
-    const startDate = new Date(start + "T00:00:00");
-    const endDate = new Date(end + "T00:00:00");
-    let count = 0;
-    const current = new Date(startDate);
-    while (current <= endDate) {
-      const d = current.getDay();
-      if (daysPerWeek === 5) {
-        if (d !== 0 && d !== 6) count++;
-      } else {
-        if (d !== 0) count++;
-      }
-      current.setDate(current.getDate() + 1);
-    }
-    return Math.max(1, count);
-  }
-  const workingDaysCount = startDate && endDate ? countWorkingDays(startDate, endDate, workingDays) : 0;
+  const workingDaysCount = startDate && endDate
+    ? Math.max(1, countWorkingDaysInRange(startDate, endDate, workingDaysOfWeek, { fallbackCount: workingDays }))
+    : 0;
 
   const handleApply = async () => {
     if (!leaveCategory || !startDate || (leaveCategory !== "half_day" && !endDate)) { toast.error(t("leave:my.toasts.fillRequired")); return; }
-    
+
     const finalEndDate = leaveCategory === "half_day" ? startDate : endDate;
     const finalDaysCount = leaveCategory === "half_day" ? 0 : workingDaysCount;
 
     // Prevent non-working day selection
-    const sDay = new Date(startDate + "T00:00:00").getDay();
-    const eDay = new Date(finalEndDate + "T00:00:00").getDay();
-    const isNonWorkingDay = (d: number) => d === 0 || (workingDays === 5 && d === 6);
-    if (isNonWorkingDay(sDay) || isNonWorkingDay(eDay)) {
-      toast.error(workingDays === 5 ? t("leave:my.toasts.noSatSun") : t("leave:my.toasts.noSun"));
+    if (!isWorkingDay(startDate, workingDaysOfWeek, workingDays) || !isWorkingDay(finalEndDate, workingDaysOfWeek, workingDays)) {
+      toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Selected date is not one of your assigned working days." }));
       return;
     }
     const minAllowedDate = leaveCategory === "half_day" ? earliestHourlyDate : today;
@@ -463,7 +449,7 @@ export default function MyLeavePage() {
       } as any).select("id").single();
       if (error) throw error;
       await supabase.from("audit_logs").insert({ actor_id: user!.id, action: "leave.requested", target_entity: "leave_requests" });
-      
+
       const leaveAdminIds = await getLeaveAdminIds(user!.id);
       for (const adminId of leaveAdminIds) {
         await createNotification({
@@ -473,11 +459,11 @@ export default function MyLeavePage() {
           message: `${user!.email} submitted a leave request from ${startDate} to ${finalEndDate}`,
         });
       }
-      
+
       supabase.functions.invoke("send-request-notification", {
         body: { type: "leave", action: "new", request_id: newRequest.id, app_url: window.location.origin },
       }).catch(() => {});
-      
+
       toast.success(t("leave:my.toasts.leaveSubmitted"));
       setApplyOpen(false);
       setLeaveCategory(""); setStartDate(""); setEndDate(""); setReason(""); setOtherReason(""); setLeaveStartTime(""); setLeaveEndTime("");
@@ -505,7 +491,6 @@ export default function MyLeavePage() {
       setDeleting(false);
     }
   };
-
 
   return (
     <div className="space-y-5">
@@ -712,7 +697,7 @@ export default function MyLeavePage() {
         </div>
       )}
       </TabsContent>
-      
+
       <TabsContent value="wfh" className="space-y-6 mt-0">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold tracking-tight">{t("leave:my.wfh.title")}</h2>
@@ -731,9 +716,7 @@ export default function MyLeavePage() {
                     const v = e.target.value;
                     if (!v) { setWfhStartDate(v); return; }
                     if (v <= today) { toast.error(t("leave:my.toasts.startFuture")); return; }
-                    const d = new Date(v + "T00:00:00");
-                    const day = d.getDay();
-                    if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? t("leave:my.toasts.noSatSun") : t("leave:my.toasts.noSun")); return; }
+                    if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" })); return; }
                     setWfhStartDate(v);
                   }}
                   min={tomorrow}
@@ -749,9 +732,7 @@ export default function MyLeavePage() {
                     const v = e.target.value;
                     if (!v) { setWfhEndDate(v); return; }
                     if (v <= today) { toast.error(t("leave:my.toasts.endFuture")); return; }
-                    const d = new Date(v + "T00:00:00");
-                    const day = d.getDay();
-                    if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? t("leave:my.toasts.noSatSun") : t("leave:my.toasts.noSun")); return; }
+                    if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" })); return; }
                     setWfhEndDate(v);
                   }}
                   min={wfhStartDate || tomorrow}
@@ -897,10 +878,8 @@ export default function MyLeavePage() {
                       onChange={(e) => {
                         const v = e.target.value;
                         if (!v) { setStartDate(v); setEndDate(v); return; }
-                        const d = new Date(v + "T00:00:00");
-                        const day = d.getDay();
-                        if (day === 0 || (day === 6 && workingDays === 5)) {
-                          toast.error(workingDays === 5 ? t("leave:my.toasts.noSatSun") : t("leave:my.toasts.noSun"));
+                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) {
+                          toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" }));
                           setStartDate(""); setEndDate(""); return;
                         }
                         setStartDate(v);
@@ -918,9 +897,7 @@ export default function MyLeavePage() {
                       <Input type="date" value={startDate} onChange={(e) => {
                         const v = e.target.value;
                         if (!v) { setStartDate(v); return; }
-                        const d = new Date(v + "T00:00:00");
-                        const day = d.getDay();
-                        if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? t("leave:my.toasts.startNoSatSun") : t("leave:my.toasts.startNoSun")); setStartDate(""); return; }
+                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.startNonWorkingDay", { defaultValue: "Start date cannot be on a non-working day" })); setStartDate(""); return; }
                         setStartDate(v);
                       }} min={today} />
                     </div>
@@ -929,9 +906,7 @@ export default function MyLeavePage() {
                       <Input type="date" value={endDate} onChange={(e) => {
                         const v = e.target.value;
                         if (!v) { setEndDate(v); return; }
-                        const d = new Date(v + "T00:00:00");
-                        const day = d.getDay();
-                        if (day === 0 || (day === 6 && workingDays === 5)) { toast.error(workingDays === 5 ? t("leave:my.toasts.endNoSatSun") : t("leave:my.toasts.endNoSun")); setEndDate(""); return; }
+                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.endNonWorkingDay", { defaultValue: "End date cannot be on a non-working day" })); setEndDate(""); return; }
                         setEndDate(v);
                       }} min={startDate || today} />
                     </div>

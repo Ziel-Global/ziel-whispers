@@ -19,6 +19,8 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { formatTime12h } from "@/hooks/useWorkSettings";
 import { EMP_TYPES, REMINDER_OPTIONS, type AppRole } from "@/lib/constants";
 import { useDepartments } from "@/hooks/useDepartments";
+import { WorkingDaysSelector } from "@/components/employee/WorkingDaysSelector";
+import { DEFAULT_WORKING_DAYS_COUNT, DEFAULT_WORKING_DAYS_OF_WEEK } from "@/lib/workingDays";
 import { AlertCircle, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatNumber, toArabicDigits, toWesternDigits } from "@/lib/formatters";
@@ -57,6 +59,7 @@ function buildCreateUserSchema(t: TFunction<"employees">) {
       shift_end: z.string().optional(),
       reminder_offset_minutes: z.number().optional(),
       working_days: z.number().optional(),
+      working_days_of_week: z.array(z.number().int().min(0).max(6)).optional(),
       project_ids: z.array(z.string()).optional(),
     })
     .superRefine((data, ctx) => {
@@ -130,11 +133,18 @@ function buildCreateUserSchema(t: TFunction<"employees">) {
           message: t("create.validation.reminderRequired"),
         });
       }
-      if (!data.working_days || data.working_days < 5 || data.working_days > 6) {
+      if (!data.working_days || data.working_days < 1 || data.working_days > 7) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["working_days"],
           message: t("create.validation.workingDaysRequired"),
+        });
+      }
+      if (!data.working_days_of_week || new Set(data.working_days_of_week).size !== data.working_days) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["working_days_of_week"],
+          message: "Number of selected working days must match the chosen working days count",
         });
       }
     });
@@ -344,7 +354,8 @@ export default function EmployeeNewPage() {
       shift_start: "",
       shift_end: "",
       reminder_offset_minutes: 0,
-      working_days: 5,
+      working_days: DEFAULT_WORKING_DAYS_COUNT,
+      working_days_of_week: [...DEFAULT_WORKING_DAYS_OF_WEEK],
       project_ids: [],
     },
   });
@@ -362,6 +373,7 @@ export default function EmployeeNewPage() {
       "shift_end",
       "reminder_offset_minutes",
       "working_days",
+      "working_days_of_week",
       "project_ids",
     ]);
   }, [effectiveRole, form]);
@@ -1003,33 +1015,22 @@ export default function EmployeeNewPage() {
                         )}
                       />
 
-                      <FormField
-                        control={form.control}
-                        name="working_days"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>
-                              {t("create.workingDays")}{" "}
-                              <span className="text-destructive">*</span>
-                            </FormLabel>
-                            <Select
-                              onValueChange={(v) => field.onChange(Number(v))}
-                              value={String(field.value ?? 5)}
-                            >
-                              <FormControl>
-                                <SelectTrigger>
-                                  <SelectValue placeholder={t("create.selectWorkingDays")} />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                <SelectItem value="5">{t("create.days5")}</SelectItem>
-                                <SelectItem value="6">{t("create.days6")}</SelectItem>
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
+                      <div className="sm:col-span-2">
+                        <WorkingDaysSelector
+                          workingDaysCount={form.watch("working_days") ?? DEFAULT_WORKING_DAYS_COUNT}
+                          selectedDays={form.watch("working_days_of_week") || []}
+                          onCountChange={(count) => {
+                            form.setValue("working_days", count, { shouldDirty: true, shouldValidate: true });
+                            form.trigger("working_days_of_week");
+                          }}
+                          onSelectedDaysChange={(days) => {
+                            form.setValue("working_days_of_week", days, { shouldDirty: true, shouldValidate: true });
+                          }}
+                          required
+                          countError={form.formState.errors.working_days?.message}
+                          daysError={form.formState.errors.working_days_of_week?.message}
+                        />
+                      </div>
 
                       <FormField
                         control={form.control}

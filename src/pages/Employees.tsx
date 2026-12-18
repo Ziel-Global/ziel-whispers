@@ -31,7 +31,7 @@ import { toast } from "sonner";
 
 import { EMP_TYPES } from "@/lib/constants";
 import { useDepartments, mergeDepartmentOptions } from "@/hooks/useDepartments";
-const STATUSES = ["active", "inactive", "pending"];
+const STATUSES = ["active", "inactive"];
 
 import { getAvatarUrl } from "@/lib/utils";
 

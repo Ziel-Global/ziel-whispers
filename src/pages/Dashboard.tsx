@@ -426,7 +426,7 @@ export default function DashboardPage() {
       const thirtyDaysAgo = subDays(new Date(), 30).toISOString();
       const { data, error } = await supabase
         .from("leave_requests")
-        .select("id, status, start_date, end_date, hours, reviewed_at, leave_types(name)")
+        .select("id, status, start_date, end_date, hours, reviewed_at, admin_comment, leave_types(name)")
         .eq("user_id", user!.id)
         .in("status", ["approved", "rejected"])
         .gte("reviewed_at", thirtyDaysAgo)
@@ -961,6 +961,7 @@ export default function DashboardPage() {
                           {t(`common:${l.status}` as any)}
                         </span>
                         : {typeName} {t("dashboard:employee.forDate")} <span className="font-bold text-white tracking-wider">{dates}</span> {l.hours ? `(${toArabicDigits(l.hours)} ${t("dashboard:employee.hrsUnit")})` : ""}
+                        {l.admin_comment ? <span className="text-white/90"> — &ldquo;{l.admin_comment}&rdquo;</span> : null}
                       </p>
                     );
                   } else {

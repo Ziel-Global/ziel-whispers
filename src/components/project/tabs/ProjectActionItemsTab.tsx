@@ -1,7 +1,9 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { format } from "date-fns";
+import { translateError } from "@/lib/errorTranslator";
+import { formatDate, formatNumber } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ClassicEditor } from "@/components/ui/classic-editor";
@@ -59,6 +61,7 @@ export function ProjectActionItemsTab({
   setAddTaskOpen,
   setTaskTitle,
 }: ProjectActionItemsTabProps) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const [actionItemSubTab, setActionItemSubTab] = useState<"all" | "blockers" | "dependencies">("all");
   const [newActionItemMessage, setNewActionItemMessage] = useState("");
 
@@ -84,7 +87,7 @@ export function ProjectActionItemsTab({
       content: newActionItemMessage.trim(),
     });
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
     setNewActionItemMessage("");
@@ -107,10 +110,10 @@ export function ProjectActionItemsTab({
       .eq("project_id", id);
 
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
-    toast.success("Action item completed");
+    toast.success(t("actionItems.completedToast"));
 
     if (completedItem?.blocker_id) {
       const { data: blockerRow } = await supabase
@@ -180,18 +183,18 @@ export function ProjectActionItemsTab({
     actionItemSubTab === "blockers" ? blockerItems : actionItemSubTab === "dependencies" ? dependencyItems : relevantItems;
 
   const clientTabs = [
-    { key: "blockers" as const, label: "Task Blockers", count: blockerItems.length },
-    { key: "dependencies" as const, label: "Task Dependencies", count: dependencyItems.length },
-    { key: "all" as const, label: "All Items", count: relevantItems.length },
+    { key: "blockers" as const, label: t("actionItems.tabBlockers"), count: blockerItems.length },
+    { key: "dependencies" as const, label: t("actionItems.tabDependencies"), count: dependencyItems.length },
+    { key: "all" as const, label: t("actionItems.tabAll"), count: relevantItems.length },
   ];
-  const activeClientTabLabel = clientTabs.find((t) => t.key === actionItemSubTab)?.label || "All Items";
+  const activeClientTabLabel = clientTabs.find((tab) => tab.key === actionItemSubTab)?.label || t("actionItems.tabAll");
 
   const emptyCopy =
     actionItemSubTab === "blockers"
-      ? "No client-visible blocker action items."
+      ? t("actionItems.emptyBlockersClient")
       : actionItemSubTab === "dependencies"
-        ? "No client-visible dependency action items."
-        : "No action items for this project.";
+        ? t("actionItems.emptyDepsClient")
+        : t("actionItems.empty");
 
   if (!isClient) {
     return (
@@ -204,8 +207,8 @@ export function ProjectActionItemsTab({
         expandedActionItemId={expandedActionItemId}
         setExpandedActionItemId={setExpandedActionItemId}
         actionItemMessages={actionItemMessages}
-        setAddTaskOpen={setAddTaskOpen ?? (() => {})}
-        setTaskTitle={setTaskTitle ?? (() => {})}
+        setAddTaskOpen={setAddTaskOpen ?? (() => { })}
+        setTaskTitle={setTaskTitle ?? (() => { })}
         completeActionItem={completeActionItem}
         sendActionItemMessage={sendActionItemMessage}
         newActionItemMessage={newActionItemMessage}
@@ -219,7 +222,7 @@ export function ProjectActionItemsTab({
   if (isClient) {
     return (
       <div>
-        <h3 className="client-section-title">Action Items</h3>
+        <h3 className="client-section-title">{t("actionItems.title")}</h3>
 
         <div className="flex items-center gap-[18px] border-b border-[#E5E5E8] mb-[18px]">
           {clientTabs.map((tab) => {
@@ -243,7 +246,7 @@ export function ProjectActionItemsTab({
                       : "min-w-[22px] h-[18px] px-1.5 rounded-full bg-[#EEF0F4] text-[#626874] text-[8px] font-semibold inline-flex items-center justify-center"
                   }
                 >
-                  {tab.count}
+                  {formatNumber(tab.count)}
                 </span>
               </button>
             );
@@ -254,7 +257,7 @@ export function ProjectActionItemsTab({
           <div className="flex items-center justify-between gap-3 px-3.5 py-[11px] border-b border-[#E9E9EC] bg-[#FCFCFD]">
             <div>
               <div className="text-[10.5px] font-semibold text-[#17171A]">{activeClientTabLabel}</div>
-              <div className="text-[8.5px] text-[#8F8F96] mt-0.5">Items requiring follow-up or acknowledgement</div>
+              <div className="text-[8.5px] text-[#8F8F96] mt-0.5">{t("actionItems.clientTableSub")}</div>
             </div>
           </div>
 
@@ -264,20 +267,20 @@ export function ProjectActionItemsTab({
                 <tr>
                   {(
                     [
-                      { label: "Action item", w: "w-[22%]" },
-                      { label: "Priority", w: "w-[9%]" },
-                      { label: "Status", w: "w-[9%]" },
-                      { label: "Due", w: "w-[9%]" },
-                      { label: "Requested by", w: "w-[11%]" },
-                      { label: "Visibility", w: "w-[8%]" },
-                      { label: "Blocker", w: "w-[8%]" },
-                      { label: "Related task", w: "w-[13%]" },
-                      { label: "Assigned to", w: "w-[11%]" },
+                      { label: t("actionItems.colActionItem"), w: "w-[22%]" },
+                      { label: t("actionItems.colPriority"), w: "w-[9%]" },
+                      { label: t("actionItems.colStatus"), w: "w-[9%]" },
+                      { label: t("actionItems.colDue"), w: "w-[9%]" },
+                      { label: t("actionItems.colRequestedBy"), w: "w-[11%]" },
+                      { label: t("actionItems.colVisibility"), w: "w-[8%]" },
+                      { label: t("actionItems.colBlocker"), w: "w-[8%]" },
+                      { label: t("actionItems.colRelatedTask"), w: "w-[13%]" },
+                      { label: t("actionItems.colAssignedTo"), w: "w-[11%]" },
                     ] as const
                   ).map((h) => (
                     <th
                       key={h.label}
-                      className={`text-left text-[#9595A0] text-[9px] font-medium tracking-[0.02em] uppercase px-2.5 py-2.5 border-b border-[#E2E2E5] bg-white ${h.w}`}
+                      className={`text-start text-[#9595A0] text-[9px] font-medium tracking-[0.02em] uppercase px-2.5 py-2.5 border-b border-[#E2E2E5] bg-white ${h.w}`}
                     >
                       {h.label}
                     </th>
@@ -294,7 +297,7 @@ export function ProjectActionItemsTab({
                 ) : (
                   activeTabItems.map((a: any) => {
                     const isExpanded = expandedActionItemId === a.id;
-                    const linkedTask = (tasks || []).find((t: any) => t.id === a.blockers?.task_id);
+                    const linkedTask = (tasks || []).find((tk: any) => tk.id === a.blockers?.task_id);
                     const due = a.due_date || linkedTask?.due_date;
                     const assignedName = a.assigned_to_user?.full_name;
                     const statusTone =
@@ -327,7 +330,7 @@ export function ProjectActionItemsTab({
                                   text={a.title}
                                   className="text-[10.5px] font-semibold text-[#202024] leading-[1.45] truncate"
                                 />
-                                <div className="text-[8.3px] text-[#96969D] mt-0.5 truncate">Client action item</div>
+                                <div className="text-[8.3px] text-[#96969D] mt-0.5 truncate">{t("actionItems.clientActionItem")}</div>
                               </div>
                             </div>
                           </td>
@@ -336,21 +339,21 @@ export function ProjectActionItemsTab({
                               className={`inline-flex items-center rounded-full px-2 py-0.5 text-[8px] font-semibold capitalize max-w-full truncate ${PRIORITY_PILL_CLASS[a.priority] || "bg-[#F0F0F2] text-[#55555B]"
                                 }`}
                             >
-                              {a.priority || "medium"}
+                              {t(`common:priorities.${a.priority || "medium"}`, a.priority || "medium")}
                             </span>
                           </td>
                           <td className="px-2.5 py-3 align-middle">
                             <span
                               className={`inline-flex items-center min-h-[22px] px-1.5 rounded-md text-[8px] font-semibold capitalize max-w-full truncate ${statusTone}`}
                             >
-                              {a.status || "pending"}
+                              {t(`common:statuses.${a.status || "pending"}`, a.status || "pending")}
                             </span>
                           </td>
                           <td className="px-2.5 py-3 align-middle text-[9px] text-[#4C4C53] truncate">
                             {due ? (
-                              format(new Date(due + "T00:00:00"), "MMM d, yyyy")
+                              formatDate(new Date(due + "T00:00:00"), "MMM d, yyyy")
                             ) : (
-                              <span className="text-[#A0A0A6]">No date</span>
+                              <span className="text-[#A0A0A6]">{t("actionItems.noDate")}</span>
                             )}
                           </td>
                           <td className="px-2.5 py-3 align-middle text-[9px] text-[#4C4C53] truncate" title={a.requested_by_user?.full_name || ""}>
@@ -359,7 +362,7 @@ export function ProjectActionItemsTab({
                           <td className="px-2.5 py-3 align-middle">
                             {a.visible_to_client !== false ? (
                               <span className="inline-flex items-center min-h-[22px] px-1.5 rounded-md text-[8px] font-semibold bg-[#EAF1FF] text-[#3B68B5]">
-                                Client
+                                {t("actionItems.clientBadge")}
                               </span>
                             ) : (
                               <span className="text-[9px] text-[#A0A0A6]">—</span>
@@ -370,7 +373,7 @@ export function ProjectActionItemsTab({
                               <span
                                 className={`inline-flex items-center min-h-[22px] px-1.5 rounded-md text-[8px] font-semibold ${blockerTone}`}
                               >
-                                {a.blockers.status === "resolved" ? "Resolved" : "Active"}
+                                {a.blockers.status === "resolved" ? t("actionItems.blockerResolved") : t("actionItems.blockerActive")}
                               </span>
                             ) : (
                               <span className="text-[9px] text-[#A0A0A6]">—</span>
@@ -403,12 +406,16 @@ export function ProjectActionItemsTab({
                               {a.description ? (
                                 <RichTextDisplay content={a.description} className="text-[11px] text-[#5D5D64] mb-2" />
                               ) : (
-                                <p className="text-[9.5px] text-[#96969D]">No additional details.</p>
+                                <p className="text-[9.5px] text-[#96969D]">{t("actionItems.noDetails")}</p>
                               )}
                               {a.status === "completed" && a.resolver && (
                                 <div className="bg-[#E8F7EC] border border-[#CDEBD7] rounded-[9px] px-3 py-2 text-[11px] text-[#1A8B49]">
-                                  Resolved by {a.resolver.full_name}
-                                  {a.completed_at ? ` on ${format(new Date(a.completed_at), "MMM d, yyyy")}` : ""}
+                                  {a.completed_at
+                                    ? t("actionItems.resolvedByOn", {
+                                      name: a.resolver.full_name,
+                                      date: formatDate(new Date(a.completed_at), "MMM d, yyyy"),
+                                    })
+                                    : t("actionItems.resolvedBy", { name: a.resolver.full_name })}
                                 </div>
                               )}
                             </td>
@@ -429,22 +436,22 @@ export function ProjectActionItemsTab({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold">Action Items</h3>
+        <h3 className="text-lg font-semibold">{t("actionItems.title")}</h3>
       </div>
 
       {relevantItems.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 text-center">
           <CheckCircle2 className="h-12 w-12 text-muted-foreground/40 mb-3" />
-          <p className="text-sm text-muted-foreground">No action items for this project.</p>
+          <p className="text-sm text-muted-foreground">{t("actionItems.empty")}</p>
         </div>
       ) : (
         <div className="space-y-4">
           <div className="flex items-center gap-2 flex-wrap border-b border-gray-200 pb-2">
             {(
               [
-                { key: "blockers" as const, label: "Task Blockers", count: blockerItems.length },
-                { key: "dependencies" as const, label: "Task Dependencies", count: dependencyItems.length },
-                { key: "all" as const, label: "All Items", count: relevantItems.length },
+                { key: "blockers" as const, label: t("actionItems.tabBlockers"), count: blockerItems.length },
+                { key: "dependencies" as const, label: t("actionItems.tabDependencies"), count: dependencyItems.length },
+                { key: "all" as const, label: t("actionItems.tabAll"), count: relevantItems.length },
               ] as const
             ).map((tab) => {
               const active = actionItemSubTab === tab.key;
@@ -454,16 +461,16 @@ export function ProjectActionItemsTab({
                   type="button"
                   onClick={() => setActionItemSubTab(tab.key)}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-2 ${active
-                      ? tab.key === "blockers"
-                        ? "bg-rose-50 text-rose-700 border border-rose-200 shadow-sm"
-                        : tab.key === "dependencies"
-                          ? "bg-blue-50 text-blue-700 border border-blue-200 shadow-sm"
-                          : "bg-gray-800 text-white shadow-sm"
-                      : "text-gray-600 hover:bg-gray-100"
+                    ? tab.key === "blockers"
+                      ? "bg-rose-50 text-rose-700 border border-rose-200 shadow-sm"
+                      : tab.key === "dependencies"
+                        ? "bg-blue-50 text-blue-700 border border-blue-200 shadow-sm"
+                        : "bg-gray-800 text-white shadow-sm"
+                    : "text-gray-600 hover:bg-gray-100"
                     }`}
                 >
-                  {tab.key === "blockers" && <AlertTriangle className="w-3.5 h-3.5 inline mr-1 text-rose-500" />}
-                  {tab.key === "dependencies" && <Link2 className="w-3.5 h-3.5 inline mr-1 text-blue-500" />}
+                  {tab.key === "blockers" && <AlertTriangle className="w-3.5 h-3.5 inline me-1 text-rose-500" />}
+                  {tab.key === "dependencies" && <Link2 className="w-3.5 h-3.5 inline me-1 text-blue-500" />}
                   {tab.label}
                   <Badge
                     className={
@@ -476,7 +483,7 @@ export function ProjectActionItemsTab({
                         : "bg-gray-200 text-gray-700"
                     }
                   >
-                    {tab.count}
+                    {formatNumber(tab.count)}
                   </Badge>
                 </button>
               );
@@ -486,28 +493,28 @@ export function ProjectActionItemsTab({
           {activeTabItems.length === 0 ? (
             <p className="text-sm text-muted-foreground py-8 text-center">
               {actionItemSubTab === "blockers"
-                ? "No active task blockers."
+                ? t("actionItems.emptyBlockers")
                 : actionItemSubTab === "dependencies"
-                  ? "No task dependencies."
-                  : "No action items for this project."}
+                  ? t("actionItems.emptyDeps")
+                  : t("actionItems.empty")}
             </p>
           ) : (
             <div>
               <TableHeader gridCols="1fr 80px 100px 96px 96px 80px 80px 80px 100px 80px">
-                <span>TITLE</span>
-                <span>PRIORITY</span>
-                <span>STATUS</span>
-                <span>DUE DATE</span>
-                <span>REQUESTED</span>
-                <span>VISIBLE</span>
-                <span>BLOCKER</span>
-                <span>RELATED TASK</span>
-                <span>ASSIGNED</span>
-                <span className="text-right">ACTIONS</span>
+                <span>{t("actionItems.colTitle")}</span>
+                <span>{t("actionItems.colPriority")}</span>
+                <span>{t("actionItems.colStatus")}</span>
+                <span>{t("actionItems.colDueDate")}</span>
+                <span>{t("actionItems.colRequested")}</span>
+                <span>{t("actionItems.colVisible")}</span>
+                <span>{t("actionItems.colBlocker")}</span>
+                <span>{t("actionItems.colRelatedTask")}</span>
+                <span>{t("actionItems.colAssigned")}</span>
+                <span className="text-end">{t("actionItems.colActions")}</span>
               </TableHeader>
               {activeTabItems.map((a: any) => {
                 const isExpanded = expandedActionItemId === a.id;
-                const linkedTask = (tasks || []).find((t: any) => t.id === a.blockers?.task_id);
+                const linkedTask = (tasks || []).find((tk: any) => tk.id === a.blockers?.task_id);
                 const due = a.due_date || linkedTask?.due_date;
                 return (
                   <div key={a.id}>
@@ -516,17 +523,19 @@ export function ProjectActionItemsTab({
                         {isExpanded ? (
                           <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
                         ) : (
-                          <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                          <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 rtl-flip" />
                         )}
                         <div>
                           <RowPrimary>{a.title}</RowPrimary>
                           {a.description && <RowSecondary>{truncateWords(a.description, 6)}</RowSecondary>}
                         </div>
                       </div>
-                      <RowBadgeItem label="PRIORITY">
-                        <Badge className={PRIORITY_COLORS[a.priority] || "bg-gray-100 text-gray-800"}>{a.priority || "medium"}</Badge>
+                      <RowBadgeItem label={t("actionItems.colPriority")}>
+                        <Badge className={PRIORITY_COLORS[a.priority] || "bg-gray-100 text-gray-800"}>
+                          {t(`common:priorities.${a.priority || "medium"}`, a.priority || "medium")}
+                        </Badge>
                       </RowBadgeItem>
-                      <RowBadgeItem label="STATUS">
+                      <RowBadgeItem label={t("actionItems.colStatus")}>
                         <Badge
                           className={
                             a.status === "completed"
@@ -536,56 +545,61 @@ export function ProjectActionItemsTab({
                                 : "bg-yellow-100 text-yellow-800"
                           }
                         >
-                          {a.status}
+                          {t(`common:statuses.${a.status}`, a.status)}
                         </Badge>
                       </RowBadgeItem>
-                      <RowDataItem label="DUE DATE">{due ? format(new Date(due + "T00:00:00"), "MMM d, yyyy") : "—"}</RowDataItem>
-                      <RowDataItem label="REQUESTED">{a.requested_by_user?.full_name || "—"}</RowDataItem>
-                      <RowBadgeItem label="VISIBLE">
-                        {a.visible_to_client ? <Badge className="bg-blue-100 text-blue-800">Client</Badge> : <span className="text-muted-foreground">—</span>}
+                      <RowDataItem label={t("actionItems.colDueDate")}>{due ? formatDate(new Date(due + "T00:00:00"), "MMM d, yyyy") : "—"}</RowDataItem>
+                      <RowDataItem label={t("actionItems.colRequested")}>{a.requested_by_user?.full_name || "—"}</RowDataItem>
+                      <RowBadgeItem label={t("actionItems.colVisible")}>
+                        {a.visible_to_client ? <Badge className="bg-blue-100 text-blue-800">{t("actionItems.clientBadge")}</Badge> : <span className="text-muted-foreground">—</span>}
                       </RowBadgeItem>
-                      <RowBadgeItem label="BLOCKER">
+                      <RowBadgeItem label={t("actionItems.colBlocker")}>
                         {a.blockers ? (
                           <Badge className={a.blockers.status === "resolved" ? "bg-green-100 text-green-800" : "bg-orange-100 text-orange-800"}>
-                            {a.blockers.status === "resolved" ? "Resolved" : "Active"}
+                            {a.blockers.status === "resolved" ? t("actionItems.blockerResolved") : t("actionItems.blockerActive")}
                           </Badge>
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}
                       </RowBadgeItem>
-                      <RowDataItem label="RELATED TASK">{linkedTask?.title || "—"}</RowDataItem>
-                      <RowDataItem label="ASSIGNED">{a.assigned_to_user?.full_name || "—"}</RowDataItem>
+                      <RowDataItem label={t("actionItems.colRelatedTask")}>{linkedTask?.title || "—"}</RowDataItem>
+                      <RowDataItem label={t("actionItems.colAssigned")}>{a.assigned_to_user?.full_name || "—"}</RowDataItem>
                       <div style={{ justifySelf: "end" }} className="flex items-center gap-1">
                         {a.status === "pending" && (
-                          <button onClick={() => completeActionItem(a.id)} className={editButtonClass} title="Mark Resolved">
+                          <button onClick={() => completeActionItem(a.id)} className={editButtonClass} title={t("actionItems.markResolved")}>
                             <CheckCircle2 className="h-4 w-4 text-green-600" />
                           </button>
                         )}
                       </div>
                     </DataRow>
                     {isExpanded && (
-                      <div className="bg-[#f9fafb] border-t border-[#e5e7eb] px-4 py-4 space-y-4 ml-6">
+                      <div className="bg-[#f9fafb] border-t border-[#e5e7eb] px-4 py-4 space-y-4 ms-6">
                         {a.description && <RichTextDisplay content={a.description} className="text-sm text-muted-foreground" />}
                         <div className="flex flex-wrap gap-3 text-sm">
                           {due && (
                             <span className="text-muted-foreground">
-                              Due: <span className="text-foreground font-medium">{format(new Date(due + "T00:00:00"), "MMM d, yyyy")}</span>
+                              {t("actionItems.dueLabel")}{" "}
+                              <span className="text-foreground font-medium">{formatDate(new Date(due + "T00:00:00"), "MMM d, yyyy")}</span>
                             </span>
                           )}
                           {a.completed_at && (
                             <span className="text-muted-foreground">
-                              Completed: <span className="text-foreground font-medium">{format(new Date(a.completed_at), "MMM d, yyyy 'at' h:mm a")}</span>
+                              {t("actionItems.completedLabel")}{" "}
+                              <span className="text-foreground font-medium">{formatDate(new Date(a.completed_at), "MMM d, yyyy, h:mm a")}</span>
                             </span>
                           )}
                         </div>
                         {a.status === "completed" && a.resolver && (
                           <div className="bg-green-50 border border-green-200 rounded-md px-3 py-2 text-sm text-green-800">
-                            Resolved by {a.resolver.full_name} on {a.completed_at ? format(new Date(a.completed_at), "MMM d, yyyy 'at' h:mm a") : "—"}
+                            {t("actionItems.resolvedByOn", {
+                              name: a.resolver.full_name,
+                              date: a.completed_at ? formatDate(new Date(a.completed_at), "MMM d, yyyy, h:mm a") : "—",
+                            })}
                           </div>
                         )}
                         <div className="space-y-2 max-h-64 overflow-y-auto">
                           {actionItemMessages.length === 0 ? (
-                            <p className="text-xs text-muted-foreground">No messages yet.</p>
+                            <p className="text-xs text-muted-foreground">{t("actionItems.noMessages")}</p>
                           ) : (
                             actionItemMessages.map((m: any) => (
                               <div key={m.id} className="flex gap-2 bg-white rounded-md p-2.5 border border-[#e5e7eb]">
@@ -595,9 +609,11 @@ export function ProjectActionItemsTab({
                                 </Avatar>
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2">
-                                    <span className="text-xs font-semibold">{m.sender?.full_name || "Unknown"}</span>
-                                    <Badge className="text-[9px] bg-blue-100 text-blue-800">{m.sender?.role || "member"}</Badge>
-                                    <span className="text-[10px] text-muted-foreground">{format(new Date(m.created_at), "MMM d, h:mm a")}</span>
+                                    <span className="text-xs font-semibold">{m.sender?.full_name || t("common.unknown")}</span>
+                                    <Badge className="text-[9px] bg-blue-100 text-blue-800">
+                                      {m.sender?.role ? t(`common:roles.${m.sender.role}`, m.sender.role) : t("common.member")}
+                                    </Badge>
+                                    <span className="text-[10px] text-muted-foreground">{formatDate(new Date(m.created_at), "MMM d, h:mm a")}</span>
                                   </div>
                                   <RichTextDisplay content={m.content} className="text-sm mt-0.5" />
                                 </div>
@@ -610,7 +626,7 @@ export function ProjectActionItemsTab({
                             <ClassicEditor
                               value={newActionItemMessage}
                               onChange={setNewActionItemMessage}
-                              placeholder="Type a reply..."
+                              placeholder={t("actionItems.replyPlaceholder")}
                               variant="compact"
                               rows={2}
                             />
@@ -621,7 +637,7 @@ export function ProjectActionItemsTab({
                                 disabled={!hasRichContent(newActionItemMessage)}
                                 onClick={() => sendActionItemMessage(a.id)}
                               >
-                                <Send className="h-4 w-4 mr-1.5" /> Send Reply
+                                <Send className="h-4 w-4 me-1.5" /> {t("actionItems.sendReply")}
                               </Button>
                             </div>
                           </div>

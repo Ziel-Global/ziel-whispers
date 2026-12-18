@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import { format, parseISO } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { cn, MISC_PROJECT_ID, getPlainTextLength } from "@/lib/utils";
+import { formatDate, formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
 import { CATEGORIES, isWithinLogEditWindow } from "@/utils/logDateUtils";
 import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import { useAuth } from "@/contexts/AuthContext";
@@ -87,11 +89,36 @@ export function LogSubmissionFormCard({
   cancelEdit,
   navigate,
 }: LogSubmissionFormCardProps) {
+  const { t } = useTranslation(["logs", "common"]);
   const { profile } = useAuth();
   const restrictLogs = profile?.restrict_logs !== false;
   const resolvedWorkingDaysOfWeek = normalizeWorkingDaysOfWeek(workingDaysOfWeek, workingDays);
   const isFormDisabled = isLocked || isOnApprovedLeaveForSelectedDate || isSelectedDateNonWorkingDay;
   const hasNoProjects = (!projects || projects.length === 0) && profile?.role !== "admin";
+  const tCategory = (c: string) =>
+    t(`logs:categories.${c}`, { defaultValue: c.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()) });
+  const tPriority = (p: string) => t(`common:priorities.${p}`, { defaultValue: p });
+
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const handleInvalidSubmit = (errors: Record<string, any>) => {
+    const formEl = formRef.current;
+    if (!formEl) return;
+    requestAnimationFrame(() => {
+      const firstInvalid =
+        formEl.querySelector<HTMLElement>('[aria-invalid="true"]') ||
+        formEl.querySelector<HTMLElement>('[id$="-form-item-message"]') ||
+        (() => {
+          const firstKey = Object.keys(errors || {})[0];
+          return firstKey ? formEl.querySelector<HTMLElement>(`[name="${firstKey}"]`) : null;
+        })();
+      if (!firstInvalid) return;
+      firstInvalid.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (typeof firstInvalid.focus === "function") {
+        firstInvalid.focus({ preventScroll: true });
+      }
+    });
+  };
 
   return (
     <Card className="p-6 border-2 border-primary/5 shadow-lg bg-card/50 backdrop-blur-sm">
@@ -100,17 +127,17 @@ export function LogSubmissionFormCard({
           <ListPlus className="h-5 w-5" />
         </div>
         <h2 className="text-lg font-semibold">
-          {editId ? "Edit Log Entry" : "Add New Log Entry"}
+          {editId ? t("logs:submit.form.editTitle") : t("logs:submit.form.addTitle")}
         </h2>
       </div>
 
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onAddLog)} className="space-y-6">
+        <form ref={formRef} onSubmit={form.handleSubmit(onAddLog, handleInvalidSubmit)} className="space-y-6">
           {hasNoProjects && (
             <div className="bg-amber-50 dark:bg-amber-950/20 p-4 rounded-xl border border-amber-200 dark:border-amber-800 flex items-center gap-3 text-amber-800 dark:text-amber-200">
               <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
               <p className="text-sm font-medium">
-                You are not assigned to any project, so you cannot submit logs.
+                {t("logs:submit.form.noProjectsBanner")}
               </p>
             </div>
           )}
@@ -142,7 +169,7 @@ export function LogSubmissionFormCard({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Project (Required) *
+                    {t("logs:submit.form.projectRequired")}
                   </FormLabel>
                   <Select
                     onValueChange={(val) => {
@@ -156,7 +183,7 @@ export function LogSubmissionFormCard({
                   >
                     <FormControl>
                       <SelectTrigger className="bg-background">
-                        <SelectValue placeholder="Select project" />
+                        <SelectValue placeholder={t("logs:submit.form.selectProject")} />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
@@ -165,7 +192,7 @@ export function LogSubmissionFormCard({
                           {p.name}
                         </SelectItem>
                       ))}
-                      <SelectItem value={MISC_PROJECT_ID}>Miscellaneous</SelectItem>
+                      <SelectItem value={MISC_PROJECT_ID}>{t("logs:miscellaneous")}</SelectItem>
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -179,18 +206,18 @@ export function LogSubmissionFormCard({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Category
+                    {t("logs:submit.form.category")}
                   </FormLabel>
                   <Select onValueChange={field.onChange} value={field.value} disabled={isFormDisabled}>
                     <FormControl>
                       <SelectTrigger className="bg-background">
-                        <SelectValue placeholder="Select category" />
+                        <SelectValue placeholder={t("logs:submit.form.selectCategory")} />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
                       {CATEGORIES.map((c) => (
                         <SelectItem key={c} value={c}>
-                          {c.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase())}
+                          {tCategory(c)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -206,7 +233,7 @@ export function LogSubmissionFormCard({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Duration (Hours)
+                    {t("logs:submit.form.durationHours")}
                   </FormLabel>
                   <FormControl>
                     <Input
@@ -231,7 +258,7 @@ export function LogSubmissionFormCard({
               render={({ field }) => (
                 <FormItem className="flex flex-col">
                   <FormLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
-                    Log Date
+                    {t("logs:submit.form.logDate")}
                   </FormLabel>
                   <Popover open={isCalendarOpen} onOpenChange={setIsCalendarOpen}>
                     <PopoverTrigger asChild>
@@ -239,13 +266,13 @@ export function LogSubmissionFormCard({
                         <Button
                           variant={"outline"}
                           className={cn(
-                            "w-full pl-3 text-left font-normal bg-background h-10",
+                            "w-full ps-3 text-start font-normal bg-background h-10",
                             !field.value && "text-muted-foreground"
                           )}
                           disabled={isLocked}
                         >
-                          {field.value ? format(parseISO(field.value), "PPP") : <span>Pick a date</span>}
-                          <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
+                          {field.value ? formatDate(parseISO(field.value), "PPP") : <span>{t("logs:submit.form.pickDate")}</span>}
+                          <CalendarIcon className="ms-auto h-4 w-4 opacity-50" />
                         </Button>
                       </FormControl>
                     </PopoverTrigger>
@@ -287,7 +314,7 @@ export function LogSubmissionFormCard({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Task (Required) *
+                  {t("logs:submit.form.taskRequired")}
                 </span>
               </div>
 
@@ -295,40 +322,42 @@ export function LogSubmissionFormCard({
                 <div className="bg-amber-50 dark:bg-amber-950/20 p-4 rounded-xl border border-amber-200 dark:border-amber-800 flex items-center gap-3 text-amber-800 dark:text-amber-200">
                   <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
                   <p className="text-sm font-medium">
-                    You cannot submit logs until you are assigned a task.
+                    {t("logs:submit.form.cannotSubmitWithoutTask")}
                   </p>
                 </div>
               ) : (
                 <div className="space-y-1">
-                  {tasksWithRemaining.map((t: any) => (
+                  {tasksWithRemaining.map((task: any) => (
                     <div
-                      key={t.id}
-                      className={`flex items-center justify-between p-2.5 border rounded-md cursor-pointer transition-colors ${form.watch("task_id") === t.id ? "border-primary bg-primary/5" : "hover:bg-muted/50"
+                      key={task.id}
+                      className={`flex items-center justify-between p-2.5 border rounded-md cursor-pointer transition-colors ${form.watch("task_id") === task.id ? "border-primary bg-primary/5" : "hover:bg-muted/50"
                         }`}
                       onClick={() =>
                         form.setValue(
                           "task_id",
-                          form.watch("task_id") === t.id ? null : t.id,
+                          form.watch("task_id") === task.id ? null : task.id,
                           { shouldDirty: true, shouldValidate: true }
                         )
                       }
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
-                          className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${form.watch("task_id") === t.id ? "border-primary" : "border-muted-foreground"
+                          className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${form.watch("task_id") === task.id ? "border-primary" : "border-muted-foreground"
                             }`}
                         >
-                          {form.watch("task_id") === t.id && <div className="w-2 h-2 rounded-full bg-primary" />}
+                          {form.watch("task_id") === task.id && <div className="w-2 h-2 rounded-full bg-primary" />}
                         </div>
                         <span className="text-sm font-medium truncate">
-                          {t.parent?.title ? `${t.parent.title} / ${t.title}` : t.title}
+                          {task.parent?.title ? `${task.parent.title} / ${task.title}` : task.title}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0 ml-2">
-                        {t.remaining_hours !== null && (
-                          <span className="text-xs text-muted-foreground">{t.remaining_hours}h left</span>
+                      <div className="flex items-center gap-2 shrink-0 ms-2">
+                        {task.remaining_hours !== null && (
+                          <span className="text-xs text-muted-foreground">
+                            {t("logs:submit.form.hoursLeft", { hours: formatHours(task.remaining_hours) })}
+                          </span>
                         )}
-                        <Badge className={PRIORITY_COLORS[t.priority] || ""}>{t.priority}</Badge>
+                        <Badge className={PRIORITY_COLORS[task.priority] || ""}>{tPriority(task.priority)}</Badge>
                       </div>
                     </div>
                   ))}
@@ -354,7 +383,7 @@ export function LogSubmissionFormCard({
                         >
                           {form.watch("task_id") === "other" && <div className="w-2 h-2 rounded-full bg-primary" />}
                         </div>
-                        <span className="text-sm font-medium truncate">Other</span>
+                        <span className="text-sm font-medium truncate">{t("logs:submit.form.otherTask")}</span>
                       </div>
                     </div>
                   )}
@@ -372,9 +401,9 @@ export function LogSubmissionFormCard({
           {form.watch("task_id") === "other" && workflowStatuses && workflowStatuses.length > 0 && (
             <div className="space-y-3 p-4 border rounded-lg bg-muted/30">
               <div>
-                <p className="text-sm font-semibold text-foreground">Select Task State</p>
+                <p className="text-sm font-semibold text-foreground">{t("logs:submit.form.selectTaskState")}</p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Choose the workflow status for this new task.
+                  {t("logs:submit.form.selectTaskStateSub")}
                 </p>
               </div>
 
@@ -413,10 +442,10 @@ export function LogSubmissionFormCard({
                             }`}
                         >
                           {status.category === "todo"
-                            ? "To do"
+                            ? t("logs:submit.form.stateTodo")
                             : status.category === "in_progress"
-                              ? "In progress"
-                              : "Done"}
+                              ? t("logs:submit.form.stateInProgress")
+                              : t("logs:submit.form.stateDone")}
                         </Badge>
                       </div>
                     );
@@ -439,29 +468,29 @@ export function LogSubmissionFormCard({
                   className="mt-0.5 h-4 w-4 rounded border-gray-300"
                 />
                 <label htmlFor="declare-outcome" className="text-sm cursor-pointer select-none">
-                  <span className="font-medium">Change Task Status</span>
+                  <span className="font-medium">{t("logs:submit.form.changeTaskStatus")}</span>
                   <span className="block text-xs text-muted-foreground">
-                    Tick this to move the task to its next stage when you submit this log.
+                    {t("logs:submit.form.changeTaskStatusSub")}
                   </span>
                 </label>
               </div>
 
               {declareOutcome && (
-                <div className="ml-7 space-y-2">
+                <div className="ms-7 space-y-2">
                   <p className="text-sm">
-                    <span className="text-muted-foreground">Your log will move</span>{" "}
+                    <span className="text-muted-foreground">{t("logs:submit.form.willMovePrefix")}</span>{" "}
                     <span className="font-medium">
                       {selectedTask.parent?.title
                         ? `${selectedTask.parent.title} / ${selectedTask.title}`
                         : selectedTask.title}
                     </span>{" "}
-                    <span className="text-muted-foreground">to the next stage:</span>
+                    <span className="text-muted-foreground">{t("logs:submit.form.willMoveSuffix")}</span>
                   </p>
                   <div className="flex items-center gap-2">
                     <Badge className={getStatusColor(workflowStatuses, selectedTask.status_id)}>
                       {getStatusDisplay(workflowStatuses, selectedTask.status_id).name}
                     </Badge>
-                    <span className="text-muted-foreground">→</span>
+                    <span className="text-muted-foreground rtl:inline-block rtl:rotate-180">→</span>
                     {allowedTransitions.length === 1 ? (
                       <Badge className={getStatusColor(workflowStatuses, allowedTransitions[0].id)}>
                         {getStatusDisplay(workflowStatuses, allowedTransitions[0].id).name}
@@ -469,7 +498,7 @@ export function LogSubmissionFormCard({
                     ) : (
                       <Select value={selectedOutcomeStatusId} onValueChange={setSelectedOutcomeStatusId}>
                         <SelectTrigger className="w-[220px] h-9">
-                          <SelectValue placeholder="Which stage actually happened?" />
+                          <SelectValue placeholder={t("logs:submit.form.whichStagePlaceholder")} />
                         </SelectTrigger>
                         <SelectContent>
                           {allowedTransitions.map((s: any) => (
@@ -485,7 +514,7 @@ export function LogSubmissionFormCard({
               )}
 
               {dependencyWarning && (
-                <div className="ml-7 bg-yellow-50 border border-yellow-200 rounded-md p-3 text-sm text-yellow-800 flex items-center gap-1.5">
+                <div className="ms-7 bg-yellow-50 border border-yellow-200 rounded-md p-3 text-sm text-yellow-800 flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4 text-yellow-700 shrink-0" />
                   <span className="font-medium">{dependencyWarning}</span>
                 </div>
@@ -501,7 +530,7 @@ export function LogSubmissionFormCard({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                      Description
+                      {t("logs:submit.form.description")}
                     </FormLabel>
                     <FormControl>
                       <ClassicEditor
@@ -509,7 +538,7 @@ export function LogSubmissionFormCard({
                         onChange={field.onChange}
                         rows={3}
                         variant="full"
-                        placeholder="Explain your progress..."
+                        placeholder={t("logs:submit.form.descriptionPlaceholder")}
                         disabled={isFormDisabled}
                       />
                     </FormControl>
@@ -519,7 +548,10 @@ export function LogSubmissionFormCard({
                         className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 20 ? "text-destructive" : "text-muted-foreground"
                           }`}
                       >
-                        {getPlainTextLength(descValue)} / 20 chars min
+                        {t("logs:submit.form.charsMin", {
+                          count: formatNumber(getPlainTextLength(descValue)),
+                          min: formatNumber(20),
+                        })}
                       </span>
                     </div>
                   </FormItem>
@@ -532,9 +564,11 @@ export function LogSubmissionFormCard({
                     <Lock className="h-6 w-6 text-primary" />
                   </div>
                   <div>
-                    <p className="font-bold">Daily Limit Reached</p>
+                    <p className="font-bold">{t("logs:submit.form.dailyLimitReachedTitle")}</p>
                     <p className="text-sm text-muted-foreground">
-                      You have already submitted logs for {format(parseISO(selectedDate), "MMM do")}.
+                      {t("logs:submit.form.dailyLimitReachedDesc", {
+                        date: formatDate(parseISO(selectedDate), "MMM do"),
+                      })}
                     </p>
                   </div>
                   <Button
@@ -544,7 +578,7 @@ export function LogSubmissionFormCard({
                     onClick={() => navigate("/logs/my")}
                     className="rounded-button"
                   >
-                    Go to My Logs
+                    {t("logs:submit.form.goToMyLogs")}
                   </Button>
                 </div>
               ) : isOnApprovedLeaveForSelectedDate ? (
@@ -553,23 +587,19 @@ export function LogSubmissionFormCard({
                     <CalendarOff className="h-6 w-6 text-purple-700 dark:text-purple-300" />
                   </div>
                   <div>
-                    <p className="font-bold text-foreground">Approved Leave — Log Entry Disabled</p>
+                    <p className="font-bold text-foreground">{t("logs:submit.form.approvedLeaveTitle")}</p>
                     <p className="text-sm text-muted-foreground mt-1">
-                      {selectedDateApprovedLeave?.start_time && selectedDateApprovedLeave?.end_time ? (
-                        <>
-                          You are currently in an approved hourly leave window (
-                          <strong>
-                            {String(selectedDateApprovedLeave.start_time).slice(0, 5)} – {String(selectedDateApprovedLeave.end_time).slice(0, 5)} PKT
-                          </strong>
-                          ). Work log actions are paused until the window ends.
-                        </>
-                      ) : (
-                        <>
-                          You have an approved{" "}
-                          <strong>{selectedDateApprovedLeave?.leave_types?.name || "leave"}</strong> covering{" "}
-                          <strong>{format(parseISO(selectedDate), "MMM do, yyyy")}</strong>. You cannot add work logs on approved leave days.
-                        </>
-                      )}
+                      {selectedDateApprovedLeave?.start_time && selectedDateApprovedLeave?.end_time
+                        ? t("logs:submit.form.approvedHourlyLeaveDesc", {
+                            start: toArabicDigits(String(selectedDateApprovedLeave.start_time).slice(0, 5)),
+                            end: toArabicDigits(String(selectedDateApprovedLeave.end_time).slice(0, 5)),
+                          })
+                        : t("logs:submit.form.approvedFullLeaveDesc", {
+                            leaveType:
+                              selectedDateApprovedLeave?.leave_types?.name ||
+                              t("logs:submit.form.defaultLeaveType"),
+                            date: formatDate(parseISO(selectedDate), "MMM do, yyyy"),
+                          })}
                     </p>
                   </div>
                 </div>
@@ -577,7 +607,7 @@ export function LogSubmissionFormCard({
                 <div className="flex justify-end gap-3 pt-2">
                   {editId && (
                     <Button type="button" variant="ghost" onClick={cancelEdit} className="rounded-button">
-                      Cancel Edit
+                      {t("logs:submit.form.cancelEdit")}
                     </Button>
                   )}
                   <Button
@@ -585,7 +615,7 @@ export function LogSubmissionFormCard({
                     className="rounded-button px-8"
                     disabled={!overtimeEnabled && totalHoursForSelectedDate >= 24 && !editId}
                   >
-                    {editId ? "Update Log Entry" : "Add Log Entry"}
+                    {editId ? t("logs:submit.form.updateEntry") : t("logs:submit.form.addEntry")}
                   </Button>
                 </div>
               )}

@@ -1,19 +1,6 @@
 export const APP_VERSION = "v1.1.0";
 
-export const DEPARTMENTS = [
-  "Engineering",
-  "Design",
-  "HR",
-  "Marketing",
-  "Operations",
-  "Finance",
-  "SQA",
-  "Management",
-  "Sales",
-  "Other",
-] as const;
-
-export type Department = typeof DEPARTMENTS[number];
+export type Department = string;
 
 export const EMP_TYPES = ["full-time", "part-time", "contract"] as const;
 export type EmploymentType = typeof EMP_TYPES[number];
@@ -27,6 +14,34 @@ export const ROLES = [
   "client member",
 ] as const;
 export type AppRole = typeof ROLES[number];
+
+export const WORKFORCE_ROLES = [
+  "employee",
+  "hr_manager",
+  "project_manager",
+] as const;
+
+export function isPlatformAdminDesignation(designation?: string | null): boolean {
+  if (!designation) return false;
+  const lower = designation.toLowerCase();
+  return (
+    lower.includes("ssa") ||
+    lower.includes("platform master") ||
+    lower.includes("platform admin") ||
+    lower.includes("super admin")
+  );
+}
+
+export function isWorkforceMember(
+  user: { id?: string; role?: string | null; designation?: string | null },
+  platformAdminIds?: Set<string>
+): boolean {
+  const role = (user.role || "").toLowerCase().trim();
+  if (!(WORKFORCE_ROLES as readonly string[]).includes(role)) return false;
+  if (user.id && platformAdminIds?.has(user.id)) return false;
+  if (isPlatformAdminDesignation(user.designation)) return false;
+  return true;
+}
 
 export const REMINDER_OPTIONS = [15, 30, 60] as const;
 

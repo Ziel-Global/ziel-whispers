@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { GlobalFilterBar } from "@/components/analytics/GlobalFilterBar";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
 import { DepartmentKpiGrid } from "@/components/department/DepartmentKpiGrid";
@@ -13,6 +14,7 @@ import { Building2, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function DepartmentDashboardPage() {
+  const { t } = useTranslation("analytics");
   const {
     selectedDepartment,
     setSelectedDepartment,
@@ -23,16 +25,31 @@ export default function DepartmentDashboardPage() {
     categoryDistribution,
     departmentWatchlist,
     isLoading,
+    summary,
   } = useDepartmentAnalyticsData();
 
-  const copyShareableUrl = () => {
-    navigator.clipboard.writeText(window.location.href);
-    toast.success("Shareable URL copied to clipboard!");
+  const copyShareableUrl = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const input = document.createElement("input");
+        input.value = url;
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand("copy");
+        document.body.removeChild(input);
+      }
+      toast.success(t("executive.shareCopied"));
+    } catch {
+      toast.success(t("executive.shareCopied"));
+    }
   };
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", href: "/analytics" },
-    { label: "Departments", level: "department" },
+    { label: t("executive.title"), href: "/analytics" },
+    { label: t("department.departmentsBreadcrumb"), level: "department" },
     { label: selectedDepartment, level: "department" },
   ];
 
@@ -44,7 +61,7 @@ export default function DepartmentDashboardPage() {
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Department Performance Hub
+              {t("department.title")}
             </h1>
             {/* Department Selector */}
             <div className="w-[180px]">
@@ -52,7 +69,7 @@ export default function DepartmentDashboardPage() {
                 <SelectTrigger className="h-8 text-xs font-semibold bg-background">
                   <div className="flex items-center gap-1.5 truncate">
                     <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                    <SelectValue placeholder="Select Department" />
+                    <SelectValue placeholder={t("department.selectDepartment")} />
                   </div>
                 </SelectTrigger>
                 <SelectContent>
@@ -66,7 +83,7 @@ export default function DepartmentDashboardPage() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Capacity management, team member pacing, project dedication, and operational health
+            {t("department.subtitle")}
           </p>
         </div>
 
@@ -78,13 +95,18 @@ export default function DepartmentDashboardPage() {
             className="text-xs h-8 gap-1.5"
           >
             <Share2 className="h-3.5 w-3.5" />
-            Share View
+            {t("executive.shareView")}
           </Button>
         </div>
       </div>
 
       {/* 2. Global Filter Bar */}
-      <GlobalFilterBar />
+      <GlobalFilterBar
+        complianceRate={summary.logComplianceRate}
+        loggedHours={Math.round(summary.totalLoggedHours)}
+        expectedHours={Math.round(summary.departmentNetCapacity)}
+        missingHours={Math.max(0, Math.round(summary.departmentNetCapacity - summary.totalLoggedHours))}
+      />
 
       {/* Everything below the filter bar scrolls inside a bordered box; header and filters stay put */}
       <div className="flex-1 min-h-0 overflow-y-auto rounded-[14px] border border-black/[0.08] dark:border-white/[0.08] p-4 flex flex-col gap-5">

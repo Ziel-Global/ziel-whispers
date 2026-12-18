@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { format } from "date-fns";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   ChevronRight,
@@ -72,6 +73,7 @@ function ClientTasksPanel({
   workflowStatuses: any[];
   setViewTaskData: (data: any) => void;
 }) {
+  const { t: tr } = useTranslation(["projectDetail", "common"]);
   const [taskView, setTaskView] = useState<"list" | "kanban">("list");
   const [search, setSearch] = useState("");
   const [sprintFilter, setSprintFilter] = useState("all");
@@ -181,41 +183,39 @@ function ClientTasksPanel({
 
   const sprintLabel =
     sprintFilter === "all"
-      ? "All sprints"
+      ? tr("tasks.allSprintsLower")
       : sprintFilter === "unassigned"
-        ? "Unassigned"
-        : sprintName(sprintFilter) || "Sprint";
+        ? tr("common.unassigned")
+        : sprintName(sprintFilter) || tr("tasks.sprintFallback");
 
   const statusBadgeLabel =
     statusFilter === "all"
-      ? "All statuses"
+      ? tr("tasks.allStatuses")
       : getStatusDisplay(workflowStatuses || [], statusFilter).name;
 
 
   return (
     <div className="space-y-3.5">
       <div className="flex items-center justify-between gap-3.5 flex-wrap">
-        <h2 className="client-section-title mb-0">Tasks</h2>
+        <h2 className="client-section-title mb-0">{tr("tasks.title")}</h2>
         <div className="flex items-center border border-[#DEDEE1] rounded-[9px] p-0.5 bg-white">
           <button
             type="button"
             onClick={() => setTaskView("list")}
-            className={`h-7 px-2.5 rounded-[7px] text-[9.8px] font-semibold inline-flex items-center gap-1.5 ${
-              taskView === "list" ? "bg-[#17171A] text-white" : "bg-transparent text-[#7B7B82]"
-            }`}
+            className={`h-7 px-2.5 rounded-[7px] text-[9.8px] font-semibold inline-flex items-center gap-1.5 ${taskView === "list" ? "bg-[#17171A] text-white" : "bg-transparent text-[#7B7B82]"
+              }`}
           >
             <List className="h-3.5 w-3.5" />
-            List
+            {tr("tasks.list")}
           </button>
           <button
             type="button"
             onClick={() => setTaskView("kanban")}
-            className={`h-7 px-2.5 rounded-[7px] text-[9.8px] font-semibold inline-flex items-center gap-1.5 ${
-              taskView === "kanban" ? "bg-[#17171A] text-white" : "bg-transparent text-[#7B7B82]"
-            }`}
+            className={`h-7 px-2.5 rounded-[7px] text-[9.8px] font-semibold inline-flex items-center gap-1.5 ${taskView === "kanban" ? "bg-[#17171A] text-white" : "bg-transparent text-[#7B7B82]"
+              }`}
           >
             <Columns3 className="h-3.5 w-3.5" />
-            Kanban
+            {tr("tasks.kanban")}
           </button>
         </div>
       </div>
@@ -226,30 +226,30 @@ function ClientTasksPanel({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search tasks..."
+            placeholder={tr("filters.searchTasks")}
             className="border-0 outline-none w-full min-w-0 text-[10.5px] bg-transparent text-[#313136] placeholder:text-[#A0A0A6]"
           />
         </div>
         <Select value={sprintFilter} onValueChange={setSprintFilter}>
           <SelectTrigger className="h-[30px] w-[145px] shrink-0 rounded-lg border-[#DCDCE0] bg-white text-[10.5px] text-[#313136]">
-            <SelectValue placeholder="All Sprints" />
+            <SelectValue placeholder={tr("tasks.allSprints")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Sprints</SelectItem>
+            <SelectItem value="all">{tr("tasks.allSprints")}</SelectItem>
             {(sprints || []).map((s: any) => (
               <SelectItem key={s.id} value={s.id}>
                 {s.name}
               </SelectItem>
             ))}
-            <SelectItem value="unassigned">Unassigned</SelectItem>
+            <SelectItem value="unassigned">{tr("common.unassigned")}</SelectItem>
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="h-[30px] w-[145px] shrink-0 rounded-lg border-[#DCDCE0] bg-white text-[10.5px] text-[#313136]">
-            <SelectValue placeholder="All" />
+            <SelectValue placeholder={tr("common:all")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="all">{tr("tasks.allStatuses")}</SelectItem>
             {displayStatuses.map((s) => (
               <SelectItem key={s.id} value={s.id}>
                 {s.name.replace(/_/g, " ")}
@@ -261,22 +261,22 @@ function ClientTasksPanel({
 
       <div className="flex items-center gap-3 text-[9px] text-[#8B8B92]">
         <span>
-          <strong className="text-[#4B4B52] font-semibold">{listRows.length}</strong> visible task
-          {listRows.length === 1 ? "" : "s"}
+          <strong className="text-[#4B4B52] font-semibold">{formatNumber(listRows.length)}</strong>{" "}
+          {tr("tasks.visibleTasksSuffix", { count: listRows.length })}
         </span>
         <span>•</span>
         <span>{sprintLabel}</span>
         <span>•</span>
-        <span>{taskView === "kanban" ? "Board view" : "List view"}</span>
+        <span>{taskView === "kanban" ? tr("tasks.boardView") : tr("tasks.listView")}</span>
       </div>
 
       {taskView === "list" ? (
         <div className="client-table-card flex flex-col max-h-[min(560px,calc(100vh-280px))] overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-3.5 py-3 border-b border-[#E9E9EC] shrink-0 bg-[#FCFCFD]">
             <div>
-              <div className="text-[10.5px] font-semibold text-[#17171A]">Task list</div>
+              <div className="text-[10.5px] font-semibold text-[#17171A]">{tr("tasks.taskList")}</div>
               <div className="text-[8.5px] text-[#8F8F96] mt-0.5">
-                {listRows.length} visible task{listRows.length === 1 ? "" : "s"} · {sprintLabel}
+                {tr("tasks.visibleTask", { count: listRows.length }).replace(String(listRows.length), formatNumber(listRows.length))} · {sprintLabel}
               </div>
             </div>
             <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[8.5px] font-semibold bg-[#F2F2F4] text-[#5D5D64]">
@@ -286,7 +286,7 @@ function ClientTasksPanel({
 
           {listRows.length === 0 ? (
             <div className="px-5 py-[38px] text-center text-[9.5px] text-[#96969D]">
-              No tasks match the current filters.
+              {tr("tasks.noTasksMatchCurrent")}
             </div>
           ) : (
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
@@ -303,7 +303,7 @@ function ClientTasksPanel({
                       className={cn(
                         "p-3.5 space-y-3",
                         kind === "parent" && "bg-primary/10",
-                        kind === "subtask" && "bg-muted pl-8"
+                        kind === "subtask" && "bg-muted ps-8"
                       )}
                     >
                       <div className="flex items-start gap-2.5">
@@ -313,11 +313,11 @@ function ClientTasksPanel({
                             onClick={() => toggleExpand(t.id)}
                             className="w-7 h-7 rounded-lg bg-white border border-[#E2E2E6] text-[#66666D] flex items-center justify-center flex-none mt-0.5"
                             aria-expanded={expanded}
-                            aria-label={expanded ? "Collapse subtasks" : "Expand subtasks"}
+                            aria-label={expanded ? tr("tasks.collapseSubtasks") : tr("tasks.expandSubtasks")}
                           >
                             <ChevronRight
                               className={cn(
-                                "h-[13px] w-[13px] transition-transform duration-150",
+                                "h-[13px] w-[13px] transition-transform duration-150 rtl-flip",
                                 expanded && "rotate-90"
                               )}
                             />
@@ -332,92 +332,91 @@ function ClientTasksPanel({
                             {t.title}
                             {kind === "parent" ? (
                               <>
-                                <span className="ml-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-primary/20 text-primary">
-                                  Parent
+                                <span className="ms-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-primary/20 text-primary">
+                                  {tr("tasks.parent")}
                                 </span>
-                                <span className="ml-1 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-[#F0F0F2] text-[#55555B] border border-[#E2E2E6]">
-                                  {childCount} {childCount === 1 ? "subtask" : "subtasks"}
+                                <span className="ms-1 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-[#F0F0F2] text-[#55555B] border border-[#E2E2E6]">
+                                  {tr("common.subtaskCount", { count: childCount }).replace(String(childCount), formatNumber(childCount))}
                                 </span>
                               </>
                             ) : null}
                             {kind === "subtask" ? (
-                              <span className="ml-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-[#F0F0F2] text-[#55555B]">
-                                Sub
+                              <span className="ms-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-[#F0F0F2] text-[#55555B]">
+                                {tr("tasks.sub")}
                               </span>
                             ) : null}
                           </div>
                           <div className="text-[8.3px] text-[#96969D] mt-0.5">
-                            {sprint || "Not linked to a sprint"}
+                            {sprint || tr("tasks.notLinkedToSprint")}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => setViewTaskData(t)}
                           className="w-[30px] h-[30px] rounded-lg border border-[#E2E2E6] bg-white text-[#56565D] inline-flex items-center justify-center hover:border-[#BFC0C6] hover:bg-[#F7F7F8] flex-none"
-                          title="View task details"
-                          aria-label="View task details"
+                          title={tr("tasks.viewTaskDetails")}
+                          aria-label={tr("tasks.viewTaskDetails")}
                         >
                           <Info className="h-[13px] w-[13px]" />
                         </button>
                       </div>
-                      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 pl-9">
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 ps-9">
                         <div>
-                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">Assignee</div>
+                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">{tr("tasks.colAssignee")}</div>
                           <div className="text-[9.5px] text-[#4C4C53]">
                             {kind === "parent" ? (
                               <span className="text-[#A0A0A6]">—</span>
                             ) : assignee ? (
                               assignee
                             ) : (
-                              <span className="text-[#A0A0A6]">Unassigned</span>
+                              <span className="text-[#A0A0A6]">{tr("common.unassigned")}</span>
                             )}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">Priority</div>
+                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">{tr("tasks.colPriority")}</div>
                           <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold capitalize ${
-                              PRIORITY_PILL_CLASS[t.priority] || "bg-[#F0F0F2] text-[#55555B]"
-                            }`}
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold capitalize ${PRIORITY_PILL_CLASS[t.priority] || "bg-[#F0F0F2] text-[#55555B]"
+                              }`}
                           >
-                            {t.priority || "—"}
+                            {t.priority ? tr(`common:priorities.${t.priority}`, t.priority) : "—"}
                           </span>
                         </div>
                         <div>
-                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">Status</div>
+                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">{tr("tasks.colStatus")}</div>
                           <Badge className={`text-[8.5px] font-semibold ${getStatusColor(workflowStatuses || [], t.status_id)}`}>
                             {statusDisplay.name}
                           </Badge>
                         </div>
                         <div>
-                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">Estimate</div>
+                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">{tr("tasks.colEstimate")}</div>
                           <div className="text-[9.5px] text-[#4C4C53]">
                             {t.estimated_hours != null ? (
-                              `${t.estimated_hours}h`
+                              formatHours(Number(t.estimated_hours), Number(t.estimated_hours) % 1 === 0 ? 0 : 1)
                             ) : (
-                              <span className="text-[#A0A0A6]">Not estimated</span>
+                              <span className="text-[#A0A0A6]">{tr("tasks.notEstimated")}</span>
                             )}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">Due date</div>
+                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">{tr("tasks.colDueDate")}</div>
                           <div className="text-[9.5px] text-[#4C4C53]">
                             {t.due_date ? (
-                              format(new Date(t.due_date + "T00:00:00"), "MMM d")
+                              formatDate(new Date(t.due_date + "T00:00:00"), "MMM d")
                             ) : (
-                              <span className="text-[#A0A0A6]">No due date</span>
+                              <span className="text-[#A0A0A6]">{tr("tasks.noDueDate")}</span>
                             )}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">Signal</div>
+                          <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">{tr("tasks.colSignal")}</div>
                           {t.is_flagged ? (
                             <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold bg-[#FDE9E9] text-[#B93F3F]">
-                              Flagged
+                              {tr("tasks.flagged")}
                             </span>
                           ) : (
                             <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold bg-[#F2F2F4] text-[#5D5D64]">
-                              Normal
+                              {tr("tasks.normal")}
                             </span>
                           )}
                         </div>
@@ -432,29 +431,29 @@ function ClientTasksPanel({
                 <table className="w-full border-collapse table-fixed">
                   <thead className="sticky top-0 z-[1]">
                     <tr className="bg-[#F8F8FA] border-b border-[#E2E2E5]">
-                      <th className="w-[28%] px-3 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                        Task
+                      <th className="w-[28%] px-3 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                        {tr("tasks.colTask")}
                       </th>
-                      <th className="w-[14%] px-3 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                        Assignee
+                      <th className="w-[14%] px-3 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                        {tr("tasks.colAssignee")}
                       </th>
-                      <th className="w-[10%] px-3 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                        Priority
+                      <th className="w-[10%] px-3 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                        {tr("tasks.colPriority")}
                       </th>
-                      <th className="w-[12%] px-3 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                        Status
+                      <th className="w-[12%] px-3 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                        {tr("tasks.colStatus")}
                       </th>
-                      <th className="w-[9%] px-3 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                        Estimate
+                      <th className="w-[9%] px-3 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                        {tr("tasks.colEstimate")}
                       </th>
-                      <th className="w-[9%] px-3 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                        Due date
+                      <th className="w-[9%] px-3 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                        {tr("tasks.colDueDate")}
                       </th>
-                      <th className="w-[10%] px-3 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                        Signal
+                      <th className="w-[10%] px-3 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                        {tr("tasks.colSignal")}
                       </th>
                       <th className="w-[8%] px-3 py-[11px] text-center text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                        View
+                        {tr("tasks.colView")}
                       </th>
                     </tr>
                   </thead>
@@ -477,7 +476,7 @@ function ClientTasksPanel({
                             <div
                               className={cn(
                                 "flex items-start gap-2.5 min-w-0",
-                                kind === "subtask" && "pl-6"
+                                kind === "subtask" && "ps-6"
                               )}
                             >
                               {kind === "parent" ? (
@@ -486,11 +485,11 @@ function ClientTasksPanel({
                                   onClick={() => toggleExpand(t.id)}
                                   className="w-7 h-7 rounded-lg bg-white border border-[#E2E2E6] text-[#66666D] flex items-center justify-center flex-none mt-0.5"
                                   aria-expanded={expanded}
-                                  aria-label={expanded ? "Collapse subtasks" : "Expand subtasks"}
+                                  aria-label={expanded ? tr("tasks.collapseSubtasks") : tr("tasks.expandSubtasks")}
                                 >
                                   <ChevronRight
                                     className={cn(
-                                      "h-[13px] w-[13px] transition-transform duration-150",
+                                      "h-[13px] w-[13px] transition-transform duration-150 rtl-flip",
                                       expanded && "rotate-90"
                                     )}
                                   />
@@ -505,22 +504,22 @@ function ClientTasksPanel({
                                   {t.title}
                                   {kind === "parent" ? (
                                     <>
-                                      <span className="ml-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-primary/20 text-primary">
-                                        Parent
+                                      <span className="ms-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-primary/20 text-primary">
+                                        {tr("tasks.parent")}
                                       </span>
-                                      <span className="ml-1 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-[#F0F0F2] text-[#55555B] border border-[#E2E2E6]">
-                                        {childCount} {childCount === 1 ? "subtask" : "subtasks"}
+                                      <span className="ms-1 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-[#F0F0F2] text-[#55555B] border border-[#E2E2E6]">
+                                        {tr("common.subtaskCount", { count: childCount }).replace(String(childCount), formatNumber(childCount))}
                                       </span>
                                     </>
                                   ) : null}
                                   {kind === "subtask" ? (
-                                    <span className="ml-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-[#F0F0F2] text-[#55555B]">
-                                      Sub
+                                    <span className="ms-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-[#F0F0F2] text-[#55555B]">
+                                      {tr("tasks.sub")}
                                     </span>
                                   ) : null}
                                 </div>
                                 <div className="text-[8.3px] text-[#96969D] mt-0.5 truncate">
-                                  {sprint || "Not linked to a sprint"}
+                                  {sprint || tr("tasks.notLinkedToSprint")}
                                 </div>
                               </div>
                             </div>
@@ -536,16 +535,15 @@ function ClientTasksPanel({
                                 <span className="truncate">{assignee}</span>
                               </div>
                             ) : (
-                              <span className="text-[#A0A0A6]">Unassigned</span>
+                              <span className="text-[#A0A0A6]">{tr("common.unassigned")}</span>
                             )}
                           </td>
                           <td className="px-3 py-[13px] align-middle">
                             <span
-                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold capitalize ${
-                                PRIORITY_PILL_CLASS[t.priority] || "bg-[#F0F0F2] text-[#55555B]"
-                              }`}
+                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold capitalize ${PRIORITY_PILL_CLASS[t.priority] || "bg-[#F0F0F2] text-[#55555B]"
+                                }`}
                             >
-                              {t.priority || "—"}
+                              {t.priority ? tr(`common:priorities.${t.priority}`, t.priority) : "—"}
                             </span>
                           </td>
                           <td className="px-3 py-[13px] align-middle">
@@ -555,26 +553,26 @@ function ClientTasksPanel({
                           </td>
                           <td className="px-3 py-[13px] align-middle text-[9.5px] text-[#4C4C53]">
                             {t.estimated_hours != null ? (
-                              `${t.estimated_hours}h`
+                              formatHours(Number(t.estimated_hours), Number(t.estimated_hours) % 1 === 0 ? 0 : 1)
                             ) : (
-                              <span className="text-[#A0A0A6]">Not estimated</span>
+                              <span className="text-[#A0A0A6]">{tr("tasks.notEstimated")}</span>
                             )}
                           </td>
                           <td className="px-3 py-[13px] align-middle text-[9.5px] text-[#4C4C53]">
                             {t.due_date ? (
-                              format(new Date(t.due_date + "T00:00:00"), "MMM d")
+                              formatDate(new Date(t.due_date + "T00:00:00"), "MMM d")
                             ) : (
-                              <span className="text-[#A0A0A6]">No due date</span>
+                              <span className="text-[#A0A0A6]">{tr("tasks.noDueDate")}</span>
                             )}
                           </td>
                           <td className="px-3 py-[13px] align-middle">
                             {t.is_flagged ? (
                               <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold bg-[#FDE9E9] text-[#B93F3F]">
-                                Flagged
+                                {tr("tasks.flagged")}
                               </span>
                             ) : (
                               <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold bg-[#F2F2F4] text-[#5D5D64]">
-                                Normal
+                                {tr("tasks.normal")}
                               </span>
                             )}
                           </td>
@@ -583,8 +581,8 @@ function ClientTasksPanel({
                               type="button"
                               onClick={() => setViewTaskData(t)}
                               className="w-[30px] h-[30px] rounded-lg border border-[#E2E2E6] bg-white text-[#56565D] inline-flex items-center justify-center hover:border-[#BFC0C6] hover:bg-[#F7F7F8] mx-auto"
-                              title="View task details"
-                              aria-label="View task details"
+                              title={tr("tasks.viewTaskDetails")}
+                              aria-label={tr("tasks.viewTaskDetails")}
                             >
                               <Info className="h-[13px] w-[13px]" />
                             </button>
@@ -607,7 +605,7 @@ function ClientTasksPanel({
           isAdmin={false}
           setViewTaskData={setViewTaskData}
           showFilters={false}
-          title="Kanban"
+          title={tr("kanban.title")}
         />
       )}
     </div>

@@ -8,6 +8,8 @@ import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { getLeaveTypeName, getCurrentLeaveYear, getLeaveYearRange } from "@/lib/utils";
 import { getAdminManagerIds } from "@/lib/notification-helpers";
 import { reviewLeaveRequest, deleteLeaveRequest } from "@/lib/leaveActions";
+import { getTenantWorkingDayMinutes, convertHourlyLeaveToDays } from "@/lib/hourlyLeave";
+import { fetchLateDeductionDays } from "@/lib/lateDeductions";
 
 export const LEAVE_CATEGORIES = ["Sick Leave", "Casual Leave", "Hourly Leave", "Others"];
 
@@ -195,9 +197,14 @@ export function useLeaveAdminData() {
     },
   });
 
+  const tenantWorkingDayMinutes = useMemo(
+    () => getTenantWorkingDayMinutes(settings?.default_shift_start, settings?.default_shift_end),
+    [settings?.default_shift_start, settings?.default_shift_end]
+  );
+
   // 6. Fetch employee usage
   const { data: employeeUsage = {} as Record<string, { used: number; total: number }> } = useQuery({
-    queryKey: ["admin-employee-usage", selectedYear],
+    queryKey: ["admin-employee-usage", selectedYear, tenantWorkingDayMinutes],
     queryFn: async () => {
       const yearRange = getLeaveYearRange(selectedYear);
       const { data: approved } = await supabase
@@ -213,8 +220,14 @@ export function useLeaveAdminData() {
         usage[r.user_id].halfDayHours += Number(r.hours || 0);
       });
       for (const id of Object.keys(usage)) {
-        usage[id].used += Math.floor(usage[id].halfDayHours / 8);
+        usage[id].used += convertHourlyLeaveToDays(usage[id].halfDayHours, tenantWorkingDayMinutes).days;
         delete usage[id].halfDayHours;
+      }
+      // Leave days deducted for late arrivals draw from the same pool
+      const lateDays = await fetchLateDeductionDays(selectedYear);
+      for (const [id, days] of Object.entries(lateDays)) {
+        if (!usage[id]) usage[id] = { used: 0, total: Number(annualEntitlement) || 12, halfDayHours: 0 };
+        usage[id].used += days;
       }
       return usage;
     },

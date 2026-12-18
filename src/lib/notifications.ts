@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import i18n from "@/i18n";
 import { useCallback, useEffect } from "react";
 
 const activeSubscriptions = new Set<string>();
@@ -65,7 +66,7 @@ export function useNotifications() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["notifications", profile?.id] });
-      toast.success("All notifications marked as read");
+      toast.success(i18n.t("communication:notifications.allMarkedRead", { defaultValue: "All notifications marked as read" }));
     },
   });
 

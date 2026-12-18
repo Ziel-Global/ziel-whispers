@@ -190,7 +190,7 @@ export function SSADashboard() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Tenants Hub */}
           <Card
             onClick={() => navigate("/super-admin/tenants")}
@@ -263,32 +263,6 @@ export function SSADashboard() {
                 <div className="pt-2">
                   <Badge variant="secondary" className="text-[11px]">
                     Cross-Tenant Telemetry
-                  </Badge>
-                </div>
-              </div>
-            </div>
-          </Card>
-
-          {/* Audit Logs */}
-          <Card
-            onClick={() => navigate("/super-admin/audit")}
-            className="p-5 hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group flex items-start justify-between"
-          >
-            <div className="flex items-start gap-4">
-              <div className="p-3 rounded-xl bg-amber-500/10 text-amber-600 group-hover:scale-105 transition-transform">
-                <Shield className="w-6 h-6" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="font-bold text-foreground text-base group-hover:text-primary transition-colors flex items-center gap-2">
-                  Tenant-Filtered Audit Logs
-                  <ArrowRight className="w-4 h-4 text-primary opacity-0 group-hover:opacity-100 transition-opacity" />
-                </h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Review immutable system security logs with tenant-specific dropdown filters to isolate logs per organization.
-                </p>
-                <div className="pt-2">
-                  <Badge variant="secondary" className="text-[11px]">
-                    Multi-Tenant Audit Stream
                   </Badge>
                 </div>
               </div>

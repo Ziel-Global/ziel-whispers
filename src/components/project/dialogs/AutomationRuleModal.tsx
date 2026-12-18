@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar } from "@/components/ui/calendar";
 import { Plus, Calendar as CalendarIcon, Trash2, X } from "lucide-react";
 import { format } from "date-fns";
+import { formatDate, formatNumber } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 export interface AutomationRuleModalProps {
@@ -33,6 +35,7 @@ export interface AutomationRuleModalProps {
 }
 
 export function AutomationRuleModal(props: AutomationRuleModalProps) {
+  const { t } = useTranslation(["projectModals", "common"]);
   const [ruleDatePickerOpenIdx, setRuleDatePickerOpenIdx] = useState<number | null>(null);
 
   const addCondition = () => {
@@ -74,80 +77,84 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
     projectRoles = []
   } = props;
 
+  const assignableMembers = (members || []).filter(
+    (m: any) => m.users && (m.users.role === "employee" || m.users.role === "project_manager")
+  );
+
   return (
       <Dialog open={automationRulesOpen} onOpenChange={(o) => { if (!o) { resetRuleForm(); } setAutomationRulesOpen(o); }}>
         <DialogContent className="sm:max-w-[640px] max-h-[90vh] overflow-y-auto rounded-[20px] border-black/[0.08] p-0 gap-0">
           <DialogHeader className="px-6 pt-6 pb-4 border-b border-black/[0.06]">
             <DialogTitle className="text-[17px] font-bold text-[#17171A]">
-              {editRuleId ? "Edit Automation Rule" : "Create Automation Rule"}
+              {editRuleId ? t("automation.editTitle") : t("automation.createTitle")}
             </DialogTitle>
             <p className="text-[12.5px] text-muted-foreground mt-1">
-              Set up an automatic workflow: choose when it starts, what conditions must match, and what actions to take.
+              {t("automation.subtitle")}
             </p>
           </DialogHeader>
           <form onSubmit={saveAutomationRule} className="space-y-6 px-6 py-5">
             {/* Section 1: Basic Info & Trigger */}
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="ruleName" className="text-[13px] font-semibold text-[#17171A]">Rule Name *</Label>
+                <Label htmlFor="ruleName" className="text-[13px] font-semibold text-[#17171A]">{t("automation.ruleName")}</Label>
                 <Input
                   id="ruleName"
                   value={ruleName}
                   onChange={(e) => setRuleName(e.target.value)}
-                  placeholder="e.g., Return task to original developer when sent back from QA"
+                  placeholder={t("automation.ruleNamePlaceholder")}
                   required
                   className="rounded-[10px] border-black/10 text-[13.5px] shadow-none"
                 />
                 <p className="text-[11.5px] text-muted-foreground">
-                  A short, clear name so your team can easily recognize this rule.
+                  {t("automation.ruleNameHelp")}
                 </p>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="ruleDescription" className="text-[13px] font-semibold text-[#17171A]">Description *</Label>
+                <Label htmlFor="ruleDescription" className="text-[13px] font-semibold text-[#17171A]">{t("automation.description")}</Label>
                 <Textarea
                   id="ruleDescription"
                   value={ruleDescription}
                   onChange={(e) => setRuleDescription(e.target.value)}
-                  placeholder="e.g., When QA moves a task back to Development, automatically assign it to the developer who worked on it before."
+                  placeholder={t("automation.descriptionPlaceholder")}
                   rows={2}
                   required
                   className="rounded-[10px] border-black/10 text-[13.5px] shadow-none resize-y"
                 />
                 <p className="text-[11.5px] text-muted-foreground">
-                  Briefly explain what this rule does and why it exists.
+                  {t("automation.descriptionHelp")}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 <div className="space-y-1.5">
-                  <Label className="text-[13px] font-semibold text-[#17171A]">Rule Status</Label>
+                  <Label className="text-[13px] font-semibold text-[#17171A]">{t("automation.ruleStatus")}</Label>
                   <Select value={ruleStatus} onValueChange={setRuleStatus}>
                     <SelectTrigger className="rounded-[10px] border-black/10 shadow-none"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="draft">Draft (Saved, not active)</SelectItem>
-                      <SelectItem value="enabled">Enabled (Active)</SelectItem>
-                      <SelectItem value="disabled">Disabled (Paused)</SelectItem>
+                      <SelectItem value="draft">{t("automation.statuses.draft")}</SelectItem>
+                      <SelectItem value="enabled">{t("automation.statuses.enabled")}</SelectItem>
+                      <SelectItem value="disabled">{t("automation.statuses.disabled")}</SelectItem>
                     </SelectContent>
                   </Select>
                   <p className="text-[11.5px] text-muted-foreground">
-                    Only Enabled rules run automatically.
+                    {t("automation.ruleStatusHelp")}
                   </p>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-[13px] font-semibold text-[#17171A]">When Should This Rule Run? (Trigger)</Label>
+                  <Label className="text-[13px] font-semibold text-[#17171A]">{t("automation.triggerLabel")}</Label>
                   <Select value={ruleTriggerType} onValueChange={setRuleTriggerType}>
                     <SelectTrigger className="rounded-[10px] border-black/10 shadow-none"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="status_change">When a task's status changes</SelectItem>
-                      <SelectItem value="blocker_raised">When a blocker is reported</SelectItem>
-                      <SelectItem value="blocker_resolved">When a blocker is resolved</SelectItem>
-                      <SelectItem value="scheduled">On a recurring schedule</SelectItem>
+                      <SelectItem value="status_change">{t("automation.triggers.status_change")}</SelectItem>
+                      <SelectItem value="blocker_raised">{t("automation.triggers.blocker_raised")}</SelectItem>
+                      <SelectItem value="blocker_resolved">{t("automation.triggers.blocker_resolved")}</SelectItem>
+                      <SelectItem value="scheduled">{t("automation.triggers.scheduled")}</SelectItem>
                     </SelectContent>
                   </Select>
                   <p className="text-[11.5px] text-muted-foreground">
-                    The event that starts checking this rule.
+                    {t("automation.triggerHelp")}
                   </p>
                 </div>
               </div>
@@ -156,12 +163,12 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
             {/* Section 2: Execution Settings */}
             <div className="rounded-[12px] border border-black/[0.08] bg-[#FAFAFB] p-4 space-y-4">
               <div>
-                <h4 className="text-[13px] font-semibold text-[#17171A]">Execution Settings</h4>
-                <p className="text-[11.5px] text-muted-foreground">Control rule order and whether this rule can trigger others.</p>
+                <h4 className="text-[13px] font-semibold text-[#17171A]">{t("automation.executionSettings")}</h4>
+                <p className="text-[11.5px] text-muted-foreground">{t("automation.executionSettingsHelp")}</p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                 <div className="space-y-1.5">
-                  <Label htmlFor="rulePriority" className="text-[12.5px] font-medium text-[#4B4B52]">Execution Order (Priority)</Label>
+                  <Label htmlFor="rulePriority" className="text-[12.5px] font-medium text-[#4B4B52]">{t("automation.executionOrder")}</Label>
                   <Input
                     id="rulePriority"
                     type="number"
@@ -170,12 +177,12 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                     className="rounded-[10px] border-black/10 bg-white shadow-none"
                   />
                   <p className="text-[11.5px] text-muted-foreground">
-                    Higher numbers run first if multiple rules match at once (default: 0).
+                    {t("automation.executionOrderHelp", { default: formatNumber(0) })}
                   </p>
                 </div>
 
                 <div className="space-y-1.5 sm:pt-1">
-                  <Label htmlFor="ruleAllowTriggering" className="text-[12.5px] font-medium text-[#4B4B52] block">Chain Other Rules</Label>
+                  <Label htmlFor="ruleAllowTriggering" className="text-[12.5px] font-medium text-[#4B4B52] block">{t("automation.chainOtherRules")}</Label>
                   <div className="flex items-center gap-2.5 rounded-[10px] border border-black/[0.08] bg-white px-3 py-2">
                     <Switch
                       id="ruleAllowTriggering"
@@ -183,10 +190,10 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                       onCheckedChange={setRuleAllowTriggering}
                       className="data-[state=checked]:bg-[#EB5A1E]"
                     />
-                    <span className="text-[12.5px] text-[#4B4B52]">Allow triggering other rules</span>
+                    <span className="text-[12.5px] text-[#4B4B52]">{t("automation.allowTriggering")}</span>
                   </div>
                   <p className="text-[11.5px] text-muted-foreground">
-                    Turn on if changes made by this rule should also trigger other rules.
+                    {t("automation.allowTriggeringHelp")}
                   </p>
                 </div>
               </div>
@@ -196,18 +203,18 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
             <div className="space-y-3 pt-1">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <Label className="text-[13px] font-semibold text-[#17171A]">Conditions (Only run if all match)</Label>
+                  <Label className="text-[13px] font-semibold text-[#17171A]">{t("automation.conditions.heading")}</Label>
                   <p className="text-[11.5px] text-muted-foreground mt-0.5">
-                    Filter which tasks this rule applies to. If no conditions are added, it runs for every matching trigger.
+                    {t("automation.conditions.help")}
                   </p>
                 </div>
                 <Button variant="outline" size="sm" onClick={addCondition} type="button" className="shrink-0 rounded-[10px] border-black/10">
-                  <Plus className="h-4 w-4 mr-1" /> Add Condition
+                  <Plus className="h-4 w-4 me-1" /> {t("automation.conditions.addButton")}
                 </Button>
               </div>
               {ruleConditions.length === 0 ? (
                 <div className="rounded-[10px] border border-dashed border-black/10 bg-[#FAFAFB] px-4 py-3 text-xs text-muted-foreground">
-                  No conditions set — this rule will run on every matching event.
+                  {t("automation.conditions.empty")}
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -216,29 +223,29 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                       <Select value={cond.field} onValueChange={(v) => setRuleConditions(ruleConditions.map((c, i) => i === idx ? { field: v, operator: "eq", value: "" } : c))}>
                         <SelectTrigger className="w-[160px] bg-white rounded-[8px] border-black/10"><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="status_id">Task Status</SelectItem>
-                          <SelectItem value="priority">Task Priority</SelectItem>
-                          <SelectItem value="due_date">Due Date</SelectItem>
-                          <SelectItem value="assigned_to">Assigned To</SelectItem>
-                          <SelectItem value="description">Task Description</SelectItem>
+                          <SelectItem value="status_id">{t("automation.conditions.fields.status_id")}</SelectItem>
+                          <SelectItem value="priority">{t("automation.conditions.fields.priority")}</SelectItem>
+                          <SelectItem value="due_date">{t("automation.conditions.fields.due_date")}</SelectItem>
+                          <SelectItem value="assigned_to">{t("automation.conditions.fields.assigned_to")}</SelectItem>
+                          <SelectItem value="description">{t("automation.conditions.fields.description")}</SelectItem>
                         </SelectContent>
                       </Select>
                       <Select value={cond.operator} onValueChange={(v) => updateCondition(idx, "operator", v)}>
                         <SelectTrigger className="w-[130px] bg-white rounded-[8px] border-black/10"><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="eq">equals</SelectItem>
-                          <SelectItem value="neq">does not equal</SelectItem>
-                          <SelectItem value="gt">is after / greater than</SelectItem>
-                          <SelectItem value="lt">is before / less than</SelectItem>
-                          <SelectItem value="contains">contains</SelectItem>
+                          <SelectItem value="eq">{t("automation.conditions.operators.eq")}</SelectItem>
+                          <SelectItem value="neq">{t("automation.conditions.operators.neq")}</SelectItem>
+                          <SelectItem value="gt">{t("automation.conditions.operators.gt")}</SelectItem>
+                          <SelectItem value="lt">{t("automation.conditions.operators.lt")}</SelectItem>
+                          <SelectItem value="contains">{t("automation.conditions.operators.contains")}</SelectItem>
                         </SelectContent>
                       </Select>
                       {cond.field === "status_id" ? (
                         <Select value={cond.value || undefined} onValueChange={(v) => updateCondition(idx, "value", v)}>
-                          <SelectTrigger className="flex-1 bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose task status" /></SelectTrigger>
+                          <SelectTrigger className="flex-1 bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.conditions.chooseStatus")} /></SelectTrigger>
                           <SelectContent>
                             {(workflowStatuses || []).length === 0 ? (
-                              <SelectItem value="__none__" disabled>No statuses available</SelectItem>
+                              <SelectItem value="__none__" disabled>{t("automation.conditions.noStatuses")}</SelectItem>
                             ) : (
                               (workflowStatuses || []).map((s: any) => (
                                 <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
@@ -248,19 +255,19 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                         </Select>
                       ) : cond.field === "priority" ? (
                         <Select value={cond.value} onValueChange={(v) => updateCondition(idx, "value", v)}>
-                          <SelectTrigger className="flex-1 bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose priority" /></SelectTrigger>
+                          <SelectTrigger className="flex-1 bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.conditions.choosePriority")} /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="high">High</SelectItem>
-                            <SelectItem value="medium">Medium</SelectItem>
-                            <SelectItem value="low">Low</SelectItem>
+                            <SelectItem value="high">{t("common:priorities.high")}</SelectItem>
+                            <SelectItem value="medium">{t("common:priorities.medium")}</SelectItem>
+                            <SelectItem value="low">{t("common:priorities.low")}</SelectItem>
                           </SelectContent>
                         </Select>
                       ) : cond.field === "due_date" ? (
                         <Popover open={ruleDatePickerOpenIdx === idx} onOpenChange={(open) => setRuleDatePickerOpenIdx(open ? idx : null)}>
                           <PopoverTrigger asChild>
-                            <Button variant="outline" className={cn("flex-1 justify-start text-left font-normal bg-white rounded-[8px] border-black/10", !cond.value && "text-muted-foreground")}>
-                              <CalendarIcon className="mr-2 h-4 w-4" />
-                              {cond.value ? format(new Date(cond.value + "T00:00:00"), "PPP") : <span>Pick a date</span>}
+                            <Button variant="outline" className={cn("flex-1 justify-start text-start font-normal bg-white rounded-[8px] border-black/10", !cond.value && "text-muted-foreground")}>
+                              <CalendarIcon className="me-2 h-4 w-4" />
+                              {cond.value ? formatDate(new Date(cond.value + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
                             </Button>
                           </PopoverTrigger>
                           <PopoverContent className="w-auto p-0" align="start">
@@ -269,17 +276,17 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                         </Popover>
                       ) : cond.field === "assigned_to" ? (
                         <Select value={cond.value} onValueChange={(v) => updateCondition(idx, "value", v)}>
-                          <SelectTrigger className="flex-1 bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose team member" /></SelectTrigger>
+                          <SelectTrigger className="flex-1 bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.conditions.chooseMember")} /></SelectTrigger>
                           <SelectContent>
-                            {(members || []).map((m: any) => (
+                            {assignableMembers.map((m: any) => (
                               <SelectItem key={m.user_id} value={m.user_id}>{m.users?.full_name}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
                       ) : (
-                        <Input value={cond.value} onChange={(e) => updateCondition(idx, "value", e.target.value)} placeholder="Enter text to match" className="flex-1 bg-white rounded-[8px] border-black/10" />
+                        <Input value={cond.value} onChange={(e) => updateCondition(idx, "value", e.target.value)} placeholder={t("automation.conditions.enterText")} className="flex-1 bg-white rounded-[8px] border-black/10" />
                       )}
-                      <Button variant="ghost" size="icon" onClick={() => removeCondition(idx)} type="button" title="Remove condition">
+                      <Button variant="ghost" size="icon" onClick={() => removeCondition(idx)} type="button" title={t("automation.conditions.removeTitle")}>
                         <X className="h-4 w-4" />
                       </Button>
                     </div>
@@ -292,18 +299,18 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
             <div className="space-y-3 pt-1">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <Label className="text-[13px] font-semibold text-[#17171A]">Actions (What should happen automatically) *</Label>
+                  <Label className="text-[13px] font-semibold text-[#17171A]">{t("automation.actions.heading")}</Label>
                   <p className="text-[11.5px] text-muted-foreground mt-0.5">
-                    Add one or more actions to perform in order from top to bottom when the conditions match.
+                    {t("automation.actions.help")}
                   </p>
                 </div>
                 <Button variant="outline" size="sm" onClick={addAction} type="button" className="shrink-0 rounded-[10px] border-black/10">
-                  <Plus className="h-4 w-4 mr-1" /> Add Action
+                  <Plus className="h-4 w-4 me-1" /> {t("automation.actions.addButton")}
                 </Button>
               </div>
               {ruleActions.length === 0 && (
                 <div className="rounded-[10px] border border-dashed border-black/10 bg-[#FAFAFB] px-4 py-3 text-xs text-muted-foreground">
-                  No actions added yet. Click <strong>Add Action</strong> to choose what this rule should do.
+                  {t("automation.actions.emptyBefore")} <strong>{t("automation.actions.addButton")}</strong> {t("automation.actions.emptyAfter")}
                 </div>
               )}
               {ruleActions.map((act, idx) => (
@@ -311,34 +318,34 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-black/[0.06]">
                     <div className="flex items-center gap-2.5 flex-1">
                       <span className="inline-flex items-center justify-center h-6 px-2 rounded-full bg-black/[0.06] text-[11px] font-semibold text-[#4B4B52]">
-                        Step #{idx + 1}
+                        {t("automation.actions.stepNumber", { number: formatNumber(idx + 1) })}
                       </span>
                       <Select value={act.type} onValueChange={(v) => setActionType(idx, v)}>
                         <SelectTrigger className="w-[240px] bg-white rounded-[8px] border-black/10"><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="change_status">Change Task Status</SelectItem>
-                          <SelectItem value="assign_user">Assign to Specific Member</SelectItem>
-                          <SelectItem value="assign_role">Assign to Team Role</SelectItem>
-                          <SelectItem value="reassign_to_stage_owner">Reassign to Previous Stage Owner</SelectItem>
-                          <SelectItem value="add_comment">Add Comment to Task</SelectItem>
-                          <SelectItem value="resolve_blocker">Resolve the Blocker</SelectItem>
-                          <SelectItem value="notify_user">Send a Notification</SelectItem>
+                          <SelectItem value="change_status">{t("automation.actions.types.change_status")}</SelectItem>
+                          <SelectItem value="assign_user">{t("automation.actions.types.assign_user")}</SelectItem>
+                          <SelectItem value="assign_role">{t("automation.actions.types.assign_role")}</SelectItem>
+                          <SelectItem value="reassign_to_stage_owner">{t("automation.actions.types.reassign_to_stage_owner")}</SelectItem>
+                          <SelectItem value="add_comment">{t("automation.actions.types.add_comment")}</SelectItem>
+                          <SelectItem value="resolve_blocker">{t("automation.actions.types.resolve_blocker")}</SelectItem>
+                          <SelectItem value="notify_user">{t("automation.actions.types.notify_user")}</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
-                    <Button variant="ghost" size="icon" onClick={() => removeAction(idx)} type="button" title="Remove action">
+                    <Button variant="ghost" size="icon" onClick={() => removeAction(idx)} type="button" title={t("automation.actions.removeTitle")}>
                       <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
                     </Button>
                   </div>
 
                   {act.type === "change_status" && (
                     <div className="space-y-1.5">
-                      <Label className="text-[12px] font-medium text-[#4B4B52]">New Task Status</Label>
+                      <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.newTaskStatus")}</Label>
                       <Select value={act.params.status_id || undefined} onValueChange={(v) => setActionParam(idx, "status_id", v)}>
-                        <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose the status to move the task to" /></SelectTrigger>
+                        <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.actions.chooseMoveStatus")} /></SelectTrigger>
                         <SelectContent>
                           {(workflowStatuses || []).length === 0 ? (
-                            <SelectItem value="__none__" disabled>No statuses available</SelectItem>
+                            <SelectItem value="__none__" disabled>{t("automation.conditions.noStatuses")}</SelectItem>
                           ) : (
                             (workflowStatuses || []).map((s: any) => (
                               <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
@@ -346,33 +353,33 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                           )}
                         </SelectContent>
                       </Select>
-                      <p className="text-[11.5px] text-muted-foreground">The task will automatically move to this stage.</p>
+                      <p className="text-[11.5px] text-muted-foreground">{t("automation.actions.moveStatusHelp")}</p>
                     </div>
                   )}
 
                   {act.type === "assign_user" && (
                     <div className="space-y-1.5">
-                      <Label className="text-[12px] font-medium text-[#4B4B52]">Assign Task To</Label>
+                      <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.assignTaskTo")}</Label>
                       <Select value={act.params.user_id || ""} onValueChange={(v) => setActionParam(idx, "user_id", v)}>
-                        <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose a team member" /></SelectTrigger>
+                        <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.actions.chooseMember")} /></SelectTrigger>
                         <SelectContent>
-                          {(members || []).map((m: any) => (
+                          {assignableMembers.map((m: any) => (
                             <SelectItem key={m.user_id} value={m.user_id}>{m.users?.full_name}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
-                      <p className="text-[11.5px] text-muted-foreground">The task will always be assigned to this person.</p>
+                      <p className="text-[11.5px] text-muted-foreground">{t("automation.actions.assignUserHelp")}</p>
                     </div>
                   )}
 
                   {act.type === "assign_role" && (
                     <div className="space-y-1.5">
-                      <Label className="text-[12px] font-medium text-[#4B4B52]">Assign to Team Role</Label>
+                      <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.assignToRole")}</Label>
                       <Select value={act.params.role_id || undefined} onValueChange={(v) => setActionParam(idx, "role_id", v)}>
-                        <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose a project role" /></SelectTrigger>
+                        <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.actions.chooseRole")} /></SelectTrigger>
                         <SelectContent>
                           {(projectRoles || []).length === 0 ? (
-                            <SelectItem value="__none__" disabled>No roles available</SelectItem>
+                            <SelectItem value="__none__" disabled>{t("automation.actions.noRoles")}</SelectItem>
                           ) : (
                             (projectRoles || []).map((r: any) => (
                               <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
@@ -381,40 +388,40 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                         </SelectContent>
                       </Select>
                       <p className="text-[11.5px] text-muted-foreground">
-                        Automatically assigns the task to the member in this role with the fewest active tasks.
+                        {t("automation.actions.assignRoleHelp")}
                       </p>
                     </div>
                   )}
 
                   {act.type === "add_comment" && (
                     <div className="space-y-1.5">
-                      <Label className="text-[12px] font-medium text-[#4B4B52]">Comment Message</Label>
+                      <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.commentMessage")}</Label>
                       <Textarea
                         value={act.params.body || ""}
                         onChange={(e) => setActionParam(idx, "body", e.target.value)}
-                        placeholder="Write the comment to post on the task..."
+                        placeholder={t("automation.actions.commentPlaceholder")}
                         rows={2}
                         className="bg-white rounded-[8px] border-black/10"
                       />
-                      <p className="text-[11.5px] text-muted-foreground">Posted automatically as a system comment on the task.</p>
+                      <p className="text-[11.5px] text-muted-foreground">{t("automation.actions.commentHelp")}</p>
                     </div>
                   )}
 
                   {act.type === "resolve_blocker" && (
                     <p className="text-xs text-muted-foreground bg-white rounded-[8px] border border-black/[0.06] p-2.5">
-                      Automatically marks the blocker that triggered this rule as resolved. No extra settings needed.
+                      {t("automation.actions.resolveBlockerInfo")}
                     </p>
                   )}
 
                   {act.type === "reassign_to_stage_owner" && (
                     <div className="space-y-3">
                       <div className="space-y-1.5">
-                        <Label className="text-[12px] font-medium text-[#4B4B52]">Stage to Look Up</Label>
+                        <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.stageToLookUp")}</Label>
                         <Select value={act.params.status_id || undefined} onValueChange={(v) => setActionParam(idx, "status_id", v)}>
-                          <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose the stage (e.g., Development)" /></SelectTrigger>
+                          <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.actions.chooseStagePlaceholder")} /></SelectTrigger>
                           <SelectContent>
                             {(workflowStatuses || []).length === 0 ? (
-                              <SelectItem value="__none__" disabled>No statuses available</SelectItem>
+                              <SelectItem value="__none__" disabled>{t("automation.conditions.noStatuses")}</SelectItem>
                             ) : (
                               (workflowStatuses || []).map((s: any) => (
                                 <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
@@ -423,28 +430,28 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                           </SelectContent>
                         </Select>
                         <p className="text-[11.5px] text-muted-foreground">
-                          The stage whose previous owner you want to restore (for example, Development).
+                          {t("automation.actions.stageToLookUpHelp")}
                         </p>
                       </div>
 
                       <div className="space-y-1.5">
-                        <Label className="text-[12px] font-medium text-[#4B4B52]">Which Person to Pick</Label>
+                        <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.whichPerson")}</Label>
                         <Select value={act.params.lookup_by || undefined} onValueChange={(v) => setActionParam(idx, "lookup_by", v)}>
-                          <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose an option" /></SelectTrigger>
+                          <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.actions.chooseOption")} /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="from">Person who sent the task out of this stage (e.g., Original Developer)</SelectItem>
-                            <SelectItem value="to">Person who most recently arrived at this stage</SelectItem>
+                            <SelectItem value="from">{t("automation.actions.lookupFrom")}</SelectItem>
+                            <SelectItem value="to">{t("automation.actions.lookupTo")}</SelectItem>
                           </SelectContent>
                         </Select>
                         <p className="text-[11.5px] text-muted-foreground">
-                          Usually you want the person who sent the task away from that stage (such as the developer who sent it to QA).
+                          {t("automation.actions.whichPersonHelp")}
                         </p>
                       </div>
 
                       <div className="space-y-1.5">
-                        <Label className="text-[12px] font-medium text-[#4B4B52]">Backup Role (Optional)</Label>
+                        <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.backupRole")}</Label>
                         <Select value={act.params.fallback_role_id || ""} onValueChange={(v) => setActionParam(idx, "fallback_role_id", v)}>
-                          <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose a backup role if no history exists" /></SelectTrigger>
+                          <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.actions.backupRolePlaceholder")} /></SelectTrigger>
                           <SelectContent>
                             {(projectRoles || []).map((r: any) => (
                               <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
@@ -452,7 +459,7 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                           </SelectContent>
                         </Select>
                         <p className="text-[11.5px] text-muted-foreground">
-                          If no previous owner is found in task history, the task is assigned to someone in this role instead.
+                          {t("automation.actions.backupRoleHelp")}
                         </p>
                       </div>
                     </div>
@@ -461,23 +468,23 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                   {act.type === "notify_user" && (
                     <div className="space-y-3">
                       <div className="space-y-1.5">
-                        <Label className="text-[12px] font-medium text-[#4B4B52]">Who Should Be Notified</Label>
+                        <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.whoNotified")}</Label>
                         <Select value={act.params.recipient || "task_assignee"} onValueChange={(v) => setActionParam(idx, "recipient", v)}>
-                          <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose who receives this notification" /></SelectTrigger>
+                          <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.actions.chooseRecipient")} /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="task_assignee">Current Task Assignee</SelectItem>
-                            <SelectItem value="specific_user">A Specific Team Member</SelectItem>
-                            <SelectItem value="admins_managers">Admins & Project Managers</SelectItem>
-                            <SelectItem value="project_members">All Project Members</SelectItem>
+                            <SelectItem value="task_assignee">{t("automation.actions.recipients.task_assignee")}</SelectItem>
+                            <SelectItem value="specific_user">{t("automation.actions.recipients.specific_user")}</SelectItem>
+                            <SelectItem value="admins_managers">{t("automation.actions.recipients.admins_managers")}</SelectItem>
+                            <SelectItem value="project_members">{t("automation.actions.recipients.project_members")}</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
 
                       {act.params.recipient === "specific_user" && (
                         <div className="space-y-1.5">
-                          <Label className="text-[12px] font-medium text-[#4B4B52]">Select Team Member</Label>
+                          <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.selectMember")}</Label>
                           <Select value={act.params.user_id || ""} onValueChange={(v) => setActionParam(idx, "user_id", v)}>
-                            <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder="Choose user to notify" /></SelectTrigger>
+                            <SelectTrigger className="bg-white rounded-[8px] border-black/10"><SelectValue placeholder={t("automation.actions.chooseUserNotify")} /></SelectTrigger>
                             <SelectContent>
                               {(members || []).map((m: any) => (
                                 <SelectItem key={m.user_id} value={m.user_id}>{m.users?.full_name}</SelectItem>
@@ -488,26 +495,27 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                       )}
 
                       <div className="space-y-1.5">
-                        <Label className="text-[12px] font-medium text-[#4B4B52]">Notification Title</Label>
+                        <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.notificationTitle")}</Label>
                         <Input
                           value={act.params.title || ""}
                           onChange={(e) => setActionParam(idx, "title", e.target.value)}
-                          placeholder="e.g., Task Moved to QA"
+                          placeholder={t("automation.actions.notificationTitlePlaceholder")}
                           className="bg-white rounded-[8px] border-black/10"
                         />
                       </div>
 
                       <div className="space-y-1.5">
-                        <Label className="text-[12px] font-medium text-[#4B4B52]">Notification Message</Label>
+                        <Label className="text-[12px] font-medium text-[#4B4B52]">{t("automation.actions.notificationMessage")}</Label>
                         <Textarea
                           value={act.params.message_template || ""}
                           onChange={(e) => setActionParam(idx, "message_template", e.target.value)}
-                          placeholder="e.g., {task_title} in {project_name} is now assigned to {assignee_name}."
+                          placeholder={t("automation.actions.notificationMessagePlaceholder")}
                           rows={2}
                           className="bg-white rounded-[8px] border-black/10"
                         />
                         <p className="text-[11.5px] text-muted-foreground">
-                          Optional placeholders: <code>{"{task_title}"}</code>, <code>{"{project_name}"}</code>, <code>{"{assignee_name}"}</code>.
+                          {t("automation.actions.optionalPlaceholders")}{" "}
+                          <code dir="ltr">{"{task_title}"}</code>, <code dir="ltr">{"{project_name}"}</code>, <code dir="ltr">{"{assignee_name}"}</code>.
                         </p>
                       </div>
                     </div>
@@ -522,13 +530,13 @@ export function AutomationRuleModal(props: AutomationRuleModalProps) {
                 onClick={() => { resetRuleForm(); setAutomationRulesOpen(false); }}
                 className="rounded-[10px] border-black/10"
               >
-                Cancel
+                {t("common:cancel")}
               </Button>
               <Button
                 type="submit"
                 className="rounded-[10px] bg-[#EB5A1E] text-white hover:bg-[#d64f18]"
               >
-                {editRuleId ? "Save Rule" : "Create Rule"}
+                {editRuleId ? t("automation.saveButton") : t("automation.createButton")}
               </Button>
             </DialogFooter>
           </form>

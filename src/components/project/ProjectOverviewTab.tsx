@@ -1,6 +1,8 @@
 import React from 'react';
 import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { ExternalLink, Eye, EyeOff, ListChecks, AlertTriangle, Users, TrendingUp } from "lucide-react";
+import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -85,6 +87,7 @@ function ClientDeliveryBurndown({
   phases: any[];
   workflowStatuses?: any[];
 }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const [burndownScope, setBurndownScope] = React.useState("project");
 
   const burndown = computeBurndownData({
@@ -99,15 +102,15 @@ function ClientDeliveryBurndown({
   return (
     <div className="bg-white border border-black/[0.08] rounded-[14px] p-6 min-w-0">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2.5">
-        <div className="text-[15px] font-bold text-[#17171A]">Burndown</div>
+        <div className="text-[15px] font-bold text-[#17171A]">{t("overview.burndown")}</div>
         <div className="flex items-center gap-2 text-[13px] text-[#4B4B52]">
-          Scope:
+          {t("overview.scope")}
           <Select value={burndownScope} onValueChange={setBurndownScope}>
             <SelectTrigger className="h-auto w-auto min-w-[120px] border border-black/10 rounded-[9px] px-3 py-[7px] font-semibold text-[13px] gap-1.5 shadow-none">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="project">Project</SelectItem>
+              <SelectItem value="project">{t("common.project")}</SelectItem>
               {(phases || []).map((p: any) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.title || p.name}
@@ -123,10 +126,10 @@ function ClientDeliveryBurndown({
         <>
           <div className="flex items-center gap-[26px] text-[12.5px] text-[#4B4B52] mb-[18px] flex-wrap">
             <span>
-              Total tasks: <b>{burndown.totalTasks}</b>
+              {t("overview.totalTasks")} <b>{formatNumber(burndown.totalTasks)}</b>
             </span>
             <span>
-              Remaining: <b>{burndown.remainingTasks}</b>
+              {t("overview.remaining")} <b>{formatNumber(burndown.remainingTasks)}</b>
             </span>
           </div>
           <div className="h-[250px] w-full">
@@ -169,7 +172,7 @@ function ClientDeliveryBurndown({
                   strokeWidth={2}
                   strokeDasharray="5 5"
                   dot={false}
-                  name="Ideal pace"
+                  name={t("overview.idealPace")}
                 />
                 <Line
                   type="monotone"
@@ -179,7 +182,7 @@ function ClientDeliveryBurndown({
                   strokeLinecap="round"
                   connectNulls={false}
                   dot={{ r: 4, fill: "#EB5A1E", stroke: "#fff", strokeWidth: 2 }}
-                  name="Remaining tasks"
+                  name={t("overview.remainingTasks")}
                 />
                 {burndown.burndownData.length > 5 && (
                   <Brush
@@ -196,11 +199,11 @@ function ClientDeliveryBurndown({
           <div className="flex items-center gap-[18px] mt-2.5 text-xs text-[#8B8B92]">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-3.5 h-[2.5px] rounded-sm bg-[#EB5A1E] inline-block" />
-              Remaining tasks
+              {t("overview.remainingTasks")}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-3.5 h-[2.5px] rounded-sm bg-[#C6C6CC] inline-block" />
-              Ideal pace
+              {t("overview.idealPace")}
             </span>
           </div>
         </>
@@ -216,11 +219,12 @@ function ClientTaskStateDistribution({
   tasks: any[];
   workflowStatuses: any[];
 }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const statuses = getDisplayWorkflowStatuses(workflowStatuses || []);
   const countsById = new Map<string, number>();
-  (tasks || []).forEach((t: any) => {
-    if (!t.status_id) return;
-    countsById.set(t.status_id, (countsById.get(t.status_id) || 0) + 1);
+  (tasks || []).forEach((task: any) => {
+    if (!task.status_id) return;
+    countsById.set(task.status_id, (countsById.get(task.status_id) || 0) + 1);
   });
   const segments = statuses.map((s, idx) => ({
     status: s,
@@ -232,10 +236,10 @@ function ClientTaskStateDistribution({
     if (count <= 0 || statuses.some((s) => s.id === id)) return;
     const st = (workflowStatuses || []).find((s: any) => s.id === id);
     segments.push({
-      status: st || { id, name: "Unknown", color: "" },
+      status: st || { id, name: t("common.unknown"), color: "" },
       count,
       color: workflowStatusDotColor(st || {}, segments.length),
-      label: st?.name?.replace(/_/g, " ") || "Unknown",
+      label: st?.name?.replace(/_/g, " ") || t("common.unknown"),
     });
   });
 
@@ -255,11 +259,11 @@ function ClientTaskStateDistribution({
     <div className="border border-[#E7E7EA] rounded-[14px] bg-white p-[18px] min-w-0">
       <div className="flex items-start justify-between gap-3 mb-3.5">
         <div>
-          <div className="text-[12px] font-bold tracking-[-0.15px] text-[#17171A]">Task state distribution</div>
-          <div className="text-[8.7px] text-[#96969D] mt-0.5">Counts by workflow status across visible tasks</div>
+          <div className="text-[12px] font-bold tracking-[-0.15px] text-[#17171A]">{t("overview.taskStateDistribution")}</div>
+          <div className="text-[8.7px] text-[#96969D] mt-0.5">{t("overview.taskStateDistSub")}</div>
         </div>
         <span className="text-[8px] font-semibold px-[7px] py-1 rounded-full bg-[#FFF1EA] text-[#C95627] whitespace-nowrap">
-          {total} tasks
+          {t("common.taskCount", { count: total }).replace(String(total), formatNumber(total))}
         </span>
       </div>
       <div className="flex items-center justify-center gap-[26px] min-h-[240px] flex-wrap">
@@ -271,8 +275,8 @@ function ClientTaskStateDistribution({
         >
           <div className="absolute inset-[23px] rounded-full bg-white shadow-[inset_0_0_0_1px_#F0F0F2]" />
           <div className="absolute inset-0 z-[2] flex flex-col items-center justify-center">
-            <b className="text-[23px] tracking-[-0.7px] text-[#17171A] font-bold leading-none">{total}</b>
-            <span className="text-[8px] text-[#8B8B92] mt-0.5">total tasks</span>
+            <b className="text-[23px] tracking-[-0.7px] text-[#17171A] font-bold leading-none">{formatNumber(total)}</b>
+            <span className="text-[8px] text-[#8B8B92] mt-0.5">{t("overview.totalTasksLower")}</span>
           </div>
         </div>
         <div className="flex flex-col gap-2.5 min-w-[130px] max-h-[220px] overflow-y-auto">
@@ -283,7 +287,7 @@ function ClientTaskStateDistribution({
                 style={{ background: seg.color }}
               />
               <span className="truncate max-w-[100px]">{seg.label}</span>
-              <b className="ml-auto text-[9px] text-[#333338] font-semibold">{seg.count}</b>
+              <b className="ms-auto text-[9px] text-[#333338] font-semibold">{formatNumber(seg.count)}</b>
             </div>
           ))}
         </div>
@@ -322,8 +326,9 @@ function VizCardShell({
 }
 
 function BarRows({ rows }: { rows: [string, number][] }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   if (rows.length === 0) {
-    return <p className="text-xs text-[#8B8B92] py-6 text-center">No data</p>;
+    return <p className="text-xs text-[#8B8B92] py-6 text-center">{t("overview.noData")}</p>;
   }
   const max = Math.max(...rows.map(([, n]) => n), 1);
   return (
@@ -342,7 +347,7 @@ function BarRows({ rows }: { rows: [string, number][] }) {
               }}
             />
           </div>
-          <div className="text-right text-[8.5px] font-semibold text-[#58585F]">{n}</div>
+          <div className="text-end text-[8.5px] font-semibold text-[#58585F]">{formatNumber(n)}</div>
         </div>
       ))}
     </div>
@@ -350,13 +355,15 @@ function BarRows({ rows }: { rows: [string, number][] }) {
 }
 
 function ClientSprintComposition({ tasks, sprints }: { tasks: any[]; sprints: any[] }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
+  const unassignedLabel = t("common.unassigned");
   const sprintName = (id: string | null) => {
-    if (!id) return "Unassigned";
-    return (sprints || []).find((s: any) => s.id === id)?.name || "Unassigned";
+    if (!id) return unassignedLabel;
+    return (sprints || []).find((s: any) => s.id === id)?.name || unassignedLabel;
   };
   const counts = new Map<string, number>();
-  (tasks || []).forEach((t: any) => {
-    const label = sprintName(t.sprint_id);
+  (tasks || []).forEach((task: any) => {
+    const label = sprintName(task.sprint_id);
     counts.set(label, (counts.get(label) || 0) + 1);
   });
   // Prefer named sprints in their list order, then Unassigned last
@@ -368,18 +375,18 @@ function ClientSprintComposition({ tasks, sprints }: { tasks: any[]; sprints: an
       counts.delete(s.name);
     }
   });
-  const unassigned = counts.get("Unassigned") || 0;
-  counts.delete("Unassigned");
+  const unassigned = counts.get(unassignedLabel) || 0;
+  counts.delete(unassignedLabel);
   counts.forEach((n, label) => rows.push([label, n]));
   if (unassigned > 0 || rows.length === 0) {
-    rows.push(["Unassigned", unassigned]);
+    rows.push([unassignedLabel, unassigned]);
   }
 
   return (
     <VizCardShell
-      title="Sprint composition"
-      sub="Visible task load by sprint allocation"
-      badge="Allocation"
+      title={t("overview.sprintComposition")}
+      sub={t("overview.sprintCompositionSub")}
+      badge={t("overview.allocation")}
     >
       <BarRows rows={rows} />
     </VizCardShell>
@@ -387,15 +394,16 @@ function ClientSprintComposition({ tasks, sprints }: { tasks: any[]; sprints: an
 }
 
 function ClientUpcomingDueDates({ tasks }: { tasks: any[] }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const byDay = new Map<string, { label: string; count: number; sortKey: number }>();
-  (tasks || []).forEach((t: any) => {
-    if (!t.due_date) return;
-    const d = new Date(t.due_date);
+  (tasks || []).forEach((task: any) => {
+    if (!task.due_date) return;
+    const d = new Date(task.due_date);
     if (Number.isNaN(d.getTime())) return;
     const key = format(d, "yyyy-MM-dd");
     const existing = byDay.get(key);
     if (existing) existing.count += 1;
-    else byDay.set(key, { label: format(d, "MMM d"), count: 1, sortKey: d.getTime() });
+    else byDay.set(key, { label: formatDate(d, "MMM d"), count: 1, sortKey: d.getTime() });
   });
   const rows: [string, number][] = Array.from(byDay.values())
     .sort((a, b) => a.sortKey - b.sortKey)
@@ -403,9 +411,9 @@ function ClientUpcomingDueDates({ tasks }: { tasks: any[] }) {
     .map((x) => [x.label, x.count]);
 
   return (
-    <VizCardShell title="Upcoming due dates" sub="Tasks currently due on each visible date" badge="Milestones">
+    <VizCardShell title={t("overview.upcomingDueDates")} sub={t("overview.upcomingDueDatesSub")} badge={t("overview.milestones")}>
       {rows.length === 0 ? (
-        <p className="text-xs text-[#8B8B92] py-6 text-center">No upcoming due dates</p>
+        <p className="text-xs text-[#8B8B92] py-6 text-center">{t("overview.noUpcomingDueDates")}</p>
       ) : (
         <BarRows rows={rows} />
       )}
@@ -414,20 +422,21 @@ function ClientUpcomingDueDates({ tasks }: { tasks: any[] }) {
 }
 
 function ClientEstimateCoverage({ tasks }: { tasks: any[] }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const list = tasks || [];
-  const estimated = list.filter((t: any) => t.estimated_hours != null);
+  const estimated = list.filter((task: any) => task.estimated_hours != null);
   const unestimated = list.length - estimated.length;
-  const totalEst = estimated.reduce((s: number, t: any) => s + Number(t.estimated_hours), 0);
-  const flagged = list.filter((t: any) => t.is_flagged).length;
+  const totalEst = estimated.reduce((s: number, task: any) => s + Number(task.estimated_hours), 0);
+  const flagged = list.filter((task: any) => task.is_flagged).length;
   const cells = [
-    { value: `${totalEst}h`, label: "Total estimated effort" },
-    { value: String(estimated.length), label: "Estimated tasks" },
-    { value: String(unestimated), label: "Unestimated tasks" },
-    { value: String(flagged), label: flagged === 1 ? "Flagged task" : "Flagged tasks" },
+    { value: formatHours(totalEst, totalEst % 1 === 0 ? 0 : 1), label: t("overview.totalEstimatedEffort") },
+    { value: formatNumber(estimated.length), label: t("overview.estimatedTasks") },
+    { value: formatNumber(unestimated), label: t("overview.unestimatedTasks") },
+    { value: formatNumber(flagged), label: t("overview.flaggedTask", { count: flagged }) },
   ];
 
   return (
-    <VizCardShell title="Estimate coverage" sub="Effort-estimation coverage across the task inventory">
+    <VizCardShell title={t("overview.estimateCoverage")} sub={t("overview.estimateCoverageSub")}>
       <div className="grid grid-cols-2 gap-2.5">
         {cells.map((c) => (
           <div key={c.label} className="border border-[#EEEEF0] rounded-xl p-[13px] bg-[#FCFCFD]">
@@ -449,11 +458,12 @@ function ClientDeliverySignals({
   workflowStatuses: any[];
   openBlockers: { description?: string | null; client_visible?: boolean | null }[];
 }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const list = tasks || [];
   const total = list.length;
-  const estimatedCount = list.filter((t: any) => t.estimated_hours != null).length;
-  const returnedCount = list.filter((t: any) => {
-    const st = (workflowStatuses || []).find((s: any) => s.id === t.status_id);
+  const estimatedCount = list.filter((task: any) => task.estimated_hours != null).length;
+  const returnedCount = list.filter((task: any) => {
+    const st = (workflowStatuses || []).find((s: any) => s.id === task.status_id);
     return /return/i.test(st?.name || "");
   }).length;
 
@@ -463,33 +473,36 @@ function ClientDeliverySignals({
   const blockerCount = clientFacing.length;
   const blockerSubtitle =
     blockerCount > 0
-      ? clientFacing[0]?.description || "Requires project attention"
-      : "No active blockers";
+      ? clientFacing[0]?.description || t("overview.requiresAttention")
+      : t("overview.noActiveBlockers");
   const coveragePct = total > 0 ? Math.round((estimatedCount / total) * 100) : 0;
 
   const signals = [
     {
       icon: AlertTriangle,
-      title: "Active blocker",
+      title: t("overview.activeBlocker"),
       subtitle: blockerSubtitle,
-      value: String(blockerCount),
+      value: formatNumber(blockerCount),
     },
     {
       icon: ListChecks,
-      title: "Returned work",
-      subtitle: "Tasks currently returned for further action",
-      value: String(returnedCount),
+      title: t("overview.returnedWork"),
+      subtitle: t("overview.returnedWorkSub"),
+      value: formatNumber(returnedCount),
     },
     {
       icon: TrendingUp,
-      title: "Estimate coverage",
-      subtitle: `${estimatedCount} of ${total} tasks carry estimates`,
-      value: `${coveragePct}%`,
+      title: t("overview.estimateCoverage"),
+      subtitle: t("overview.estimatesCarrySub", {
+        estimated: formatNumber(estimatedCount),
+        total: formatNumber(total),
+      }),
+      value: formatPercent(coveragePct),
     },
   ];
 
   return (
-    <VizCardShell title="Delivery signals" sub="Client-facing indicators requiring attention">
+    <VizCardShell title={t("overview.deliverySignals")} sub={t("overview.deliverySignalsSub")}>
       <div className="flex flex-col gap-2.5">
         {signals.map((s) => (
           <div
@@ -530,20 +543,21 @@ function BurndownSection({
   project: any;
   workflowStatuses?: any[];
 }) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const result = computeBurndownData({ burndownScope, phases, tasks, sprints, project, workflowStatuses });
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Burndown</h3>
+        <h3 className="text-sm font-semibold">{t("overview.burndown")}</h3>
         <div className="flex items-center gap-2">
-          <label className="text-xs text-muted-foreground">Scope:</label>
+          <label className="text-xs text-muted-foreground">{t("overview.scope")}</label>
           <Select value={burndownScope} onValueChange={setBurndownScope}>
             <SelectTrigger className="h-8 w-[180px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="project">Project</SelectItem>
+              <SelectItem value="project">{t("common.project")}</SelectItem>
               {phases.map((p: any) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.title}
@@ -559,13 +573,13 @@ function BurndownSection({
         <div className="space-y-2">
           <div className="flex items-center gap-4 text-xs text-muted-foreground mb-2 flex-wrap">
             <span>
-              Total tasks: <strong>{result.totalTasks}</strong>
+              {t("overview.totalTasks")} <strong>{formatNumber(result.totalTasks)}</strong>
             </span>
             <span>
-              Completed: <strong>{result.completedTasks}</strong>
+              {t("overview.completed")} <strong>{formatNumber(result.completedTasks)}</strong>
             </span>
             <span>
-              Remaining: <strong>{result.remainingTasks}</strong>
+              {t("overview.remaining")} <strong>{formatNumber(result.remainingTasks)}</strong>
             </span>
           </div>
           <ResponsiveContainer width="100%" height={240}>
@@ -573,7 +587,7 @@ function BurndownSection({
               <XAxis dataKey="name" tick={{ fontSize: 11 }} minTickGap={20} />
               <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
               <RechartsTooltip contentStyle={{ fontSize: 12 }} />
-              <Line type="monotone" dataKey="ideal" stroke="#60a5fa" strokeWidth={2} dot={{ r: 3 }} name="Ideal pace" />
+              <Line type="monotone" dataKey="ideal" stroke="#60a5fa" strokeWidth={2} dot={{ r: 3 }} name={t("overview.idealPace")} />
               <Line
                 type="monotone"
                 dataKey="actual"
@@ -581,7 +595,7 @@ function BurndownSection({
                 strokeWidth={2}
                 dot={{ r: 4 }}
                 connectNulls={false}
-                name="Remaining tasks"
+                name={t("overview.remainingTasks")}
               />
               {result.burndownData.length > 5 && (
                 <Brush
@@ -637,6 +651,7 @@ export function ProjectOverviewTab({
   onNavigateTab,
   schedule,
 }: ProjectOverviewTabProps) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const taskCount = (tasks || []).length;
   const doneCount = (tasks || []).filter((t: any) => t.completed_at).length;
   const progressPct = progressPctProp ?? (taskCount > 0 ? Math.round((doneCount / taskCount) * 100) : 0);
@@ -682,19 +697,19 @@ export function ProjectOverviewTab({
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border border-[#E7E7EA] rounded-[15px] overflow-hidden bg-white">
           {[
-            { label: "Client", value: (project.clients as any)?.name || "—" },
-            { label: "Start date", value: format(new Date(project.start_date), "MMM d, yyyy") },
-            { label: "End date", value: project.end_date ? format(new Date(project.end_date), "MMM d, yyyy") : "—" },
+            { label: t("overview.client"), value: (project.clients as any)?.name || "—" },
+            { label: t("overview.startDate"), value: formatDate(new Date(project.start_date), "MMM d, yyyy") },
+            { label: t("overview.endDate"), value: project.end_date ? formatDate(new Date(project.end_date), "MMM d, yyyy") : "—" },
             {
-              label: "Status",
-              value: project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase()),
+              label: t("overview.status"),
+              value: t(`common:statuses.${project.status}`, project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase())),
             },
-            { label: "Workflow", value: workflowTemplate?.name || "—" },
-            { label: "Visibility", value: "Client portal" },
+            { label: t("overview.workflow"), value: workflowTemplate?.name || "—" },
+            { label: t("overview.visibility"), value: t("overview.clientPortal") },
           ].map((item) => (
             <div
               key={item.label}
-              className="bg-white px-3.5 py-[13px] border-[#E7E7EA] border-l border-t max-md:[&:nth-child(2n+1)]:border-l-0 max-md:[&:nth-child(-n+2)]:border-t-0 md:max-lg:[&:nth-child(3n+1)]:border-l-0 md:max-lg:[&:nth-child(-n+3)]:border-t-0 lg:border-l lg:border-t lg:[&:nth-child(6n+1)]:border-l-0 lg:[&:nth-child(-n+6)]:border-t-0"
+              className="bg-white px-3.5 py-[13px] border-[#E7E7EA] border-s border-t max-md:[&:nth-child(2n+1)]:border-s-0 max-md:[&:nth-child(-n+2)]:border-t-0 md:max-lg:[&:nth-child(3n+1)]:border-s-0 md:max-lg:[&:nth-child(-n+3)]:border-t-0 lg:border-s lg:border-t lg:[&:nth-child(6n+1)]:border-s-0 lg:[&:nth-child(-n+6)]:border-t-0"
             >
               <span className="block text-[10px] text-[#8B8B92] mb-1">{item.label}</span>
               <span className="block text-[10.5px] font-semibold text-[#17171A]">{item.value}</span>
@@ -705,8 +720,8 @@ export function ProjectOverviewTab({
         {(project as any).document_link && (
           <Button variant="outline" size="sm" className="rounded-button" asChild>
             <a href={(project as any).document_link} target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="h-4 w-4 mr-1" />
-              Open Document
+              <ExternalLink className="h-4 w-4 me-1" />
+              {t("overview.openDocument")}
             </a>
           </Button>
         )}
@@ -715,28 +730,28 @@ export function ProjectOverviewTab({
           {(
             [
               {
-                label: "Delivery progress",
-                value: `${progressPct}%`,
-                caption: "Weighted from current task states",
+                label: t("overview.deliveryProgress"),
+                value: formatPercent(progressPct),
+                caption: t("overview.deliveryProgressCaption"),
                 icon: TrendingUp,
-                trend: "Live",
+                trend: t("overview.live"),
               },
               {
-                label: "Open task inventory",
-                value: String(taskCount),
-                caption: `${inDevelopmentCount} currently in development`,
+                label: t("overview.openTaskInventory"),
+                value: formatNumber(taskCount),
+                caption: t("overview.inDevelopmentCaption", { count: formatNumber(inDevelopmentCount) }),
                 icon: ListChecks,
               },
               {
-                label: "Client-visible blockers",
-                value: String(blockerCount),
-                caption: blockerCount ? "Requires project attention" : "No active blockers",
+                label: t("overview.clientVisibleBlockers"),
+                value: formatNumber(blockerCount),
+                caption: blockerCount ? t("overview.requiresAttention") : t("overview.noActiveBlockers"),
                 icon: AlertTriangle,
               },
               {
-                label: "Project resources",
-                value: String(resourceCount),
-                caption: `${assignedCount} tasks currently assigned`,
+                label: t("overview.projectResources"),
+                value: formatNumber(resourceCount),
+                caption: t("overview.tasksAssignedCaption", { count: formatNumber(assignedCount) }),
                 icon: Users,
               },
             ] as const
@@ -764,7 +779,7 @@ export function ProjectOverviewTab({
 
         {portalMessages.length > 0 && (
           <div className="space-y-3">
-            <h3 className="client-section-title">Messages</h3>
+            <h3 className="client-section-title">{t("overview.messages")}</h3>
             {portalMessages.map((m: any) => (
               <div key={m.id} className="p-4 bg-[#FFF4EE] border border-[#F5D5C4] rounded-[11px]">
                 <h4 className="text-sm font-semibold text-[#17171A]">{m.title}</h4>
@@ -780,7 +795,7 @@ export function ProjectOverviewTab({
         )}
 
         {project.status === "on_hold" && (
-          <div className="bg-yellow-50 border border-yellow-200 rounded-[11px] p-3 text-sm text-yellow-800">This project is currently on hold.</div>
+          <div className="bg-yellow-50 border border-yellow-200 rounded-[11px] p-3 text-sm text-yellow-800">{t("overview.onHoldBanner")}</div>
         )}
 
         <div className="grid gap-4 grid-cols-1 min-[1150px]:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.85fr)]">
@@ -816,37 +831,37 @@ export function ProjectOverviewTab({
       <Card className="p-6 space-y-4">
         {project.description && <RichTextDisplay content={project.description} className="text-muted-foreground" />}
         <div className="grid grid-cols-2 md:grid-cols-6 gap-4 text-sm">
-          <div><span className="text-muted-foreground block">Client</span><span className="font-medium">{(project.clients as any)?.name}</span></div>
-          <div><span className="text-muted-foreground block">Start Date</span><span className="font-medium">{format(new Date(project.start_date), "MMM d, yyyy")}</span></div>
-          <div><span className="text-muted-foreground block">End Date</span><span className="font-medium">{project.end_date ? format(new Date(project.end_date), "MMM d, yyyy") : "—"}</span></div>
-          <div><span className="text-muted-foreground block">Status</span><span className="font-medium">{project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase())}</span></div>
+          <div><span className="text-muted-foreground block">{t("overview.client")}</span><span className="font-medium">{(project.clients as any)?.name}</span></div>
+          <div><span className="text-muted-foreground block">{t("overview.startDateTitle")}</span><span className="font-medium">{formatDate(new Date(project.start_date), "MMM d, yyyy")}</span></div>
+          <div><span className="text-muted-foreground block">{t("overview.endDateTitle")}</span><span className="font-medium">{project.end_date ? formatDate(new Date(project.end_date), "MMM d, yyyy") : "—"}</span></div>
+          <div><span className="text-muted-foreground block">{t("overview.status")}</span><span className="font-medium">{t(`common:statuses.${project.status}`, project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase()))}</span></div>
           <div>
-            <span className="text-muted-foreground block">Health</span>
+            <span className="text-muted-foreground block">{t("overview.health")}</span>
             {latestHealth ? (
               <Badge className={
                 latestHealth.health_status === "on_track" ? "bg-green-100 text-green-800" :
                   latestHealth.health_status === "at_risk" ? "bg-yellow-100 text-yellow-800" :
                     "bg-red-100 text-red-800"
               }>
-                {latestHealth.health_status.replace(/_/g, " ")}
+                {t(`health.${latestHealth.health_status}`, latestHealth.health_status.replace(/_/g, " "))}
               </Badge>
             ) : (
               <span className="text-muted-foreground">—</span>
             )}
           </div>
-          <div><span className="text-muted-foreground block">Workflow</span><span className="font-medium">{workflowTemplate?.name || "—"}</span></div>
+          <div><span className="text-muted-foreground block">{t("overview.workflow")}</span><span className="font-medium">{workflowTemplate?.name || "—"}</span></div>
         </div>
         {(project as any).document_link && (
           <div className="pt-2">
-            <span className="text-sm text-muted-foreground block mb-1">Document / Drive Link</span>
+            <span className="text-sm text-muted-foreground block mb-1">{t("overview.documentLink")}</span>
             <Button variant="outline" size="sm" className="rounded-button" asChild>
               <a
                 href={(project as any).document_link}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <ExternalLink className="h-4 w-4 mr-1" />
-                Open Document
+                <ExternalLink className="h-4 w-4 me-1" />
+                {t("overview.openDocument")}
               </a>
             </Button>
           </div>
@@ -855,29 +870,29 @@ export function ProjectOverviewTab({
           <div className="space-y-3 pt-4 border-t">
             <div className="flex gap-3 items-end">
               <div className="flex-1">
-                <span className="text-sm font-medium block mb-1">Change Status</span>
+                <span className="text-sm font-medium block mb-1">{t("overview.changeStatus")}</span>
                 <Select value={project.status} onValueChange={changeStatus}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{STATUS_OPTIONS.map((s) => <SelectItem key={s} value={s}>{s.replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase())}</SelectItem>)}</SelectContent>
+                  <SelectContent>{STATUS_OPTIONS.map((s) => <SelectItem key={s} value={s}>{t(`common:statuses.${s}`, s.replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase()))}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             </div>
             <div>
-              <span className="text-sm font-medium block mb-1">Status Note</span>
+              <span className="text-sm font-medium block mb-1">{t("overview.statusNote")}</span>
               <div className="flex gap-2">
                 <Textarea value={statusNote} onChange={(e) => setStatusNote(e.target.value)} rows={2} className="flex-1" />
-                <Button variant="outline" size="sm" onClick={saveStatusNote}>Save</Button>
+                <Button variant="outline" size="sm" onClick={saveStatusNote}>{t("common:save")}</Button>
               </div>
             </div>
           </div>
         )}
         {!isAdmin && project.status === "on_hold" && (
-          <div className="bg-yellow-50 border border-yellow-200 rounded-md p-3 text-sm text-yellow-800">This project is currently on hold.</div>
+          <div className="bg-yellow-50 border border-yellow-200 rounded-md p-3 text-sm text-yellow-800">{t("overview.onHoldBanner")}</div>
         )}
 
         {portalMessages.length > 0 && (
           <div className="pt-4 border-t space-y-3">
-            <h3 className="text-sm font-semibold">Messages</h3>
+            <h3 className="text-sm font-semibold">{t("overview.messages")}</h3>
             {portalMessages.map((m: any) => (
               <div key={m.id} className="p-4 bg-primary/5 border border-primary/20 rounded-lg">
                 <h4 className="text-sm font-semibold">{m.title}</h4>
@@ -911,11 +926,11 @@ export function ProjectOverviewTab({
             <Separator className="my-6" />
 
             <div className="space-y-4">
-              <h3 className="text-sm font-semibold">Status Updates</h3>
+              <h3 className="text-sm font-semibold">{t("overview.statusUpdates")}</h3>
               {statusUpdatesLoading ? (
-                <p className="text-xs text-muted-foreground">Loading...</p>
+                <p className="text-xs text-muted-foreground">{t("common:loading")}</p>
               ) : statusUpdates.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No status updates yet.</p>
+                <p className="text-xs text-muted-foreground">{t("overview.noStatusUpdates")}</p>
               ) : (
                 <div className="space-y-3 max-h-64 overflow-y-auto">
                   {statusUpdates.map((u: any) => (
@@ -926,12 +941,12 @@ export function ProjectOverviewTab({
                       </Avatar>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold">{u.author?.full_name || (u.author_type === "ai" ? "AI" : "Unknown")}</span>
-                          <span className="text-[10px] text-muted-foreground">{format(new Date(u.created_at), "MMM d, h:mm a")}</span>
+                          <span className="text-xs font-semibold">{u.author?.full_name || (u.author_type === "ai" ? t("common.ai") : t("common.unknown"))}</span>
+                          <span className="text-[10px] text-muted-foreground">{formatDate(new Date(u.created_at), "MMM d, h:mm a")}</span>
                           {u.visible_to_client ? (
-                            <Eye className="h-3 w-3 text-muted-foreground" title="Visible to client" />
+                            <Eye className="h-3 w-3 text-muted-foreground" title={t("overview.visibleToClient")} />
                           ) : (
-                            <EyeOff className="h-3 w-3 text-muted-foreground" title="Internal only" />
+                            <EyeOff className="h-3 w-3 text-muted-foreground" title={t("overview.internalOnly")} />
                           )}
                         </div>
                         <RichTextDisplay content={u.summary} className="text-sm mt-0.5" />
@@ -944,18 +959,12 @@ export function ProjectOverviewTab({
                 <ClassicEditor
                   value={newStatusUpdate}
                   onChange={setNewStatusUpdate}
-                  placeholder="Post a status update..."
+                  placeholder={t("overview.postStatusPlaceholder")}
                   variant="compact"
                   rows={2}
                 />
                 <div className="flex justify-end">
-                  {/* Not wired up — hidden for now
-                  <div className="flex items-center gap-1.5">
-                    <Checkbox id="status-update-visible" checked={newStatusUpdateVisible} onCheckedChange={(v) => setNewStatusUpdateVisible(v === true)} />
-                    <label htmlFor="status-update-visible" className="text-[10px] cursor-pointer text-muted-foreground">Visible to client</label>
-                  </div>
-                  */}
-                  <Button type="button" size="sm" onClick={addStatusUpdate} disabled={!hasRichContent(newStatusUpdate)} className="shrink-0">Post</Button>
+                  <Button type="button" size="sm" onClick={addStatusUpdate} disabled={!hasRichContent(newStatusUpdate)} className="shrink-0">{t("overview.post")}</Button>
                 </div>
               </div>
             </div>

@@ -72,6 +72,7 @@ export type WorkflowTransition = {
   id: string;
   from_status_id: string | null;
   to_status_id: string;
+  allowed_role_ids?: string[] | null;
 };
 
 export type WorkflowTemplate = {
@@ -136,10 +137,15 @@ export async function fetchWorkflowTemplate(projectId: string): Promise<{
 export function getAllowedTransitions(
   statuses: WorkflowStatus[],
   transitions: WorkflowTransition[],
-  fromStatusId: string | null
+  fromStatusId: string | null,
+  userRoleId: string | null = null,
+  isSystemAdmin = false
 ): WorkflowStatus[] {
   const eligibleTransitions = transitions.filter((t) => {
     if (t.from_status_id !== fromStatusId) return false;
+    if (!isSystemAdmin && Array.isArray(t.allowed_role_ids) && t.allowed_role_ids.length > 0) {
+      if (!userRoleId || !t.allowed_role_ids.includes(userRoleId)) return false;
+    }
     return true;
   });
 
@@ -238,4 +244,27 @@ export async function changeTaskStatus(
     p_changed_by_type: changedByType,
   });
   if (error) throw error;
+}
+
+export const ESTIMATE_REQUIRED_MESSAGE = "Set estimated hours on this task before moving it to In Progress.";
+
+/**
+ * Every task stage move from the app goes through here (declare_stage_outcome RPC).
+ * Project Timeline rule: a task can't move into an "In progress" status without estimated hours,
+ * because tracked time is compared against the estimate. Parent tasks use their subtasks' sum.
+ */
+export async function declareStageOutcome(taskId: string, toStatusId: string, changedByType: string) {
+  const [{ data: task }, { data: status }] = await Promise.all([
+    supabase.from("tasks").select("estimated_hours").eq("id", taskId).maybeSingle(),
+    supabase.from("workflow_statuses").select("category").eq("id", toStatusId).maybeSingle(),
+  ]);
+  if (status?.category === "in_progress" && task && !(Number(task.estimated_hours) > 0)) {
+    return { error: { message: ESTIMATE_REQUIRED_MESSAGE } };
+  }
+  const { error } = await supabase.rpc("declare_stage_outcome" as any, {
+    p_task_id: taskId,
+    p_to_status_id: toStatusId,
+    p_changed_by_type: changedByType,
+  });
+  return { error };
 }

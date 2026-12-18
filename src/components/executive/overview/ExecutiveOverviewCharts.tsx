@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { AnalyticsChartCard } from "@/components/analytics/AnalyticsChartCard";
 import {
   ResponsiveContainer,
@@ -12,6 +13,7 @@ import {
   Pie,
   Legend,
 } from "recharts";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 interface ExecutiveOverviewChartsProps {
   clientHours: { name: string; hours: number }[];
@@ -26,60 +28,77 @@ const WORK_MODE_COLORS = ["#3b82f6", "#8b5cf6"];
 
 export function ExecutiveOverviewCharts({
   clientHours,
-  categoryHours,
   portfolioHealth,
   attendanceSplit,
   onDrilldown,
 }: ExecutiveOverviewChartsProps) {
+  const { t } = useTranslation(["executive", "common"]);
+
   const totalProjects = portfolioHealth.healthy + portfolioHealth.delayed;
   const portfolioData = [
-    { name: "On Track", value: portfolioHealth.healthy },
-    { name: "At Risk / Delayed", value: portfolioHealth.delayed },
+    { name: t("executive:overview.charts.portfolioHealth.onTrack"), value: portfolioHealth.healthy },
+    { name: t("executive:overview.charts.portfolioHealth.atRiskDelayed"), value: portfolioHealth.delayed },
   ].filter((d) => d.value > 0);
 
   const totalAttendance = attendanceSplit.onsite + attendanceSplit.remote;
   const workModeData = [
-    { name: "Onsite / Office", value: attendanceSplit.onsite },
-    { name: "Remote / WFH", value: attendanceSplit.remote },
+    { name: t("executive:overview.charts.workMode.onsiteOffice"), value: attendanceSplit.onsite },
+    { name: t("executive:overview.charts.workMode.remoteWfh"), value: attendanceSplit.remote },
   ].filter((d) => d.value > 0);
+
+  const localizedClientHours = clientHours.slice(0, 5).map((c) => ({
+    ...c,
+    name:
+      c.name === "Direct / Internal"
+        ? t("executive:overview.charts.clientHours.directInternal")
+        : c.name,
+  }));
 
   return (
     <>
       {/* 1. Portfolio Health Donut */}
       <AnalyticsChartCard
-        question="How many active projects are on track vs delayed?"
-        title="Project Portfolio Health"
-        subtitle="Active projects evaluated against baseline schedule targets"
-        formula="(Healthy Projects / Total Active Projects) × 100"
-        target="Target: < 15% delayed"
-        targetMet={portfolioHealth.delayed === 0}
-        onDrilldown={() => onDrilldown?.("Project Portfolio Health")}
+        question={t("executive:overview.charts.portfolioHealth.question")}
+        title={t("executive:overview.charts.portfolioHealth.title")}
+        subtitle={t("executive:overview.charts.portfolioHealth.subtitle")}
+        formula={t("executive:overview.charts.portfolioHealth.formula")}
+        target={t("executive:overview.charts.portfolioHealth.target", { pct: formatPercent(15) })}
+        targetMet={totalProjects === 0 || (portfolioHealth.delayed / totalProjects) * 100 < 15}
+        onDrilldown={() => onDrilldown?.("portfolio_health")}
         tableContent={
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2 font-medium">Status</th>
-                <th className="py-2 font-medium text-right">Projects</th>
-                <th className="py-2 font-medium text-right">Share</th>
+              <tr className="border-b text-start text-muted-foreground">
+                <th className="py-2 font-medium text-start">
+                  {t("executive:overview.charts.portfolioHealth.colStatus")}
+                </th>
+                <th className="py-2 font-medium text-end">
+                  {t("executive:overview.charts.portfolioHealth.colProjects")}
+                </th>
+                <th className="py-2 font-medium text-end">
+                  {t("executive:overview.charts.portfolioHealth.colShare")}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
               <tr>
                 <td className="py-2 font-semibold text-emerald-600 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> On Track
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />{" "}
+                  {t("executive:overview.charts.portfolioHealth.onTrack")}
                 </td>
-                <td className="py-2 text-right font-medium">{portfolioHealth.healthy}</td>
-                <td className="py-2 text-right text-muted-foreground">
-                  {totalProjects > 0 ? Math.round((portfolioHealth.healthy / totalProjects) * 100) : 0}%
+                <td className="py-2 text-end font-medium">{formatNumber(portfolioHealth.healthy)}</td>
+                <td className="py-2 text-end text-muted-foreground">
+                  {formatPercent(totalProjects > 0 ? Math.round((portfolioHealth.healthy / totalProjects) * 100) : 0)}
                 </td>
               </tr>
               <tr>
                 <td className="py-2 font-semibold text-rose-600 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> At Risk / Delayed
+                  <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />{" "}
+                  {t("executive:overview.charts.portfolioHealth.atRiskDelayed")}
                 </td>
-                <td className="py-2 text-right font-medium">{portfolioHealth.delayed}</td>
-                <td className="py-2 text-right text-muted-foreground">
-                  {totalProjects > 0 ? Math.round((portfolioHealth.delayed / totalProjects) * 100) : 0}%
+                <td className="py-2 text-end font-medium">{formatNumber(portfolioHealth.delayed)}</td>
+                <td className="py-2 text-end text-muted-foreground">
+                  {formatPercent(totalProjects > 0 ? Math.round((portfolioHealth.delayed / totalProjects) * 100) : 0)}
                 </td>
               </tr>
             </tbody>
@@ -88,7 +107,9 @@ export function ExecutiveOverviewCharts({
       >
         <div className="h-52 w-full flex items-center justify-center">
           {portfolioData.length === 0 ? (
-            <span className="text-xs text-muted-foreground">No active projects found</span>
+            <span className="text-xs text-muted-foreground">
+              {t("executive:overview.charts.portfolioHealth.empty")}
+            </span>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
@@ -105,7 +126,11 @@ export function ExecutiveOverviewCharts({
                     <Cell key={`cell-${index}`} fill={HEALTH_COLORS[index % HEALTH_COLORS.length]} />
                   ))}
                 </Pie>
-                <RechartsTooltip />
+                <RechartsTooltip
+                  contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                  itemStyle={{ fontSize: "11px", padding: 0 }}
+                  formatter={(val: any, name: any) => [formatNumber(Number(val)), name]}
+                />
                 <Legend
                   verticalAlign="bottom"
                   height={32}
@@ -120,39 +145,47 @@ export function ExecutiveOverviewCharts({
 
       {/* 2. Today's Workforce Work Mode Distribution */}
       <AnalyticsChartCard
-        question="Where is our workforce located today?"
-        title="Today's Work Mode Mix"
-        subtitle="Breakdown of clocked-in employees by reporting location"
-        formula="Count(onsite) vs Count(remote) from today's attendance"
-        target="Balanced Hybrid"
+        question={t("executive:overview.charts.workMode.question")}
+        title={t("executive:overview.charts.workMode.title")}
+        subtitle={t("executive:overview.charts.workMode.subtitle")}
+        formula={t("executive:overview.charts.workMode.formula")}
+        target={t("executive:overview.charts.workMode.target")}
         targetMet={true}
-        onDrilldown={() => onDrilldown?.("Work Mode Breakdown")}
+        onDrilldown={() => onDrilldown?.("work_mode")}
         tableContent={
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2 font-medium">Mode</th>
-                <th className="py-2 font-medium text-right">Employees</th>
-                <th className="py-2 font-medium text-right">Share</th>
+              <tr className="border-b text-start text-muted-foreground">
+                <th className="py-2 font-medium text-start">
+                  {t("executive:overview.charts.workMode.colMode")}
+                </th>
+                <th className="py-2 font-medium text-end">
+                  {t("executive:overview.charts.workMode.colEmployees")}
+                </th>
+                <th className="py-2 font-medium text-end">
+                  {t("executive:overview.charts.workMode.colShare")}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
               <tr>
                 <td className="py-2 font-semibold text-blue-600 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Onsite / Office
+                  <span className="w-2 h-2 rounded-full bg-blue-500 inline-block" />{" "}
+                  {t("executive:overview.charts.workMode.onsiteOffice")}
                 </td>
-                <td className="py-2 text-right font-medium">{attendanceSplit.onsite}</td>
-                <td className="py-2 text-right text-muted-foreground">
-                  {totalAttendance > 0 ? Math.round((attendanceSplit.onsite / totalAttendance) * 100) : 0}%
+                <td className="py-2 text-end font-medium">{formatNumber(attendanceSplit.onsite)}</td>
+                <td className="py-2 text-end text-muted-foreground">
+                  {formatPercent(totalAttendance > 0 ? Math.round((attendanceSplit.onsite / totalAttendance) * 100) : 0)}
                 </td>
               </tr>
               <tr>
                 <td className="py-2 font-semibold text-purple-600 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-purple-500 inline-block" /> Remote / WFH
+                  <span className="w-2 h-2 rounded-full bg-purple-500 inline-block" />{" "}
+                  {t("executive:overview.charts.workMode.remoteWfh")}
                 </td>
-                <td className="py-2 text-right font-medium">{attendanceSplit.remote}</td>
-                <td className="py-2 text-right text-muted-foreground">
-                  {totalAttendance > 0 ? Math.round((attendanceSplit.remote / totalAttendance) * 100) : 0}%
+                <td className="py-2 text-end font-medium">{formatNumber(attendanceSplit.remote)}</td>
+                <td className="py-2 text-end text-muted-foreground">
+                  {formatPercent(totalAttendance > 0 ? Math.round((attendanceSplit.remote / totalAttendance) * 100) : 0)}
                 </td>
               </tr>
             </tbody>
@@ -161,7 +194,9 @@ export function ExecutiveOverviewCharts({
       >
         <div className="h-52 w-full flex items-center justify-center">
           {workModeData.length === 0 ? (
-            <span className="text-xs text-muted-foreground">No employees clocked in today</span>
+            <span className="text-xs text-muted-foreground">
+              {t("executive:overview.charts.workMode.empty")}
+            </span>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
@@ -178,7 +213,11 @@ export function ExecutiveOverviewCharts({
                     <Cell key={`cell-wm-${index}`} fill={WORK_MODE_COLORS[index % WORK_MODE_COLORS.length]} />
                   ))}
                 </Pie>
-                <RechartsTooltip />
+                <RechartsTooltip
+                  contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                  itemStyle={{ fontSize: "11px", padding: 0 }}
+                  formatter={(val: any, name: any) => [formatNumber(Number(val)), name]}
+                />
                 <Legend
                   verticalAlign="bottom"
                   height={32}
@@ -193,26 +232,30 @@ export function ExecutiveOverviewCharts({
 
       {/* 3. Hours by Client / Account */}
       <AnalyticsChartCard
-        question="Which clients or internal streams consume the most hours?"
-        title="Logged Hours by Client"
-        subtitle="Total hours billed or allocated during selected range"
-        formula="Sum(daily_logs.hours) grouped by client"
-        target="Diversified Concentration"
+        question={t("executive:overview.charts.clientHours.question")}
+        title={t("executive:overview.charts.clientHours.title")}
+        subtitle={t("executive:overview.charts.clientHours.subtitle")}
+        formula={t("executive:overview.charts.clientHours.formula")}
+        target={t("executive:overview.charts.clientHours.target")}
         targetMet={true}
-        onDrilldown={() => onDrilldown?.("Client Hours Distribution")}
+        onDrilldown={() => onDrilldown?.("client_hours")}
         tableContent={
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2 font-medium">Client / Stream</th>
-                <th className="py-2 font-medium text-right">Hours</th>
+              <tr className="border-b text-start text-muted-foreground">
+                <th className="py-2 font-medium text-start">
+                  {t("executive:overview.charts.clientHours.colClientStream")}
+                </th>
+                <th className="py-2 font-medium text-end">
+                  {t("executive:overview.charts.clientHours.colHours")}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
-              {clientHours.slice(0, 5).map((c, i) => (
+              {localizedClientHours.map((c, i) => (
                 <tr key={i}>
                   <td className="py-2 font-semibold truncate max-w-[200px]">{c.name}</td>
-                  <td className="py-2 text-right font-medium">{c.hours}h</td>
+                  <td className="py-2 text-end font-medium">{formatHours(c.hours, 0)}</td>
                 </tr>
               ))}
             </tbody>
@@ -220,14 +263,14 @@ export function ExecutiveOverviewCharts({
         }
       >
         <div className="h-52 w-full">
-          {clientHours.length === 0 ? (
+          {localizedClientHours.length === 0 ? (
             <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
-              No logs recorded in this period
+              {t("executive:overview.charts.clientHours.empty")}
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={clientHours.slice(0, 5)}
+                data={localizedClientHours}
                 layout="vertical"
                 margin={{ left: 10, right: 20, top: 15, bottom: 5 }}
               >
@@ -239,7 +282,15 @@ export function ExecutiveOverviewCharts({
                   tick={{ fontSize: 11 }}
                   tickFormatter={(val: string) => (val.length > 18 ? val.substring(0, 18) + "…" : val)}
                 />
-                <RechartsTooltip />
+                <RechartsTooltip
+                  contentStyle={{ fontSize: "11px", padding: "6px 10px", borderRadius: "8px" }}
+                  labelStyle={{ fontSize: "11px", fontWeight: 600, marginBottom: "2px" }}
+                  itemStyle={{ fontSize: "11px", padding: 0 }}
+                  formatter={(val: any) => [
+                    formatHours(Number(val), 0),
+                    t("executive:overview.charts.clientHours.colHours"),
+                  ]}
+                />
                 <Bar dataKey="hours" fill="#3b82f6" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>

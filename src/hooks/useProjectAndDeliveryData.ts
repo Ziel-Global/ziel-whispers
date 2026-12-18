@@ -12,9 +12,11 @@ import {
   calculateOnTimeDeliveryRate,
 } from "@/lib/metrics";
 import { differenceInDays, parseISO, format, startOfWeek } from "date-fns";
+import { toSlug } from "@/lib/utils";
 
 export interface ProjectPortfolioItem {
   id: string;
+  slug: string;
   name: string;
   code: string;
   clientName: string;
@@ -83,21 +85,21 @@ export function useProjectAndDeliveryData() {
           id, project_id, title, status, status_id, priority, due_date,
           created_at, started_at, completed_at, estimated_hours,
           is_flagged, sprint_id, assigned_to,
-          sprints (id, name, sprint_number, status, start_date, end_date)
+          sprints (id, name, status, start_date, end_date)
         `);
       if (error) throw error;
       return data || [];
     },
   });
 
-  // 4. Fetch Daily Logs for Logged Hours
+  // 4. Fetch Daily Logs for Logged Hours (fetch user_id + department for scoping)
   const { data: dailyLogs = [], isLoading: isLoadingLogs } = useQuery({
     queryKey: ["module5-logs", startDate, endDate],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("daily_logs")
-        .select("id, project_id, hours, log_date, category, status")
-        .eq("status", "submitted");
+        .select("id, user_id, project_id, hours, log_date, category, status, users(department)")
+        .in("status", ["submitted", "approved"]);
       if (error) throw error;
       return data || [];
     },
@@ -147,7 +149,11 @@ export function useProjectAndDeliveryData() {
   const { data: goals = [] } = useQuery({
     queryKey: ["module5-goals"],
     queryFn: async () => {
-      return [];
+      const { data, error } = await supabase
+        .from("goals")
+        .select("id, project_id, title, status, due_date");
+      if (error) return [];
+      return data || [];
     },
   });
 
@@ -163,22 +169,67 @@ export function useProjectAndDeliveryData() {
     },
   });
 
+  // Scoped projects & tasks respecting Global Filter Bar
+  const scopedProjects = useMemo(() => {
+    return projects.filter((p) => {
+      if (filters.clientId && p.client_id !== filters.clientId) return false;
+      if (filters.projectId && p.id !== filters.projectId) return false;
+      if (filters.billableOnly && p.is_billable === false) return false;
+      return true;
+    });
+  }, [projects, filters.clientId, filters.projectId, filters.billableOnly]);
+
+  const scopedProjectIds = useMemo(() => new Set(scopedProjects.map((p) => p.id)), [scopedProjects]);
+
+  const scopedTasks = useMemo(() => {
+    return tasks.filter((t) => {
+      if (!scopedProjectIds.has(t.project_id)) return false;
+      if (filters.sprintId && t.sprint_id !== filters.sprintId) return false;
+      if (filters.userId && t.assigned_to !== filters.userId) return false;
+      return true;
+    });
+  }, [tasks, scopedProjectIds, filters.sprintId, filters.userId]);
+
+  const scopedTaskIds = useMemo(() => new Set(scopedTasks.map((t) => t.id)), [scopedTasks]);
+
+  const scopedStatusHistory = useMemo(() => {
+    return statusHistory.filter((h) => {
+      if (!scopedTaskIds.has(h.task_id)) return false;
+      if (h.changed_at) {
+        const changedDate = h.changed_at.slice(0, 10);
+        if (changedDate < startDate || changedDate > endDate) return false;
+      }
+      return true;
+    });
+  }, [statusHistory, scopedTaskIds, startDate, endDate]);
+
   // Build Project Portfolio Master Table & Aggregate Items
   const portfolioItems = useMemo<ProjectPortfolioItem[]>(() => {
-    // Map project total logged hours
-    const projectHoursMap = new Map<string, number>();
+    // Cumulative logged hours per project (for budget burn vs total budget_hours)
+    const projectCumulativeHoursMap = new Map<string, number>();
+    // Period logged hours per project (scoped to selected date range & user/department filters)
+    const projectPeriodHoursMap = new Map<string, number>();
     for (const log of dailyLogs) {
-      if (log.project_id) {
-        projectHoursMap.set(
+      if (!log.project_id || !scopedProjectIds.has(log.project_id)) continue;
+      if (filters.userId && (log as any).user_id !== filters.userId) continue;
+      if (filters.department && (log as any).users?.department !== filters.department) continue;
+
+      const hrs = Number(log.hours) || 0;
+      projectCumulativeHoursMap.set(
+        log.project_id,
+        (projectCumulativeHoursMap.get(log.project_id) || 0) + hrs
+      );
+      if (log.log_date >= startDate && log.log_date <= endDate) {
+        projectPeriodHoursMap.set(
           log.project_id,
-          (projectHoursMap.get(log.project_id) || 0) + (Number(log.hours) || 0)
+          (projectPeriodHoursMap.get(log.project_id) || 0) + hrs
         );
       }
     }
 
-    // Map project tasks
-    const projectTasksMap = new Map<string, typeof tasks>();
-    for (const task of tasks) {
+    // Map project tasks (from scopedTasks)
+    const projectTasksMap = new Map<string, typeof scopedTasks>();
+    for (const task of scopedTasks) {
       const list = projectTasksMap.get(task.project_id) || [];
       list.push(task);
       projectTasksMap.set(task.project_id, list);
@@ -187,16 +238,22 @@ export function useProjectAndDeliveryData() {
     // Map allocations
     const projectAllocationsMap = new Map<string, number>();
     for (const m of projectMembers) {
+      if (filters.userId && m.user_id !== filters.userId) continue;
       projectAllocationsMap.set(
         m.project_id,
         (projectAllocationsMap.get(m.project_id) || 0) + (Number(m.allocation_percentage) || 100)
       );
     }
 
-    return projects.map((p) => {
-      const loggedHours = Math.round((projectHoursMap.get(p.id) || 0) * 10) / 10;
+    const periodDays = Math.max(1, differenceInDays(parseISO(endDate), parseISO(startDate)) + 1);
+    const periodFteHours = Math.max(8, Math.round((periodDays / 7) * 40));
+
+    return scopedProjects.map((p) => {
+      const cumulativeLogged = Math.round((projectCumulativeHoursMap.get(p.id) || 0) * 10) / 10;
+      const periodLogged = Math.round((projectPeriodHoursMap.get(p.id) || 0) * 10) / 10;
+      const loggedHours = cumulativeLogged;
       const budgetHours = Number(p.budget_hours) || 0;
-      const burnPct = calculateProjectBurnPercentage(loggedHours, budgetHours);
+      const burnPct = calculateProjectBurnPercentage(loggedHours, budgetHours) ?? 0;
 
       const pTasks = projectTasksMap.get(p.id) || [];
       const totalTasks = pTasks.length;
@@ -211,18 +268,20 @@ export function useProjectAndDeliveryData() {
       // Blockers
       const blockers = pTasks.filter((t) => t.is_flagged).length;
 
-      // Schedule Variance (days)
-      const scheduleVariance = calculateScheduleVariance(
-        p.baseline_end_date,
-        p.end_date,
-        p.status === "completed" ? today : null
-      );
+      // Schedule Variance (Blueprint 1.4: Burn % minus Planned progress %; positive = burning faster than calendar)
+      const targetEndDate = p.baseline_end_date || p.end_date;
+      const scheduleVariance =
+        budgetHours > 0 && p.start_date && targetEndDate
+          ? calculateScheduleVariance(burnPct, p.start_date, targetEndDate, today)
+          : 0;
 
-      // Schedule Health
+      // Schedule Health (Blueprint 5.2: past baseline end date or schedule variance > 15 pts = delayed)
+      const isPastBaseline =
+        p.status === "active" && !!p.baseline_end_date && p.baseline_end_date < today;
       let scheduleHealth: "healthy" | "at_risk" | "delayed" = "healthy";
-      if (scheduleVariance < -5) {
+      if (isPastBaseline || scheduleVariance > 15) {
         scheduleHealth = "delayed";
-      } else if (scheduleVariance < 0 || overdueTasks > 2) {
+      } else if (scheduleVariance > 5 || overdueTasks > 2) {
         scheduleHealth = "at_risk";
       }
 
@@ -236,12 +295,13 @@ export function useProjectAndDeliveryData() {
 
       const allocatedTotalPct = projectAllocationsMap.get(p.id) || 0;
       const allocatedFTE = Math.round((allocatedTotalPct / 100) * 10) / 10;
-      const loggedFTE = Math.round((loggedHours / 160) * 10) / 10; // rough monthly FTE
+      const loggedFTE = Math.round((periodLogged / periodFteHours) * 10) / 10;
 
       return {
         id: p.id,
+        slug: toSlug(p.name),
         name: p.name,
-        code: p.code || p.name.substring(0, 4).toUpperCase(),
+        code: p.name.replace(/^\[SEED\]\s*/i, "").substring(0, 4).toUpperCase(),
         clientName: (p.clients as any)?.name || "Direct / Internal",
         pmName: (p.creator as any)?.full_name || "Unassigned",
         status: p.status,
@@ -263,9 +323,9 @@ export function useProjectAndDeliveryData() {
         loggedFTE,
       };
     });
-  }, [projects, dailyLogs, tasks, projectMembers, today]);
+  }, [scopedProjects, scopedProjectIds, dailyLogs, scopedTasks, projectMembers, today, startDate, endDate, filters.userId, filters.department]);
 
-  // Delivery & Quality Metrics
+  // Delivery & Quality Metrics (respects Global Filter Bar: projects, sprint, user, and date range for completed tasks)
   const deliveryMetrics = useMemo(() => {
     // 1. Throughput by category/week
     const weeklyThroughputMap = new Map<string, { week: string; features: number; bugs: number; chores: number; other: number }>();
@@ -274,8 +334,11 @@ export function useProjectAndDeliveryData() {
     let completedOnTime = 0;
     let completedTotal = 0;
 
-    for (const t of tasks) {
+    for (const t of scopedTasks) {
       if (t.completed_at) {
+        const compDate = t.completed_at.slice(0, 10);
+        if (compDate < startDate || compDate > endDate) continue;
+
         completedTotal++;
         const weekKey = format(startOfWeek(parseISO(t.completed_at)), "MMM d");
         const entry = weeklyThroughputMap.get(weekKey) || { week: weekKey, features: 0, bugs: 0, chores: 0, other: 0 };
@@ -292,11 +355,12 @@ export function useProjectAndDeliveryData() {
         const cycle = calculateCycleTimeHours(t.started_at, t.completed_at);
         if (cycle !== null && cycle >= 0) cycleTimes.push(cycle);
 
-        const lead = calculateLeadTimeHours(t.created_at, t.completed_at);
-        if (lead !== null && lead >= 0) leadTimes.push(lead);
+        const rawLead = calculateLeadTimeHours(t.created_at, t.completed_at);
+        if (rawLead !== null && rawLead >= 0) {
+          leadTimes.push(cycle !== null ? Math.max(rawLead, cycle) : rawLead);
+        }
 
         if (t.due_date) {
-          const compDate = t.completed_at.slice(0, 10);
           if (compDate <= t.due_date) completedOnTime++;
         } else {
           completedOnTime++;
@@ -312,10 +376,13 @@ export function useProjectAndDeliveryData() {
 
     const onTimeDeliveryRate = completedTotal > 0 ? Math.round((completedOnTime / completedTotal) * 100) : 100;
 
-    // 2. Work in Progress (WIP) by Status Category
-    const statusCategoryMap = new Map<string, string>();
+    // 2. Work in Progress (WIP) by Status Name & Category
+    const statusInfoMap = new Map<string, { name: string; category: string }>();
     for (const s of workflowStatuses) {
-      statusCategoryMap.set(s.id, s.category || s.name);
+      statusInfoMap.set(s.id, {
+        name: (s.name || "").toLowerCase(),
+        category: (s.category || "").toLowerCase(),
+      });
     }
 
     const wipByStatus = [
@@ -325,51 +392,72 @@ export function useProjectAndDeliveryData() {
       { status: "Completed", count: 0, limit: 100 },
     ];
 
-    for (const t of tasks) {
-      const category = (t.status_id ? statusCategoryMap.get(t.status_id) : t.status)?.toLowerCase() || "";
-      if (t.completed_at || category.includes("done") || category.includes("complete")) {
+    for (const t of scopedTasks) {
+      const info = t.status_id ? statusInfoMap.get(t.status_id) : undefined;
+      const statusLabel = `${info?.name || ""} ${info?.category || ""} ${(t.status || "").toLowerCase()}`;
+      if (t.completed_at || info?.category === "done" || statusLabel.includes("done") || statusLabel.includes("complete")) {
         wipByStatus[3].count++;
-      } else if (category.includes("review") || category.includes("qa") || category.includes("test")) {
+      } else if (statusLabel.includes("review") || statusLabel.includes("qa") || statusLabel.includes("test")) {
         wipByStatus[2].count++;
-      } else if (category.includes("progress") || category.includes("doing") || category.includes("active")) {
+      } else if (info?.category === "in_progress" || statusLabel.includes("progress") || statusLabel.includes("doing") || statusLabel.includes("active")) {
         wipByStatus[1].count++;
       } else {
         wipByStatus[0].count++;
       }
     }
 
-    // 3. Rework / Reopen Rate (backward transitions in statusHistory)
+    // 3. Rework / Reopen Rate (backward transitions in scopedStatusHistory)
     let totalTransitions = 0;
     let reworkTransitions = 0;
-    for (const h of statusHistory) {
+    for (const h of scopedStatusHistory) {
+      if (!h.from_status_id || !h.to_status_id || h.from_status_id === h.to_status_id) continue;
       totalTransitions++;
-      // If moving back to in_progress from QA/done
-      const fromCat = (statusCategoryMap.get(h.from_status_id || "") || "").toLowerCase();
-      const toCat = (statusCategoryMap.get(h.to_status_id || "") || "").toLowerCase();
-      if ((fromCat.includes("review") || fromCat.includes("qa") || fromCat.includes("done")) &&
-          (toCat.includes("progress") || toCat.includes("todo") || toCat.includes("backlog"))) {
+      const fromInfo = statusInfoMap.get(h.from_status_id);
+      const toInfo = statusInfoMap.get(h.to_status_id);
+      const fromText = `${fromInfo?.name || ""} ${fromInfo?.category || ""}`;
+      const toText = `${toInfo?.name || ""} ${toInfo?.category || ""}`;
+      const isFromReviewOrDone =
+        fromInfo?.category === "done" ||
+        fromText.includes("review") ||
+        fromText.includes("qa") ||
+        fromText.includes("done") ||
+        fromText.includes("complete");
+      const isToEarlierStage =
+        !toText.includes("review") &&
+        !toText.includes("qa") &&
+        (toInfo?.category === "todo" ||
+          toText.includes("progress") ||
+          toText.includes("todo") ||
+          toText.includes("backlog") ||
+          toText.includes("reopen"));
+      if (isFromReviewOrDone && isToEarlierStage) {
         reworkTransitions++;
       }
     }
     const reworkRate = totalTransitions > 0 ? Math.round((reworkTransitions / totalTransitions) * 100) : 0;
 
-    // 4. Goals / OKRs Progress
-    const totalGoals = goals.length;
-    const completedGoals = goals.filter((g) => g.status === "completed" || g.status === "achieved").length;
-    const goalsProgressPct = totalGoals > 0 ? Math.round((completedGoals / totalGoals) * 100) : 100;
+    // 4. Goals / OKRs Progress (scoped to projects)
+    const scopedGoals = goals.filter((g: any) => !g.project_id || scopedProjectIds.has(g.project_id));
+    const totalGoals = scopedGoals.length;
+    const completedGoals = scopedGoals.filter((g: any) => g.status === "completed" || g.status === "achieved" || g.status === "complete").length;
+    const goalsProgressPct = totalGoals > 0 ? Math.round((completedGoals / totalGoals) * 100) : null;
 
     return {
       weeklyThroughput: Array.from(weeklyThroughputMap.values()).slice(-8),
       medianCycleHours,
       medianLeadHours,
+      cycleSampleCount: cycleTimes.length,
+      leadSampleCount: leadTimes.length,
       onTimeDeliveryRate,
       wipByStatus,
       reworkRate,
+      reworkTransitions,
+      totalTransitions,
       goalsProgressPct,
       totalGoals,
       completedGoals,
     };
-  }, [tasks, workflowStatuses, statusHistory, goals]);
+  }, [scopedTasks, scopedProjectIds, workflowStatuses, scopedStatusHistory, goals, startDate, endDate]);
 
   return {
     isLoading: isLoadingProjects || isLoadingTasks || isLoadingLogs,

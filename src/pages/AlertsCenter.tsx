@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
 import { AlertsSummaryCards } from "@/components/alerts/AlertsSummaryCards";
 import { AlertItemCard } from "@/components/alerts/AlertItemCard";
@@ -8,9 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ShieldCheck, Search, SlidersHorizontal, RefreshCw, CheckCircle2, RotateCcw } from "lucide-react";
+import { ShieldCheck, Search, CheckCircle2, RotateCcw } from "lucide-react";
+import { formatNumber } from "@/lib/formatters";
 
 export default function AlertsCenterPage() {
+  const { t } = useTranslation("analytics");
   const {
     alerts,
     summary,
@@ -33,8 +36,8 @@ export default function AlertsCenterPage() {
   const [isRegistryOpen, setIsRegistryOpen] = useState(false);
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", href: "/analytics" },
-    { label: "Alerts & Notifications Engine", level: "company" },
+    { label: t("executive.title"), href: "/analytics" },
+    { label: t("alertsCenter.breadcrumb"), level: "company" },
   ];
 
   // Separate active vs snoozed
@@ -47,10 +50,10 @@ export default function AlertsCenterPage() {
         <div className="space-y-1">
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Automated Alerts & Notification Engine
+            {t("alertsCenter.title")}
           </h1>
           <p className="text-xs text-muted-foreground">
-            Continuous background evaluation of 12 workforce, project SLA, and compliance triggers
+            {t("alertsCenter.subtitle")}
           </p>
         </div>
 
@@ -62,7 +65,7 @@ export default function AlertsCenterPage() {
             className="text-xs h-8 gap-1.5"
           >
             <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-            Rule Registry (12 Rules)
+            {t("alertsCenter.ruleRegistryBtn", { count: formatNumber(12) })}
           </Button>
 
           <Button
@@ -72,7 +75,7 @@ export default function AlertsCenterPage() {
             className="text-xs h-8 gap-1.5 text-muted-foreground hover:text-foreground"
           >
             <RotateCcw className="h-3 w-3" />
-            Reset Dismissed
+            {t("alertsCenter.resetDismissed")}
           </Button>
         </div>
       </div>
@@ -91,10 +94,10 @@ export default function AlertsCenterPage() {
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)}>
             <TabsList className="h-8 text-xs">
               <TabsTrigger value="active" className="text-xs px-3">
-                Active Feed ({summary.totalActive})
+                {t("alertsCenter.activeFeedTab", { count: formatNumber(summary.totalActive) })}
               </TabsTrigger>
               <TabsTrigger value="snoozed" className="text-xs px-3">
-                Snoozed ({summary.snoozed})
+                {t("alertsCenter.snoozedTab", { count: formatNumber(summary.snoozed) })}
               </TabsTrigger>
             </TabsList>
           </Tabs>
@@ -103,39 +106,39 @@ export default function AlertsCenterPage() {
         <div className="flex items-center gap-2 flex-wrap">
           {/* Search */}
           <div className="relative w-44">
-            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Filter alerts..."
+              placeholder={t("alertsCenter.searchPlaceholder")}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="h-8 pl-8 text-xs"
+              className="h-8 ps-8 text-xs"
             />
           </div>
 
           {/* Severity filter */}
           <Select value={severityFilter} onValueChange={setSeverityFilter}>
-            <SelectTrigger className="h-8 text-xs w-[120px]">
-              <SelectValue placeholder="Severity" />
+            <SelectTrigger className="h-8 text-xs w-[130px]">
+              <SelectValue placeholder={t("alertsCenter.severityPlaceholder")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all" className="text-xs">All Severities</SelectItem>
-              <SelectItem value="critical" className="text-xs">Critical</SelectItem>
-              <SelectItem value="warning" className="text-xs">Warning</SelectItem>
+              <SelectItem value="all" className="text-xs">{t("alertsCenter.allSeverities")}</SelectItem>
+              <SelectItem value="critical" className="text-xs">{t("alertsCenter.severities.critical")}</SelectItem>
+              <SelectItem value="warning" className="text-xs">{t("alertsCenter.severities.warning")}</SelectItem>
             </SelectContent>
           </Select>
 
           {/* Category filter */}
           <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger className="h-8 text-xs w-[130px]">
-              <SelectValue placeholder="Category" />
+            <SelectTrigger className="h-8 text-xs w-[140px]">
+              <SelectValue placeholder={t("alertsCenter.categoryPlaceholder")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all" className="text-xs">All Categories</SelectItem>
-              <SelectItem value="workforce" className="text-xs">Workforce</SelectItem>
-              <SelectItem value="project" className="text-xs">Project</SelectItem>
-              <SelectItem value="compliance" className="text-xs">Compliance</SelectItem>
-              <SelectItem value="security" className="text-xs">Security</SelectItem>
+              <SelectItem value="all" className="text-xs">{t("alertsCenter.allCategories")}</SelectItem>
+              <SelectItem value="workforce" className="text-xs">{t("alertsCenter.categories.workforce")}</SelectItem>
+              <SelectItem value="project" className="text-xs">{t("alertsCenter.categories.project")}</SelectItem>
+              <SelectItem value="compliance" className="text-xs">{t("alertsCenter.categories.compliance")}</SelectItem>
+              <SelectItem value="security" className="text-xs">{t("alertsCenter.categories.security")}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -145,7 +148,7 @@ export default function AlertsCenterPage() {
       <div className="space-y-3">
         {isLoading ? (
           <div className="py-12 text-center text-xs text-muted-foreground">
-            Evaluating alert rules against live workforce database...
+            {t("alertsCenter.evaluating")}
           </div>
         ) : filteredFeed.length === 0 ? (
           <div className="py-16 text-center space-y-2.5 border border-dashed border-black/[0.08] dark:border-white/[0.08] rounded-xl bg-card">
@@ -153,12 +156,12 @@ export default function AlertsCenterPage() {
               <CheckCircle2 className="h-6 w-6" />
             </div>
             <h3 className="text-sm font-bold text-foreground">
-              {activeTab === "active" ? "All Operational Metrics Healthy" : "No Snoozed Alerts"}
+              {activeTab === "active" ? t("alertsCenter.allHealthyTitle") : t("alertsCenter.noSnoozedTitle")}
             </h3>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
               {activeTab === "active"
-                ? "Zero active SLA breaches or unmitigated capacity bottlenecks detected across the 12 rule criteria."
-                : "No alerts have been temporarily muted."}
+                ? t("alertsCenter.allHealthyDesc")
+                : t("alertsCenter.noSnoozedDesc")}
             </p>
           </div>
         ) : (

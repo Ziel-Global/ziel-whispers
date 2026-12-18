@@ -1,0 +1,142 @@
+{
+  "topbar": {
+    "myProfile": "ملفي الشخصي",
+    "signOut": "تسجيل الخروج"
+  },
+  "sidebar": {
+    "portals": {
+      "client": "بوابة العميل",
+      "admin": "لوحة الإدارة",
+      "hr": "لوحة الموارد البشرية",
+      "pm": "لوحة إدارة المشاريع",
+      "employee": "بوابة الموظف"
+    },
+    "sections": {
+      "overview": "نظرة عامة",
+      "management": "الإدارة",
+      "analyticsBi": "التحليلات والبيانات",
+      "tools": "الأدوات",
+      "system": "النظام",
+      "myWorkspace": "مساحة عملي",
+      "portal": "البوابة",
+      "mainMenu": "القائمة الرئيسية"
+    },
+    "items": {
+      "dashboard": "لوحة التحكم",
+      "activeUsers": "المستخدمون النشطون",
+      "attendanceAdmin": "إدارة الحضور",
+      "employeesDailyLog": "سجلات الموظفين اليومية",
+      "logsReview": "مراجعة السجلات",
+      "leaveApprovals": "موافقات الإجازات",
+      "projects": "المشاريع",
+      "myProjects": "مشاريعي",
+      "clients": "العملاء",
+      "executiveControlRoom": "غرفة التحكم التنفيذية",
+      "departmentHub": "مركز الأقسام",
+      "teamOperationsDeck": "لوحة عمليات الفريق",
+      "analytics": "التحليلات",
+      "reports": "التقارير",
+      "announcements": "الإعلانات",
+      "notifications": "الإشعارات",
+      "settings": "الإعدادات",
+      "workflow": "سير العمل",
+      "auditLog": "سجل التدقيق",
+      "profile": "الملف الشخصي",
+      "clockInOut": "تسجيل الحضور/الانصراف",
+      "submitLog": "إرسال السجل اليومي",
+      "myLogs": "سجلاتي",
+      "myAttendance": "حضوري",
+      "leaveAndRequests": "الإجازات والطلبات"
+    },
+    "clientGroups": {
+      "project": "المشروع",
+      "work": "العمل",
+      "collaboration": "التعاون",
+      "overview": "نظرة عامة",
+      "phaseProgress": "تقدم المراحل",
+      "tasks": "المهام",
+      "blockers": "العوائق",
+      "actionItems": "عناصر العمل",
+      "projectUpdates": "تحديثات المشروع",
+      "resources": "الموارد",
+      "noProjects": "لا توجد مشاريع متاحة",
+      "noClient": "بدون عميل",
+      "projectFallback": "مشروع"
+    }
+  },
+  "notifications": {
+    "title": "الإشعارات",
+    "markAllRead": "تحديد الكل كمقروء",
+    "loading": "جاري التحميل…",
+    "empty": "لا توجد إشعارات",
+    "showAll": "عرض الكل",
+    "projectNotification": "إشعار مشروع",
+    "leaveApprovedTitle": "تمت الموافقة على طلب الإجازة",
+    "leaveRejectedTitle": "تم رفض طلب الإجازة",
+    "leaveExhaustedTitle": "نفاد رصيد الإجازات",
+    "leaveFallback": "طلب إجازة ({{type}}){{daysPart}} تم {{outcome}}",
+    "daysPart": " ({{count}} يوم)",
+    "daysPartPlural": " ({{count}} أيام)",
+    "approved": "قبوله",
+    "rejected": "رفضه"
+  },
+  "alerts": {
+    "autoClockout": {
+      "title": "انصراف غير مسجل",
+      "headsUp": "تنبيه",
+      "body": "نسيت تسجيل الانصراف بتاريخ {{date}}، لذا قام النظام بتسجيل انصرافك تلقائياً الساعة {{time}}.",
+      "reminder": "يرجى الحرص على تسجيل الانصراف في نهاية الدوام. قد يُسجَّل التكرار في سجل حضورك.",
+      "thanks": "شكراً لتفهمك.",
+      "more": "لديك {{count}} حالة انصراف تلقائي إضافية بحاجة للتأكيد.",
+      "morePlural": "لديك {{count}} حالات انصراف تلقائي إضافية بحاجة للتأكيد.",
+      "acknowledge": "أفهم ذلك",
+      "ackError": "تعذر حفظ التأكيد. يرجى المحاولة مرة أخرى."
+    },
+    "missingLog": {
+      "title": "سجل عمل مفقود",
+      "yesterday": "الأمس",
+      "friday": "الجمعة",
+      "saturday": "السبت",
+      "intro": "تُظهر سجلاتنا أن سجل عملك ليوم {{dayLabel}} ({{date}}) غير مكتمل.",
+      "status": "الحالة",
+      "incomplete": "غير مكتمل",
+      "partial": "جزئي",
+      "missingHours": "الساعات الناقصة",
+      "missedEntirely": "لقد فاتك إرسال سجل {{dayLabel}} بالكامل.",
+      "loggedPartial": "قمت بتسجيل {{logged}} من أصل {{expected}} المتوقعة.",
+      "reminder": "يرجى تحديث سجلاتك في أقرب وقت ممكن لضمان دقة تتبع الحضور والأداء.",
+      "submitNow": "إرسال السجلات الآن",
+      "dismiss": "تجاهل"
+    }
+  },
+  "suspended": {
+    "title": "تم تعليق مساحة العمل",
+    "body": "تم تعليق مساحة العمل \"{{name}}\" مؤقتاً من قِبل مسؤول المنصة.",
+    "yourOrg": "مؤسستك",
+    "needAssistance": "هل تحتاج إلى مساعدة؟",
+    "contactNote": "يرجى التواصل مع مسؤول مؤسستك أو فريق دعم المنصة لحل هذا التعليق.",
+    "signOut": "تسجيل الخروج"
+  },
+  "setPassword": {
+    "title": "تعيين كلمة المرور",
+    "subtitle": "يرجى اختيار كلمة مرور جديدة للمتابعة",
+    "newPassword": "كلمة المرور الجديدة",
+    "newPasswordPlaceholder": "٨ أحرف على الأقل",
+    "confirmPassword": "تأكيد كلمة المرور",
+    "confirmPasswordPlaceholder": "أعد إدخال كلمة المرور",
+    "submit": "تعيين كلمة المرور",
+    "updating": "جاري التحديث…",
+    "tooShort": "يجب أن تتكون كلمة المرور من ٨ أحرف على الأقل",
+    "needNumber": "يجب أن تحتوي كلمة المرور على رقم واحد على الأقل",
+    "needSpecial": "يجب أن تحتوي كلمة المرور على رمز خاص واحد على الأقل",
+    "mismatch": "كلمتا المرور غير متطابقتين",
+    "sessionExpired": "انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.",
+    "success": "تم تعيين كلمة المرور بنجاح! مرحباً بك في البوابة.",
+    "failed": "تعذر تحديث كلمة المرور"
+  },
+  "notFound": {
+    "code": "٤٠٤",
+    "title": "عذراً! الصفحة غير موجودة",
+    "returnHome": "العودة إلى الرئيسية"
+  }
+}

@@ -1,12 +1,15 @@
 "use client";
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber, formatRelativeTime } from "@/lib/formatters";
+import { translateNotificationTitle, translateNotificationMessage } from "@/lib/notificationTranslator";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/lib/notifications";
-import { formatDistanceToNow } from "date-fns";
 import { useNavigate } from "react-router-dom";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LayoutGrid, Calendar, Home, Check, AlertTriangle, Bell, ChevronLeft, ChevronRight } from "lucide-react";
+import { EmployeeNotificationsView } from "@/components/employee/notifications/EmployeeNotificationsView";
 
 const getNotificationBadge = (type: string, isBulk?: boolean) => {
   if (isBulk || type === "task_created_bulk" || type === "action_item_created" || type === "project_update") {
@@ -54,11 +57,24 @@ const getNotificationBadge = (type: string, isBulk?: boolean) => {
 const ITEMS_PER_PAGE = 20;
 
 export default function NotificationsPage() {
+  const { t } = useTranslation(["communication", "common"]);
   const { profile } = useAuth();
   const { notifications, isLoading, unreadCount, markAsRead, markAllAsRead } = useNotifications();
   const navigate = useNavigate();
 
   const [currentPage, setCurrentPage] = useState(1);
+
+  if (profile?.role === "employee") {
+    return (
+      <EmployeeNotificationsView
+        notifications={notifications}
+        isLoading={isLoading}
+        unreadCount={unreadCount}
+        markAsRead={markAsRead}
+        markAllAsRead={markAllAsRead}
+      />
+    );
+  }
 
   const totalItems = notifications?.length || 0;
   const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
@@ -72,8 +88,8 @@ export default function NotificationsPage() {
     <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       {/* Page Header */}
       <PageHeader
-        title="Notifications"
-        subtitle={unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}
+        title={t("communication:notifications.title")}
+        subtitle={unreadCount > 0 ? t("communication:notifications.unreadCount", { count: formatNumber(unreadCount) }) : t("communication:notifications.allCaughtUp")}
         actions={
           notifications && notifications.length > 0 && (
             <button
@@ -81,7 +97,7 @@ export default function NotificationsPage() {
               onClick={() => markAllAsRead()}
               className="flex items-center gap-2 bg-white border border-black/[0.08] hover:bg-[#F6F5F3] text-[#4B4B52] font-semibold rounded-[10px] px-4 py-2 text-[13px] transition-colors shadow-sm whitespace-nowrap"
             >
-              Mark all as read
+              {t("communication:notifications.markAllAsRead")}
             </button>
           )
         }
@@ -89,26 +105,38 @@ export default function NotificationsPage() {
 
       {/* Notifications List */}
       {isLoading ? (
-        <EmptyState isLoading message="Loading notifications…" />
+        <EmptyState isLoading message={t("communication:notifications.loading")} />
       ) : totalItems > 0 ? (
         <div className="flex flex-col flex-1 min-h-0 gap-3 overflow-hidden">
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-0.5">
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pe-0.5">
           {paginatedNotifications.map((notification) => {
             const meta = notification.metadata as { title?: string; message?: string; project_id?: string; is_bulk?: boolean; leave_type?: string; days?: number };
             const badge = getNotificationBadge(notification.type, meta?.is_bulk);
             const isUnread = !notification.read;
             const fallbackTitle =
               notification.type === "leave.approved"
-                ? "Leave Request Approved"
+                ? t("communication:notifications.leaveApprovedTitle")
                 : notification.type === "leave.rejected"
-                ? "Leave Request Rejected"
+                ? t("communication:notifications.leaveRejectedTitle")
                 : notification.type === "leave.balance_exhausted"
-                ? "Leave Balance Exhausted"
+                ? t("communication:notifications.leaveExhaustedTitle")
                 : notification.type;
+            const daysPart = meta?.days
+              ? meta.days === 1
+                ? t("communication:notifications.leaveDaysPart", { count: formatNumber(meta.days) })
+                : t("communication:notifications.leaveDaysPartPlural", { count: formatNumber(meta.days) })
+              : "";
             const displayMessage =
               !meta?.message && (notification.type === "leave.approved" || notification.type === "leave.rejected")
-                ? `Your ${meta?.leave_type || "leave"} request${meta?.days ? ` (${meta.days} day${meta.days === 1 ? "" : "s"})` : ""} was ${notification.type.endsWith("approved") ? "approved" : "rejected"}`
-                : meta?.message;
+                ? t("communication:notifications.leaveFallbackMessage", {
+                    type: meta?.leave_type || t("communication:notifications.leaveTypeDefault"),
+                    daysPart,
+                    outcome: notification.type.endsWith("approved")
+                      ? t("communication:notifications.approved")
+                      : t("communication:notifications.rejected"),
+                  })
+                : translateNotificationMessage(meta?.message);
+            const displayTitle = translateNotificationTitle(meta?.title || fallbackTitle, notification.type);
 
             return (
               <div
@@ -132,10 +160,10 @@ export default function NotificationsPage() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-3 mb-1">
                     <p className={`text-[14px] font-bold ${isUnread ? "text-[#17171A]" : "text-[#4B4B52]"}`}>
-                      {meta?.title || fallbackTitle}
+                      {displayTitle}
                     </p>
                     <span className="text-[12px] text-[#8B8B92] whitespace-nowrap shrink-0">
-                      {formatDistanceToNow(new Date(notification.triggered_at), { addSuffix: true })}
+                      {formatRelativeTime(notification.triggered_at)}
                     </span>
                   </div>
 
@@ -145,7 +173,7 @@ export default function NotificationsPage() {
 
                   {meta?.project_id && (
                     <span className="text-[12.5px] text-[#1C6FC9] font-semibold hover:underline mt-1.5 inline-block">
-                      Project notification
+                      {t("communication:notifications.projectNotification")}
                     </span>
                   )}
                 </div>
@@ -158,9 +186,11 @@ export default function NotificationsPage() {
           {totalPages > 1 && (
             <div className="shrink-0 flex items-center justify-between bg-white border border-black/[0.08] rounded-[14px] px-5 py-3 shadow-sm text-[13px] text-[#4B4B52]">
               <span className="text-[#8B8B92]">
-                Showing <span className="font-semibold text-[#17171A]">{startIndex + 1}</span> to{" "}
-                <span className="font-semibold text-[#17171A]">{endIndex}</span> of{" "}
-                <span className="font-semibold text-[#17171A]">{totalItems}</span> notifications
+                {t("communication:notifications.showingRange", {
+                  start: formatNumber(startIndex + 1),
+                  end: formatNumber(endIndex),
+                  total: formatNumber(totalItems),
+                })}
               </span>
 
               <div className="flex items-center gap-1.5">
@@ -170,7 +200,7 @@ export default function NotificationsPage() {
                   disabled={currentPage === 1}
                   className="flex items-center gap-1 bg-white border border-black/[0.08] hover:bg-[#F6F5F3] disabled:opacity-40 text-[#4B4B52] font-semibold rounded-[8px] px-3 py-1.5 text-[12.5px] transition-colors shadow-sm"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" /> Previous
+                  <ChevronLeft className="h-3.5 w-3.5 rtl-flip" /> {t("communication:notifications.previous")}
                 </button>
 
                 {Array.from({ length: totalPages }).map((_, idx) => {
@@ -187,7 +217,7 @@ export default function NotificationsPage() {
                           : "bg-white border border-black/[0.08] text-[#4B4B52] hover:bg-[#F6F5F3]"
                       }`}
                     >
-                      {pageNum}
+                      {formatNumber(pageNum)}
                     </button>
                   );
                 })}
@@ -198,7 +228,7 @@ export default function NotificationsPage() {
                   disabled={currentPage === totalPages}
                   className="flex items-center gap-1 bg-white border border-black/[0.08] hover:bg-[#F6F5F3] disabled:opacity-40 text-[#4B4B52] font-semibold rounded-[8px] px-3 py-1.5 text-[12.5px] transition-colors shadow-sm"
                 >
-                  Next <ChevronRight className="h-3.5 w-3.5" />
+                  {t("communication:notifications.next")} <ChevronRight className="h-3.5 w-3.5 rtl-flip" />
                 </button>
               </div>
             </div>
@@ -207,8 +237,8 @@ export default function NotificationsPage() {
       ) : (
         <EmptyState
           icon={<Bell className="h-6 w-6 text-[#8B8B92]" />}
-          title="No notifications"
-          description="You are all caught up!"
+          title={t("communication:notifications.emptyTitle")}
+          description={t("communication:notifications.emptyDescription")}
           className="p-16"
         />
       )}

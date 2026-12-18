@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -27,6 +28,8 @@ import { getApprovedLeaveHoursInShift, getHourlyLeaveAdjustedLogDeadlineMs, isFu
 import { AdminAddLogDialog } from "@/components/AdminAddLogDialog";
 import { isWorkingDay } from "@/lib/workingDays";
 import { formatHours, MISC_PROJECT_ID, getInitials } from "@/lib/utils";
+import { formatHours as formatLocalizedHours, formatNumber } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { isClientRole } from "@/lib/workflow";
 import { LogsSummaryModal } from "@/components/logs-admin/LogsSummaryModal";
 import { LogsFilterBar } from "@/components/logs-admin/LogsFilterBar";
@@ -44,6 +47,7 @@ function getShiftHours(shiftStart: string, shiftEnd: string): number {
 }
 
 export default function LogsAdminPage() {
+  const { t } = useTranslation(["logs", "common"]);
   const { user: _user, profile } = useAuth();
   const isAdmin = profile?.role === "admin" || profile?.role === "hr_manager" || profile?.role === "project_manager";
   const isSuperAdmin = profile?.role === "admin";
@@ -89,9 +93,9 @@ export default function LogsAdminPage() {
       .eq("id", logId);
 
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
     } else {
-      toast.success("Log updated");
+      toast.success(t("logs:admin.toasts.logUpdated"));
       setEditingLogId(null);
       setEditLogOpen(false);
       queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
@@ -156,8 +160,8 @@ export default function LogsAdminPage() {
       queryClient.invalidateQueries({ queryKey: ["system-setting-log-edit-days"] });
       queryClient.invalidateQueries({ queryKey: ["auto-clockout-display-label"] });
       queryClient.invalidateQueries({ queryKey: ["user-shift-info"] });
-      toast.success("Log Rules saved");
-    } catch (err: any) { toast.error(err.message); }
+      toast.success(t("logs:admin.rules.savedToast"));
+    } catch (err: any) { toast.error(translateError(err)); }
     finally { setSavingSettings(false); }
   };
 
@@ -260,9 +264,9 @@ export default function LogsAdminPage() {
       const leaveHours = timedLeaveHours + legacyLeaveHours;
       const leave = fullLeave || userLeaves[0] || null;
       const leaveName = fullLeave
-        ? (fullLeave.leave_types?.name || "Leave")
+        ? (fullLeave.leave_types?.name || t("logs:admin.leaveFallback"))
         : leaveHours > 0
-          ? `Hourly Leave (${leaveHours}h)`
+          ? t("logs:admin.hourlyLeaveName", { hours: formatLocalizedHours(leaveHours) })
           : "";
       const isFullLeave = !!fullLeave;
       const isHalfLeave = !fullLeave && leaveHours > 0;
@@ -407,7 +411,7 @@ export default function LogsAdminPage() {
 
   const saveComment = async (logId: string) => {
     await supabase.from("daily_logs").update({ admin_comment: comment }).eq("id", logId);
-    toast.success("Comment saved");
+    toast.success(t("logs:admin.toasts.commentSaved"));
     queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
   };
 
@@ -416,9 +420,9 @@ export default function LogsAdminPage() {
     setDeleting(true);
     const { error } = await supabase.from("daily_logs").delete().eq("id", deleteId);
     setDeleting(false);
-    if (error) { toast.error(error.message); return; }
+    if (error) { toast.error(translateError(error)); return; }
     await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "log.deleted", target_entity: "daily_logs", target_id: deleteId });
-    toast.success("Log deleted");
+    toast.success(t("logs:admin.toasts.logDeleted"));
     setDeleteId(null);
     queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
   };
@@ -428,11 +432,15 @@ export default function LogsAdminPage() {
     if (!ids.length) return;
     setDeleting(true);
     const { error } = await supabase.from("daily_logs").delete().in("id", ids);
-    if (error) { toast.error(error.message); setDeleting(false); return; }
+    if (error) { toast.error(translateError(error)); setDeleting(false); return; }
     for (const id of ids) {
       await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "log.deleted", target_entity: "daily_logs", target_id: id });
     }
-    toast.success(`${ids.length} log${ids.length > 1 ? "s" : ""} deleted`);
+    toast.success(
+      t(ids.length === 1 ? "logs:admin.toasts.bulkDeleted" : "logs:admin.toasts.bulkDeletedPlural", {
+        count: formatNumber(ids.length),
+      })
+    );
     setSelectedLogIds(new Set());
     setBulkDeleteLogOpen(false);
     setDeleting(false);
@@ -464,13 +472,18 @@ export default function LogsAdminPage() {
   };
 
   const modalData = modalType === "missed" ? missedList : modalType === "added" ? addedList : modalType === "late" ? lateList : [];
-  const modalTitle = modalType === "missed" ? "Logs Missed" : modalType === "added" ? "Logs Added" : "Logs Late";
+  const modalTitle =
+    modalType === "missed"
+      ? t("logs:admin.kpis.missed")
+      : modalType === "added"
+        ? t("logs:admin.kpis.added")
+        : t("logs:admin.kpis.late");
 
 
   return (
     <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       <PageHeader
-        title="Daily Logs"
+        title={t("logs:admin.title")}
         actions={
           <>
             <button
@@ -479,7 +492,7 @@ export default function LogsAdminPage() {
               className="flex items-center gap-2 bg-white border border-black/[0.08] rounded-[10px] px-4 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] transition-colors shadow-sm"
             >
               <Download className="h-3.5 w-3.5 text-[#4B4B52]" />
-              Export CSV
+              {t("logs:admin.exportCsv")}
             </button>
             <AdminAddLogDialog employees={employees} />
           </>
@@ -492,14 +505,14 @@ export default function LogsAdminPage() {
             value="logs"
             className="rounded-[8px] px-4 py-2 text-[13px] font-semibold text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none"
           >
-            All Logs
+            {t("logs:admin.tabs.allLogs")}
           </TabsTrigger>
           {isAdmin && (
             <TabsTrigger
               value="rules"
               className="rounded-[8px] px-4 py-2 text-[13px] font-medium text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none"
             >
-              Log Rules &amp; Thresholds
+              {t("logs:admin.tabs.rules")}
             </TabsTrigger>
           )}
         </TabsList>
@@ -510,24 +523,24 @@ export default function LogsAdminPage() {
               variant="row"
               icon={<FileX className="h-4.5 w-4.5 text-[#E5484D]" />}
               iconClassName="bg-[#FDECEC] text-[#E5484D]"
-              label="Logs Missed"
-              value={missedList.length}
+              label={t("logs:admin.kpis.missed")}
+              value={formatNumber(missedList.length)}
               onClick={() => setModalType("missed")}
             />
             <MetricCard
               variant="row"
               icon={<FileText className="h-4.5 w-4.5 text-[#1FAA59]" />}
               iconClassName="bg-[#DFF6E4] text-[#1FAA59]"
-              label="Logs Added"
-              value={addedList.length}
+              label={t("logs:admin.kpis.added")}
+              value={formatNumber(addedList.length)}
               onClick={() => setModalType("added")}
             />
             <MetricCard
               variant="row"
               icon={<Clock className="h-4.5 w-4.5 text-[#C7860F]" />}
               iconClassName="bg-[#FDF3E3] text-[#C7860F]"
-              label="Logs Late"
-              value={lateList.length}
+              label={t("logs:admin.kpis.late")}
+              value={formatNumber(lateList.length)}
               onClick={() => setModalType("late")}
             />
           </MetricGroup>
@@ -553,9 +566,9 @@ export default function LogsAdminPage() {
           />
 
           {isLoading ? (
-            <EmptyState isLoading message="Loading…" />
+            <EmptyState isLoading message={t("common:loading")} />
           ) : groupedRows.length === 0 ? (
-            <EmptyState message="No logs found for the selected filters" />
+            <EmptyState message={t("logs:admin.empty")} />
           ) : (
             <LogsAdminTable
               groupedRows={groupedRows}
@@ -627,9 +640,9 @@ export default function LogsAdminPage() {
       <ConfirmDialog
         open={!!deleteId}
         onOpenChange={(o) => !o && setDeleteId(null)}
-        title="Delete Log?"
-        description="Are you sure you want to delete this log? This action cannot be undone."
-        confirmLabel="Delete"
+        title={t("logs:admin.deleteDialog.title")}
+        description={t("logs:admin.deleteDialog.description")}
+        confirmLabel={t("common:delete")}
         loading={deleting}
         onConfirm={handleDeleteLog}
       />
@@ -637,9 +650,19 @@ export default function LogsAdminPage() {
       <ConfirmDialog
         open={bulkDeleteLogOpen}
         onOpenChange={setBulkDeleteLogOpen}
-        title={`Delete ${selectedLogIds.size} Log${selectedLogIds.size > 1 ? "s" : ""}?’`}
-        description={`Are you sure you want to delete ${selectedLogIds.size} log${selectedLogIds.size > 1 ? "s" : ""}? This action cannot be undone.`}
-        confirmLabel="Delete all"
+        title={t(
+          selectedLogIds.size === 1
+            ? "logs:admin.deleteDialog.bulkTitle"
+            : "logs:admin.deleteDialog.bulkTitlePlural",
+          { count: formatNumber(selectedLogIds.size) }
+        )}
+        description={t(
+          selectedLogIds.size === 1
+            ? "logs:admin.deleteDialog.bulkDesc"
+            : "logs:admin.deleteDialog.bulkDescPlural",
+          { count: formatNumber(selectedLogIds.size) }
+        )}
+        confirmLabel={t("logs:admin.deleteDialog.deleteAll")}
         loading={deleting}
         onConfirm={handleBulkDeleteLogs}
       />

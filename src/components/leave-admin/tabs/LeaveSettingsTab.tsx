@@ -1,7 +1,8 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Save } from "lucide-react";
-import { LEAVE_CATEGORIES } from "@/hooks/useLeaveAdminData";
 import { CompanyHolidaysCard } from "@/components/leave-admin/CompanyHolidaysCard";
+import { LateDeductionSettingsCard } from "@/components/leave-admin/LateDeductionSettingsCard";
 
 export interface LeaveSettingsTabProps {
   annualEntitlement: string;
@@ -30,12 +31,14 @@ export function LeaveSettingsTab({
   setShowBulkEnableConfirm,
   setShowBulkDisableConfirm,
 }: LeaveSettingsTabProps) {
+  const { t } = useTranslation(["leave", "common"]);
+
   return (
     <div className="space-y-5 font-sans">
       {/* Leave Configuration Card */}
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-6 shadow-sm space-y-5">
         <div className="flex items-center justify-between">
-          <h3 className="text-[15px] font-bold text-[#17171A]">Leave Configuration</h3>
+          <h3 className="text-[15px] font-bold text-[#17171A]">{t("leave:admin.settings.configTitle")}</h3>
           <button
             type="button"
             onClick={handleSaveEntitlement}
@@ -43,12 +46,14 @@ export function LeaveSettingsTab({
             className="flex items-center gap-2 bg-[#EB5A1E] hover:bg-[#C64715] text-white font-semibold rounded-[10px] px-4 py-2 text-[13px] transition-colors shadow-sm disabled:opacity-50"
           >
             <Save className="h-3.5 w-3.5 text-white" />
-            {savingEntitlement ? "Saving…" : "Save"}
+            {savingEntitlement ? t("common:saving") : t("common:save")}
           </button>
         </div>
 
         <div className="max-w-[340px] space-y-1.5">
-          <label className="block text-[12.5px] font-semibold text-[#4B4B52]">Annual Leave Entitlement (days)</label>
+          <label className="block text-[12.5px] font-semibold text-[#4B4B52]">
+            {t("leave:admin.settings.annualEntitlementLabel")}
+          </label>
           <input
             type="number"
             value={annualEntitlement}
@@ -58,23 +63,27 @@ export function LeaveSettingsTab({
             className="w-full bg-white border border-black/10 rounded-[10px] px-3.5 py-2.5 text-[13.5px] text-[#17171A] focus:outline-none font-sans shadow-sm"
           />
           <p className="text-[12px] text-[#8B8B92] leading-relaxed pt-0.5">
-            Total annual leave days each employee is entitled to per year. All leave types draw from this single pool.
+            {t("leave:admin.settings.annualEntitlementHelp")}
           </p>
         </div>
       </div>
 
+      <LateDeductionSettingsCard />
+
       {/* Bulk Remote Work Management */}
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-6 shadow-sm space-y-5">
         <div>
-          <h3 className="text-[15px] font-bold text-[#17171A]">Company-Wide Remote Work</h3>
+          <h3 className="text-[15px] font-bold text-[#17171A]">{t("leave:admin.settings.bulkRemoteTitle")}</h3>
           <p className="text-[12px] text-[#8B8B92] mt-0.5">
-            Allow all employees to clock in remotely for a date range (e.g. extreme weather, office maintenance).
+            {t("leave:admin.settings.bulkRemoteDesc")}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
           <div className="space-y-1.5">
-            <label className="block text-[12.5px] font-semibold text-[#4B4B52]">From Date</label>
+            <label className="block text-[12.5px] font-semibold text-[#4B4B52]">
+              {t("leave:admin.settings.fromDate")}
+            </label>
             <input
               type="date"
               value={bulkRemoteFrom}
@@ -83,7 +92,9 @@ export function LeaveSettingsTab({
             />
           </div>
           <div className="space-y-1.5">
-            <label className="block text-[12.5px] font-semibold text-[#4B4B52]">To Date</label>
+            <label className="block text-[12.5px] font-semibold text-[#4B4B52]">
+              {t("leave:admin.settings.toDate")}
+            </label>
             <input
               type="date"
               value={bulkRemoteTo}
@@ -100,7 +111,7 @@ export function LeaveSettingsTab({
             disabled={bulkRemoteSubmitting}
             className="bg-white border border-black/10 hover:bg-[#F6F5F3] text-[#4B4B52] font-semibold rounded-[10px] px-4.5 py-2.5 text-[13px] transition-colors shadow-sm disabled:opacity-50"
           >
-            Enable Remote Access
+            {t("leave:admin.settings.enableRemoteAccess")}
           </button>
           <button
             type="button"
@@ -108,7 +119,7 @@ export function LeaveSettingsTab({
             disabled={bulkRemoteSubmitting}
             className="bg-white border border-black/10 hover:bg-[#F6F5F3] text-[#4B4B52] font-semibold rounded-[10px] px-4.5 py-2.5 text-[13px] transition-colors shadow-sm disabled:opacity-50"
           >
-            Disable Remote Access
+            {t("leave:admin.settings.disableRemoteAccess")}
           </button>
         </div>
       </div>

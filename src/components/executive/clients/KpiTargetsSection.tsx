@@ -1,6 +1,6 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -9,21 +9,22 @@ import {
   resetKpiTargets,
   KpiTargetConfig,
 } from "@/lib/kpiTargetConfig";
-import { Target, RotateCcw, Save, Sliders } from "lucide-react";
+import { RotateCcw, Save, Sliders } from "lucide-react";
 import { toast } from "sonner";
 
 export function KpiTargetsSection() {
+  const { t } = useTranslation(["executive", "common"]);
   const [config, setConfig] = useState<KpiTargetConfig>(loadKpiTargets);
 
   const handleSave = () => {
     saveKpiTargets(config);
-    toast.success("KPI Target Benchmarks updated successfully!");
+    toast.success(t("executive:clients.kpiTargets.toastSaved"));
   };
 
   const handleReset = () => {
     const defaults = resetKpiTargets();
     setConfig(defaults);
-    toast.info("Targets reset to SSoT defaults.");
+    toast.info(t("executive:clients.kpiTargets.toastReset"));
   };
 
   return (
@@ -35,10 +36,10 @@ export function KpiTargetsSection() {
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground tracking-tight">
-              Configurable KPI Targets & RAG Thresholds
+              {t("executive:clients.kpiTargets.title")}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Adjust operational target bounds dynamically across company dashboards
+              {t("executive:clients.kpiTargets.subtitle")}
             </p>
           </div>
         </div>
@@ -50,17 +51,19 @@ export function KpiTargetsSection() {
             onClick={handleReset}
             className="text-xs h-7 gap-1 text-muted-foreground hover:text-foreground"
           >
-            <RotateCcw className="h-3 w-3" /> Reset Defaults
+            <RotateCcw className="h-3 w-3" /> {t("executive:clients.kpiTargets.resetDefaults")}
           </Button>
           <Button size="sm" onClick={handleSave} className="text-xs h-7 gap-1 font-semibold">
-            <Save className="h-3 w-3" /> Save Changes
+            <Save className="h-3 w-3" /> {t("executive:clients.kpiTargets.saveChanges")}
           </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="space-y-1">
-          <label className="text-xs font-semibold text-foreground">Min Utilization %</label>
+          <label className="text-xs font-semibold text-foreground">
+            {t("executive:clients.kpiTargets.minUtilization")}
+          </label>
           <Input
             type="number"
             value={config.companyUtilizationMin}
@@ -70,7 +73,9 @@ export function KpiTargetsSection() {
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs font-semibold text-foreground">Max Utilization %</label>
+          <label className="text-xs font-semibold text-foreground">
+            {t("executive:clients.kpiTargets.maxUtilization")}
+          </label>
           <Input
             type="number"
             value={config.companyUtilizationMax}
@@ -80,7 +85,9 @@ export function KpiTargetsSection() {
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs font-semibold text-foreground">Billable Target %</label>
+          <label className="text-xs font-semibold text-foreground">
+            {t("executive:clients.kpiTargets.billableTarget")}
+          </label>
           <Input
             type="number"
             value={config.billableUtilizationTarget}
@@ -90,7 +97,9 @@ export function KpiTargetsSection() {
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs font-semibold text-foreground">Target Gross Margin %</label>
+          <label className="text-xs font-semibold text-foreground">
+            {t("executive:clients.kpiTargets.targetGrossMargin")}
+          </label>
           <Input
             type="number"
             value={config.grossMarginTarget}

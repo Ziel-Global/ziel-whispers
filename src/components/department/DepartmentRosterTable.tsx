@@ -1,4 +1,6 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -11,6 +13,7 @@ interface DepartmentRosterTableProps {
 }
 
 export function DepartmentRosterTable({ members }: DepartmentRosterTableProps) {
+  const { t } = useTranslation("analytics");
   return (
     <Card className="p-5 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm">
       <div className="flex items-center justify-between pb-3 mb-3 border-b border-black/[0.06] dark:border-white/[0.06]">
@@ -20,35 +23,36 @@ export function DepartmentRosterTable({ members }: DepartmentRosterTableProps) {
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground tracking-tight">
-              Department Roster & Capacity Tracking
+              {t("department.roster.title")}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Individual utilization pacing, live attendance, and active assignments
+              {t("department.roster.subtitle")}
             </p>
           </div>
         </div>
 
         <Badge variant="outline" className="text-xs font-semibold">
-          {members.length} Members
+          {t("department.roster.membersCount", { count: formatNumber(members.length) })}
         </Badge>
       </div>
 
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b text-left text-muted-foreground">
-              <th className="py-2.5 font-semibold">Employee</th>
-              <th className="py-2.5 font-semibold">Designation</th>
-              <th className="py-2.5 font-semibold text-center">Status Today</th>
-              <th className="py-2.5 font-semibold text-right">Logged / Net Cap</th>
-              <th className="py-2.5 font-semibold text-center w-36">Utilization</th>
-              <th className="py-2.5 font-semibold">Current Task</th>
+            <tr className="border-b text-start text-muted-foreground">
+              <th className="py-2.5 font-semibold">{t("department.roster.employee")}</th>
+              <th className="py-2.5 font-semibold">{t("department.roster.designation")}</th>
+              <th className="py-2.5 font-semibold text-center">{t("department.roster.statusToday")}</th>
+              <th className="py-2.5 font-semibold text-end">{t("department.roster.loggedCap")}</th>
+              <th className="py-2.5 font-semibold text-center w-36">{t("department.roster.utilization")}</th>
+              <th className="py-2.5 font-semibold">{t("department.roster.currentTask")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
             {members.map((m) => {
               const isOver = m.utilizationRate > 100;
               const isUnder = m.utilizationRate < 70;
+              const workModeKey = (m.workMode || "onsite").toLowerCase();
 
               return (
                 <tr key={m.id} className="hover:bg-black/[0.015] dark:hover:bg-white/[0.015] transition-colors">
@@ -80,19 +84,28 @@ export function DepartmentRosterTable({ members }: DepartmentRosterTableProps) {
                         variant="outline"
                         className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 text-[10px] font-semibold"
                       >
-                        ● Active ({m.workMode || "Onsite"})
+                        {t("department.roster.activeWithMode", {
+                          mode: t(`filters.${workModeKey}`, { defaultValue: m.workMode || "Onsite" }),
+                        })}
+                      </Badge>
+                    ) : m.hasClockedOutToday ? (
+                      <Badge
+                        variant="outline"
+                        className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400 text-[10px] font-semibold"
+                      >
+                        Clocked Out ({t(`filters.${workModeKey}`, { defaultValue: m.workMode || "Onsite" })})
                       </Badge>
                     ) : (
                       <Badge variant="secondary" className="text-[10px] text-muted-foreground">
-                        Not Clocked In
+                        {t("department.roster.notClockedIn")}
                       </Badge>
                     )}
                   </td>
 
                   {/* Logged / Cap */}
-                  <td className="py-3 text-right font-medium text-foreground whitespace-nowrap">
-                    <span className="font-bold">{m.loggedHours}h</span>
-                    <span className="text-muted-foreground"> / {m.netCapacity}h</span>
+                  <td className="py-3 text-end font-medium text-foreground whitespace-nowrap">
+                    <span className="font-bold">{formatHours(m.loggedHours, 1)}</span>
+                    <span className="text-muted-foreground"> / {formatHours(m.netCapacity, 0)}</span>
                   </td>
 
                   {/* Utilization Progress Bar */}
@@ -108,10 +121,10 @@ export function DepartmentRosterTable({ members }: DepartmentRosterTableProps) {
                               : "text-emerald-600 dark:text-emerald-400"
                           }
                         >
-                          {m.utilizationRate}%
+                          {formatPercent(m.utilizationRate)}
                         </span>
                         <span className="text-[10px] text-muted-foreground">
-                          {isOver ? "Over" : isUnder ? "Under" : "Balanced"}
+                          {isOver ? t("department.allocation.over") : isUnder ? t("department.allocation.under") : t("department.allocation.balanced")}
                         </span>
                       </div>
                       <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
@@ -137,7 +150,7 @@ export function DepartmentRosterTable({ members }: DepartmentRosterTableProps) {
                         className="text-foreground font-medium truncate block"
                       />
                     ) : (
-                      <span className="text-muted-foreground/60 italic">No task in progress</span>
+                      <span className="text-muted-foreground/60 italic">{t("department.roster.noTaskInProgress")}</span>
                     )}
                   </td>
                 </tr>

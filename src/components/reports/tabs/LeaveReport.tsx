@@ -1,4 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatNumber, formatPercent } from "@/lib/formatters";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,7 +30,8 @@ import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkS
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
-import { DEPARTMENTS } from "@/lib/constants";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
+import { useFilterDepartments } from "@/hooks/useDepartments";
 import {
   humanizeCategory,
   utilStatusFromPct,
@@ -42,11 +45,13 @@ import {
 } from "./legacyReportHelpers";
 
 export function LeaveReport() {
+  const { t } = useTranslation(["reports", "common"]);
   const [startDate, setStartDate] = useState(format(startOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(format(endOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [dept, setDept] = useState("all");
+  const { filterDepartments } = useFilterDepartments();
 
   const { data: leaveTypes } = useQuery({
     queryKey: ["leave-report-types"],
@@ -59,15 +64,40 @@ export function LeaveReport() {
   const { data: requests } = useQuery({
     queryKey: ["leave-report", startDate, endDate],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("leave_requests")
-        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, reason, leave_type_id, user_id, users(full_name, department), leave_types(name)")
+        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, reason, leave_type_id, user_id, users!leave_requests_user_id_fkey(full_name, department, role, designation), leave_types(name)")
         .lte("start_date", endDate)
         .gte("end_date", startDate)
         .order("start_date", { ascending: false });
+      if (error) throw error;
+      return (data || []).filter((r: any) => {
+        const u = r.users as any;
+        if (!u) return false;
+        return WORKFORCE_ROLES.includes(u.role) && isWorkforceMember(u);
+      });
+    },
+  });
+
+  // Leave days deducted for late arrivals in the period (active, covered). [] if feature not installed.
+  const { data: lateDeductions = [] } = useQuery({
+    queryKey: ["leave-report-late", startDate, endDate],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from as any)("late_deductions")
+        .select("id, deducted_at, users!late_deductions_user_id_fkey(full_name, department)")
+        .eq("status", "active")
+        .eq("is_uncovered", false)
+        .gte("deducted_at", `${startDate}T00:00:00+05:00`)
+        .lte("deducted_at", `${endDate}T23:59:59+05:00`);
+      if (error) return [];
       return data || [];
     },
   });
+
+  const lateFiltered = useMemo(
+    () => lateDeductions.filter((d: any) => dept === "all" || (d.users?.department || "Other") === dept),
+    [lateDeductions, dept]
+  );
 
   const filtered = useMemo(() => {
     if (!requests) return [];
@@ -133,12 +163,13 @@ export function LeaveReport() {
   return (
     <div className="space-y-3.5">
       {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2.5">
         {[
-          { label: "Leave Days", value: String(kpis.approvedDays), sub: "Approved in selected period" },
-          { label: "Requests", value: String(kpis.total), sub: "Across all types" },
-          { label: "Pending", value: String(kpis.pending), sub: "Needs review" },
-          { label: "Approval Rate", value: `${kpis.approvalRate}%`, sub: "For selected range" },
+          { label: t("reports:leaveReport.kpis.leaveDays"), value: formatNumber(kpis.approvedDays), sub: t("reports:leaveReport.kpis.approvedInPeriod") },
+          { label: t("reports:leaveReport.kpis.requests"), value: formatNumber(kpis.total), sub: t("reports:leaveReport.kpis.acrossAllTypes") },
+          { label: t("reports:leaveReport.kpis.pending"), value: formatNumber(kpis.pending), sub: t("reports:leaveReport.kpis.needsReview") },
+          { label: t("reports:leaveReport.kpis.approvalRate"), value: formatPercent(kpis.approvalRate), sub: t("reports:leaveReport.kpis.forSelectedRange") },
+          { label: t("reports:leaveReport.kpis.lateDeductions"), value: formatNumber(lateFiltered.length), sub: t("reports:leaveReport.kpis.lateDeductionsSub") },
         ].map((k) => (
           <MetricCard key={k.label} label={k.label} value={k.value} sub={k.sub} />
         ))}
@@ -148,62 +179,62 @@ export function LeaveReport() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-2.5 min-w-0">
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Start</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:leaveReport.filters.start")}</div>
             <Input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[180px] min-w-[180px] text-[12px]"
             />
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">End</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:leaveReport.filters.end")}</div>
             <Input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[180px] min-w-[180px] text-[12px]"
             />
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Leave Type</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:leaveReport.filters.leaveType")}</div>
             <Select value={typeFilter} onValueChange={setTypeFilter}>
               <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                <SelectValue placeholder="All Types" />
+                <SelectValue placeholder={t("reports:leaveReport.filters.allTypes")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Types</SelectItem>
-                {leaveTypes?.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {t.name}
+                <SelectItem value="all">{t("reports:leaveReport.filters.allTypes")}</SelectItem>
+                {leaveTypes?.map((lt) => (
+                  <SelectItem key={lt.id} value={lt.id}>
+                    {lt.name}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Status</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:leaveReport.filters.status")}</div>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="h-9 w-[160px] min-w-[160px] text-[12px]">
-                <SelectValue placeholder="All Statuses" />
+                <SelectValue placeholder={t("reports:leaveReport.filters.allStatuses")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="approved">Approved</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="rejected">Rejected</SelectItem>
+                <SelectItem value="all">{t("reports:leaveReport.filters.allStatuses")}</SelectItem>
+                <SelectItem value="approved">{t("reports:leaveReport.filters.approved")}</SelectItem>
+                <SelectItem value="pending">{t("reports:leaveReport.filters.pending")}</SelectItem>
+                <SelectItem value="rejected">{t("reports:leaveReport.filters.rejected")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Department</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:leaveReport.filters.department")}</div>
             <Select value={dept} onValueChange={setDept}>
               <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                <SelectValue placeholder="All Departments" />
+                <SelectValue placeholder={t("reports:leaveReport.filters.allDepartments")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Departments</SelectItem>
-                {DEPARTMENTS.map((d) => (
+                <SelectItem value="all">{t("reports:leaveReport.filters.allDepartments")}</SelectItem>
+                {filterDepartments.map((d) => (
                   <SelectItem key={d} value={d}>
                     {d}
                   </SelectItem>
@@ -218,21 +249,35 @@ export function LeaveReport() {
           className="h-9 text-[12px] shrink-0"
           onClick={() =>
             exportCSV(
-              filtered.map((r) => ({
-                Employee: (r.users as any)?.full_name,
-                Type: (r.leave_types as any)?.name,
-                From: r.start_date,
-                To: r.end_date,
-                Days: r.days_count,
-                Status: r.status,
-                Department: (r.users as any)?.department || "",
-              })),
+              [
+                ...filtered.map((r) => ({
+                  Employee: (r.users as any)?.full_name,
+                  Type: (r.leave_types as any)?.name,
+                  From: r.start_date,
+                  To: r.end_date,
+                  Days: r.days_count,
+                  Status: r.status,
+                  Department: (r.users as any)?.department || "",
+                })),
+                ...lateFiltered.map((d: any) => {
+                  const day = getPKTDateString(new Date(d.deducted_at));
+                  return {
+                    Employee: d.users?.full_name,
+                    Type: "Late arrival deduction",
+                    From: day,
+                    To: day,
+                    Days: 1,
+                    Status: "deducted",
+                    Department: d.users?.department || "",
+                  };
+                }),
+              ],
               "leave-report.csv"
             )
           }
         >
-          <Download className="h-3.5 w-3.5 mr-1.5" />
-          CSV Export
+          <Download className="h-3.5 w-3.5 me-1.5" />
+          {t("reports:leaveReport.csvExport")}
         </Button>
       </div>
 
@@ -240,12 +285,14 @@ export function LeaveReport() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
           <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">Leave Days by Type</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">Approved and requested days in the selected period</div>
+            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:leaveReport.byTypeTitle")}</div>
+            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:leaveReport.byTypeSub")}</div>
           </div>
-          <div className="text-[8px] text-[#9A9AA0] mb-2 pl-[120px]">Leave days →</div>
+          <div className="text-[8px] text-[#9A9AA0] mb-2 ps-[120px]">
+            {t("reports:leaveReport.byTypeAxis")} <span className="rtl:inline-block rtl:rotate-180">→</span>
+          </div>
           {typeRows.length === 0 ? (
-            <p className="text-[12px] text-[#8B8B92] py-8 text-center">No leave type data</p>
+            <p className="text-[12px] text-[#8B8B92] py-8 text-center">{t("reports:leaveReport.noTypeData")}</p>
           ) : (
             <div className="space-y-2.5">
               {typeRows.map((row, i) => (
@@ -262,7 +309,7 @@ export function LeaveReport() {
                       }}
                     />
                   </div>
-                  <div className="w-10 text-right text-[11px] font-semibold text-[#333338]">{row.days}</div>
+                  <div className="w-10 text-end text-[11px] font-semibold text-[#333338]">{formatNumber(row.days)}</div>
                 </div>
               ))}
             </div>
@@ -271,26 +318,26 @@ export function LeaveReport() {
 
         <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
           <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">Request Status</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">Current approval position for leave requests</div>
+            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:leaveReport.requestStatusTitle")}</div>
+            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:leaveReport.requestStatusSub")}</div>
           </div>
           <div className="flex items-center gap-6 flex-wrap justify-center sm:justify-start pt-2">
             <div className="relative w-[130px] h-[130px] rounded-full shrink-0" style={{ background: statusDonut }}>
               <div className="absolute inset-[28px] rounded-full bg-white flex flex-col items-center justify-center shadow-[inset_0_0_0_1px_#F0F0F2]">
-                <b className="text-[20px] font-bold text-[#17171A] leading-none">{kpis.total}</b>
-                <span className="text-[9px] text-[#8B8B92] mt-0.5">requests</span>
+                <b className="text-[20px] font-bold text-[#17171A] leading-none">{formatNumber(kpis.total)}</b>
+                <span className="text-[9px] text-[#8B8B92] mt-0.5">{t("reports:leaveReport.requestsSmall")}</span>
               </div>
             </div>
             <div className="flex flex-col gap-2.5 min-w-[140px]">
               {[
-                { label: "Approved", value: kpis.approved, color: "#17171A" },
-                { label: "Pending", value: kpis.pending, color: "#EB5A1E" },
-                { label: "Rejected", value: kpis.rejected, color: "#E8E8EB" },
+                { label: t("reports:leaveReport.filters.approved"), value: kpis.approved, color: "#17171A" },
+                { label: t("reports:leaveReport.filters.pending"), value: kpis.pending, color: "#EB5A1E" },
+                { label: t("reports:leaveReport.filters.rejected"), value: kpis.rejected, color: "#E8E8EB" },
               ].map((s) => (
                 <div key={s.label} className="flex items-center gap-2 text-[11px] text-[#55555C]">
                   <i className="w-2 h-2 rounded-full shrink-0 not-italic" style={{ background: s.color }} />
                   <span className="flex-1">{s.label}</span>
-                  <b className="text-[11px] font-semibold text-[#17171A]">{s.value}</b>
+                  <b className="text-[11px] font-semibold text-[#17171A]">{formatNumber(s.value)}</b>
                 </div>
               ))}
             </div>
@@ -310,15 +357,15 @@ export function LeaveReport() {
                 className="sticky top-0 z-10 grid items-center gap-3 bg-[#F8F7F6] border-b border-black/[0.07] min-h-[38px] px-[13px] text-[9px] font-bold text-[#A0A0A7] tracking-[0.055em]"
                 style={{ gridTemplateColumns: "minmax(180px,1.1fr) 150px 125px 125px 80px 100px" }}
               >
-                <div>EMPLOYEE</div>
-                <div>TYPE</div>
-                <div>FROM</div>
-                <div>TO</div>
-                <div className="text-center">DAYS</div>
-                <div className="text-center">STATUS</div>
+                <div>{t("reports:leaveReport.columns.employee")}</div>
+                <div>{t("reports:leaveReport.columns.type")}</div>
+                <div>{t("reports:leaveReport.columns.from")}</div>
+                <div>{t("reports:leaveReport.columns.to")}</div>
+                <div className="text-center">{t("reports:leaveReport.columns.days")}</div>
+                <div className="text-center">{t("reports:leaveReport.columns.status")}</div>
               </div>
               {filtered.length === 0 ? (
-                <div className="text-center text-[12px] text-[#8B8B92] py-8">No leave requests match the current filters</div>
+                <div className="text-center text-[12px] text-[#8B8B92] py-8">{t("reports:leaveReport.empty")}</div>
               ) : (
                 filtered.map((r) => (
                   <div
@@ -332,9 +379,9 @@ export function LeaveReport() {
                     <div className="min-w-0 whitespace-nowrap overflow-hidden text-ellipsis">
                       {(r.leave_types as any)?.name || "—"}
                     </div>
-                    <div>{format(parseISO(r.start_date), "MMM d, yyyy")}</div>
-                    <div>{format(parseISO(r.end_date), "MMM d, yyyy")}</div>
-                    <div className="text-center tabular-nums font-semibold text-[#303035]">{r.days_count}</div>
+                    <div>{formatDate(parseISO(r.start_date), "MMM d, yyyy")}</div>
+                    <div>{formatDate(parseISO(r.end_date), "MMM d, yyyy")}</div>
+                    <div className="text-center tabular-nums font-semibold text-[#303035]">{formatNumber(Number(r.days_count || 0))}</div>
                     <div className="flex justify-center">
                       <StatusBadge status={r.status} className="min-h-[22px] px-2 text-[8.5px]" />
                     </div>

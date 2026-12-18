@@ -1,9 +1,11 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Briefcase, UserCheck } from "lucide-react";
 import { getInitials } from "@/lib/utils";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 interface BenchReportTableProps {
   benchList: {
@@ -18,6 +20,9 @@ interface BenchReportTableProps {
 }
 
 export function BenchReportTable({ benchList }: BenchReportTableProps) {
+  const { t } = useTranslation(["executive", "common"]);
+  const pct30 = formatPercent(30);
+
   return (
     <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] rounded-xl bg-card">
       <div className="flex items-center justify-between pb-3 border-b">
@@ -27,28 +32,28 @@ export function BenchReportTable({ benchList }: BenchReportTableProps) {
           </div>
           <div>
             <h4 className="text-xs font-bold text-foreground">
-              Bench Report (Free Allocation &gt; 30%)
+              {t("executive:workforce.bench.title", { pct: pct30 })}
             </h4>
             <p className="text-[11px] text-muted-foreground">
-              Staff with substantial unallocated bandwidth in current cycle
+              {t("executive:workforce.bench.subtitle")}
             </p>
           </div>
         </div>
         <Badge variant="secondary" className="text-[10px]">
-          {benchList.length} Available Members
+          {t("executive:workforce.bench.availableMembers", { count: formatNumber(benchList.length) })}
         </Badge>
       </div>
 
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b text-left text-muted-foreground">
-              <th className="py-2 font-medium">Employee</th>
-              <th className="py-2 font-medium">Department</th>
-              <th className="py-2 font-medium text-right">Logged Hours</th>
-              <th className="py-2 font-medium text-right">Capacity</th>
-              <th className="py-2 font-medium text-right">Free Capacity</th>
-              <th className="py-2 font-medium text-right">Status</th>
+            <tr className="border-b text-start text-muted-foreground">
+              <th className="py-2 font-medium text-start">{t("executive:workforce.bench.colEmployee")}</th>
+              <th className="py-2 font-medium text-start">{t("executive:workforce.bench.colDepartment")}</th>
+              <th className="py-2 font-medium text-end">{t("executive:workforce.bench.colLoggedHours")}</th>
+              <th className="py-2 font-medium text-end">{t("executive:workforce.bench.colCapacity")}</th>
+              <th className="py-2 font-medium text-end">{t("executive:workforce.bench.colFreeCapacity")}</th>
+              <th className="py-2 font-medium text-end">{t("executive:workforce.bench.colStatus")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
@@ -56,7 +61,7 @@ export function BenchReportTable({ benchList }: BenchReportTableProps) {
               <tr>
                 <td colSpan={6} className="py-8 text-center text-muted-foreground">
                   <UserCheck className="h-6 w-6 text-emerald-500 mx-auto mb-1 opacity-80" />
-                  Optimal staffing: No staff members idle on bench (&gt;30% capacity).
+                  {t("executive:workforce.bench.empty", { pct: pct30 })}
                 </td>
               </tr>
             ) : (
@@ -76,14 +81,14 @@ export function BenchReportTable({ benchList }: BenchReportTableProps) {
                       </div>
                     </td>
                     <td className="py-2.5 text-muted-foreground">{m.department}</td>
-                    <td className="py-2.5 text-right">{m.loggedHours}h</td>
-                    <td className="py-2.5 text-right">{m.netCapacity}h</td>
-                    <td className="py-2.5 text-right font-medium text-blue-600">
-                      {freeHours}h ({freePercent}%)
+                    <td className="py-2.5 text-end">{formatHours(m.loggedHours, 0)}</td>
+                    <td className="py-2.5 text-end">{formatHours(m.netCapacity, 0)}</td>
+                    <td className="py-2.5 text-end font-medium text-blue-600">
+                      {formatHours(freeHours, 0)} ({formatPercent(freePercent)})
                     </td>
-                    <td className="py-2.5 text-right">
+                    <td className="py-2.5 text-end">
                       <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
-                        Available
+                        {t("executive:workforce.bench.available")}
                       </Badge>
                     </td>
                   </tr>

@@ -1,6 +1,7 @@
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
 
 type Props = {
   logs: any[];
@@ -11,12 +12,12 @@ type Props = {
   formatHours: (h: number) => string;
 };
 
-function statusPill(status?: string) {
+function statusPill(status: string | undefined, t: any) {
   const s = (status || "submitted").toLowerCase();
   if (s === "approved") {
-    return { label: "Approved", bg: "#DFF6E4", color: "#1B8A46" };
+    return { label: t("common:statuses.approved"), bg: "#DFF6E4", color: "#1B8A46" };
   }
-  return { label: "Submitted", bg: "#DFF6E4", color: "#1B8A46" };
+  return { label: t("common:statuses.submitted"), bg: "#DFF6E4", color: "#1B8A46" };
 }
 
 function taskLabel(log: any) {
@@ -35,12 +36,13 @@ export function AdminTimeLogsPanel({
   exportCSV,
   formatHours,
 }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const filtered = (logs || []).filter((l) => !logFilterDate || l.log_date === logFilterDate);
 
   return (
     <div>
       <div className="flex items-center justify-between mb-[18px] flex-wrap gap-2.5">
-        <div className="text-[18px] font-bold text-[#17171A]">Time Logs</div>
+        <div className="text-[18px] font-bold text-[#17171A]">{t("insights.timeLogs")}</div>
         <div className="flex items-center gap-2.5 flex-wrap">
           <Input
             type="date"
@@ -67,32 +69,32 @@ export function AdminTimeLogsPanel({
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] border border-black/[0.08] bg-white text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] transition-colors"
           >
             <Download className="h-3.5 w-3.5" strokeWidth={2} />
-            Export CSV
+            {t("insights.exportCsv")}
           </button>
         </div>
       </div>
 
       <div className="text-[12.5px] text-[#8B8B92] mb-3">
-        {filtered.length} log{filtered.length === 1 ? "" : "s"} found
+        {t("common.logCount", { count: filtered.length }).replace(String(filtered.length), formatNumber(filtered.length))}
       </div>
 
       <div className="bg-white border border-black/[0.08] rounded-[14px] overflow-hidden">
         {filtered.length === 0 ? (
-          <p className="text-[13px] text-[#8B8B92] py-12 text-center">No logs found for this date</p>
+          <p className="text-[13px] text-[#8B8B92] py-12 text-center">{t("insights.noLogsForDate")}</p>
         ) : (
           <>
             <div
               className="grid gap-3 px-5 py-2.5 border-b border-black/[0.06] bg-[#FAFAFB] text-[10px] font-bold uppercase tracking-[0.05em] text-[#B0B0B6]"
               style={{ gridTemplateColumns: "1.4fr 2fr 1fr .8fr 1fr" }}
             >
-              <span>Team Member</span>
-              <span>Task</span>
-              <span>Date</span>
-              <span>Hours</span>
-              <span>Status</span>
+              <span>{t("insights.colTeamMember")}</span>
+              <span>{t("insights.colTask")}</span>
+              <span>{t("insights.colDate")}</span>
+              <span>{t("insights.colHours")}</span>
+              <span>{t("insights.colStatus")}</span>
             </div>
             {filtered.map((log: any) => {
-              const pill = statusPill(log.status);
+              const pill = statusPill(log.status, t);
               return (
                 <div
                   key={log.id}
@@ -100,18 +102,18 @@ export function AdminTimeLogsPanel({
                   style={{ gridTemplateColumns: "1.4fr 2fr 1fr .8fr 1fr" }}
                 >
                   <div className="text-[13.5px] font-semibold text-[#17171A] truncate">
-                    {(log.users as any)?.full_name || "Unknown"}
+                    {(log.users as any)?.full_name || t("common.unknown")}
                   </div>
                   <div className="text-[13px] text-[#4B4B52] truncate" title={taskLabel(log)}>
                     {taskLabel(log)}
                   </div>
                   <div className="text-[13px] text-[#4B4B52]">
                     {log.log_date
-                      ? format(new Date(log.log_date + "T00:00:00"), "MMM d, yyyy")
+                      ? formatDate(new Date(log.log_date + "T00:00:00"), "MMM d, yyyy")
                       : "—"}
                   </div>
                   <div className="text-[13.5px] font-bold text-[#17171A]">
-                    {formatHours(Number(log.hours))}
+                    {toArabicDigits(formatHours(Number(log.hours)))}
                   </div>
                   <div>
                     <span

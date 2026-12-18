@@ -1,4 +1,6 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell } from "recharts";
 import { AnalyticsChartCard } from "@/components/analytics/AnalyticsChartCard";
 import { formatDecimal } from "@/lib/utils";
@@ -24,16 +26,17 @@ const CATEGORY_COLORS = [
 ];
 
 export function DepartmentCategoryChart({ data, isLoading }: DepartmentCategoryChartProps) {
+  const { t } = useTranslation("analytics");
   const totalHours = data.reduce((sum, item) => sum + item.hours, 0);
 
   const tableContent = (
     <div className="w-full overflow-x-auto">
       <table className="w-full text-xs">
         <thead>
-          <tr className="border-b text-left text-muted-foreground">
-            <th className="py-2 font-medium">Category</th>
-            <th className="py-2 text-right font-medium">Hours</th>
-            <th className="py-2 text-right font-medium">Share</th>
+          <tr className="border-b text-start text-muted-foreground">
+            <th className="py-2 font-medium">{t("department.categoryChart.category")}</th>
+            <th className="py-2 text-end font-medium">{t("department.categoryChart.hours")}</th>
+            <th className="py-2 text-end font-medium">{t("department.categoryChart.share")}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
@@ -46,9 +49,9 @@ export function DepartmentCategoryChart({ data, isLoading }: DepartmentCategoryC
                 />
                 {item.name}
               </td>
-              <td className="py-2 text-right font-mono text-muted-foreground">{item.hours}h</td>
-              <td className="py-2 text-right font-mono font-medium text-foreground">
-                {totalHours > 0 ? `${Math.round((item.hours / totalHours) * 100)}%` : "0%"}
+              <td className="py-2 text-end font-mono text-muted-foreground">{formatHours(item.hours, 1)}</td>
+              <td className="py-2 text-end font-mono font-medium text-foreground">
+                {totalHours > 0 ? formatPercent(Math.round((item.hours / totalHours) * 100)) : formatPercent(0)}
               </td>
             </tr>
           ))}
@@ -59,15 +62,15 @@ export function DepartmentCategoryChart({ data, isLoading }: DepartmentCategoryC
 
   return (
     <AnalyticsChartCard
-      question="What activities consume the department's working hours?"
-      title="Department Category Breakdown"
-      subtitle={`${formatDecimal(totalHours)} total logged hours in period`}
-      formula="SUM(hours) grouped by task category"
-      target="Development ≥ 65%"
+      question={t("department.categoryChart.question")}
+      title={t("department.categoryChart.title")}
+      subtitle={t("department.categoryChart.subtitle", { hours: formatNumber(Number(formatDecimal(totalHours))) })}
+      formula={t("department.categoryChart.formula")}
+      target={t("department.categoryChart.target")}
       targetMet={true}
       isLoading={isLoading}
       isEmpty={data.length === 0}
-      emptyMessage="No category hours logged for this department yet."
+      emptyMessage={t("department.categoryChart.empty")}
       tableContent={tableContent}
     >
       <div className="h-[220px] w-full mt-2">
@@ -91,7 +94,8 @@ export function DepartmentCategoryChart({ data, isLoading }: DepartmentCategoryC
                   <div className="p-2 bg-popover border border-border shadow-md rounded-lg text-xs space-y-1">
                     <p className="font-semibold text-foreground">{p.payload.name}</p>
                     <p className="text-muted-foreground">
-                      Hours: <span className="font-mono font-semibold text-foreground">{hrs}h</span> ({pct}%)
+                      {t("department.categoryChart.hoursLabel")}{" "}
+                      <span className="font-mono font-semibold text-foreground">{formatHours(hrs, 1)}</span> ({formatPercent(pct)})
                     </p>
                   </div>
                 );

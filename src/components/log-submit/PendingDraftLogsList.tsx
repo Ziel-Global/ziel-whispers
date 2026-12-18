@@ -1,10 +1,12 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, Send, Trash2, Pencil } from "lucide-react";
 import { DataRow, RowPrimary, RowSecondary, RowDataItem, RowActions, TableHeader, editButtonClass } from "@/components/ui/data-row";
-import { format, parseISO } from "date-fns";
-import { formatHours, stripHtml } from "@/lib/utils";
+import { parseISO } from "date-fns";
+import { stripHtml } from "@/lib/utils";
+import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
 
 export interface PendingDraftLogsListProps {
   pendingLogs: any[];
@@ -27,16 +29,20 @@ export function PendingDraftLogsList({
   startEdit,
   setDeleteConfirmId,
 }: PendingDraftLogsListProps) {
+  const { t } = useTranslation("logs");
   if (pendingLogs.length === 0) return null;
+
+  const tCategory = (c: string) =>
+    t(`categories.${c}`, { defaultValue: c.replace(/_/g, " ") });
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between px-1 pt-2">
         <div className="flex items-center gap-2">
           <CheckCircle2 className="h-5 w-5 text-black" />
-          <h2 className="text-lg font-semibold">Unsubmitted Logs</h2>
-          <Badge variant="secondary" className="ml-1 bg-primary">
-            {pendingLogs.length}
+          <h2 className="text-lg font-semibold">{t("submit.pending.title")}</h2>
+          <Badge variant="secondary" className="ms-1 bg-primary">
+            {formatNumber(pendingLogs.length)}
           </Badge>
         </div>
         <Button
@@ -44,8 +50,8 @@ export function PendingDraftLogsList({
           disabled={submitting}
           className="rounded-button bg-primary hover:bg-primary/90 text-white px-6"
         >
-          <Send className="h-4 w-4 mr-2" />
-          {submitting ? "Submitting..." : "Submit All Logs"}
+          <Send className="h-4 w-4 me-2" />
+          {submitting ? t("submit.pending.submitting") : t("submit.pending.submitAll")}
         </Button>
       </div>
 
@@ -62,30 +68,35 @@ export function PendingDraftLogsList({
               }}
             />
           </div>
-          <span>PROJECT</span>
-          <span>DATE</span>
-          <span>HOURS</span>
-          <span>DESCRIPTION</span>
-          <span className="text-right">ACTIONS</span>
+          <span>{t("submit.pending.columns.project")}</span>
+          <span>{t("submit.pending.columns.date")}</span>
+          <span>{t("submit.pending.columns.hours")}</span>
+          <span>{t("submit.pending.columns.description")}</span>
+          <span className="text-end">{t("submit.pending.columns.actions")}</span>
         </TableHeader>
 
         {selectedDraftIds.size > 0 && (
           <div className="flex items-center justify-between px-4 py-2 bg-blue-50 border-b border-blue-100">
             <span className="text-sm text-blue-700">
-              {selectedDraftIds.size} draft{selectedDraftIds.size > 1 ? "s" : ""} selected
+              {t(
+                selectedDraftIds.size === 1
+                  ? "submit.pending.selectedCount"
+                  : "submit.pending.selectedCountPlural",
+                { count: formatNumber(selectedDraftIds.size) }
+              )}
             </span>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setSelectedDraftIds(new Set())}
                 className="px-3 py-1 text-xs text-gray-600 hover:text-gray-800 border border-gray-300 rounded-lg bg-white"
               >
-                Clear selection
+                {t("submit.pending.clearSelection")}
               </button>
               <button
                 onClick={() => setBulkDeleteDraftOpen(true)}
                 className="px-3 py-1 text-xs bg-red-600 text-white rounded-lg hover:bg-red-700 flex items-center gap-1"
               >
-                <Trash2 className="h-3.5 w-3.5" /> Delete selected
+                <Trash2 className="h-3.5 w-3.5" /> {t("submit.pending.deleteSelected")}
               </button>
             </div>
           </div>
@@ -109,25 +120,31 @@ export function PendingDraftLogsList({
             <div className="min-w-0">
               <RowPrimary>{log.projects?.name || "—"}</RowPrimary>
               <RowSecondary>
-                {log.category.replace(/_/g, " ")} · {log.tasks?.title || (!log.task_id && log.project_id && (log.declared_outcome_status_id || log.declared_transition_to) ? "Other" : "—")}
+                {tCategory(log.category)} ·{" "}
+                {log.tasks?.title ||
+                  (!log.task_id && log.project_id && (log.declared_outcome_status_id || log.declared_transition_to)
+                    ? t("submit.form.otherTask")
+                    : "—")}
                 {log.declared_outcome_status_id && log.task_id && (
-                  <span className="text-blue-600 font-medium"> · will move to next stage</span>
+                  <span className="text-blue-600 font-medium"> {t("submit.pending.willMoveNextStage")}</span>
                 )}
               </RowSecondary>
             </div>
-            <RowDataItem label="DATE">{format(parseISO(log.log_date), "MMM d, yyyy")}</RowDataItem>
-            <RowDataItem label="HOURS">{formatHours(log.hours)}</RowDataItem>
-            <RowDataItem label="DESCRIPTION" className="truncate">
+            <RowDataItem label={t("submit.pending.columns.date")}>
+              {formatDate(parseISO(log.log_date), "MMM d, yyyy")}
+            </RowDataItem>
+            <RowDataItem label={t("submit.pending.columns.hours")}>{formatHours(log.hours)}</RowDataItem>
+            <RowDataItem label={t("submit.pending.columns.description")} className="truncate">
               {stripHtml(log.description)}
             </RowDataItem>
             <RowActions className="justify-self-end">
-              <button onClick={() => startEdit(log)} className={editButtonClass} title="Edit">
+              <button onClick={() => startEdit(log)} className={editButtonClass} title={t("submit.pending.editTitle")}>
                 <Pencil className="h-4 w-4" />
               </button>
               <button
                 onClick={() => setDeleteConfirmId(log.id)}
                 className="shrink-0 p-1.5 rounded hover:bg-[#f3f4f6] transition-colors text-destructive"
-                title="Remove"
+                title={t("submit.pending.removeTitle")}
               >
                 <Trash2 className="h-4 w-4" />
               </button>

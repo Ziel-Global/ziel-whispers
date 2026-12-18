@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
 import { YesterdayLoggingStrip } from "@/components/team-lead/YesterdayLoggingStrip";
 import { TodayTeamBoard } from "@/components/team-lead/TodayTeamBoard";
@@ -7,10 +9,14 @@ import { OneOnOnePrepModal } from "@/components/team-lead/OneOnOnePrepModal";
 import { useTeamLeadData, MemberPerformancePack } from "@/hooks/useTeamLeadData";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Users2, Share2, Sparkles } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Users2, Share2 } from "lucide-react";
 import { toast } from "sonner";
+import { formatDate } from "@/lib/formatters";
 
 export default function TeamLeadDashboardPage() {
+  const { t } = useTranslation("analytics");
+  const navigate = useNavigate();
   const {
     todayStr,
     yesterdayStr,
@@ -22,6 +28,8 @@ export default function TeamLeadDashboardPage() {
     yesterdaySubmittedCount,
     yesterdayMissingCount,
     blockedAndReviewQueue,
+    shiftHours,
+    isNudgingAll,
     getMemberPerformancePack,
     nudgeMember,
     nudgeAllMissing,
@@ -31,6 +39,29 @@ export default function TeamLeadDashboardPage() {
   const [selectedMemberPack, setSelectedMemberPack] = useState<MemberPerformancePack | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
+  // Nudge Confirmation State (TOD-003)
+  const [nudgeConfirm, setNudgeConfirm] = useState<
+    | { mode: "one"; userId: string; name: string }
+    | { mode: "all"; count: number }
+    | null
+  >(null);
+  const [isSendingNudge, setIsSendingNudge] = useState(false);
+
+  const handleConfirmNudge = async () => {
+    if (!nudgeConfirm) return;
+    setIsSendingNudge(true);
+    try {
+      if (nudgeConfirm.mode === "one") {
+        await nudgeMember(nudgeConfirm.userId, nudgeConfirm.name);
+      } else {
+        await nudgeAllMissing();
+      }
+      setNudgeConfirm(null);
+    } finally {
+      setIsSendingNudge(false);
+    }
+  };
+
   const handleOpenOneOnOne = (memberId: string) => {
     const pack = getMemberPerformancePack(memberId);
     if (pack) {
@@ -39,15 +70,32 @@ export default function TeamLeadDashboardPage() {
     }
   };
 
-  const copyShareableUrl = () => {
-    navigator.clipboard.writeText(window.location.href);
-    toast.success("Team view URL copied to clipboard!");
+  const copyShareableUrl = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const textArea = document.createElement("textarea");
+        textArea.value = url;
+        textArea.style.position = "fixed";
+        textArea.style.opacity = "0";
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textArea);
+      }
+      toast.success(t("teamLead.shareCopied"));
+    } catch {
+      toast.error("Unable to copy link automatically. Please copy the URL from your browser address bar.");
+    }
   };
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", href: "/analytics" },
-    { label: "Department", href: "/analytics/department" },
-    { label: `Team Lead Deck (${selectedDepartment})`, level: "team" },
+    { label: t("executive.title"), href: "/analytics" },
+    { label: t("teamLead.departmentBreadcrumb"), href: "/analytics/department" },
+    { label: t("teamLead.deckBreadcrumb", { dept: selectedDepartment }), level: "team" },
   ];
 
   return (
@@ -58,7 +106,7 @@ export default function TeamLeadDashboardPage() {
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Team Lead Operations Deck
+              {t("teamLead.title")}
             </h1>
             {/* Squad / Department Selector */}
             <div className="w-[180px]">
@@ -66,7 +114,7 @@ export default function TeamLeadDashboardPage() {
                 <SelectTrigger className="h-8 text-xs font-semibold bg-background">
                   <div className="flex items-center gap-1.5 truncate">
                     <Users2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                    <SelectValue placeholder="Select Squad" />
+                    <SelectValue placeholder={t("teamLead.selectSquad")} />
                   </div>
                 </SelectTrigger>
                 <SelectContent>
@@ -80,7 +128,7 @@ export default function TeamLeadDashboardPage() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Daily team presence, standup completion, code reviews, blockers, and 1:1 coaching dossiers
+            {t("teamLead.subtitle")}
           </p>
         </div>
 
@@ -92,7 +140,7 @@ export default function TeamLeadDashboardPage() {
             className="text-xs h-8 gap-1.5"
           >
             <Share2 className="h-3.5 w-3.5" />
-            Share View
+            {t("teamLead.shareView")}
           </Button>
         </div>
       </div>
@@ -104,25 +152,56 @@ export default function TeamLeadDashboardPage() {
         submittedCount={yesterdaySubmittedCount}
         missingCount={yesterdayMissingCount}
         members={liveTeamStatuses}
-        onNudgeAll={nudgeAllMissing}
-        onNudgeOne={nudgeMember}
+        isNudging={isNudgingAll || isSendingNudge}
+        onNudgeAll={() => setNudgeConfirm({ mode: "all", count: yesterdayMissingCount })}
+        onNudgeOne={(userId, name) => setNudgeConfirm({ mode: "one", userId, name })}
       />
 
       {/* 3. Today's Live Team Board */}
       <TodayTeamBoard
         members={liveTeamStatuses}
+        shiftHours={shiftHours}
+        isNudging={isNudgingAll || isSendingNudge}
         onOpenOneOnOne={handleOpenOneOnOne}
-        onNudge={nudgeMember}
+        onNudge={(userId, name) => setNudgeConfirm({ mode: "one", userId, name })}
       />
 
       {/* 4. Action Queue: Blockers & Code Reviews */}
-      <BlockedAndReviewQueue tasks={blockedAndReviewQueue} />
+      <BlockedAndReviewQueue
+        tasks={blockedAndReviewQueue}
+        onTaskClick={(taskId) => {
+          const match = blockedAndReviewQueue.find((item) => item.id === taskId);
+          if (match) navigate(`/projects/${match.projectSlug || match.projectId}`);
+        }}
+      />
 
       {/* 5. 1:1 Performance Dossier Modal */}
       <OneOnOnePrepModal
         pack={selectedMemberPack}
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
+      />
+
+      {/* 6. Nudge Reminder Confirmation Dialog */}
+      <ConfirmDialog
+        open={Boolean(nudgeConfirm)}
+        onOpenChange={(open) => {
+          if (!open && !isSendingNudge) setNudgeConfirm(null);
+        }}
+        variant="default"
+        loading={isSendingNudge}
+        title={
+          nudgeConfirm?.mode === "all"
+            ? `Send log reminder to ${nudgeConfirm.count} team member${nudgeConfirm.count === 1 ? "" : "s"}?`
+            : `Send log reminder to ${nudgeConfirm?.name ?? "team member"}?`
+        }
+        description={
+          nudgeConfirm?.mode === "all"
+            ? `This will send an in-app notification reminding all ${nudgeConfirm.count} missing squad member${nudgeConfirm.count === 1 ? "" : "s"} to submit their daily log for ${formatDate(yesterdayStr)}.`
+            : `This will send an in-app notification reminding ${nudgeConfirm?.name ?? "this member"} to submit their daily log for ${formatDate(yesterdayStr)}.`
+        }
+        confirmLabel="Send Reminder"
+        onConfirm={handleConfirmNudge}
       />
     </div>
   );

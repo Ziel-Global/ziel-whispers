@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,6 @@ import {
   BellOff,
   Send,
   ExternalLink,
-  Check,
   X,
 } from "lucide-react";
 import { SystemAlertItem } from "@/lib/alerts/alertEngine";
@@ -42,6 +42,7 @@ export function AlertItemCard({
   onDispatchInApp,
   onDispatchSlack,
 }: AlertItemCardProps) {
+  const { t } = useTranslation("analytics");
   const isCritical = alert.severity === "critical";
   const isWarning = alert.severity === "warning";
 
@@ -58,7 +59,7 @@ export function AlertItemCard({
       }`}
     >
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-        {/* Left: Icon + Content */}
+        {/* Start: Icon + Content */}
         <div className="flex items-start gap-3 min-w-0">
           <div
             className={`p-2 rounded-xl shrink-0 mt-0.5 ${
@@ -87,11 +88,11 @@ export function AlertItemCard({
                   isWarning ? "border-amber-300 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40" : ""
                 }`}
               >
-                {alert.severity}
+                {t(`alertsCenter.severities.${alert.severity}`, { defaultValue: alert.severity })}
               </Badge>
 
               <Badge variant="outline" className="text-[10px] uppercase font-semibold text-muted-foreground">
-                {alert.category}
+                {t(`alertsCenter.categories.${alert.category}`, { defaultValue: alert.category })}
               </Badge>
 
               <Badge variant="secondary" className="text-[10px] font-medium text-foreground">
@@ -100,7 +101,7 @@ export function AlertItemCard({
 
               {alert.isSnoozed && (
                 <Badge variant="outline" className="text-[10px] bg-muted text-muted-foreground gap-1">
-                  <BellOff className="h-2.5 w-2.5" /> Snoozed
+                  <BellOff className="h-2.5 w-2.5" /> {t("alertsCenter.card.snoozedBadge")}
                 </Badge>
               )}
             </div>
@@ -114,13 +115,14 @@ export function AlertItemCard({
             {/* Suggested Action Bar */}
             <div className="pt-2 flex items-center gap-2 flex-wrap">
               <span className="text-[11px] font-semibold text-foreground/80">
-                Action: <span className="text-muted-foreground font-normal">{alert.suggestedAction}</span>
+                {t("alertsCenter.card.actionLabel")}{" "}
+                <span className="text-muted-foreground font-normal">{alert.suggestedAction}</span>
               </span>
             </div>
           </div>
         </div>
 
-        {/* Right: Action CTA & Dropdown */}
+        {/* End: Action CTA & Dropdown */}
         <div className="flex items-center gap-2 self-end sm:self-start shrink-0">
           {alert.actionHref && (
             <Button
@@ -130,7 +132,7 @@ export function AlertItemCard({
               className="text-xs h-7 gap-1 px-2.5 font-semibold"
             >
               <Link to={alert.actionHref}>
-                Resolve <ExternalLink className="h-3 w-3" />
+                {t("alertsCenter.card.resolve")} <ExternalLink className="h-3 w-3 rtl-flip" />
               </Link>
             </Button>
           )}
@@ -145,21 +147,21 @@ export function AlertItemCard({
               {alert.isSnoozed ? (
                 <DropdownMenuItem onClick={() => onUnsnooze(alert.id)} className="gap-2">
                   <Bell className="h-3.5 w-3.5 text-primary" />
-                  Unsnooze Alert
+                  {t("alertsCenter.card.unsnooze")}
                 </DropdownMenuItem>
               ) : (
                 <>
                   <DropdownMenuItem onClick={() => onSnooze(alert.id, 1)} className="gap-2">
                     <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                    Snooze for 1 Day
+                    {t("alertsCenter.card.snooze1d")}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => onSnooze(alert.id, 3)} className="gap-2">
                     <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                    Snooze for 3 Days
+                    {t("alertsCenter.card.snooze3d")}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => onSnooze(alert.id, 7)} className="gap-2">
                     <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                    Snooze for 1 Week
+                    {t("alertsCenter.card.snooze7d")}
                   </DropdownMenuItem>
                 </>
               )}
@@ -168,11 +170,7 @@ export function AlertItemCard({
 
               <DropdownMenuItem onClick={() => onDispatchInApp(alert)} className="gap-2">
                 <Bell className="h-3.5 w-3.5 text-blue-600" />
-                Dispatch In-App
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onDispatchSlack(alert)} className="gap-2">
-                <Send className="h-3.5 w-3.5 text-emerald-600" />
-                Send to Slack (#ops)
+                {t("alertsCenter.card.dispatchInApp")}
               </DropdownMenuItem>
 
               <DropdownMenuSeparator />
@@ -182,7 +180,7 @@ export function AlertItemCard({
                 className="gap-2 text-rose-600 focus:text-rose-600"
               >
                 <X className="h-3.5 w-3.5" />
-                Dismiss Alert
+                {t("alertsCenter.card.dismiss")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

@@ -1,13 +1,9 @@
 import React from "react";
-import { formatShiftTimeLocal } from "@/hooks/useWorkSettings";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import {
-  Clock,
-  CheckCircle2,
-  AlertCircle,
   FileText,
   CalendarCheck,
   Check,
@@ -20,18 +16,28 @@ import {
   Monitor,
   Calendar,
   Info,
+  AlertCircle,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { PortalFeatureIcon } from "@/components/portal/PortalFeatureIcon";
+import { PortalStatusBadge } from "@/components/portal/PortalStatusBadge";
 import { getAvatarUrl, getInitials } from "@/lib/utils";
-import { format } from "date-fns";
+import { formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
+import { useQuery } from "@tanstack/react-query";
+import { getLateDeductionSummary, fmtMinutes, waiveReasonLabel, countUnwaivedLateDays } from "@/lib/lateDeductions";
 
 export interface EmployeeDailyStripProps {
   todayAttendance: any;
   todayApprovedLeave?: any;
-  todayHourlyLeaveCap?: { maxRegularHours: number; shiftHours: number; workHours: number; leaveHoursInShift: number } | null;
+  todayHourlyLeaveCap?: {
+    maxRegularHours: number;
+    shiftHours: number;
+    workHours: number;
+    leaveHoursInShift: number;
+  } | null;
   loadingAttendance: boolean;
   todayStandup: any;
   todaySubmittedHours: number;
@@ -45,409 +51,488 @@ export interface EmployeeDailyStripProps {
   onStandupComplete: () => void;
   isStandupPending: boolean;
   onAcknowledgeAutoClockout: (id: string) => void;
+  attendanceOnly?: boolean;
+  leaveBalances?: any[];
+  annualLeaveEntitlement?: number;
 }
 
 export function EmployeeDailyStrip({
   todayAttendance,
-  todayApprovedLeave = null,
   todayHourlyLeaveCap = null,
-  loadingAttendance,
   todayStandup,
   todaySubmittedHours,
   todayDraftCount,
   shiftHours,
-  shiftStart,
-  shiftEnd,
   unacknowledgedAutoClockout,
   hasTeammates = true,
   teamStatus = [],
   onStandupComplete,
   isStandupPending,
   onAcknowledgeAutoClockout,
+  attendanceOnly = false,
+  leaveBalances = [],
+  annualLeaveEntitlement = 0,
 }: EmployeeDailyStripProps) {
   const navigate = useNavigate();
+  const { t } = useTranslation("dashboard");
 
   const isClockedIn = !!todayAttendance?.clock_in && !todayAttendance?.clock_out;
   const isClockedOut = !!todayAttendance?.clock_out;
-  const isOnApprovedLeave = !isClockedIn && !isClockedOut && !!todayApprovedLeave;
+
+  // Today's lateness from the late-deduction summary (minutes_late lives on the day's first
+  // session, while todayAttendance is the latest one). Shown only while the feature is on.
+  const { data: lateSummary } = useQuery({
+    queryKey: ["late-deduction-summary", "current"],
+    queryFn: () => getLateDeductionSummary(),
+    enabled: !!todayAttendance?.date,
+    retry: false,
+  });
+  const todayLate = lateSummary?.settings.enabled
+    ? lateSummary.history.find((h) => h.date === todayAttendance?.date && h.minutes_late > 0 && (h.counted || h.waived))
+    : undefined;
+  const lateMinutesToNextDay = lateSummary ? Math.max(0, lateSummary.day_length_minutes - lateSummary.carry_minutes) : 0;
+  const showLateTile = !!lateSummary?.settings.enabled;
+  const lateCarryPct = lateSummary?.day_length_minutes
+    ? Math.min(100, Math.round((lateSummary.carry_minutes / lateSummary.day_length_minutes) * 100))
+    : 0;
+  // Same math as PersonalKpiCards: "used" already includes late-deduction days.
+  const leaveTotal = leaveBalances.reduce((s, b) => s + (Number(b.allocated) || 0), 0) || annualLeaveEntitlement;
+  const leaveRemaining = Math.max(0, leaveTotal - leaveBalances.reduce((s, b) => s + (Number(b.used) || 0), 0));
+  const lateCount = countUnwaivedLateDays(lateSummary?.history);
   const effectiveShiftHours = todayHourlyLeaveCap ? todayHourlyLeaveCap.maxRegularHours : shiftHours;
   const progressPct =
     effectiveShiftHours > 0
       ? Math.min(100, Math.round((todaySubmittedHours / effectiveShiftHours) * 100))
       : 100;
 
-  const activeTeamMembers = teamStatus.filter((m: any) => !!m.attendance?.clock_in && !m.attendance?.clock_out);
+  const activeTeamMembers = teamStatus.filter(
+    (m: any) => !!m.attendance?.clock_in && !m.attendance?.clock_out
+  );
   const onsiteCount = activeTeamMembers.filter(
     (m: any) => m.attendance?.work_mode === "onsite" || m.attendance?.work_mode === "office"
   ).length;
   const remoteCount = activeTeamMembers.filter(
     (m: any) => m.attendance?.work_mode === "remote" || m.attendance?.work_mode === "wfh"
   ).length;
+  const outOfSessionCount = Math.max(0, teamStatus.length - onsiteCount - remoteCount);
 
   return (
     <div className="space-y-3">
       {/* Auto Clock-Out Acknowledgment Warning Banner */}
       {unacknowledgedAutoClockout && (
-        <div className="bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 rounded-xl p-4 flex items-center justify-between shadow-sm animate-in fade-in">
+        <div className="bg-[#f9f9f8] dark:bg-amber-950/30 border border-[#d9d9dd] dark:border-amber-500/30 text-[#17171a] dark:text-amber-200 rounded-[12px] p-4 flex items-center justify-between gap-3 animate-in fade-in">
           <div className="flex items-center gap-3">
-            <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0" />
+            <ShieldAlert className="h-5 w-5 text-primary shrink-0" />
             <div>
-              <p className="text-sm font-semibold">Automatic Clock-Out Notice</p>
-              <p className="text-xs text-amber-800 dark:text-amber-300">
-                Your shift was automatically closed at midnight yesterday ({unacknowledgedAutoClockout.date}).
+              <p className="text-[13px] font-semibold">{t("employee.strip.autoClockoutTitle")}</p>
+              <p className="text-[12px] text-[#66666d] dark:text-amber-300">
+                {t("employee.strip.autoClockoutDesc", {
+                  date: toArabicDigits(unacknowledgedAutoClockout.date),
+                })}
               </p>
             </div>
           </div>
           <Button
             size="sm"
             variant="outline"
-            className="border-amber-500/40 hover:bg-amber-500/20 text-xs font-semibold"
+            className="h-[36px] rounded-[10px] border-[#d9d9dd] text-[12px] font-semibold shrink-0"
             onClick={() => onAcknowledgeAutoClockout(unacknowledgedAutoClockout.id)}
           >
-            Acknowledge
+            {t("employee.strip.acknowledge")}
           </Button>
         </div>
       )}
 
-      {/* Main Daily Strip Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {/* Strip Item 1: Attendance Punch & Status */}
-        <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] shadow-sm flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div
-                className={`p-2 rounded-lg ${
-                  isClockedIn
-                    ? "bg-emerald-500/10 text-emerald-600"
-                    : isClockedOut
-                    ? "bg-blue-500/10 text-blue-600"
-                    : "bg-black/5 dark:bg-white/5 text-muted-foreground"
-                }`}
-              >
-                <Clock className="h-4 w-4" />
-              </div>
-              <div>
-                <p className="text-xs font-medium text-muted-foreground">Today's Shift</p>
-                <p className="text-sm font-semibold tracking-tight text-foreground">
-                  {formatShiftTimeLocal(shiftStart)} – {formatShiftTimeLocal(shiftEnd)} ({shiftHours}h)
-                </p>
-              </div>
+      {/* 3-Column Daily Quick Cards Grid (Today's Shift now lives in the Hero) */}
+      <div
+        className={`grid grid-cols-1 ${
+          attendanceOnly
+            ? showLateTile ? "md:grid-cols-2" : "md:grid-cols-1"
+            : showLateTile ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"
+        } gap-3.5`}
+      >
+        {/* Card: Late Arrivals (only while late deduction is on) */}
+        {showLateTile && lateSummary && (
+          <section
+            role="button"
+            tabIndex={0}
+            onClick={() => navigate("/leave/my")}
+            onKeyDown={(e) => { if (e.key === "Enter") navigate("/leave/my"); }}
+            title={[
+              `Late this year: ${fmtMinutes(lateSummary.counted_minutes)} (${lateCount} times)`,
+              `Leave days deducted: ${lateSummary.days_deducted}`,
+              lateSummary.days_restored > 0 && `Restored: ${lateSummary.days_restored}`,
+              lateSummary.waived_minutes > 0 && `Waived: ${fmtMinutes(lateSummary.waived_minutes)}`,
+              todayLate?.waived && `Today waived: ${waiveReasonLabel(todayLate.waiver_reason)}`,
+              lateSummary.days_uncovered > 0 && `Not covered (no leave left): ${lateSummary.days_uncovered}`,
+            ].filter(Boolean).join("\n")}
+            className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-4 sm:px-[18px] flex flex-col gap-2.5 min-w-0 cursor-pointer hover:border-[#d9d9dd] transition-colors text-start"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <PortalFeatureIcon tone="warning">
+                <AlertCircle className="h-[18px] w-[18px]" />
+              </PortalFeatureIcon>
+              <PortalStatusBadge tone={todayLate && !todayLate.waived ? "negative" : "neutral"}>
+                {todayLate
+                  ? todayLate.waived
+                    ? "Waived today"
+                    : `Late ${fmtMinutes(todayLate.minutes_late)} today`
+                  : isClockedIn || isClockedOut
+                  ? "On time today"
+                  : "No lateness"}
+              </PortalStatusBadge>
             </div>
 
-            {isClockedIn && (
-              <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]">
-                Active Now
-              </Badge>
-            )}
-            {isClockedOut && (
-              <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-[11px]">
-                Completed
-              </Badge>
-            )}
-            {isOnApprovedLeave && (
-              <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 text-[11px]">
-                On Leave
-              </Badge>
-            )}
-          </div>
+            <h2 className="text-[15px] font-semibold tracking-[-0.016em]">Late Arrivals</h2>
 
-          <div className="flex items-center justify-between pt-1">
-            <div className="text-xs">
-              {isClockedIn ? (
-                <span>
-                  Clocked in at{" "}
-                  <strong>{format(new Date(todayAttendance.clock_in), "h:mm a")}</strong> (
-                  {todayAttendance.work_mode})
+            <p className="text-[clamp(22px,2.3vw,30px)] font-semibold leading-[1.1] tracking-[-0.035em] tabular-nums text-[#17171a] dark:text-foreground">
+              {leaveRemaining}/{leaveTotal}{" "}
+              <small className="text-[12px] font-normal tracking-normal text-[#66666d] dark:text-muted-foreground">
+                leave left
+              </small>
+            </p>
+
+            <div className="grid grid-cols-4 gap-1 text-center">
+              {[
+                [fmtMinutes(lateSummary.counted_minutes), "late"],
+                [`${lateCount}×`, "times"],
+                [String(lateSummary.days_deducted), "days cut"],
+                [fmtMinutes(lateSummary.waived_minutes), "waived"],
+              ].map(([v, l]) => (
+                <div key={l} className="rounded-md bg-[#f9f9f8] dark:bg-white/5 py-1 leading-tight">
+                  <p className="text-xs font-semibold text-foreground">{v}</p>
+                  <p className="text-[10px] text-muted-foreground">{l}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-auto space-y-1">
+              <div className="w-full bg-red-500/10 rounded-full h-[5px] overflow-hidden">
+                <div className="h-full bg-red-500 transition-all duration-500" style={{ width: `${lateCarryPct}%` }} />
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-red-700 dark:text-red-300 truncate">
+                  {fmtMinutes(lateMinutesToNextDay)} more late = 1 day cut
                 </span>
-              ) : isClockedOut ? (
-                <span>Shift ended at <strong>{format(new Date(todayAttendance.clock_out), "h:mm a")}</strong></span>
-              ) : isOnApprovedLeave ? (
-                <span className="text-purple-700 font-medium">
-                  {(todayApprovedLeave as any)?.leave_types?.name || "Approved Leave"} today
-                </span>
+                {lateSummary.days_uncovered > 0 && (
+                  <span className="font-medium text-red-600 shrink-0">{lateSummary.days_uncovered} not covered</span>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Card 1: Work Logging Today */}
+        {!attendanceOnly && (
+          <section className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-4 sm:px-[18px] flex flex-col gap-2.5 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <PortalFeatureIcon tone="brand">
+                <FileText className="h-[18px] w-[18px]" />
+              </PortalFeatureIcon>
+              {todayDraftCount > 0 ? (
+                <PortalStatusBadge tone="pending">
+                  {t(todayDraftCount > 1 ? "employee.strip.drafts" : "employee.strip.draft", {
+                    count: formatNumber(todayDraftCount) as any,
+                  })}
+                </PortalStatusBadge>
               ) : (
-                <span className="text-muted-foreground">Not clocked in yet</span>
+                <PortalStatusBadge
+                  tone={todaySubmittedHours >= effectiveShiftHours ? "positive" : "pending"}
+                >
+                  {todaySubmittedHours >= effectiveShiftHours
+                    ? t("employee.strip.submitted")
+                    : t("employee.strip.pending")}
+                </PortalStatusBadge>
               )}
             </div>
 
-            <Button
-              size="sm"
-              variant={isClockedIn ? "outline" : "default"}
-              className="h-8 text-xs font-semibold px-4"
-              disabled={isOnApprovedLeave}
-              onClick={() => navigate("/attendance/my")}
-            >
-              {isClockedIn ? "End Shift" : isClockedOut ? "View Summary" : isOnApprovedLeave ? "On Leave" : "Clock In"}
-            </Button>
-          </div>
-        </Card>
-
-        {/* Strip Item 2: Today's Work Log Progress */}
-        <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] shadow-sm flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div
-                className={`p-2 rounded-lg ${
-                  todaySubmittedHours >= effectiveShiftHours
-                    ? "bg-emerald-500/10 text-emerald-600"
-                    : "bg-orange-500/10 text-orange-600"
-                }`}
-              >
-                <FileText className="h-4 w-4" />
-              </div>
-              <div>
-                <p className="text-xs font-medium text-muted-foreground">Work Logging</p>
-                <div className="flex items-center gap-1.5">
-                  <p className="text-sm font-semibold tracking-tight text-foreground">
-                    {todaySubmittedHours}h of {effectiveShiftHours}h logged
-                  </p>
-                  {todayHourlyLeaveCap && todayHourlyLeaveCap.leaveHoursInShift > 0 && (
-                    <TooltipProvider delayDuration={150}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            aria-label="Daily target adjusted for approved hourly leave"
-                            className="text-muted-foreground hover:text-foreground transition-colors"
-                          >
-                            <Info className="h-3.5 w-3.5" />
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top" className="max-w-xs text-xs">
-                          Target reduced due to {todayHourlyLeaveCap.leaveHoursInShift}h approved hourly leave ({todayHourlyLeaveCap.workHours}h work hours − {todayHourlyLeaveCap.leaveHoursInShift}h leave = {todayHourlyLeaveCap.maxRegularHours}h).
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  )}
-                </div>
-              </div>
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-[15px] font-semibold tracking-[-0.016em]">
+                {t("employee.strip.workLogging")}
+              </h2>
+              {todayHourlyLeaveCap && todayHourlyLeaveCap.leaveHoursInShift > 0 && (
+                <TooltipProvider delayDuration={150}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        className="text-[#66666d] hover:text-[#17171a] transition-colors"
+                      >
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="max-w-xs text-xs">
+                      {t("employee.strip.targetReducedTooltip", {
+                        leave: formatHours(todayHourlyLeaveCap.leaveHoursInShift, 1),
+                        work: formatHours(todayHourlyLeaveCap.workHours, 1),
+                        max: formatHours(todayHourlyLeaveCap.maxRegularHours, 1),
+                      })}
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              )}
             </div>
 
-            {todayDraftCount > 0 ? (
-              <Badge variant="secondary" className="text-[11px] font-medium bg-amber-100 text-amber-800">
-                {todayDraftCount} Draft{todayDraftCount > 1 ? "s" : ""}
-              </Badge>
-            ) : todaySubmittedHours >= effectiveShiftHours ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            ) : null}
-          </div>
+            <p className="text-[clamp(22px,2.3vw,30px)] font-semibold leading-[1.1] tracking-[-0.035em] tabular-nums text-[#17171a] dark:text-foreground">
+              {formatHours(todaySubmittedHours, 1)}{" "}
+              <small className="text-[12px] font-normal tracking-normal text-[#66666d] dark:text-muted-foreground">
+                / {formatHours(effectiveShiftHours, 1)} ({formatPercent(progressPct)})
+              </small>
+            </p>
 
-          {/* Progress bar */}
-          <div className="space-y-1.5">
-            <div className="w-full bg-black/5 dark:bg-white/10 rounded-full h-1.5 overflow-hidden">
+            <div className="w-full bg-[#ebebeb] dark:bg-white/10 rounded-full h-[5px] overflow-hidden mt-0.5">
               <div
-                className={`h-full transition-all duration-500 ${
-                  progressPct >= 100 ? "bg-emerald-500" : "bg-[#EB5A1E]"
+                className={`h-full rounded-full transition-all duration-500 ${
+                  progressPct >= 100 ? "bg-[#236a41]" : "bg-primary"
                 }`}
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] pt-0.5">
-              <span className="text-muted-foreground">{progressPct}% complete</span>
+
+            <footer className="mt-auto pt-1 flex items-center justify-between min-h-[37px]">
               <Button
-                variant="ghost"
                 size="sm"
-                className="h-6 text-[11px] p-0 font-medium text-[#EB5A1E] hover:text-[#EB5A1E]/80 hover:bg-transparent"
+                className="h-[36px] rounded-[10px] px-3.5 text-[12px] font-semibold bg-primary hover:bg-primary/90 text-primary-foreground"
                 onClick={() => navigate("/logs/submit")}
               >
-                Log Work <ArrowRight className="h-3 w-3 ml-0.5" />
+                <FileText className="h-3.5 w-3.5 me-1.5" />
+                {t("employee.logWork")}
               </Button>
-            </div>
-          </div>
-        </Card>
+            </footer>
+          </section>
+        )}
 
-        {/* Strip Item 3: Standup / Daily Check-in */}
-        <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] shadow-sm flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div
-                className={`p-2 rounded-lg ${
-                  todayStandup?.is_done
-                    ? "bg-emerald-500/10 text-emerald-600"
-                    : !hasTeammates
-                    ? "bg-sky-500/10 text-sky-600"
-                    : isClockedIn
-                    ? "bg-purple-500/10 text-purple-600"
-                    : "bg-slate-500/10 text-slate-500"
-                }`}
-              >
-                {!hasTeammates ? <UserCheck className="h-4 w-4" /> : <CalendarCheck className="h-4 w-4" />}
-              </div>
-              <div>
-                <p className="text-xs font-medium text-muted-foreground">
-                  {!hasTeammates ? "Daily Check-in" : "Daily Standup"}
-                </p>
-                <p className="text-sm font-semibold tracking-tight text-foreground">
-                  {todayStandup?.is_done
-                    ? !hasTeammates ? "Alignment Confirmed" : "Standup Completed"
-                    : !hasTeammates
-                    ? "Self-Paced Focus"
-                    : isClockedIn
-                    ? "Action Needed"
-                    : "Shift Pending"}
-                </p>
-              </div>
-            </div>
+        {/* Card 2: Daily Standup / Check-in */}
+        {!attendanceOnly && (
+          <section className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-4 sm:px-[18px] flex flex-col gap-2.5 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <PortalFeatureIcon tone="success">
+                {!hasTeammates ? (
+                  <UserCheck className="h-[18px] w-[18px]" />
+                ) : (
+                  <CalendarCheck className="h-[18px] w-[18px]" />
+                )}
+              </PortalFeatureIcon>
 
-            {todayStandup?.is_done ? (
-              <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]">
-                {!hasTeammates ? "Checked In" : "Submitted"}
-              </Badge>
-            ) : !hasTeammates ? (
-              <Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200 text-[11px]">
-                Solo Contributor
-              </Badge>
-            ) : !isClockedIn ? (
-              <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-200 text-[11px]">
-                Not Clocked In
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 text-[11px]">
-                Pending
-              </Badge>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between pt-1">
-            <span className="text-xs text-muted-foreground line-clamp-1">
-              {todayStandup?.is_done
-                ? "Attendance & alignment recorded for today"
-                : !hasTeammates
-                ? "No team sync required. Check in to log daily focus."
-                : !isClockedIn
-                ? "Clock in to confirm your team standup"
-                : "Confirm you participated in today's standup"}
-            </span>
-
-            {!todayStandup?.is_done ? (
-              !isClockedIn ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 text-xs font-semibold px-3 shrink-0"
-                  onClick={() => navigate("/attendance/my")}
-                >
-                  Clock In First
-                </Button>
+              {todayStandup?.is_done ? (
+                <PortalStatusBadge tone="positive">
+                  {!hasTeammates ? t("employee.strip.checkedIn") : t("employee.strip.submitted")}
+                </PortalStatusBadge>
+              ) : !hasTeammates ? (
+                <PortalStatusBadge tone="neutral">
+                  {t("employee.strip.soloContributor")}
+                </PortalStatusBadge>
+              ) : !isClockedIn ? (
+                <PortalStatusBadge tone="neutral">
+                  {t("employee.strip.notClockedIn")}
+                </PortalStatusBadge>
               ) : (
-                <Button
-                  size="sm"
-                  className={`h-8 text-xs font-semibold px-4 text-white shrink-0 ${
-                    !hasTeammates ? "bg-sky-600 hover:bg-sky-700" : "bg-purple-600 hover:bg-purple-700"
-                  }`}
-                  onClick={onStandupComplete}
-                  disabled={isStandupPending}
-                >
-                  {isStandupPending ? (
-                    <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                  ) : (
-                    <Check className="h-3 w-3 mr-1" />
-                  )}
-                  {!hasTeammates ? "Check In" : "Mark Done"}
-                </Button>
-              )
-            ) : (
-              <span className="text-xs font-medium text-emerald-600 flex items-center gap-1 shrink-0">
-                <Check className="h-3.5 w-3.5" /> Done
-              </span>
-            )}
-          </div>
-        </Card>
+                <PortalStatusBadge tone="pending">
+                  {t("employee.strip.pending")}
+                </PortalStatusBadge>
+              )}
+            </div>
 
-        {/* Strip Item 4: Team Today (Onsite / Remote Presence) */}
+            <h2 className="text-[15px] font-semibold tracking-[-0.016em]">
+              {!hasTeammates ? t("employee.strip.dailyCheckIn") : t("employee.strip.dailyStandup")}
+            </h2>
+
+            <p className="text-[12px] text-[#66666d] dark:text-muted-foreground leading-[1.55]">
+              {todayStandup?.is_done
+                ? t("employee.strip.standupDoneDesc")
+                : !hasTeammates
+                ? t("employee.strip.soloDesc")
+                : !isClockedIn
+                ? t("employee.strip.clockInStandupDesc")
+                : t("employee.strip.confirmStandupDesc")}
+            </p>
+
+            <footer className="mt-auto pt-1 flex items-center min-h-[37px]">
+              {!todayStandup?.is_done ? (
+                !isClockedIn ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-[36px] rounded-[10px] px-3.5 text-[12px] font-medium border-[#ebebeb] hover:bg-[#f9f9f8]"
+                    onClick={() => navigate("/attendance/my")}
+                  >
+                    {t("employee.strip.clockInFirst")}
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    className={`h-[36px] rounded-[10px] px-4 text-[12px] font-semibold text-white shrink-0 ${
+                      !hasTeammates ? "bg-sky-600 hover:bg-sky-700" : "bg-purple-600 hover:bg-purple-700"
+                    }`}
+                    onClick={onStandupComplete}
+                    disabled={isStandupPending}
+                  >
+                    {isStandupPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin me-1.5" />
+                    ) : (
+                      <Check className="h-3.5 w-3.5 me-1.5" />
+                    )}
+                    {!hasTeammates ? t("employee.strip.checkIn") : t("employee.strip.markDone")}
+                  </Button>
+                )
+              ) : (
+                <span className="text-[12px] text-[#66666d] dark:text-muted-foreground inline-flex items-center gap-1.5">
+                  <Check className="h-3.5 w-3.5 text-[#236a41]" />
+                  {!hasTeammates
+                    ? t("employee.strip.alignmentConfirmed")
+                    : t("employee.strip.standupCompleted")}
+                </span>
+              )}
+            </footer>
+          </section>
+        )}
+
+        {/* Card 3: Team Today */}
         <Dialog>
           <DialogTrigger asChild>
-            <Card className="p-4 border border-black/[0.08] dark:border-white/[0.08] shadow-sm flex flex-col justify-between gap-3 cursor-pointer hover:border-black/20 dark:hover:border-white/20 transition-colors">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-lg bg-sky-500/10 text-sky-600">
-                    <Users className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground">Team Today</p>
-                    <p className="text-sm font-semibold tracking-tight text-foreground">
-                      {activeTeamMembers.length} active now
-                    </p>
-                  </div>
-                </div>
+            <section
+              role="button"
+              tabIndex={0}
+              className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-4 sm:px-[18px] flex flex-col gap-2.5 min-w-0 cursor-pointer hover:border-[#d9d9dd] transition-colors text-start"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <PortalFeatureIcon tone="dark">
+                  <Users className="h-[18px] w-[18px]" />
+                </PortalFeatureIcon>
 
-                <Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200 text-[11px]">
-                  {teamStatus.length} total
-                </Badge>
+                <div className="flex ps-2" aria-hidden="true">
+                  {teamStatus.slice(0, 3).map((member: any) => (
+                    <Avatar
+                      key={member.id}
+                      className="h-[27px] w-[27px] -ms-2 border-2 border-white dark:border-card"
+                    >
+                      <AvatarImage src={getAvatarUrl(member.avatar_url)} alt="" />
+                      <AvatarFallback className="text-[9px] font-medium bg-[#f9f9f8] text-[#17171a]">
+                        {getInitials(member.full_name)}
+                      </AvatarFallback>
+                    </Avatar>
+                  ))}
+                  {teamStatus.length > 3 && (
+                    <span className="h-[27px] w-[27px] -ms-2 rounded-full border-2 border-white dark:border-card bg-[#f6f5f3] text-[#66666d] text-[9px] font-semibold grid place-items-center">
+                      +{formatNumber(teamStatus.length - 3)}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <div className="flex items-center justify-between pt-1">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1">
-                    <Building2 className="h-3 w-3 text-emerald-600" />
-                    <strong className="text-foreground">{onsiteCount}</strong> On-site
-                  </span>
-                  <span>·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Monitor className="h-3 w-3 text-blue-600" />
-                    <strong className="text-foreground">{remoteCount}</strong> Remote
-                  </span>
-                </div>
+              <h2 className="text-[15px] font-semibold tracking-[-0.016em]">
+                {t("employee.strip.teamToday")}
+              </h2>
 
-                <span className="text-xs font-semibold text-sky-600 flex items-center gap-1 shrink-0">
-                  View <ArrowRight className="h-3 w-3" />
+              <p className="text-[clamp(22px,2.3vw,30px)] font-semibold leading-[1.1] tracking-[-0.035em] tabular-nums text-[#17171a] dark:text-foreground">
+                {formatNumber(activeTeamMembers.length)}{" "}
+                <small className="text-[12px] font-normal tracking-normal text-[#66666d] dark:text-muted-foreground">
+                  / {formatNumber(teamStatus.length)} · {formatNumber(onsiteCount)}{" "}
+                  {t("employee.strip.onsite")} · {formatNumber(remoteCount)}{" "}
+                  {t("employee.strip.remote")}
+                </small>
+              </p>
+
+              <footer className="mt-auto pt-1 flex items-center min-h-[37px]">
+                <span className="inline-flex items-center gap-1 text-[12px] font-medium text-primary hover:underline">
+                  {t("employee.strip.view")} <ArrowRight className="h-3.5 w-3.5 rtl-flip" />
                 </span>
-              </div>
-            </Card>
+              </footer>
+            </section>
           </DialogTrigger>
 
-          <DialogContent className="p-0">
-            <DialogHeader className="p-4 pb-2 border-b">
-              <DialogTitle className="flex items-center gap-2 text-lg">
-                <Users className="h-5 w-5 text-sky-600" />
-                Team Status Today
-              </DialogTitle>
+          <DialogContent className="p-0 rounded-[14px] border-[#ebebeb] overflow-hidden sm:max-w-[530px]">
+            <DialogHeader className="px-5 py-4 bg-[#f9f9f8] dark:bg-muted/40 border-b border-[#ebebeb] dark:border-border">
+              <div className="flex items-center gap-2.5">
+                <PortalFeatureIcon tone="brand" className="bg-white border border-[#ebebeb]">
+                  <Users className="h-5 w-5" />
+                </PortalFeatureIcon>
+                <div>
+                  <DialogTitle className="text-[17px] font-semibold tracking-[-0.02em]">
+                    {t("employee.strip.teamStatusToday")}
+                  </DialogTitle>
+                  <p className="text-[12px] text-[#66666d] mt-0.5">
+                    {t("employee.strip.totalCount", {
+                      count: formatNumber(teamStatus.length) as any,
+                    })}
+                  </p>
+                </div>
+              </div>
             </DialogHeader>
-            <ScrollArea className="max-h-[60vh]">
-              <div className="divide-y">
+
+            <div className="px-5 pt-4">
+              <dl className="grid grid-cols-3 gap-2">
+                <div className="rounded-[9px] border border-[#ebebeb] dark:border-border p-2.5 bg-white dark:bg-card">
+                  <dt className="text-[10px] text-[#66666d]">{t("employee.strip.onsite")}</dt>
+                  <dd className="text-[19px] font-medium tabular-nums text-[#17171a] dark:text-foreground">
+                    {formatNumber(onsiteCount)}
+                  </dd>
+                </div>
+                <div className="rounded-[9px] border border-[#ebebeb] dark:border-border p-2.5 bg-white dark:bg-card">
+                  <dt className="text-[10px] text-[#66666d]">{t("employee.strip.remote")}</dt>
+                  <dd className="text-[19px] font-medium tabular-nums text-[#17171a] dark:text-foreground">
+                    {formatNumber(remoteCount)}
+                  </dd>
+                </div>
+                <div className="rounded-[9px] border border-[#ebebeb] dark:border-border p-2.5 bg-white dark:bg-card">
+                  <dt className="text-[10px] text-[#66666d]">{t("employee.strip.notClockedIn")}</dt>
+                  <dd className="text-[19px] font-medium tabular-nums text-[#17171a] dark:text-foreground">
+                    {formatNumber(outOfSessionCount)}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <ScrollArea className="max-h-[55vh] px-5 pb-4 pt-2">
+              <div className="divide-y divide-[#ebebeb] dark:divide-border">
                 {!teamStatus || teamStatus.length === 0 ? (
-                  <div className="p-8 text-center text-muted-foreground text-sm">No team members found.</div>
+                  <div className="py-8 text-center text-[#66666d] text-[13px]">
+                    {t("employee.strip.noTeamMembers")}
+                  </div>
                 ) : (
                   teamStatus.map((member: any) => {
                     const clockedIn = !!member.attendance?.clock_in;
                     const mode = member.attendance?.work_mode;
 
                     return (
-                      <div key={member.id} className="p-4 flex items-center justify-between hover:bg-muted/50 transition-colors">
-                        <div className="flex items-center gap-3">
-                          <Avatar className="h-10 w-10 border">
+                      <div key={member.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Avatar className="h-[34px] w-[34px] border border-[#ebebeb] shrink-0">
                             <AvatarImage src={getAvatarUrl(member.avatar_url)} />
-                            <AvatarFallback>{getInitials(member.full_name)}</AvatarFallback>
+                            <AvatarFallback className="text-[11px] font-medium bg-[#f9f9f8]">
+                              {getInitials(member.full_name)}
+                            </AvatarFallback>
                           </Avatar>
-                          <div>
-                            <p className="text-sm font-semibold">{member.full_name}</p>
-                            <p className="text-[11px] text-muted-foreground leading-tight">
-                              {member.designation || "Team Member"}
+                          <div className="min-w-0">
+                            <p className="text-[12px] font-medium truncate">{member.full_name}</p>
+                            <p className="text-[11px] text-[#66666d] truncate">
+                              {member.designation || t("employee.strip.teamMember")}
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center">
+                        <div className="shrink-0">
                           {member.onLeave ? (
-                            <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-none flex items-center gap-1 text-[10px] font-medium">
-                              <Calendar className="h-3 w-3" /> On Leave ({member.onLeave})
+                            <Badge className="bg-[#fdf3e3] text-[#a9720b] hover:bg-[#fdf3e3] border-none inline-flex items-center gap-1 text-[10px] font-medium">
+                              <Calendar className="h-3 w-3" />{" "}
+                              {t("employee.strip.onLeaveWithType", { type: member.onLeave })}
                             </Badge>
                           ) : !clockedIn ? (
-                            <Badge variant="secondary" className="bg-muted text-muted-foreground text-[10px] font-normal border-none">
-                              Not Clocked In
-                            </Badge>
+                            <PortalStatusBadge tone="neutral">
+                              {t("employee.strip.notClockedIn")}
+                            </PortalStatusBadge>
                           ) : member.attendance.clock_out ? (
-                            <Badge variant="secondary" className="bg-muted text-muted-foreground text-[10px] font-normal border-none">
-                              Clocked Out
-                            </Badge>
+                            <PortalStatusBadge tone="neutral">
+                              {t("employee.strip.clockedOut")}
+                            </PortalStatusBadge>
                           ) : mode === "onsite" || mode === "office" ? (
-                            <Badge className="bg-green-100 text-green-700 hover:bg-green-100 border-none flex items-center gap-1 text-[10px] font-medium">
-                              <Building2 className="h-3 w-3" /> On-site
-                            </Badge>
+                            <PortalStatusBadge tone="positive">
+                              <Building2 className="h-3 w-3" /> {t("employee.strip.onsite")}
+                            </PortalStatusBadge>
                           ) : (
-                            <Badge className="bg-blue-100 text-blue-700 hover:bg-blue-100 border-none flex items-center gap-1 text-[10px] font-medium">
-                              <Monitor className="h-3 w-3" /> Remote
-                            </Badge>
+                            <PortalStatusBadge tone="positive">
+                              <Monitor className="h-3 w-3" /> {t("employee.strip.remote")}
+                            </PortalStatusBadge>
                           )}
                         </div>
                       </div>

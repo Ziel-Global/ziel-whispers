@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { formatNumber } from "@/lib/formatters";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -74,10 +76,18 @@ export interface SavedViewsDropdownProps {
 }
 
 export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDropdownProps) {
+  const { t } = useTranslation(["analytics", "common"]);
   const [savedViews, setSavedViews] = useState<SavedView[]>([]);
   const [activeViewId, setActiveViewId] = useState<string | null>("system-mtd");
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [viewName, setViewName] = useState("");
+
+  const getViewName = (view: SavedView) => {
+    if (view.id === "system-mtd") return t("analytics:savedViews.systemMtd");
+    if (view.id === "system-30d") return t("analytics:savedViews.system30d");
+    if (view.id === "system-billable") return t("analytics:savedViews.systemBillable");
+    return view.name;
+  };
 
   // Load custom views from localStorage
   useEffect(() => {
@@ -96,7 +106,7 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
 
   const handleSaveCurrent = () => {
     if (!viewName.trim()) {
-      toast.error("Please enter a name for the view");
+      toast.error(t("analytics:savedViews.toasts.enterName"));
       return;
     }
 
@@ -110,9 +120,9 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
     setSavedViews(updated);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      toast.success(`View "${viewName}" saved!`);
+      toast.success(t("analytics:savedViews.toasts.saved", { name: viewName }));
     } catch (e) {
-      toast.error("Failed to save view to local storage");
+      toast.error(t("analytics:savedViews.toasts.saveFailed"));
     }
 
     setActiveViewId(newView.id);
@@ -126,7 +136,7 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
     setSavedViews(updated);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      toast.success("Saved view deleted");
+      toast.success(t("analytics:savedViews.toasts.deleted"));
     } catch (e) {
       // ignore
     }
@@ -136,7 +146,7 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
   const handleSelectView = (view: SavedView) => {
     setActiveViewId(view.id);
     onApplyView(view.filters);
-    toast.info(`Switched to "${view.name}"`);
+    toast.info(t("analytics:savedViews.toasts.switched", { name: getViewName(view) }));
   };
 
   const activeView = allViews.find((v) => v.id === activeViewId);
@@ -152,7 +162,7 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
           >
             <Bookmark className="h-3.5 w-3.5 text-primary" />
             <TruncatedTitle
-              text={activeView ? activeView.name : "Saved Views"}
+              text={activeView ? getViewName(activeView) : t("analytics:savedViews.savedViews")}
               className="max-w-[130px] truncate"
             />
           </Button>
@@ -160,7 +170,7 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
 
         <DropdownMenuContent align="end" className="w-56 p-1 text-xs">
           <DropdownMenuLabel className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1">
-            Standard Views
+            {t("analytics:savedViews.standardViews")}
           </DropdownMenuLabel>
           {SYSTEM_VIEWS.map((view) => (
             <DropdownMenuItem
@@ -170,7 +180,7 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
             >
               <span className="flex items-center gap-2 truncate">
                 <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
-                <span className="truncate">{view.name}</span>
+                <span className="truncate">{getViewName(view)}</span>
               </span>
               {activeViewId === view.id && <Check className="h-3.5 w-3.5 text-primary" />}
             </DropdownMenuItem>
@@ -179,13 +189,13 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
           <DropdownMenuSeparator className="my-1" />
 
           <DropdownMenuLabel className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1 flex items-center justify-between">
-            <span>Custom Views</span>
-            <span className="text-[10px] lowercase font-normal">{savedViews.length} saved</span>
+            <span>{t("analytics:savedViews.customViews")}</span>
+            <span className="text-[10px] lowercase font-normal">{t("analytics:savedViews.savedCount", { count: formatNumber(savedViews.length) })}</span>
           </DropdownMenuLabel>
 
           {savedViews.length === 0 ? (
             <div className="px-2 py-2 text-[11px] text-muted-foreground italic text-center">
-              No custom views yet
+              {t("analytics:savedViews.noCustomViews")}
             </div>
           ) : (
             savedViews.map((view) => (
@@ -194,7 +204,7 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
                 onClick={() => handleSelectView(view)}
                 className="flex items-center justify-between group cursor-pointer px-2 py-1.5"
               >
-                <span className="truncate mr-2">{view.name}</span>
+                <span className="truncate me-2">{view.name}</span>
                 <div className="flex items-center gap-1 shrink-0">
                   {activeViewId === view.id && <Check className="h-3.5 w-3.5 text-primary" />}
                   <button
@@ -216,7 +226,7 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
             className="flex items-center gap-2 text-primary font-semibold cursor-pointer px-2 py-1.5"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Save Current View</span>
+            <span>{t("analytics:savedViews.saveCurrentView")}</span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -224,16 +234,15 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
       <Dialog open={saveModalOpen} onOpenChange={setSaveModalOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Save Current Filter Preset</DialogTitle>
+            <DialogTitle>{t("analytics:savedViews.dialogTitle")}</DialogTitle>
             <DialogDescription>
-              Give this view a memorable name to quickly restore your date range, cascading filters,
-              and comparisons.
+              {t("analytics:savedViews.dialogDesc")}
             </DialogDescription>
           </DialogHeader>
 
           <div className="py-3">
             <Input
-              placeholder="e.g., Engineering Team Q3 Review"
+              placeholder={t("analytics:savedViews.placeholder")}
               value={viewName}
               onChange={(e) => setViewName(e.target.value)}
               onKeyDown={(e) => {
@@ -245,10 +254,10 @@ export function SavedViewsDropdown({ currentFilters, onApplyView }: SavedViewsDr
 
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setSaveModalOpen(false)}>
-              Cancel
+              {t("common:cancel")}
             </Button>
             <Button size="sm" onClick={handleSaveCurrent}>
-              Save View
+              {t("analytics:savedViews.saveView")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,7 +1,10 @@
 import { useState, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { translateError } from "@/lib/errorTranslator";
+import { formatNumber } from "@/lib/formatters";
 import { createProjectRelatedNotifications, getProjectAdminManagerIds, notifyTaskAssigned } from "@/lib/notification-helpers";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,12 +16,18 @@ import { ArrowLeft } from "lucide-react";
 import { format } from "date-fns";
 import { getAvatarUrl, parseCSVLine, hasRichContent } from "@/lib/utils";
 
-import { PROJECT_STATUS_OPTIONS as STATUS_OPTIONS, PROJECT_STATUS_COLORS as STATUS_COLORS } from "@/lib/workflow";
+import {
+  PROJECT_STATUS_OPTIONS as STATUS_OPTIONS,
+  PROJECT_STATUS_COLORS as STATUS_COLORS,
+  changeTaskStatus,
+  getStatusDisplay,
+  ESTIMATE_REQUIRED_MESSAGE,
+} from "@/lib/workflow";
 import { BlockerAlertModal, BlockerDetail } from "@/components/BlockerAlertModal";
 import { useProjectDetailData } from "@/hooks/useProjectDetailData";
 import { AdminProjectDetailChrome } from "@/components/project/AdminProjectDetailChrome";
 import { ProjectTimelineTab } from "@/components/project/timeline/ProjectTimelineTab";
-import { taskDateRangeProblem, toIso } from "@/lib/projectTimeline";
+import { toIso } from "@/lib/projectTimeline";
 import { useProjectSchedule, useScheduleEvents } from "@/hooks/useProjectSchedule";
 import {
   DEFAULT_ADMIN_WORK_FILTERS,
@@ -80,6 +89,7 @@ export default function ProjectDetailPage() {
     tasks,
     phases,
     workflowStatuses,
+    workflowTransitions,
     doneStatusIds,
     initialStatus,
     statusColor,
@@ -113,6 +123,7 @@ export default function ProjectDetailPage() {
     phaseProgress,
   } = useProjectDetailData();
 
+  const { t } = useTranslation(["projectDetail", "common"]);
   const navigate = useNavigate();
   const [urlParams] = useSearchParams();
   // One schedule model for header, Overview and Timeline (spec 1.3).
@@ -140,7 +151,6 @@ export default function ProjectDetailPage() {
   const [taskPriority, setTaskPriority] = useState("medium");
   const [taskEstimatedHours, setTaskEstimatedHours] = useState("");
   const [taskDueDate, setTaskDueDate] = useState("");
-  const [taskStartDate, setTaskStartDate] = useState("");
   const [taskClientVisible, setTaskClientVisible] = useState(true);
   const [taskAssignedTo, setTaskAssignedTo] = useState("");
   const [taskSprintId, setTaskSprintId] = useState("");
@@ -150,9 +160,10 @@ export default function ProjectDetailPage() {
   const [editTaskTitle, setEditTaskTitle] = useState("");
   const [editTaskDescription, setEditTaskDescription] = useState("");
   const [editTaskPriority, setEditTaskPriority] = useState("medium");
+  const [editTaskStatusId, setEditTaskStatusId] = useState("");
+  const [editTaskOriginalStatusId, setEditTaskOriginalStatusId] = useState("");
   const [editTaskEstimatedHours, setEditTaskEstimatedHours] = useState("");
   const [editTaskDueDate, setEditTaskDueDate] = useState("");
-  const [editTaskStartDate, setEditTaskStartDate] = useState("");
   const [editTaskClientVisible, setEditTaskClientVisible] = useState(true);
   const [editTaskAssignedTo, setEditTaskAssignedTo] = useState("");
   const [editTaskSprintId, setEditTaskSprintId] = useState("");
@@ -261,14 +272,18 @@ export default function ProjectDetailPage() {
       target_id: id,
       metadata: { new_status: newStatus },
     });
-    toast.success(`Status changed to ${newStatus}`);
+    toast.success(
+      t("page.statusChanged", {
+        status: t(`common:statuses.${newStatus}`, newStatus),
+      })
+    );
     queryClient.invalidateQueries({ queryKey: ["project", id] });
   };
 
   const saveStatusNote = async () => {
     if (!id) return;
     await supabase.from("projects").update({ status_note: statusNote || null }).eq("id", id);
-    toast.success("Note saved");
+    toast.success(t("page.noteSaved"));
   };
 
   const addStatusUpdate = async () => {
@@ -282,12 +297,12 @@ export default function ProjectDetailPage() {
       visible_to_client: visibleToClient,
     });
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
     setNewStatusUpdate("");
     setNewStatusUpdateVisible(false);
-    toast.success("Status update posted");
+    toast.success(t("page.statusUpdatePosted"));
     queryClient.invalidateQueries({ queryKey: ["project-status-updates", id] });
 
     await createProjectRelatedNotifications({
@@ -333,7 +348,7 @@ export default function ProjectDetailPage() {
           id: b.id,
           description: b.description,
           created_at: b.created_at,
-          raised_by_name: userNameMap[b.raised_by] || "Team Member",
+          raised_by_name: userNameMap[b.raised_by] || t("common.teamMember"),
           status: b.status,
           client_visible: b.client_visible,
         }));
@@ -341,15 +356,15 @@ export default function ProjectDetailPage() {
         mapped = [
           {
             id: "flagged-task",
-            description: "This task is flagged as blocked.",
+            description: t("page.flaggedBlockedDesc"),
             created_at: new Date().toISOString(),
-            raised_by_name: "Team Member",
+            raised_by_name: t("common.teamMember"),
             status: "open",
           },
         ];
       }
 
-      setBlockerAlertTaskTitle(title || taskRow?.title || "Task");
+      setBlockerAlertTaskTitle(title || taskRow?.title || t("page.taskFallback"));
       setBlockerAlertBlockers(mapped);
       setBlockerAlertAction(actionType);
       setBlockerAlertOpen(true);
@@ -361,11 +376,6 @@ export default function ProjectDetailPage() {
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskTitle.trim() || !id) return;
-    const dateProblem = taskDateRangeProblem(taskStartDate, taskDueDate);
-    if (dateProblem) {
-      toast.error(dateProblem);
-      return;
-    }
     try {
       const { error } = await supabase.from("tasks").insert({
         project_id: id,
@@ -374,7 +384,6 @@ export default function ProjectDetailPage() {
         priority: taskPriority,
         estimated_hours: taskEstimatedHours ? parseFloat(taskEstimatedHours) : null,
         due_date: taskDueDate || null,
-        start_date: taskStartDate || null,
         client_visible: taskClientVisible,
         assigned_to: taskAssignedTo || null,
         sprint_id: taskSprintId || null,
@@ -388,14 +397,13 @@ export default function ProjectDetailPage() {
       const createdDueDate = taskDueDate || null;
       const createdPriority = taskPriority || null;
 
-      toast.success("Task created");
+      toast.success(t("page.taskCreated"));
       setAddTaskOpen(false);
       setTaskTitle("");
       setTaskDescription("");
       setTaskPriority("medium");
       setTaskEstimatedHours("");
       setTaskDueDate("");
-      setTaskStartDate("");
       setTaskClientVisible(true);
       setTaskAssignedTo("");
       queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
@@ -422,13 +430,13 @@ export default function ProjectDetailPage() {
         });
       }
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     }
   };
 
   const openEditTask = (task: any) => {
     if (task.status_id && doneStatusIds.has(task.status_id)) {
-      toast.error("Cannot edit a completed task");
+      toast.error(t("page.cannotEditCompleted"));
       return;
     }
     setViewTaskData(null);
@@ -436,6 +444,8 @@ export default function ProjectDetailPage() {
     setEditTaskTitle(task.title);
     setEditTaskDescription(task.description || "");
     setEditTaskPriority(task.priority);
+    setEditTaskStatusId(task.status_id || "");
+    setEditTaskOriginalStatusId(task.status_id || "");
     const isContainer =
       !task.parent_id && (tasks || []).some((t: any) => t.parent_id === task.id);
     const childSum = isContainer
@@ -453,7 +463,6 @@ export default function ProjectDetailPage() {
           : ""
     );
     setEditTaskDueDate(task.due_date || "");
-    setEditTaskStartDate(task.start_date || "");
     setEditTaskClientVisible(task.client_visible !== false);
     setEditTaskAssignedTo(isContainer ? "" : task.assigned_to || "");
     setEditTaskSprintId(isContainer ? "" : task.sprint_id || "");
@@ -465,11 +474,6 @@ export default function ProjectDetailPage() {
   const handleEditTaskSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTaskTitle.trim() || !editTaskId || !id) return;
-    const dateProblem = taskDateRangeProblem(editTaskStartDate, editTaskDueDate);
-    if (dateProblem) {
-      toast.error(dateProblem);
-      return;
-    }
     try {
       const { data: oldTask } = await supabase
         .from("tasks")
@@ -482,7 +486,6 @@ export default function ProjectDetailPage() {
         description: hasRichContent(editTaskDescription) ? editTaskDescription.trim() : null,
         priority: editTaskPriority,
         due_date: editTaskDueDate || null,
-        start_date: editTaskStartDate || null,
         client_visible: editTaskClientVisible,
       };
 
@@ -503,7 +506,7 @@ export default function ProjectDetailPage() {
       const wasCompleted = !!oldTask?.completed_at;
 
       if (wasCompleted) {
-        toast.error("Cannot edit a completed task");
+        toast.error(t("page.cannotEditCompleted"));
         return;
       }
 
@@ -519,6 +522,31 @@ export default function ProjectDetailPage() {
           return;
         }
         throw error;
+      }
+
+      // Apply workflow status change via RPC so history and automation triggers fire
+      if (!editTaskIsContainer && editTaskStatusId && editTaskStatusId !== oldTask?.status_id) {
+        const isStatusBlocked = await checkAndTriggerBlockerAlert(editTaskId, editTaskTitle.trim(), "status");
+        if (isStatusBlocked) return;
+        const targetStatus = (workflowStatuses || []).find((s: any) => s.id === editTaskStatusId);
+        if (targetStatus?.category === "in_progress" && !(Number(updates.estimated_hours) > 0)) {
+          toast.error(ESTIMATE_REQUIRED_MESSAGE);
+          return;
+        }
+        try {
+          await changeTaskStatus(editTaskId, editTaskStatusId, isAdmin ? "admin" : "system");
+          queryClient.invalidateQueries({ queryKey: ["project-automation-rule-runs", id] });
+          queryClient.invalidateQueries({ queryKey: ["task-comments-view", editTaskId] });
+        } catch (statusErr: any) {
+          const msg = String(statusErr?.message || "");
+          if (msg.toLowerCase().includes("invalid task status transition") || msg.toLowerCase().includes("invalid stage outcome")) {
+            const fromName = getStatusDisplay(workflowStatuses || [], oldTask?.status_id || null).name;
+            const toName = getStatusDisplay(workflowStatuses || [], editTaskStatusId).name;
+            toast.error(`Cannot move directly from "${fromName}" to "${toName}". Please follow the configured workflow stages.`);
+            return;
+          }
+          throw statusErr;
+        }
       }
 
       // Keep parent estimate in sync when a subtask's hours change
@@ -538,7 +566,7 @@ export default function ProjectDetailPage() {
           .eq("id", parentId);
       }
 
-      toast.success("Task updated");
+      toast.success(t("page.taskUpdated"));
 
       const newAssignedTo = updates.assigned_to;
       const assigneeChanged = oldAssignedTo !== newAssignedTo;
@@ -585,8 +613,9 @@ export default function ProjectDetailPage() {
 
       setEditTaskOpen(false);
       setEditTaskId(null);
+      setEditTaskStatusId("");
+      setEditTaskOriginalStatusId("");
       setEditTaskDueDate("");
-      setEditTaskStartDate("");
       setEditTaskClientVisible(true);
       setEditTaskAssignedTo("");
       setEditTaskSprintId("");
@@ -595,7 +624,7 @@ export default function ProjectDetailPage() {
       setViewTaskData(null);
       queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     }
   };
 
@@ -607,12 +636,12 @@ export default function ProjectDetailPage() {
       .eq("id", deleteTaskConfirmId)
       .single();
     if (delTask?.status_id && doneStatusIds.has(delTask.status_id)) {
-      toast.warning("Deleting a completed task — this will remove history");
+      toast.warning(t("page.deletingCompletedWarning"));
     }
     const parentId = delTask?.parent_id || null;
     const { error } = await supabase.from("tasks").delete().eq("id", deleteTaskConfirmId);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
     if (parentId) {
@@ -630,7 +659,7 @@ export default function ProjectDetailPage() {
         .eq("id", parentId);
     }
     setDeleteTaskConfirmId(null);
-    toast.success("Task deleted");
+    toast.success(t("page.taskDeleted"));
     queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
 
     await createProjectRelatedNotifications({
@@ -648,12 +677,12 @@ export default function ProjectDetailPage() {
     if (ids.length === 0 || !id) return;
     const { error } = await supabase.from("tasks").delete().in("id", ids);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
     setSelectedTaskIds(new Set());
     setBulkTaskDeleteOpen(false);
-    toast.success(`${ids.length} task(s) deleted`);
+    toast.success(t("page.bulkTasksDeleted", { count: formatNumber(ids.length) }));
     queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
   };
 
@@ -675,7 +704,7 @@ export default function ProjectDetailPage() {
       const text = evt.target?.result as string;
       const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
       if (lines.length < 2) {
-        toast.error("CSV must have a header row and at least one data row");
+        toast.error(t("page.csvHeaderRequired"));
         return;
       }
       const headers = parseCSVLine(lines[0]).map((h) => h.toLowerCase().trim());
@@ -688,16 +717,22 @@ export default function ProjectDetailPage() {
       const assignedToIdx = headers.indexOf("assigned_to");
 
       if (titleIdx === -1) {
-        toast.error("CSV must have a 'title' column");
+        toast.error(t("page.csvTitleRequired"));
         return;
       }
 
       const rows: any[] = [];
-      const employeeNameToId: Record<string, string> = {};
-      (allEmployees || []).forEach((e: any) => {
-        const fullName = (e.full_name || "").trim().toLowerCase();
-        if (fullName) employeeNameToId[fullName] = e.user_id || e.id;
+      const projectMemberNameToId: Record<string, string> = {};
+      (resourceMembers || []).forEach((m: any) => {
+        const fullName = (m.users?.full_name || m.full_name || "").trim().toLowerCase();
+        const userId = m.user_id || m.users?.id;
+        if (fullName && userId) projectMemberNameToId[fullName] = userId;
       });
+      const allEmployeeNames = new Set(
+        (allEmployees || [])
+          .map((e: any) => (e.full_name || "").trim().toLowerCase())
+          .filter(Boolean)
+      );
 
       const existingTaskTitles = new Map((tasks || []).map((t: any) => [t.title.trim().toLowerCase(), t]));
 
@@ -712,13 +747,20 @@ export default function ProjectDetailPage() {
         const assigned_to = assignedToIdx !== -1 ? cols[assignedToIdx]?.trim() || "" : "";
         const errors: string[] = [];
 
-        if (!title) errors.push("Title is required");
+        if (!title) errors.push(t("page.csvErrTitleRequired"));
         if (!priority) priority = "medium";
-        if (estimated_hours && isNaN(Number(estimated_hours))) errors.push("Invalid estimated_hours");
+        if (estimated_hours && isNaN(Number(estimated_hours))) errors.push(t("page.csvErrInvalidHours"));
 
         const parsedDueDate = parseDateFlexible(due_date);
-        const resolvedId = assigned_to ? employeeNameToId[assigned_to.trim().toLowerCase()] || null : null;
-        if (assigned_to && !resolvedId) errors.push(`Employee "${assigned_to}" not found`);
+        const normalizedAssignedTo = assigned_to.trim().toLowerCase();
+        const resolvedId = normalizedAssignedTo ? projectMemberNameToId[normalizedAssignedTo] || null : null;
+        if (assigned_to && !resolvedId) {
+          if (allEmployeeNames.has(normalizedAssignedTo)) {
+            errors.push(t("page.csvErrNotProjectMember", { name: assigned_to }));
+          } else {
+            errors.push(t("page.csvErrEmployeeNotFound", { name: assigned_to }));
+          }
+        }
 
         const isDuplicate = title ? existingTaskTitles.has(title.trim().toLowerCase()) : false;
         const existingTask = isDuplicate ? existingTaskTitles.get(title.trim().toLowerCase()) : null;
@@ -745,9 +787,14 @@ export default function ProjectDetailPage() {
   };
 
   const handleBulkUpload = async () => {
-    const validRows = csvRows.filter((r) => r.errors.length === 0);
+    const activeProjectMemberIds = new Set(
+      (resourceMembers || []).map((m: any) => m.user_id || m.users?.id).filter(Boolean)
+    );
+    const validRows = csvRows.filter(
+      (r) => r.errors.length === 0 && (!r.resolvedId || activeProjectMemberIds.has(r.resolvedId))
+    );
     if (validRows.length === 0 || !id) {
-      toast.error("No valid rows to upload");
+      toast.error(t("page.noValidRows"));
       return;
     }
     setUploading(true);
@@ -771,13 +818,13 @@ export default function ProjectDetailPage() {
         const { error } = await supabase.from("tasks").insert(inserts);
         if (error) throw error;
       }
-      toast.success(`${inserts.length} task(s) added`);
+      toast.success(t("page.tasksAdded", { count: formatNumber(inserts.length) }));
       setBulkTaskOpen(false);
       setCsvRows([]);
       setCsvFileName("");
       queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     } finally {
       setUploading(false);
     }
@@ -793,13 +840,13 @@ export default function ProjectDetailPage() {
         due_date: phaseDueDate || null,
       });
       if (error) throw error;
-      toast.success("Phase created");
+      toast.success(t("page.phaseCreated"));
       setAddPhaseOpen(false);
       setPhaseTitle("");
       setPhaseDueDate("");
       queryClient.invalidateQueries({ queryKey: ["project-phases", id] });
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     }
   };
 
@@ -819,13 +866,13 @@ export default function ProjectDetailPage() {
       .single();
 
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
     if (sprintTaskIds.length > 0 && newSprint) {
       await supabase.from("tasks").update({ sprint_id: newSprint.id }).in("id", sprintTaskIds);
     }
-    toast.success("Sprint created");
+    toast.success(t("page.sprintCreated"));
     setAddSprintOpen(false);
     setSprintName("");
     setSprintStartDate("");
@@ -860,7 +907,7 @@ export default function ProjectDetailPage() {
 
     const { error } = await supabase.from("sprints").update(updates).eq("id", editSprintId);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
 
@@ -871,7 +918,7 @@ export default function ProjectDetailPage() {
       const { error: unassignErr } = await supabase.from("tasks").update({
         sprint_id: null,
       }).in("id", toUnassignIds);
-      if (unassignErr) { toast.error(unassignErr.message); return; }
+      if (unassignErr) { toast.error(translateError(unassignErr)); return; }
     }
     if (editSprintTaskIds.length > 0) {
       const assignTasks = (tasks || []).filter((t: any) => editSprintTaskIds.includes(t.id));
@@ -880,11 +927,11 @@ export default function ProjectDetailPage() {
         const { error: assignErr } = await supabase.from("tasks").update({
           sprint_id: editSprintId,
         }).in("id", assignTasks.map((t: any) => t.id));
-        if (assignErr) { toast.error(assignErr.message); return; }
+        if (assignErr) { toast.error(translateError(assignErr)); return; }
       }
     }
 
-    toast.success("Sprint updated");
+    toast.success(t("page.sprintUpdated"));
     setEditSprintOpen(false);
     setEditSprintId(null);
     setEditSprintTaskIds([]);
@@ -893,13 +940,13 @@ export default function ProjectDetailPage() {
   };
 
   const deleteSprint = async (sprintId: string) => {
-    if (!confirm("Delete this sprint? Tasks will be unassigned from it.") || !id) return;
+    if (!confirm(t("page.confirmDeleteSprint")) || !id) return;
     const { error } = await supabase.from("sprints").delete().eq("id", sprintId);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
-    toast.success("Sprint deleted");
+    toast.success(t("page.sprintDeleted"));
     queryClient.invalidateQueries({ queryKey: ["project-sprints", id] });
     queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
   };
@@ -917,7 +964,7 @@ export default function ProjectDetailPage() {
   const saveAutomationRule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ruleName.trim() || !ruleDescription.trim() || !id || !profile) {
-      toast.error("Name and description are required");
+      toast.error(t("page.ruleNameDescRequired"));
       return;
     }
     const payload = {
@@ -934,10 +981,10 @@ export default function ProjectDetailPage() {
     if (editRuleId) {
       const { error } = await supabase.from("automation_rules").update(payload).eq("id", editRuleId);
       if (error) {
-        toast.error(error.message);
+        toast.error(translateError(error));
         return;
       }
-      toast.success("Automation rule updated");
+      toast.success(t("page.ruleUpdated"));
     } else {
       const { error } = await supabase.from("automation_rules").insert({
         ...payload,
@@ -945,10 +992,10 @@ export default function ProjectDetailPage() {
         created_by: profile.id,
       });
       if (error) {
-        toast.error(error.message);
+        toast.error(translateError(error));
         return;
       }
-      toast.success("Automation rule created");
+      toast.success(t("page.ruleCreated"));
     }
     setAutomationRulesOpen(false);
     queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
@@ -962,7 +1009,7 @@ export default function ProjectDetailPage() {
       .update({ status: enabled ? "enabled" : "disabled" })
       .eq("id", ruleId);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
     queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
@@ -972,11 +1019,11 @@ export default function ProjectDetailPage() {
     if (!deleteRuleConfirmId || !id) return;
     const { error } = await supabase.from("automation_rules").delete().eq("id", deleteRuleConfirmId);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
     setDeleteRuleConfirmId(null);
-    toast.success("Automation rule deleted");
+    toast.success(t("page.ruleDeleted"));
     queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
     queryClient.invalidateQueries({ queryKey: ["project-automation-rule-runs", id] });
   };
@@ -989,7 +1036,7 @@ export default function ProjectDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["project", id] });
       queryClient.invalidateQueries({ queryKey: ["module5-projects"] });
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     }
   };
 
@@ -998,11 +1045,11 @@ export default function ProjectDetailPage() {
     try {
       const { error } = await supabase.from("project_settings").update(vals).eq("project_id", id);
       if (error) throw error;
-      toast.success("Project settings saved");
+      toast.success(t("page.settingsSaved"));
       setSettingsOpen(false);
       queryClient.invalidateQueries({ queryKey: ["project-settings", id] });
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     }
   };
 
@@ -1023,7 +1070,7 @@ export default function ProjectDetailPage() {
 
   const hoursByMember = Object.values(
     (logs || []).reduce((acc: Record<string, { name: string; hours: number }>, l: any) => {
-      const name = (l.users as any)?.full_name || "Unknown";
+      const name = (l.users as any)?.full_name || t("common.unknown");
       acc[name] = acc[name] || { name, hours: 0 };
       acc[name].hours += Number(l.hours);
       return acc;
@@ -1046,8 +1093,8 @@ export default function ProjectDetailPage() {
     }, {})
   ).sort().map(([week, hours]) => ({ week, hours }));
 
-  if (isLoading) return <div className="flex items-center justify-center py-12 text-muted-foreground">Loading…</div>;
-  if (!project) return <div className="text-center py-12 text-muted-foreground">Project not found</div>;
+  if (isLoading) return <div className="flex items-center justify-center py-12 text-muted-foreground">{t("common:loading")}</div>;
+  if (!project) return <div className="text-center py-12 text-muted-foreground">{t("page.notFound")}</div>;
 
   const goBack = () => {
     if (window.history.length > 1) navigate(-1);
@@ -1118,11 +1165,11 @@ export default function ProjectDetailPage() {
               onClick={goBack}
               className={
                 isClient
-                  ? "h-[34px] w-[34px] rounded-lg bg-transparent border-0 shadow-none hover:bg-[#F6F6F7] -ml-2 mt-1 shrink-0"
+                  ? "h-[34px] w-[34px] rounded-lg bg-transparent border-0 shadow-none hover:bg-[#F6F6F7] -ms-2 mt-1 shrink-0"
                   : ""
               }
             >
-              <ArrowLeft className={isClient ? "h-4 w-4 text-[#17171A]" : "h-4 w-4"} />
+              <ArrowLeft className={isClient ? "h-4 w-4 text-[#17171A] rtl-flip" : "h-4 w-4 rtl-flip"} />
             </Button>
             <div className="flex-1 min-w-0">
               <h1
@@ -1148,7 +1195,7 @@ export default function ProjectDetailPage() {
                       : STATUS_COLORS[project.status] || ""
                   }
                 >
-                  {project.status}
+                  {t(`common:statuses.${project.status}`, project.status)}
                 </Badge>
                 <span className={isClient ? "text-[12px] text-[#8B8B92] font-medium" : "text-muted-foreground text-sm"}>
                   {(project.clients as any)?.name}
@@ -1283,7 +1330,11 @@ export default function ProjectDetailPage() {
                       .update({ removed_at: null, project_role_id: roleId } as any)
                       .eq("id", existingMember.id);
                   } else {
-                    toast.info(`${emp?.full_name || "Employee"} is already assigned to this project.`);
+                    toast.info(
+                      t("page.alreadyAssigned", {
+                        name: emp?.full_name || t("page.employeeFallback"),
+                      })
+                    );
                     return;
                   }
                 } else {
@@ -1302,7 +1353,11 @@ export default function ProjectDetailPage() {
                   metadata: { user_id: candidateUserId },
                 });
 
-                toast.success(`${emp?.full_name || "Candidate"} assigned to project successfully!`);
+                toast.success(
+                  t("page.candidateAssigned", {
+                    name: emp?.full_name || t("page.candidateFallback"),
+                  })
+                );
                 queryClient.invalidateQueries({ queryKey: ["project-members", project.id] });
                 queryClient.invalidateQueries({ queryKey: ["resource-recommendations"] });
               }}
@@ -1404,11 +1459,11 @@ export default function ProjectDetailPage() {
                 projectId={id}
                 rawTasks={tasks || []}
                 schedule={schedule}
+                workflowStatuses={workflowStatuses || []}
                 sprints={sprints || []}
                 phases={phases || []}
                 members={resourceMembers || []}
                 canEdit={isAdmin}
-                actorId={profile?.id}
                 onAddTask={() => setAddTaskOpen(true)}
                 onEditTask={openEditTask}
                 initialSelection={urlParams.get("task")}
@@ -1644,12 +1699,12 @@ export default function ProjectDetailPage() {
       <AlertDialog open={!!deleteRuleConfirmId} onOpenChange={(o) => !o && setDeleteRuleConfirmId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Automation Rule?</AlertDialogTitle>
-            <AlertDialogDescription>This action cannot be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{t("page.deleteRuleTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("page.cannotBeUndone")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setDeleteRuleConfirmId(null)}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={deleteAutomationRule}>Delete</AlertDialogAction>
+            <AlertDialogCancel onClick={() => setDeleteRuleConfirmId(null)}>{t("common:cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={deleteAutomationRule}>{t("common:delete")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -1657,13 +1712,13 @@ export default function ProjectDetailPage() {
       <AlertDialog open={!!deleteTaskConfirmId} onOpenChange={(o) => !o && setDeleteTaskConfirmId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Task?</AlertDialogTitle>
-            <AlertDialogDescription>This will permanently delete this task and its blockers. This action cannot be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{t("page.deleteTaskTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("page.deleteTaskDesc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setDeleteTaskConfirmId(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel onClick={() => setDeleteTaskConfirmId(null)}>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction onClick={deleteTask} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Delete
+              {t("common:delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1672,13 +1727,13 @@ export default function ProjectDetailPage() {
       <AlertDialog open={bulkTaskDeleteOpen} onOpenChange={setBulkTaskDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {selectedTaskIds.size} task(s)?</AlertDialogTitle>
-            <AlertDialogDescription>This will permanently delete the selected tasks and their blockers. This action cannot be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{t("page.bulkDeleteTitle", { count: formatNumber(selectedTaskIds.size) })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("page.bulkDeleteDesc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction onClick={bulkDeleteTasks} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Delete
+              {t("common:delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1707,8 +1762,6 @@ export default function ProjectDetailPage() {
         setTaskEstimatedHours={setTaskEstimatedHours}
         taskDueDate={taskDueDate}
         setTaskDueDate={setTaskDueDate}
-        taskStartDate={taskStartDate}
-        setTaskStartDate={setTaskStartDate}
         taskClientVisible={taskClientVisible}
         setTaskClientVisible={setTaskClientVisible}
         editTaskTitle={editTaskTitle}
@@ -1717,6 +1770,10 @@ export default function ProjectDetailPage() {
         setEditTaskDescription={setEditTaskDescription}
         editTaskPriority={editTaskPriority}
         setEditTaskPriority={setEditTaskPriority}
+        editTaskStatusId={editTaskStatusId}
+        setEditTaskStatusId={setEditTaskStatusId}
+        editTaskOriginalStatusId={editTaskOriginalStatusId}
+        workflowTransitions={workflowTransitions || []}
         editTaskAssignedTo={editTaskAssignedTo}
         setEditTaskAssignedTo={setEditTaskAssignedTo}
         editTaskSprintId={editTaskSprintId}
@@ -1725,8 +1782,6 @@ export default function ProjectDetailPage() {
         setEditTaskEstimatedHours={setEditTaskEstimatedHours}
         editTaskDueDate={editTaskDueDate}
         setEditTaskDueDate={setEditTaskDueDate}
-        editTaskStartDate={editTaskStartDate}
-        setEditTaskStartDate={setEditTaskStartDate}
         editTaskClientVisible={editTaskClientVisible}
         setEditTaskClientVisible={setEditTaskClientVisible}
         editTaskIsContainer={editTaskIsContainer}
@@ -1866,15 +1921,15 @@ export default function ProjectDetailPage() {
       <AlertDialog open={completionWarning} onOpenChange={setCompletionWarning}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Mark Project as Completed?</AlertDialogTitle>
+            <AlertDialogTitle>{t("page.completeProjectTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to change the project status to completed?
+              {t("page.completeProjectDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setCompletionWarning(false)}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel onClick={() => setCompletionWarning(false)}>{t("common:cancel")}</AlertDialogCancel>
             <AlertDialogAction onClick={() => doStatusChange(pendingStatus)}>
-              Mark Completed
+              {t("page.markCompleted")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1883,9 +1938,9 @@ export default function ProjectDetailPage() {
       <ConfirmDialog
         open={archiveConfirmOpen}
         onOpenChange={setArchiveConfirmOpen}
-        title="Archive this project?"
-        description="It will be hidden from active projects. You can restore it later by changing its status back to Active."
-        confirmLabel="Archive"
+        title={t("page.archiveTitle")}
+        description={t("page.archiveDesc")}
+        confirmLabel={t("page.archiveConfirm")}
         loading={archiving}
         onConfirm={async () => {
           setArchiving(true);

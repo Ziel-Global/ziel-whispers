@@ -9,10 +9,10 @@
  * NOTE vs mock: mock used a fixed 14-bar demo; we render all working days
  * for the selected month (scrollable when many).
  */
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { MetricCard } from "@/components/ui/metric-card";
-import { formatHours } from "@/lib/utils";
+import { formatDate, formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -48,6 +48,7 @@ export function EmployeeLoggedHoursTab({
   monthStart,
   monthlyStats,
 }: EmployeeLoggedHoursTabProps) {
+  const { t } = useTranslation(["employees", "common"]);
   const barCount = Math.max(monthlyStats.dailyBars.length, 1);
 
   return (
@@ -56,9 +57,11 @@ export function EmployeeLoggedHoursTab({
       <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
         <div className="flex items-start justify-between gap-3.5 mb-[17px] flex-wrap">
           <div className="min-w-0">
-            <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Logged Hours</div>
+            <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+              {t("employees:detail.loggedHoursTab.title")}
+            </div>
             <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-              Monthly utilisation against expected working hours.
+              {t("employees:detail.loggedHoursTab.subtitle")}
             </div>
           </div>
           <Input
@@ -72,13 +75,17 @@ export function EmployeeLoggedHoursTab({
         {/* Hero */}
         <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-4 items-center border border-[#F2C9B7] bg-[#FFF9F6] rounded-[13px] px-[18px] py-[17px]">
           <div className="min-w-0">
-            <div className="text-[10.5px] text-[#9C7768] mb-0.5">Selected Month</div>
+            <div className="text-[10.5px] text-[#9C7768] mb-0.5">
+              {t("employees:detail.loggedHoursTab.selectedMonth")}
+            </div>
             <div className="text-[18px] font-bold tracking-[-0.3px] text-[#17171A]">
-              {format(new Date(monthStart + "T00:00:00"), "MMMM yyyy")}
+              {formatDate(new Date(monthStart + "T00:00:00"), "MMMM yyyy")}
             </div>
           </div>
-          <div className="text-left sm:text-right">
-            <div className="text-[10.5px] text-[#9C7768] mb-0.5">Expected Hours</div>
+          <div className="text-start sm:text-end">
+            <div className="text-[10.5px] text-[#9C7768] mb-0.5">
+              {t("employees:detail.loggedHoursTab.expectedHours")}
+            </div>
             <div className="text-[25px] font-bold tracking-[-0.5px] text-[#17171A]">
               {formatHours(monthlyStats.expectedHours)}
             </div>
@@ -89,27 +96,43 @@ export function EmployeeLoggedHoursTab({
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-3">
           <MetricCard
             className="rounded-[13px] p-[15px]"
-            label="Expected Hours"
+            label={t("employees:detail.loggedHoursTab.expectedHours")}
             value={formatHours(monthlyStats.expectedHours)}
-            sub={`${monthlyStats.workingDayCount} working day${monthlyStats.workingDayCount === 1 ? "" : "s"}`}
+            sub={t(
+              monthlyStats.workingDayCount === 1
+                ? "employees:detail.loggedHoursTab.workingDays"
+                : "employees:detail.loggedHoursTab.workingDaysPlural",
+              { count: formatNumber(monthlyStats.workingDayCount) }
+            )}
           />
           <MetricCard
             className="rounded-[13px] p-[15px]"
-            label="Logged Hours"
+            label={t("employees:detail.loggedHoursTab.title")}
             value={formatHours(monthlyStats.loggedHours)}
-            sub={`${monthlyStats.coveragePct}% coverage`}
+            sub={t("employees:detail.loggedHoursTab.coverage", {
+              pct: formatPercent(monthlyStats.coveragePct),
+            })}
           />
           <MetricCard
             className="rounded-[13px] p-[15px]"
-            label="Unlogged Hours"
+            label={t("employees:detail.loggedHoursTab.unloggedHours")}
             value={formatHours(monthlyStats.unloggedHours)}
-            sub={monthlyStats.unloggedHours > 0 ? "Needs completion" : "On track"}
+            sub={
+              monthlyStats.unloggedHours > 0
+                ? t("employees:detail.loggedHoursTab.needsCompletion")
+                : t("employees:detail.loggedHoursTab.onTrack")
+            }
           />
           <MetricCard
             className="rounded-[13px] p-[15px]"
-            label="Overtime"
+            label={t("employees:detail.loggedHoursTab.overtime")}
             value={formatHours(monthlyStats.overtimeHours)}
-            sub={`${monthlyStats.overtimeEntryCount} overtime entr${monthlyStats.overtimeEntryCount === 1 ? "y" : "ies"}`}
+            sub={t(
+              monthlyStats.overtimeEntryCount === 1
+                ? "employees:detail.loggedHoursTab.overtimeEntries"
+                : "employees:detail.loggedHoursTab.overtimeEntriesPlural",
+              { count: formatNumber(monthlyStats.overtimeEntryCount) }
+            )}
           />
         </div>
       </section>
@@ -118,20 +141,28 @@ export function EmployeeLoggedHoursTab({
       <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
         <div className="flex items-start justify-between gap-3.5 mb-3.5 flex-wrap">
           <div className="min-w-0">
-            <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Daily Hours Trend</div>
+            <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+              {t("employees:detail.loggedHoursTab.dailyTrendTitle")}
+            </div>
             <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-              Logged hours for each working day in the selected month.
+              {t("employees:detail.loggedHoursTab.dailyTrendSub")}
             </div>
           </div>
           <span className="inline-flex items-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold bg-[#FDECE3] text-[#B84A1D] whitespace-nowrap">
-            {monthlyStats.expectedDailyHours}h expected / day
+            {t("employees:detail.loggedHoursTab.expectedPerDay", {
+              hours: formatHours(monthlyStats.expectedDailyHours),
+            })}
           </span>
         </div>
 
         {monthlyStats.dailyBars.length === 0 ? (
           <div className="py-10 px-4 text-center border border-dashed border-[#D8D8DD] rounded-xl bg-[#FCFCFD]">
-            <div className="text-[11px] font-bold text-[#66666D]">No working days in this month</div>
-            <div className="text-[10px] text-[#9A9AA0] mt-1">Try another month or check leave coverage.</div>
+            <div className="text-[11px] font-bold text-[#66666D]">
+              {t("employees:detail.loggedHoursTab.noWorkingDaysTitle")}
+            </div>
+            <div className="text-[10px] text-[#9A9AA0] mt-1">
+              {t("employees:detail.loggedHoursTab.noWorkingDaysSub")}
+            </div>
           </div>
         ) : (
           <div className="border border-black/[0.08] rounded-xl p-4 bg-white min-h-[220px] overflow-x-auto">
@@ -160,10 +191,12 @@ export function EmployeeLoggedHoursTab({
                     {b.tooltip ? (
                       <Tooltip>
                         <TooltipTrigger asChild>{bar}</TooltipTrigger>
-                        <TooltipContent side="top" className="text-[11px] px-2 py-1">{b.tooltip}</TooltipContent>
+                        <TooltipContent side="top" className="text-[11px] px-2 py-1">
+                          {toArabicDigits(b.tooltip)}
+                        </TooltipContent>
                       </Tooltip>
                     ) : bar}
-                    <div className="text-[9px] text-[#A0A0A7] whitespace-nowrap">{b.dayLabel}</div>
+                    <div className="text-[9px] text-[#A0A0A7] whitespace-nowrap">{toArabicDigits(b.dayLabel)}</div>
                   </div>
                 );
               })}

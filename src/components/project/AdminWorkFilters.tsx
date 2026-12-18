@@ -1,4 +1,5 @@
 import { Search } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import {
   Select,
   SelectContent,
@@ -93,6 +94,7 @@ export function AdminWorkFilters({
   sprints,
   assigneeOptions,
 }: Props) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const set = (patch: Partial<AdminWorkFilterState>) => onChange({ ...filters, ...patch });
 
   return (
@@ -102,20 +104,20 @@ export function AdminWorkFilters({
         <input
           value={filters.search}
           onChange={(e) => set({ search: e.target.value })}
-          placeholder="Search tasks..."
+          placeholder={t("filters.searchTasks")}
           className="border-0 bg-transparent outline-none text-[13px] flex-1 min-w-0 font-inherit placeholder:text-[#8B8B92]"
         />
       </div>
 
       <Select value={filters.phaseId} onValueChange={(v) => set({ phaseId: v })}>
         <SelectTrigger className={pillTrigger}>
-          <SelectValue placeholder="Phase: All" />
+          <SelectValue placeholder={t("filters.phaseAll")} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">Phase: All</SelectItem>
+          <SelectItem value="all">{t("filters.phaseAll")}</SelectItem>
           {(phases || []).map((p: any) => (
             <SelectItem key={p.id} value={p.id}>
-              Phase: {p.title || p.name}
+              {t("filters.phaseValue", { name: p.title || p.name })}
             </SelectItem>
           ))}
         </SelectContent>
@@ -123,14 +125,14 @@ export function AdminWorkFilters({
 
       <Select value={filters.sprintId} onValueChange={(v) => set({ sprintId: v })}>
         <SelectTrigger className={pillTrigger}>
-          <SelectValue placeholder="Sprint: All" />
+          <SelectValue placeholder={t("filters.sprintAll")} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">Sprint: All</SelectItem>
-          <SelectItem value="__backlog__">Sprint: Backlog</SelectItem>
+          <SelectItem value="all">{t("filters.sprintAll")}</SelectItem>
+          <SelectItem value="__backlog__">{t("filters.sprintBacklog")}</SelectItem>
           {(sprints || []).map((s: any) => (
             <SelectItem key={s.id} value={s.id}>
-              Sprint: {s.name}
+              {t("filters.sprintValue", { name: s.name })}
             </SelectItem>
           ))}
         </SelectContent>
@@ -138,14 +140,14 @@ export function AdminWorkFilters({
 
       <Select value={filters.assigneeId} onValueChange={(v) => set({ assigneeId: v })}>
         <SelectTrigger className={pillTrigger}>
-          <SelectValue placeholder="Assignee: All" />
+          <SelectValue placeholder={t("filters.assigneeAll")} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">Assignee: All</SelectItem>
-          <SelectItem value="__unassigned__">Assignee: Unassigned</SelectItem>
+          <SelectItem value="all">{t("filters.assigneeAll")}</SelectItem>
+          <SelectItem value="__unassigned__">{t("filters.assigneeUnassigned")}</SelectItem>
           {assigneeOptions.map((a) => (
             <SelectItem key={a.id} value={a.id}>
-              Assignee: {a.name}
+              {t("filters.assigneeValue", { name: a.name })}
             </SelectItem>
           ))}
         </SelectContent>

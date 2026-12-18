@@ -1,6 +1,7 @@
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { avatarStyleFor, initialsFromName } from "@/components/project/AdminWorkFilters";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
+import { formatDate, formatHours, formatPercent } from "@/lib/formatters";
 
 const PRIORITY_PILL: Record<string, { bg: string; color: string }> = {
   high: { bg: "#FDECEC", color: "#E5484D" },
@@ -16,6 +17,7 @@ type Props = {
 };
 
 export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: Props) {
+  const { t: tr } = useTranslation(["projectDetail", "common"]);
   const assignee = t.users?.full_name as string | undefined;
   const av = assignee ? avatarStyleFor(assignee) : null;
   const sprint = t.sprint_id ? (sprints || []).find((s: any) => s.id === t.sprint_id) : null;
@@ -26,7 +28,7 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: P
     <button
       type="button"
       onClick={onClick}
-      className="bg-white border border-black/[0.07] rounded-[11px] p-3.5 text-left min-w-0 w-full hover:border-[#EB5A1E]/40 transition-colors"
+      className="bg-white border border-black/[0.07] rounded-[11px] p-3.5 text-start min-w-0 w-full hover:border-[#EB5A1E]/40 transition-colors"
     >
       <div className="flex items-start justify-between gap-2 mb-2">
         <TruncatedTitle
@@ -36,8 +38,8 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: P
         >
           {t.title}
           {t.parent_id ? (
-            <span className="ml-1.5 inline-flex align-middle bg-[#F0F0F2] text-[#55555B] text-[10px] font-bold px-1.5 py-0.5 rounded-xl">
-              Subtask
+            <span className="ms-1.5 inline-flex align-middle bg-[#F0F0F2] text-[#55555B] text-[10px] font-bold px-1.5 py-0.5 rounded-xl">
+              {tr("tasks.subtask")}
             </span>
           ) : null}
         </TruncatedTitle>
@@ -45,7 +47,7 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: P
           className="text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 capitalize"
           style={{ background: pri.bg, color: pri.color }}
         >
-          {t.priority}
+          {t.priority ? tr(`common:priorities.${t.priority}`, t.priority) : "—"}
         </span>
       </div>
       {sprint && (
@@ -67,13 +69,13 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: P
             {initialsFromName(assignee)}
           </div>
         ) : null}
-        <div className="text-xs text-[#4B4B52] truncate">{assignee || "Unassigned"}</div>
+        <div className="text-xs text-[#4B4B52] truncate">{assignee || tr("common.unassigned")}</div>
       </div>
       {showProgressBar && (
         <>
           <div className="flex items-center justify-between text-[11.5px] text-[#8B8B92] mb-1">
-            <span>Progress</span>
-            <span className="font-bold text-[#17171A]">{progress}%</span>
+            <span>{tr("kanban.progress")}</span>
+            <span className="font-bold text-[#17171A]">{formatPercent(progress)}</span>
           </div>
           <div className="h-[5px] rounded bg-[#F3E9E3] overflow-hidden mb-2.5">
             <div className="h-full rounded bg-[#1FAA59]" style={{ width: `${progress}%` }} />
@@ -81,9 +83,11 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: P
         </>
       )}
       <div className="flex items-center justify-between pt-[9px] border-t border-black/[0.06] text-[11.5px] text-[#8B8B92]">
-        <span>{t.estimated_hours != null ? `${t.estimated_hours}h` : "—"}</span>
+        <span>{t.estimated_hours != null ? formatHours(Number(t.estimated_hours), Number(t.estimated_hours) % 1 === 0 ? 0 : 1) : "—"}</span>
         <span>
-          Due {t.due_date ? format(new Date(t.due_date + "T00:00:00"), "MMM d") : "—"}
+          {tr("common.due", {
+            date: t.due_date ? formatDate(new Date(t.due_date + "T00:00:00"), "MMM d") : "—",
+          })}
         </span>
       </div>
     </button>

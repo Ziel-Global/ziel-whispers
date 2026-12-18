@@ -1,11 +1,13 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Pencil, Plus, Trash2, ChevronDown } from "lucide-react";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
+import { translateError } from "@/lib/errorTranslator";
+import { formatDate, formatNumber, formatPercent } from "@/lib/formatters";
 
 interface ProjectPhasesTabProps {
   id: string;
@@ -41,6 +43,7 @@ export function ProjectPhasesTab({
   tasks = [],
   sprintTaskCount,
 }: ProjectPhasesTabProps) {
+  const { t } = useTranslation(["projectDetail", "common"]);
   const navigate = useNavigate();
   const [confirmPhaseDelId, setConfirmPhaseDelId] = useState<string | null>(null);
   const [expandedPhaseId, setExpandedPhaseId] = useState<string | null>(null);
@@ -49,24 +52,24 @@ export function ProjectPhasesTab({
     if (!id) return;
     const { error } = await supabase.from("project_phases").delete().eq("id", phaseId);
     if (error) {
-      toast.error(error.message);
+      toast.error(translateError(error));
       return;
     }
-    toast.success("Phase deleted");
+    toast.success(t("phases.deletedToast"));
     setConfirmPhaseDelId(null);
     queryClient.invalidateQueries({ queryKey: ["project-phases", id] });
   };
 
   const taskCountForSprint = (sprintId: string) => {
     if (sprintTaskCount && sprintTaskCount[sprintId] != null) return sprintTaskCount[sprintId];
-    return (tasks || []).filter((t: any) => t.sprint_id === sprintId).length;
+    return (tasks || []).filter((tk: any) => tk.sprint_id === sprintId).length;
   };
 
   if (!isClient) {
     return (
       <div>
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2.5">
-          <div className="text-[18px] font-bold text-[#17171A]">Phases</div>
+          <div className="text-[18px] font-bold text-[#17171A]">{t("phases.title")}</div>
           {isAdmin && (
             <button
               type="button"
@@ -74,13 +77,13 @@ export function ProjectPhasesTab({
               className="inline-flex items-center gap-[7px] bg-[#EB5A1E] text-white font-semibold text-[13px] px-4 py-[9px] rounded-[10px] hover:bg-[#d64f18] transition-colors"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-              Add Phase
+              {t("phases.addPhase")}
             </button>
           )}
         </div>
 
         {phases.length === 0 ? (
-          <p className="text-[13px] text-[#8B8B92] py-8 text-center">No phases yet.</p>
+          <p className="text-[13px] text-[#8B8B92] py-8 text-center">{t("phases.noPhases")}</p>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
             {phases.map((p: any) => {
@@ -91,10 +94,10 @@ export function ProjectPhasesTab({
                   key={p.id}
                   type="button"
                   onClick={() => openPhaseTasks(p)}
-                  className="bg-white border border-black/[0.08] rounded-[14px] p-5 text-left min-w-0 hover:border-[#EB5A1E]/35 transition-colors relative group"
+                  className="bg-white border border-black/[0.08] rounded-[14px] p-5 text-start min-w-0 hover:border-[#EB5A1E]/35 transition-colors relative group"
                 >
                   {isAdmin && (
-                    <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="absolute top-3.5 end-3.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                       <span
                         role="button"
                         tabIndex={0}
@@ -109,7 +112,7 @@ export function ProjectPhasesTab({
                           }
                         }}
                         className="w-[26px] h-[26px] rounded-lg bg-[#FDECE3] flex items-center justify-center"
-                        title="Edit Phase"
+                        title={t("phases.editPhase")}
                       >
                         <Pencil className="h-3 w-3 text-[#EB5A1E]" strokeWidth={2} />
                       </span>
@@ -127,15 +130,15 @@ export function ProjectPhasesTab({
                           }
                         }}
                         className="w-[26px] h-[26px] rounded-lg bg-[#FDECEC] flex items-center justify-center"
-                        title="Delete Phase"
+                        title={t("phases.deletePhase")}
                       >
                         <Trash2 className="h-3 w-3 text-[#E5484D]" strokeWidth={2} />
                       </span>
                     </div>
                   )}
-                  <TruncatedTitle as="div" text={p.title} className="text-[15px] font-bold text-[#17171A] mb-1.5 pr-14 truncate" />
+                  <TruncatedTitle as="div" text={p.title} className="text-[15px] font-bold text-[#17171A] mb-1.5 pe-14 truncate" />
                   <div className="text-[12.5px] text-[#8B8B92] mb-3.5">
-                    {sprintCount} sprint{sprintCount === 1 ? "" : "s"}
+                    {t("common.sprintCount", { count: sprintCount }).replace(String(sprintCount), formatNumber(sprintCount))}
                   </div>
                   <div className="h-1.5 rounded bg-[#F3E9E3] overflow-hidden mb-2">
                     <div
@@ -143,7 +146,9 @@ export function ProjectPhasesTab({
                       style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
                     />
                   </div>
-                  <div className="text-xs text-[#4B4B52] font-semibold">{pct}% complete</div>
+                  <div className="text-xs text-[#4B4B52] font-semibold">
+                    {t("phases.completePct", { pct: formatPercent(pct) })}
+                  </div>
                 </button>
               );
             })}
@@ -153,20 +158,20 @@ export function ProjectPhasesTab({
         <AlertDialog open={!!confirmPhaseDelId} onOpenChange={(open) => !open && setConfirmPhaseDelId(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete Phase?</AlertDialogTitle>
+              <AlertDialogTitle>{t("phases.deleteTitle")}</AlertDialogTitle>
               <AlertDialogDescription>
-                Are you sure you want to delete this phase? Sprints and tasks in this phase will remain but may need to be updated. This action cannot be undone.
+                {t("phases.deleteDesc")}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel onClick={() => setConfirmPhaseDelId(null)}>Cancel</AlertDialogCancel>
+              <AlertDialogCancel onClick={() => setConfirmPhaseDelId(null)}>{t("common:cancel")}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => {
                   if (confirmPhaseDelId) deletePhase(confirmPhaseDelId);
                 }}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                Delete Phase
+                {t("phases.deletePhase")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -178,13 +183,13 @@ export function ProjectPhasesTab({
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="client-section-title mb-0">Phases</h3>
+        <h3 className="client-section-title mb-0">{t("phases.title")}</h3>
       </div>
       {phases.length === 0 ? (
         <div className="client-empty-state">
-          <div className="text-[12px] font-semibold text-[#3F3F45] mb-1">No phases yet</div>
+          <div className="text-[12px] font-semibold text-[#3F3F45] mb-1">{t("phases.noPhasesTitle")}</div>
           <p className="text-[9.5px] max-w-[360px] mx-auto leading-relaxed">
-            Phase progress will appear here once phases are set up.
+            {t("phases.noPhasesClientDesc")}
           </p>
         </div>
       ) : (
@@ -193,17 +198,17 @@ export function ProjectPhasesTab({
             <table className="w-full min-w-[560px] border-collapse">
               <thead>
                 <tr className="bg-[#F8F8FA] border-b border-[#E2E2E5]">
-                  <th className="w-[62%] px-3.5 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                    Phase
+                  <th className="w-[62%] px-3.5 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                    {t("phases.colPhase")}
                   </th>
-                  <th className="px-3.5 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                    Due Date
+                  <th className="px-3.5 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                    {t("phases.colDueDate")}
                   </th>
-                  <th className="px-3.5 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                    Progress
+                  <th className="px-3.5 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                    {t("phases.colProgress")}
                   </th>
-                  <th className="w-[70px] px-3.5 py-[11px] text-left text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
-                    Actions
+                  <th className="w-[70px] px-3.5 py-[11px] text-start text-[8px] font-bold uppercase tracking-[0.065em] text-[#777780]">
+                    {t("phases.colActions")}
                   </th>
                 </tr>
               </thead>
@@ -221,11 +226,11 @@ export function ProjectPhasesTab({
                         <td className="px-3.5 py-[13px] align-middle">
                           <div className="text-[10.5px] font-semibold text-[#202024] leading-[1.45]">{p.title}</div>
                           <div className="text-[8.3px] text-[#96969D] mt-0.5">
-                            {phaseSprints.length} sprint{phaseSprints.length !== 1 ? "s" : ""}
+                            {t("common.sprintCount", { count: phaseSprints.length }).replace(String(phaseSprints.length), formatNumber(phaseSprints.length))}
                           </div>
                         </td>
                         <td className="px-3.5 py-[13px] align-middle text-[9.5px] text-[#4C4C53]">
-                          {p.due_date ? format(new Date(p.due_date + "T00:00:00"), "MMM d, yyyy") : "—"}
+                          {p.due_date ? formatDate(new Date(p.due_date + "T00:00:00"), "MMM d, yyyy") : "—"}
                         </td>
                         <td className="px-3.5 py-[13px] align-middle">
                           <div className="flex items-center gap-2">
@@ -235,7 +240,7 @@ export function ProjectPhasesTab({
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
-                            <span className="text-[9.5px] text-[#4C4C53]">{pct}%</span>
+                            <span className="text-[9.5px] text-[#4C4C53]">{formatPercent(pct)}</span>
                           </div>
                         </td>
                         <td className="px-3.5 py-[13px] align-middle text-[#A0A0A6] text-[12px]">
@@ -248,27 +253,27 @@ export function ProjectPhasesTab({
                         <tr className="bg-[#FBFBFC] border-b border-[#EFEFF1]">
                           <td colSpan={4} className="px-4 py-[13px]">
                             {phaseSprints.length === 0 ? (
-                              <p className="text-[9.5px] text-[#96969D] m-0">No sprints in this phase.</p>
+                              <p className="text-[9.5px] text-[#96969D] m-0">{t("phases.noSprintsInPhase")}</p>
                             ) : (
                               <div className="flex flex-wrap gap-2">
                                 {phaseSprints.map((s: any) => {
                                   const n = taskCountForSprint(s.id);
                                   const dates =
                                     s.start_date && s.end_date
-                                      ? `${format(new Date(s.start_date + "T00:00:00"), "MMM d")} – ${format(new Date(s.end_date + "T00:00:00"), "MMM d")}`
+                                      ? `${formatDate(new Date(s.start_date + "T00:00:00"), "MMM d")} – ${formatDate(new Date(s.end_date + "T00:00:00"), "MMM d")}`
                                       : "—";
                                   return (
                                     <span
                                       key={s.id}
-                                      className="inline-flex items-center gap-1.5 mr-1 px-2.5 py-1.5 border border-[#E4E4E7] bg-white rounded-lg text-[9.5px] text-[#4C4C53]"
+                                      className="inline-flex items-center gap-1.5 me-1 px-2.5 py-1.5 border border-[#E4E4E7] bg-white rounded-lg text-[9.5px] text-[#4C4C53]"
                                     >
                                       <i className="w-1.5 h-1.5 rounded-full bg-[#4C8DF5] flex-none not-italic" />
                                       <b className="font-semibold text-[#17171A]">{s.name}</b>
                                       <span>{dates}</span>
                                       <span>
-                                        {n} task{n !== 1 ? "s" : ""}
+                                        {t("common.taskCount", { count: n }).replace(String(n), formatNumber(n))}
                                       </span>
-                                      <span>{formatSprintStatus(s.status)}</span>
+                                      <span>{s.status ? t(`sprints.statuses.${s.status}`, formatSprintStatus(s.status)) : "—"}</span>
                                     </span>
                                   );
                                 })}

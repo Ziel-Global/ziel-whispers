@@ -1,11 +1,24 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { getPKTDateString, useWorkSettings } from "@/hooks/useWorkSettings";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
+import {
+  calculateWorkingDaysInPeriod,
+  calculateShiftHoursPerDay,
+  calculateGrossCapacity,
+  calculateLeaveHours,
+  calculateNetCapacity,
+} from "@/lib/metrics";
 import { createNotification } from "@/lib/notification-helpers";
 import { toast } from "sonner";
-import { format, subDays, isWeekend } from "date-fns";
+import { format, subDays, isWeekend, parseISO } from "date-fns";
+import i18n from "@/i18n";
+import { translateError } from "@/lib/errorTranslator";
+import { formatNumber } from "@/lib/formatters";
+import { toSlug } from "@/lib/utils";
 
 export interface TeamMemberLiveStatus {
   id: string;
@@ -16,6 +29,7 @@ export interface TeamMemberLiveStatus {
   department: string;
   // Today's attendance
   isClockedIn: boolean;
+  hasClockedOutToday: boolean;
   clockInTime?: string;
   clockOutTime?: string;
   workMode?: string;
@@ -25,6 +39,7 @@ export interface TeamMemberLiveStatus {
   // Yesterday's logs
   loggedYesterdayHours: number;
   hasLoggedYesterday: boolean;
+  wasOnLeaveYesterday: boolean;
   // Active task
   activeTask?: {
     id: string;
@@ -38,6 +53,8 @@ export interface TeamMemberLiveStatus {
 export interface ReviewOrBlockedTask {
   id: string;
   title: string;
+  projectId: string;
+  projectSlug: string;
   projectName: string;
   assigneeName: string;
   assigneeAvatar?: string | null;
@@ -64,51 +81,89 @@ export interface MemberPerformancePack {
 
 export function useTeamLeadData() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const { shiftHours } = useWorkSettings();
+  const {
+    shiftHours,
+    tenantShiftStart,
+    tenantShiftEnd,
+    workingDays: defaultWorkingDays,
+    breakMinutes,
+  } = useWorkSettings();
 
   const todayStr = getPKTDateString();
 
-  // Compute yesterday (skip weekend if Monday -> Friday)
+  // Compute yesterday from PKT todayStr (skip weekend if Monday -> Friday)
   const yesterdayStr = useMemo(() => {
-    const todayDate = new Date();
-    let d = subDays(todayDate, 1);
+    let d = subDays(parseISO(todayStr), 1);
     while (isWeekend(d)) {
       d = subDays(d, 1);
     }
     return format(d, "yyyy-MM-dd");
-  }, []);
+  }, [todayStr]);
 
-  // 30 days ago for 1:1 prep pack
+  // 30 days ago (PKT) for 1:1 prep pack
   const thirtyDaysAgoStr = useMemo(() => {
-    return format(subDays(new Date(), 30), "yyyy-MM-dd");
-  }, []);
+    return format(subDays(parseISO(todayStr), 30), "yyyy-MM-dd");
+  }, [todayStr]);
 
-  const [selectedDept, setSelectedDept] = useState<string>("Engineering");
+  const urlDept = searchParams.get("dept") || "";
+  const [selectedDeptLocal, setSelectedDeptLocal] = useState<string>(urlDept);
 
-  // 1. Fetch Users
+  const setSelectedDept = useCallback(
+    (dept: string) => {
+      setSelectedDeptLocal(dept);
+      const next = new URLSearchParams(searchParams);
+      if (dept) next.set("dept", dept);
+      else next.delete("dept");
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  // 1a. Fetch dynamic tenant departments
+  const { data: tenantDepartments = [] } = useQuery({
+    queryKey: ["team-lead-departments"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("departments" as any)
+        .select("name")
+        .order("name", { ascending: true });
+      if (error) return [];
+      return (data || []).map((d: any) => String(d.name).trim()).filter(Boolean);
+    },
+  });
+
+  // 1b. Fetch Active Workforce Users (exclude admins, platform admins, and clients)
   const { data: allUsers = [] } = useQuery({
     queryKey: ["team-lead-users"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("users")
-        .select("id, full_name, email, department, designation, role, status, avatar_url")
+        .select("id, full_name, email, department, designation, role, status, avatar_url, join_date, working_days, shift_start, shift_end, has_custom_shift")
         .eq("status", "active")
+        .in("role", [...WORKFORCE_ROLES])
         .order("full_name");
       if (error) throw error;
-      return data || [];
+      return (data || []).filter((u) => isWorkforceMember(u));
     },
   });
 
   const availableDepartments = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(tenantDepartments);
     allUsers.forEach((u) => {
       if (u.department) set.add(u.department);
     });
     return Array.from(set).sort();
-  }, [allUsers]);
+  }, [tenantDepartments, allUsers]);
 
-  const activeDepartment = selectedDept || (user as any)?.department || availableDepartments[0] || "Engineering";
+  const activeDepartment = useMemo(() => {
+    if (urlDept && availableDepartments.includes(urlDept)) return urlDept;
+    if (selectedDeptLocal && availableDepartments.includes(selectedDeptLocal)) return selectedDeptLocal;
+    const userDept = (user as any)?.department;
+    if (userDept && availableDepartments.includes(userDept)) return userDept;
+    return availableDepartments[0] || "";
+  }, [urlDept, selectedDeptLocal, user, availableDepartments]);
 
   const teamMembers = useMemo(() => {
     return allUsers.filter((u) => u.department === activeDepartment);
@@ -132,7 +187,7 @@ export function useTeamLeadData() {
     enabled: memberIds.length > 0,
   });
 
-  // 3. Fetch Yesterday's Daily Logs
+  // 3. Fetch Yesterday's Daily Logs (submitted or approved)
   const { data: yesterdayLogs = [] } = useQuery({
     queryKey: ["team-lead-logs-yesterday", yesterdayStr, memberIds],
     queryFn: async () => {
@@ -142,14 +197,14 @@ export function useTeamLeadData() {
         .select("id, user_id, hours, status")
         .in("user_id", memberIds)
         .eq("log_date", yesterdayStr)
-        .eq("status", "submitted");
+        .in("status", ["submitted", "approved"]);
       if (error) throw error;
       return data || [];
     },
     enabled: memberIds.length > 0,
   });
 
-  // 4. Fetch Today's Daily Logs
+  // 4. Fetch Today's Daily Logs (submitted or approved)
   const { data: todayLogs = [] } = useQuery({
     queryKey: ["team-lead-logs-today", todayStr, memberIds],
     queryFn: async () => {
@@ -159,21 +214,21 @@ export function useTeamLeadData() {
         .select("id, user_id, hours, status")
         .in("user_id", memberIds)
         .eq("log_date", todayStr)
-        .eq("status", "submitted");
+        .in("status", ["submitted", "approved"]);
       if (error) throw error;
       return data || [];
     },
     enabled: memberIds.length > 0,
   });
 
-  // 5. Fetch Team Active Tasks & Blockers
+  // 5. Fetch Team Active Tasks & Blockers (join workflow_statuses for In Review / QA detection)
   const { data: teamTasks = [] } = useQuery({
     queryKey: ["team-lead-tasks", memberIds],
     queryFn: async () => {
       if (memberIds.length === 0) return [];
       const { data, error } = await supabase
         .from("tasks")
-        .select("id, title, assigned_to, status, status_id, priority, estimated_hours, due_date, is_flagged, projects (name)")
+        .select("id, title, assigned_to, project_id, status, status_id, priority, estimated_hours, due_date, completed_at, is_flagged, projects (name), workflow_statuses:status_id (name, category)")
         .in("assigned_to", memberIds);
       if (error) throw error;
       return data || [];
@@ -181,7 +236,7 @@ export function useTeamLeadData() {
     enabled: memberIds.length > 0,
   });
 
-  // 6. Fetch 30-day Logs for 1:1 performance dossiers
+  // 6. Fetch 30-day Logs for 1:1 performance dossiers (submitted or approved)
   const { data: pastMonthLogs = [] } = useQuery({
     queryKey: ["team-lead-past-month-logs", thirtyDaysAgoStr, memberIds],
     queryFn: async () => {
@@ -191,11 +246,43 @@ export function useTeamLeadData() {
         .select("id, user_id, hours, log_date")
         .in("user_id", memberIds)
         .gte("log_date", thirtyDaysAgoStr)
-        .eq("status", "submitted");
+        .in("status", ["submitted", "approved"]);
       if (error) throw error;
       return data || [];
     },
     enabled: memberIds.length > 0,
+  });
+
+  // 6b. Fetch Approved Leaves over last 30 days (for Yesterday leave exclusion + 1:1 net capacity)
+  const { data: approvedLeaves = [] } = useQuery({
+    queryKey: ["team-lead-approved-leaves", thirtyDaysAgoStr, todayStr, memberIds],
+    queryFn: async () => {
+      if (memberIds.length === 0) return [];
+      const { data, error } = await supabase
+        .from("leave_requests")
+        .select("id, user_id, start_date, end_date, days_count, hours, status")
+        .in("user_id", memberIds)
+        .eq("status", "approved")
+        .lte("start_date", todayStr)
+        .gte("end_date", thirtyDaysAgoStr);
+      if (error) return [];
+      return data || [];
+    },
+    enabled: memberIds.length > 0,
+  });
+
+  // 6c. Fetch Holidays over last 30 days (for 1:1 net capacity)
+  const { data: holidays = [] } = useQuery({
+    queryKey: ["team-lead-holidays", thirtyDaysAgoStr, todayStr],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("holidays" as any)
+        .select("date")
+        .gte("date", thirtyDaysAgoStr)
+        .lte("date", todayStr);
+      if (error) return [];
+      return (data || []).map((h: any) => String(h.date).slice(0, 10));
+    },
   });
 
   // 7. Fetch 30-day Attendance for 1:1 performance dossiers
@@ -214,9 +301,9 @@ export function useTeamLeadData() {
     enabled: memberIds.length > 0,
   });
 
-  // 8. Fetch Completed deliverables for 1:1 packs
+  // 8. Fetch Completed deliverables in the last 30 days for 1:1 packs
   const { data: completedTasks = [] } = useQuery({
-    queryKey: ["team-lead-completed-tasks", memberIds],
+    queryKey: ["team-lead-completed-tasks", thirtyDaysAgoStr, memberIds],
     queryFn: async () => {
       if (memberIds.length === 0) return [];
       const { data, error } = await supabase
@@ -224,6 +311,7 @@ export function useTeamLeadData() {
         .select("id, title, assigned_to, completed_at, projects (name)")
         .in("assigned_to", memberIds)
         .not("completed_at", "is", null)
+        .gte("completed_at", `${thirtyDaysAgoStr}T00:00:00Z`)
         .order("completed_at", { ascending: false })
         .limit(50);
       if (error) throw error;
@@ -234,6 +322,13 @@ export function useTeamLeadData() {
 
   // Structure Live Status for each member
   const liveTeamStatuses: TeamMemberLiveStatus[] = useMemo(() => {
+    const onLeaveYesterday = new Set<string>();
+    approvedLeaves.forEach((lr: any) => {
+      if (lr.user_id && !lr.hours && lr.start_date <= yesterdayStr && lr.end_date >= yesterdayStr) {
+        onLeaveYesterday.add(lr.user_id);
+      }
+    });
+
     return teamMembers.map((m) => {
       const att = todayAttendance.find((a) => a.user_id === m.id);
       const todayUserLogs = todayLogs.filter((l) => l.user_id === m.id);
@@ -243,7 +338,7 @@ export function useTeamLeadData() {
       const yesterdayHours = yesterdayUserLogs.reduce((acc, l) => acc + (Number(l.hours) || 0), 0);
 
       const inProgressTask = teamTasks.find(
-        (t) => t.assigned_to === m.id && (t.status === "in_progress" || t.status === "In Progress")
+        (t: any) => !t.completed_at && t.assigned_to === m.id && (t.status === "in_progress" || t.workflow_statuses?.category === "in_progress")
       );
 
       return {
@@ -252,8 +347,9 @@ export function useTeamLeadData() {
         email: m.email,
         avatarUrl: m.avatar_url,
         designation: (m as any).designation || "Software Engineer",
-        department: m.department || "Engineering",
+        department: m.department || activeDepartment,
         isClockedIn: !!att?.clock_in && !att?.clock_out,
+        hasClockedOutToday: !!att?.clock_in && !!att?.clock_out,
         clockInTime: att?.clock_in || undefined,
         clockOutTime: att?.clock_out || undefined,
         workMode: att?.work_mode || undefined,
@@ -261,42 +357,49 @@ export function useTeamLeadData() {
         loggedTodayHours: todayHours,
         loggedYesterdayHours: yesterdayHours,
         hasLoggedYesterday: yesterdayHours > 0,
+        wasOnLeaveYesterday: onLeaveYesterday.has(m.id),
         activeTask: inProgressTask
           ? {
               id: inProgressTask.id,
               title: inProgressTask.title,
               priority: inProgressTask.priority,
-              status: inProgressTask.status,
+              status: (inProgressTask as any).workflow_statuses?.name || inProgressTask.status,
               projectName: (inProgressTask.projects as any)?.name || "Project",
             }
           : undefined,
       };
     });
-  }, [teamMembers, todayAttendance, todayLogs, yesterdayLogs, teamTasks]);
+  }, [teamMembers, todayAttendance, todayLogs, yesterdayLogs, teamTasks, approvedLeaves, yesterdayStr, activeDepartment]);
 
-  // Yesterday Strip Counts
-  const yesterdayTotalCount = teamMembers.length;
-  const yesterdaySubmittedCount = liveTeamStatuses.filter((m) => m.hasLoggedYesterday).length;
+  // Yesterday Strip Counts (exclude staff who were on full-day approved leave yesterday)
+  const expectedYesterdayMembers = liveTeamStatuses.filter((m) => !m.wasOnLeaveYesterday);
+  const yesterdayTotalCount = expectedYesterdayMembers.length;
+  const yesterdaySubmittedCount = expectedYesterdayMembers.filter((m) => m.hasLoggedYesterday).length;
   const yesterdayMissingCount = yesterdayTotalCount - yesterdaySubmittedCount;
 
-  // Blocked and Review Queue
+  // Blocked and Review Queue (checks workflow_statuses.name + excludes completed tasks)
   const blockedAndReviewQueue: ReviewOrBlockedTask[] = useMemo(() => {
     const list: ReviewOrBlockedTask[] = [];
 
-    teamTasks.forEach((t) => {
-      const statusLower = (t.status || "").toLowerCase();
+    teamTasks.forEach((t: any) => {
+      if (t.completed_at || t.workflow_statuses?.category === "done" || t.status === "complete") return;
+      const wfName = (t.workflow_statuses?.name || "").toLowerCase();
+      const statusLower = `${wfName} ${(t.status || "").toLowerCase()}`;
       const isReview = statusLower.includes("review") || statusLower.includes("qa") || statusLower.includes("testing");
       const isBlocked = !!t.is_flagged || statusLower.includes("block");
 
       if (isReview || isBlocked) {
         const assignee = teamMembers.find((m) => m.id === t.assigned_to);
+        const projName = (t.projects as any)?.name || "Project";
         list.push({
           id: t.id,
           title: t.title,
-          projectName: (t.projects as any)?.name || "Project",
+          projectId: t.project_id,
+          projectSlug: toSlug(projName),
+          projectName: projName,
           assigneeName: assignee ? assignee.full_name : "Unassigned",
           assigneeAvatar: assignee?.avatar_url,
-          status: t.status,
+          status: t.workflow_statuses?.name || t.status,
           priority: t.priority,
           isFlagged: isBlocked,
           dueDate: t.due_date,
@@ -308,7 +411,7 @@ export function useTeamLeadData() {
     return list;
   }, [teamTasks, teamMembers]);
 
-  // Function to build 30-day dossier for 1:1 prep
+  // Function to build 30-day dossier for 1:1 prep (SSoT working days, holidays & clipped leaves)
   const getMemberPerformancePack = (memberId: string): MemberPerformancePack | null => {
     const member = teamMembers.find((m) => m.id === memberId);
     if (!member) return null;
@@ -321,8 +424,37 @@ export function useTeamLeadData() {
     const onTimeDays = userAtt.filter((a) => (a.minutes_late || 0) === 0).length;
     const punctuality = daysPresent > 0 ? Math.round((onTimeDays / daysPresent) * 100) : 100;
 
-    // Approximate expected 22 working days * shiftHours
-    const expectedCap = 22 * shiftHours;
+    const uWorkingDaysPerWeek = Number((member as any).working_days) || defaultWorkingDays || 5;
+    const uShiftHours = (member as any).has_custom_shift && (member as any).shift_start && (member as any).shift_end
+      ? calculateShiftHoursPerDay((member as any).shift_start, (member as any).shift_end, breakMinutes)
+      : calculateShiftHoursPerDay(tenantShiftStart || "09:00", tenantShiftEnd || "18:00", breakMinutes);
+
+    const workDays30 = calculateWorkingDaysInPeriod(
+      { start: thirtyDaysAgoStr, end: todayStr },
+      { workingDaysPerWeek: uWorkingDaysPerWeek, holidays, joinDate: (member as any).join_date }
+    );
+    const grossCap = calculateGrossCapacity(workDays30, uShiftHours);
+
+    let leaveHours30 = 0;
+    approvedLeaves
+      .filter((lr: any) => lr.user_id === memberId)
+      .forEach((lr: any) => {
+        if (lr.hours && Number(lr.hours) > 0) {
+          leaveHours30 += Number(lr.hours);
+        } else {
+          const clippedStart = lr.start_date > thirtyDaysAgoStr ? lr.start_date : thirtyDaysAgoStr;
+          const clippedEnd = lr.end_date < todayStr ? lr.end_date : todayStr;
+          if (clippedStart <= clippedEnd) {
+            const leaveDays = calculateWorkingDaysInPeriod(
+              { start: clippedStart, end: clippedEnd },
+              { workingDaysPerWeek: uWorkingDaysPerWeek, holidays, joinDate: (member as any).join_date }
+            );
+            leaveHours30 += calculateLeaveHours(leaveDays, 0, uShiftHours);
+          }
+        }
+      });
+
+    const expectedCap = Math.round(calculateNetCapacity(grossCap, leaveHours30));
     const utilRate = expectedCap > 0 ? Math.round((totalLogged / expectedCap) * 100) : 0;
 
     const userCompletedTasks = completedTasks.filter((t) => t.assigned_to === memberId);
@@ -359,21 +491,23 @@ export function useTeamLeadData() {
       });
     },
     onSuccess: (_, vars) => {
-      toast.success(`Nudge reminder sent to ${vars.memberName}`);
+      toast.success(i18n.t("analytics:teamLead.toasts.nudgeSent", { name: vars.memberName }));
     },
     onError: (err) => {
-      toast.error(`Failed to send reminder: ${(err as any).message}`);
+      toast.error(i18n.t("analytics:teamLead.toasts.nudgeFailed", { error: translateError(err) }));
     },
   });
 
-  // Nudge All Missing
+  // Nudge All Missing (excludes staff on approved leave yesterday)
+  const [isNudgingAll, setIsNudgingAll] = useState(false);
   const nudgeAllMissing = async () => {
-    const missingMembers = liveTeamStatuses.filter((m) => !m.hasLoggedYesterday);
+    const missingMembers = liveTeamStatuses.filter((m) => !m.hasLoggedYesterday && !m.wasOnLeaveYesterday);
     if (missingMembers.length === 0) {
-      toast.info("Everyone has submitted yesterday's log!");
+      toast.info(i18n.t("analytics:teamLead.toasts.everyoneSubmitted"));
       return;
     }
 
+    setIsNudgingAll(true);
     try {
       for (const m of missingMembers) {
         await createNotification({
@@ -383,15 +517,18 @@ export function useTeamLeadData() {
           message: `Hi ${m.fullName}, your daily work log for yesterday (${yesterdayStr}) is pending. Please log your hours to keep sprint velocity accurate.`,
         });
       }
-      toast.success(`Nudge sent to ${missingMembers.length} team members!`);
+      toast.success(i18n.t("analytics:teamLead.toasts.nudgeAllSent", { count: formatNumber(missingMembers.length) }));
     } catch (err: any) {
-      toast.error(`Error sending nudges: ${err.message}`);
+      toast.error(i18n.t("analytics:teamLead.toasts.nudgeAllError", { error: translateError(err) }));
+    } finally {
+      setIsNudgingAll(false);
     }
   };
 
   return {
     todayStr,
     yesterdayStr,
+    shiftHours,
     selectedDepartment: activeDepartment,
     setSelectedDepartment: setSelectedDept,
     availableDepartments,
@@ -403,7 +540,7 @@ export function useTeamLeadData() {
     getMemberPerformancePack,
     nudgeMember: (userId: string, name: string) => nudgeMutation.mutate({ userId, memberName: name }),
     nudgeAllMissing,
-    isNudging: nudgeMutation.isPending,
+    isNudging: nudgeMutation.isPending || isNudgingAll,
   };
 }
 

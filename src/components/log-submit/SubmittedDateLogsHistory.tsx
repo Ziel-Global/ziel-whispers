@@ -1,9 +1,10 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { History } from "lucide-react";
-import { format, parseISO } from "date-fns";
-import { formatHours } from "@/lib/utils";
+import { parseISO } from "date-fns";
+import { formatDate, formatHours, toArabicDigits } from "@/lib/formatters";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { formatPKTTime, isLogSubmissionLate } from "@/hooks/useWorkSettings";
 
@@ -18,14 +19,17 @@ export function SubmittedDateLogsHistory({
   selectedDate,
   resolvedShiftEnd,
 }: SubmittedDateLogsHistoryProps) {
+  const { t } = useTranslation("logs");
   if (dateLogs.length === 0) return null;
+
+  const tCategory = (c: string) => t(`categories.${c}`, { defaultValue: c });
 
   return (
     <div className="space-y-4 pt-4">
       <div className="flex items-center gap-2 px-1">
         <History className="h-5 w-5 text-muted-foreground" />
         <h2 className="text-lg font-semibold text-muted-foreground">
-          Submitted Logs for {format(parseISO(selectedDate), "MMM d")}
+          {t("submit.history.title", { date: formatDate(parseISO(selectedDate), "MMM d") })}
         </h2>
       </div>
 
@@ -33,7 +37,7 @@ export function SubmittedDateLogsHistory({
         {dateLogs.map((log: any) => (
           <Card
             key={log.id}
-            className={`p-4 border-none shadow-none ${log.is_overtime ? "bg-purple-50 border-l-4 border-purple-400" : "bg-muted"
+            className={`p-4 border-none shadow-none ${log.is_overtime ? "bg-purple-50 border-s-4 border-purple-400" : "bg-muted"
               }`}
           >
             <div className="flex items-start justify-between gap-4">
@@ -43,15 +47,19 @@ export function SubmittedDateLogsHistory({
                     {log.projects?.name || "—"}
                   </Badge>
                   <Badge variant="secondary" className="text-sm tracking-tighter bg-primary">
-                    {log.category}
+                    {tCategory(log.category)}
                   </Badge>
                   <span className="text-sm font-medium">{formatHours(log.hours)}</span>
                   {log.is_overtime && (
-                    <Badge className="bg-purple-100 text-purple-700 text-[10px]">Overtime</Badge>
+                    <Badge className="bg-purple-100 text-purple-700 text-[10px]">
+                      {t("submit.history.overtime")}
+                    </Badge>
                   )}
                   {log.submitted_at &&
                     isLogSubmissionLate(log.submitted_at, resolvedShiftEnd, log.log_date) && (
-                      <Badge className="bg-yellow-100 text-yellow-800 text-[10px]">Late</Badge>
+                      <Badge className="bg-yellow-100 text-yellow-800 text-[10px]">
+                        {t("submit.history.late")}
+                      </Badge>
                     )}
                 </div>
                 <RichTextDisplay content={log.description} className="text-sm text-black" />
@@ -59,10 +67,10 @@ export function SubmittedDateLogsHistory({
 
               <div className="flex flex-col items-end gap-1">
                 <span className="text-[12px] text-muted-foreground font-mono">
-                  {formatPKTTime(log.submitted_at)}
+                  {toArabicDigits(formatPKTTime(log.submitted_at))}
                 </span>
                 <Badge variant="secondary" className="text-[12px] bg-primary">
-                  Submitted
+                  {t("submit.history.submitted")}
                 </Badge>
               </div>
             </div>

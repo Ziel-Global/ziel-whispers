@@ -11,11 +11,15 @@ export interface TenantBranding {
   secondaryColor: string;
 }
 
+export type TenantFeatureMode = 'all' | 'attendance_only';
+
 export interface TenantInfo {
   id: string;
   name: string;
   slug: string;
   status: 'active' | 'suspended' | 'trial' | 'archived';
+  feature_mode?: TenantFeatureMode;
+  arabic_enabled?: boolean;
 }
 
 /**

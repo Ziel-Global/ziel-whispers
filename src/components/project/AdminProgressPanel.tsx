@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import {
   Area,
   AreaChart,
@@ -10,14 +10,15 @@ import {
   YAxis,
 } from "recharts";
 import { healthPill } from "@/lib/adminProjectNav";
+import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 type RangeKey = "14d" | "30d" | "90d" | "all";
 
-const RANGE_OPTIONS: { key: RangeKey; label: string; days?: number }[] = [
-  { key: "14d", label: "14D", days: 14 },
-  { key: "30d", label: "30D", days: 30 },
-  { key: "90d", label: "90D", days: 90 },
-  { key: "all", label: "All" },
+const RANGE_OPTIONS: { key: RangeKey; labelKey: string; days?: number }[] = [
+  { key: "14d", labelKey: "insights.range14d", days: 14 },
+  { key: "30d", labelKey: "insights.range30d", days: 30 },
+  { key: "90d", labelKey: "insights.range90d", days: 90 },
+  { key: "all", labelKey: "insights.rangeAll" },
 ];
 
 function healthScore(status?: string | null) {
@@ -45,7 +46,13 @@ export function AdminProgressPanel({
   healthTrend,
   progressPct,
 }: Props) {
+  const { t, i18n } = useTranslation(["projectDetail", "common"]);
   const [range, setRange] = useState<RangeKey>("30d");
+
+  const healthLabelFor = (status?: string | null) => {
+    const pill = healthPill(status);
+    return status ? t(`health.${status}`, pill.label) : t("health.not_assessed");
+  };
 
   const loggedTotal = (hoursByMember || []).reduce((s, m) => s + Number(m.hours || 0), 0);
   const plannedHours = Number(latestHealth?.planned_hours || 0);
@@ -82,8 +89,8 @@ export function AdminProgressPanel({
       visibleTrend.map((s: any) => {
         const d = new Date(s.snapshot_date + "T00:00:00");
         return {
-          date: format(d, "MMM d"),
-          fullDate: format(d, "MMM d, yyyy"),
+          date: formatDate(d, "MMM d"),
+          fullDate: formatDate(d, "MMM d, yyyy"),
           score: healthScore(s.health_status),
           status: s.health_status,
           tasksComplete: s.tasks_complete,
@@ -92,62 +99,72 @@ export function AdminProgressPanel({
           openBlockers: s.open_blockers,
         };
       }),
-    [visibleTrend]
+    [visibleTrend, i18n.language]
   );
 
   const rangeSubtitle = useMemo(() => {
     if (visibleTrend.length === 0) return "";
-    const first = format(new Date(visibleTrend[0].snapshot_date + "T00:00:00"), "MMM d");
-    const last = format(
+    const first = formatDate(new Date(visibleTrend[0].snapshot_date + "T00:00:00"), "MMM d");
+    const last = formatDate(
       new Date(visibleTrend[visibleTrend.length - 1].snapshot_date + "T00:00:00"),
       "MMM d, yyyy"
     );
-    return `${first} – ${last} · ${visibleTrend.length} day${visibleTrend.length === 1 ? "" : "s"}`;
-  }, [visibleTrend]);
+    const dayText = t("common.dayCount", { count: visibleTrend.length }).replace(
+      String(visibleTrend.length),
+      formatNumber(visibleTrend.length)
+    );
+    return `${first} – ${last} · ${dayText}`;
+  }, [visibleTrend, i18n.language, t]);
 
-  const currentPill = healthPill(
-    latestHealth?.health_status || visibleTrend[visibleTrend.length - 1]?.health_status
-  );
+  const currentStatusKey =
+    latestHealth?.health_status || visibleTrend[visibleTrend.length - 1]?.health_status;
+  const currentPill = healthPill(currentStatusKey);
 
   const tiles = [
     {
-      label: "Progress",
-      value: `${Math.round(progressPct)}%`,
+      label: t("insights.progress"),
+      value: formatPercent(Math.round(progressPct)),
       sub:
         latestHealth != null
-          ? `${latestHealth.tasks_complete ?? 0}/${latestHealth.tasks_total ?? 0} tasks`
-          : "Phase average",
+          ? t("insights.tasksFraction", {
+              complete: formatNumber(latestHealth.tasks_complete ?? 0),
+              total: formatNumber(latestHealth.tasks_total ?? 0),
+            })
+          : t("insights.phaseAverage"),
     },
     {
-      label: "Workload",
-      value: `${Math.round(loggedTotal * 10) / 10}h`,
-      sub: "Hours logged",
+      label: t("insights.workload"),
+      value: formatHours(Math.round(loggedTotal * 10) / 10, (Math.round(loggedTotal * 10) / 10) % 1 === 0 ? 0 : 1),
+      sub: t("insights.hoursLogged"),
     },
     {
-      label: "Time",
-      value: latestHealth != null ? `${plannedHours.toFixed(1)}h` : "—",
-      sub: "Planned hours",
+      label: t("insights.time"),
+      value: latestHealth != null ? formatHours(plannedHours, 1) : "—",
+      sub: t("insights.plannedHours"),
     },
     {
-      label: "Delivery",
-      value: deliveryPct != null ? `${deliveryPct}%` : "—",
-      sub: overdue > 0 ? `${overdue} overdue` : "On schedule",
+      label: t("insights.delivery"),
+      value: deliveryPct != null ? formatPercent(deliveryPct) : "—",
+      sub:
+        overdue > 0
+          ? t("insights.overdueCount", { count: formatNumber(overdue) })
+          : t("common.onSchedule"),
     },
   ];
 
   return (
     <div className="space-y-5">
-      <div className="text-[18px] font-bold text-[#17171A]">Progress</div>
+      <div className="text-[18px] font-bold text-[#17171A]">{t("insights.progress")}</div>
 
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        {tiles.map((t) => (
+        {tiles.map((tile) => (
           <div
-            key={t.label}
+            key={tile.label}
             className="bg-white border border-black/[0.08] rounded-[14px] p-5 min-w-0"
           >
-            <div className="text-xs font-semibold text-[#8B8B92]">{t.label}</div>
-            <div className="text-[26px] font-bold text-[#17171A] mt-2 leading-none">{t.value}</div>
-            <div className="text-[11.5px] text-[#8B8B92] mt-2.5">{t.sub}</div>
+            <div className="text-xs font-semibold text-[#8B8B92]">{tile.label}</div>
+            <div className="text-[26px] font-bold text-[#17171A] mt-2 leading-none">{tile.value}</div>
+            <div className="text-[11.5px] text-[#8B8B92] mt-2.5">{tile.sub}</div>
           </div>
         ))}
       </div>
@@ -159,7 +176,7 @@ export function AdminProgressPanel({
             <div className="flex items-center gap-2.5 flex-wrap">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[15px] font-bold text-[#17171A]">Health Trend</span>
+                  <span className="text-[15px] font-bold text-[#17171A]">{t("insights.healthTrend")}</span>
                   <span
                     className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full"
                     style={{ background: currentPill.bg, color: currentPill.color }}
@@ -168,7 +185,7 @@ export function AdminProgressPanel({
                       className="w-1.5 h-1.5 rounded-full"
                       style={{ background: currentPill.color }}
                     />
-                    {currentPill.label}
+                    {healthLabelFor(currentStatusKey)}
                   </span>
                 </div>
                 <div className="text-[11.5px] text-[#8B8B92] mt-0.5">{rangeSubtitle}</div>
@@ -189,7 +206,7 @@ export function AdminProgressPanel({
                         : "text-[#8B8B92] hover:text-[#4B4B52]"
                     }`}
                   >
-                    {opt.label}
+                    {t(opt.labelKey)}
                   </button>
                 );
               })}
@@ -199,9 +216,9 @@ export function AdminProgressPanel({
           {/* Breakdown summary */}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12px] mb-3">
             {[
-              { label: "On Track", count: trendStats.onTrack, color: "#22A055" },
-              { label: "At Risk", count: trendStats.atRisk, color: "#EB5A1E" },
-              { label: "Critical", count: trendStats.critical, color: "#E5484D" },
+              { label: t("health.on_track"), count: trendStats.onTrack, color: "#22A055" },
+              { label: t("health.at_risk"), count: trendStats.atRisk, color: "#EB5A1E" },
+              { label: t("health.critical"), count: trendStats.critical, color: "#E5484D" },
             ].map((item) => {
               const pct =
                 trendStats.total > 0 ? Math.round((item.count / trendStats.total) * 100) : 0;
@@ -212,8 +229,8 @@ export function AdminProgressPanel({
                     style={{ background: item.color }}
                   />
                   <span className="text-[#6B6B72] font-medium">{item.label}</span>
-                  <span className="font-bold text-[#17171A]">{item.count}d</span>
-                  <span className="text-[#9A9AA1] text-[11px]">({pct}%)</span>
+                  <span className="font-bold text-[#17171A]">{t("common.daysShort", { count: formatNumber(item.count) })}</span>
+                  <span className="text-[#9A9AA1] text-[11px]">({formatPercent(pct)})</span>
                 </div>
               );
             })}
@@ -222,15 +239,14 @@ export function AdminProgressPanel({
           {/* Compact daily status timeline strip */}
           <div
             className="flex items-center gap-[2px] h-2.5 w-full mb-5 rounded-[4px] overflow-hidden"
-            aria-label="Daily health status strip"
+            aria-label={t("insights.dailyHealthStrip")}
           >
             {visibleTrend.map((s: any) => {
-              const pill = healthPill(s.health_status);
-              const dateLabel = format(new Date(s.snapshot_date + "T00:00:00"), "MMM d, yyyy");
+              const dateLabel = formatDate(new Date(s.snapshot_date + "T00:00:00"), "MMM d, yyyy");
               return (
                 <div
                   key={s.snapshot_date}
-                  title={`${dateLabel} · ${pill.label}`}
+                  title={`${dateLabel} · ${healthLabelFor(s.health_status)}`}
                   className="flex-1 h-full rounded-[2px] opacity-85 hover:opacity-100 transition-opacity cursor-default"
                   style={{ background: statusBarColor(s.health_status) }}
                 />
@@ -264,7 +280,7 @@ export function AdminProgressPanel({
                   tick={{ fontSize: 11, fill: "#6B6B72" }}
                   domain={[0.5, 3.5]}
                   ticks={[1, 2, 3]}
-                  tickFormatter={(v) => (v === 3 ? "On Track" : v === 2 ? "At Risk" : "Critical")}
+                  tickFormatter={(v) => (v === 3 ? t("health.on_track") : v === 2 ? t("health.at_risk") : t("health.critical"))}
                   axisLine={false}
                   tickLine={false}
                   width={68}
@@ -285,23 +301,23 @@ export function AdminProgressPanel({
                             className="w-1.5 h-1.5 rounded-full"
                             style={{ background: pill.color }}
                           />
-                          {pill.label}
+                          {healthLabelFor(row.status)}
                         </span>
                         {(row.tasksTotal != null || row.tasksOverdue != null) && (
                           <div className="mt-2 pt-1.5 border-t border-black/[0.06] text-[11px] text-[#6B6B72] space-y-0.5">
                             {row.tasksTotal != null && (
                               <div>
-                                Tasks: <span className="font-semibold text-[#17171A]">{row.tasksComplete ?? 0}/{row.tasksTotal}</span>
+                                {t("insights.tooltipTasks")} <span className="font-semibold text-[#17171A]">{formatNumber(row.tasksComplete ?? 0)}/{formatNumber(row.tasksTotal)}</span>
                               </div>
                             )}
                             {row.tasksOverdue != null && (
                               <div>
-                                Overdue: <span className="font-semibold text-[#17171A]">{row.tasksOverdue}</span>
+                                {t("insights.tooltipOverdue")} <span className="font-semibold text-[#17171A]">{formatNumber(row.tasksOverdue)}</span>
                               </div>
                             )}
                             {row.openBlockers != null && row.openBlockers > 0 && (
                               <div>
-                                Blockers: <span className="font-semibold text-[#E5484D]">{row.openBlockers}</span>
+                                {t("insights.tooltipBlockers")} <span className="font-semibold text-[#E5484D]">{formatNumber(row.openBlockers)}</span>
                               </div>
                             )}
                           </div>
@@ -318,7 +334,7 @@ export function AdminProgressPanel({
                   fill="url(#healthTrendFill)"
                   dot={false}
                   activeDot={{ r: 5, fill: "#EB5A1E", stroke: "#FFFFFF", strokeWidth: 2 }}
-                  name="Health"
+                  name={t("insights.health")}
                 />
               </AreaChart>
             </ResponsiveContainer>

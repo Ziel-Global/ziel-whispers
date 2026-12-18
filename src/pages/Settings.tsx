@@ -14,17 +14,22 @@
  *   - Wire email/digest jobs to those keys
  */
 import { useState, useEffect, type ComponentType } from "react";
+import { useTranslation } from "react-i18next";
+import { translateError } from "@/lib/errorTranslator";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Save, Settings2, MapPin, Network, Shield, Bell, Check, Palette } from "lucide-react";
+import { Save, Settings2, MapPin, Network, Shield, Bell, Check, Palette, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TenantBrandingSettingsTab } from "@/components/settings/TenantBrandingSettingsTab";
+import { GlobalSettingsTab } from "@/components/settings/GlobalSettingsTab";
 
 type SettingsMap = Record<string, string>;
 
@@ -65,8 +70,8 @@ function SettingsToggle({
     >
       <span
         className={cn(
-          "absolute top-[3px] w-4 h-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,.16)] transition-[left] duration-150",
-          on ? "left-[19px]" : "left-[3px]"
+          "absolute top-[3px] w-4 h-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,.16)] transition-[inset-inline-start] duration-150",
+          on ? "start-[19px]" : "start-[3px]"
         )}
       />
     </button>
@@ -104,9 +109,28 @@ function FieldHelp({ children }: { children: React.ReactNode }) {
 }
 
 export default function SettingsPage() {
+  const { t } = useTranslation(["settings", "common"]);
   const { profile, isSSA } = useAuth();
+  const features = useTenantFeatures();
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [saving, setSaving] = useState(false);
+
+  const requestedTab = searchParams.get("tab");
+  const activeTab =
+    !isSSA && (requestedTab === "global" || requestedTab === "branding")
+      ? requestedTab
+      : "general";
+
+  const handleTabChange = (nextTab: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === "general") {
+      next.delete("tab");
+    } else {
+      next.set("tab", nextTab);
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   /**
    * IMPLEMENTED: UI template matching mock Notifications panel.
@@ -175,9 +199,9 @@ export default function SettingsPage() {
       queryClient.invalidateQueries({ queryKey: ["system-settings"] });
       queryClient.invalidateQueries({ queryKey: ["system-settings-global"] });
       queryClient.invalidateQueries({ queryKey: ["auto-clockout-display-label"] });
-      toast.success("Settings saved");
+      toast.success(t("settings:savedToast"));
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     } finally {
       setSaving(false);
     }
@@ -186,7 +210,7 @@ export default function SettingsPage() {
   if (isLoading) {
     return (
       <div className="space-y-3.5">
-        <h1 className="text-[26px] font-bold tracking-[-0.55px] text-[#17171A]">Settings</h1>
+        <h1 className="text-[26px] font-bold tracking-[-0.55px] text-[#17171A]">{t("settings:title")}</h1>
         <Skeleton className="h-[400px] w-full rounded-[13px]" />
       </div>
     );
@@ -196,31 +220,36 @@ export default function SettingsPage() {
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-bold tracking-[-0.55px] leading-[1.15] text-[#17171A]">Settings</h1>
+          <h1 className="text-[26px] font-bold tracking-[-0.55px] leading-[1.15] text-[#17171A]">{t("settings:title")}</h1>
           <p className="text-[12px] text-[#8B8B92] mt-[5px] leading-relaxed">
             {isSSA
-              ? "Global platform security and session configuration."
-              : "Configure organisation-wide attendance, security and application preferences"}
+              ? t("settings:subtitleSSA")
+              : t("settings:subtitleTenant")}
           </p>
         </div>
-        <Button
-          onClick={handleSave}
-          disabled={saving}
-          className="h-9 rounded-[10px] bg-[#EB5A1E] hover:bg-[#C64715] text-white hover:text-white text-[12px] font-semibold shadow-sm [&_svg]:!text-white [&_svg]:!stroke-white"
-        >
-          <Save className="h-4 w-4 mr-1.5 text-white" stroke="currentColor" />
-          {saving ? "Saving…" : "Save All"}
-        </Button>
+        {activeTab === "general" && (
+          <Button
+            onClick={handleSave}
+            disabled={saving}
+            className="h-9 rounded-[10px] bg-[#EB5A1E] hover:bg-[#C64715] text-white hover:text-white text-[12px] font-semibold shadow-sm [&_svg]:!text-white [&_svg]:!stroke-white"
+          >
+            <Save className="h-4 w-4 me-1.5 text-white" stroke="currentColor" />
+            {saving ? t("common:saving") : t("settings:saveAll")}
+          </Button>
+        )}
       </div>
 
-      <Tabs defaultValue="general" className="w-full space-y-4">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full space-y-4">
         {!isSSA && (
           <TabsList className="bg-white border p-1 rounded-xl">
             <TabsTrigger value="general" className="gap-2 text-xs font-semibold">
-              <Settings2 className="w-3.5 h-3.5" /> General & Security
+              <Settings2 className="w-3.5 h-3.5" /> {t("settings:tabs.general")}
+            </TabsTrigger>
+            <TabsTrigger value="global" className="gap-2 text-xs font-semibold">
+              <Globe className="w-3.5 h-3.5" /> {t("settings:tabs.global")}
             </TabsTrigger>
             <TabsTrigger value="branding" className="gap-2 text-xs font-semibold">
-              <Palette className="w-3.5 h-3.5" /> Branding & White-Label
+              <Palette className="w-3.5 h-3.5" /> {t("settings:tabs.branding")}
             </TabsTrigger>
           </TabsList>
         )}
@@ -232,18 +261,18 @@ export default function SettingsPage() {
           <section className="bg-white border border-black/[0.075] rounded-[13px] p-[17px]">
             <SectionHead
               icon={Settings2}
-              title="General Settings"
-              sub="Core application identity and organisation defaults."
+              title={t("settings:general.title")}
+              sub={t("settings:general.subtitle")}
             />
             <div className="grid grid-cols-1 gap-3">
               <div>
-                <FieldLabel>App Name</FieldLabel>
+                <FieldLabel>{t("settings:general.appName")}</FieldLabel>
                 <Input
                   value={val("app_name", "Ziel Logs")}
                   onChange={(e) => set("app_name", e.target.value)}
                   className="h-9 text-[12px]"
                 />
-                <FieldHelp>Displayed across the admin and employee applications.</FieldHelp>
+                <FieldHelp>{t("settings:general.appNameHelp")}</FieldHelp>
               </div>
             </div>
           </section>
@@ -252,57 +281,57 @@ export default function SettingsPage() {
             <section className="bg-white border border-black/[0.075] rounded-[13px] p-[17px]">
               <SectionHead
                 icon={MapPin}
-                title="Attendance Location & Geofencing"
-                sub="Control where onsite clock-ins are accepted."
+                title={t("settings:geofence.title")}
+                sub={t("settings:geofence.subtitle")}
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <FieldLabel>Onsite Latitude</FieldLabel>
+                  <FieldLabel>{t("settings:geofence.latitude")}</FieldLabel>
                   <Input
                     type="text"
-                    placeholder="e.g. 33.712417"
+                    placeholder={t("settings:geofence.latitudePlaceholder")}
                     value={val("onsite_latitude", "33.712417")}
                     onChange={(e) => set("onsite_latitude", e.target.value)}
                     className="h-9 text-[12px]"
                   />
-                  <FieldHelp>Office latitude coordinate.</FieldHelp>
+                  <FieldHelp>{t("settings:geofence.latitudeHelp")}</FieldHelp>
                 </div>
                 <div>
-                  <FieldLabel>Onsite Longitude</FieldLabel>
+                  <FieldLabel>{t("settings:geofence.longitude")}</FieldLabel>
                   <Input
                     type="text"
-                    placeholder="e.g. 73.039444"
+                    placeholder={t("settings:geofence.longitudePlaceholder")}
                     value={val("onsite_longitude", "73.039444")}
                     onChange={(e) => set("onsite_longitude", e.target.value)}
                     className="h-9 text-[12px]"
                   />
-                  <FieldHelp>Office longitude coordinate.</FieldHelp>
+                  <FieldHelp>{t("settings:geofence.longitudeHelp")}</FieldHelp>
                 </div>
                 <div>
-                  <FieldLabel>Geofence Radius (meters)</FieldLabel>
+                  <FieldLabel>{t("settings:geofence.radius")}</FieldLabel>
                   <Input
                     type="number"
                     min={10}
                     max={5000}
-                    placeholder="e.g. 300"
+                    placeholder={t("settings:geofence.radiusPlaceholder")}
                     value={val("onsite_radius_meters", "300")}
                     onChange={(e) => set("onsite_radius_meters", e.target.value)}
                     className="h-9 text-[12px]"
                   />
-                  <FieldHelp>Allowed distance from office for onsite clock-in.</FieldHelp>
+                  <FieldHelp>{t("settings:geofence.radiusHelp")}</FieldHelp>
                 </div>
                 <div>
-                  <FieldLabel>Validation</FieldLabel>
+                  <FieldLabel>{t("settings:geofence.validation")}</FieldLabel>
                   <div className="flex items-center justify-between gap-3.5 py-[7px]">
                     <div>
-                      <div className="text-[10px] font-semibold text-[#17171A]">Enforce Geofence</div>
+                      <div className="text-[10px] font-semibold text-[#17171A]">{t("settings:geofence.enforceTitle")}</div>
                       <div className="text-[8.3px] text-[#96969D] mt-0.5 leading-snug">
-                        {geofenceEnabled ? "Location check is enforced" : "Location check is bypassed"}
+                        {geofenceEnabled ? t("settings:geofence.enforced") : t("settings:geofence.bypassed")}
                       </div>
                     </div>
                     <SettingsToggle
                       on={geofenceEnabled}
-                      aria-label="Enforce geofence"
+                      aria-label={t("settings:geofence.enforceAria")}
                       onClick={() => set("geofence_enabled", geofenceEnabled ? "false" : "true")}
                     />
                   </div>
@@ -315,33 +344,33 @@ export default function SettingsPage() {
             <section className="bg-white border border-black/[0.075] rounded-[13px] p-[17px]">
               <SectionHead
                 icon={Network}
-                title="Attendance Onsite Network (IP Restriction)"
-                sub="Control authorized public IP addresses for onsite clock-ins."
+                title={t("settings:network.title")}
+                sub={t("settings:network.subtitle")}
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <FieldLabel>Allowed Office IP(s)</FieldLabel>
+                  <FieldLabel>{t("settings:network.allowedIps")}</FieldLabel>
                   <Input
                     type="text"
-                    placeholder="e.g. 110.93.223.225"
+                    placeholder={t("settings:network.allowedIpsPlaceholder")}
                     value={val("onsite_ip", "110.93.223.225")}
                     onChange={(e) => set("onsite_ip", e.target.value)}
                     className="h-9 text-[12px]"
                   />
-                  <FieldHelp>Comma-separated office public IPv4 addresses allowed for onsite clock-in.</FieldHelp>
+                  <FieldHelp>{t("settings:network.allowedIpsHelp")}</FieldHelp>
                 </div>
                 <div>
-                  <FieldLabel>Validation</FieldLabel>
+                  <FieldLabel>{t("settings:network.validation")}</FieldLabel>
                   <div className="flex items-center justify-between gap-3.5 py-[7px]">
                     <div>
-                      <div className="text-[10px] font-semibold text-[#17171A]">Enforce IP Verification</div>
+                      <div className="text-[10px] font-semibold text-[#17171A]">{t("settings:network.enforceTitle")}</div>
                       <div className="text-[8.3px] text-[#96969D] mt-0.5 leading-snug">
-                        {onsiteIpEnabled ? "Office IP check is enforced" : "IP check is bypassed"}
+                        {onsiteIpEnabled ? t("settings:network.enforced") : t("settings:network.bypassed")}
                       </div>
                     </div>
                     <SettingsToggle
                       on={onsiteIpEnabled}
-                      aria-label="Enforce office IP verification"
+                      aria-label={t("settings:network.enforceAria")}
                       onClick={() => set("onsite_ip_enabled", onsiteIpEnabled ? "false" : "true")}
                     />
                   </div>
@@ -353,12 +382,12 @@ export default function SettingsPage() {
           <section className="bg-white border border-black/[0.075] rounded-[13px] p-[17px]">
             <SectionHead
               icon={Shield}
-              title="Security"
-              sub="Organisation-wide session and login protection."
+              title={t("settings:security.title")}
+              sub={t("settings:security.subtitle")}
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <FieldLabel>Session Timeout (hours)</FieldLabel>
+                <FieldLabel>{t("settings:security.sessionTimeout")}</FieldLabel>
                 <Input
                   type="number"
                   min={1}
@@ -367,10 +396,10 @@ export default function SettingsPage() {
                   onChange={(e) => set("session_timeout_hours", e.target.value)}
                   className="h-9 text-[12px]"
                 />
-                <FieldHelp>Automatic logout after inactivity.</FieldHelp>
+                <FieldHelp>{t("settings:security.sessionTimeoutHelp")}</FieldHelp>
               </div>
               <div>
-                <FieldLabel>Lockout Window (minutes)</FieldLabel>
+                <FieldLabel>{t("settings:security.lockoutWindow")}</FieldLabel>
                 <Input
                   type="number"
                   min={1}
@@ -379,10 +408,10 @@ export default function SettingsPage() {
                   onChange={(e) => set("lockout_window_minutes", e.target.value)}
                   className="h-9 text-[12px]"
                 />
-                <FieldHelp>Time window for counting failed login attempts.</FieldHelp>
+                <FieldHelp>{t("settings:security.lockoutWindowHelp")}</FieldHelp>
               </div>
               <div>
-                <FieldLabel>Max Failed Login Attempts</FieldLabel>
+                <FieldLabel>{t("settings:security.maxFailedLogins")}</FieldLabel>
                 <Input
                   type="number"
                   min={1}
@@ -391,18 +420,18 @@ export default function SettingsPage() {
                   onChange={(e) => set("max_failed_login_attempts", e.target.value)}
                   className="h-9 text-[12px]"
                 />
-                <FieldHelp>Account locks after this many failures.</FieldHelp>
+                <FieldHelp>{t("settings:security.maxFailedLoginsHelp")}</FieldHelp>
               </div>
               <div>
-                <FieldLabel>Recommended</FieldLabel>
+                <FieldLabel>{t("settings:security.recommended")}</FieldLabel>
                 <div className="h-[38px] flex items-center">
                   {securityBaselineMet ? (
                     <span className="inline-flex items-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold bg-[#E8F6EE] text-[#1F7A45]">
-                      Security baseline met
+                      {t("settings:security.baselineMet")}
                     </span>
                   ) : (
                     <span className="inline-flex items-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold bg-[#F1F1F3] text-[#66666D]">
-                      Complete security fields
+                      {t("settings:security.completeFields")}
                     </span>
                   )}
                 </div>
@@ -417,11 +446,12 @@ export default function SettingsPage() {
             IMPLEMENTED: Notifications UI matching mock (System Emails, Manager Digest).
             REMAINING: Persist toggles to system_settings and connect email/digest delivery.
           */}
+          {features.notifications && (
           <section className="bg-white border border-black/[0.075] rounded-[13px] p-[17px]">
             <SectionHead
               icon={Bell}
-              title="Notifications"
-              sub="Default system communication preferences."
+              title={t("settings:notifications.title")}
+              sub={t("settings:notifications.subtitle")}
             />
             <div>
               <div
@@ -431,72 +461,90 @@ export default function SettingsPage() {
                 )}
               >
                 <div>
-                  <div className="text-[10px] font-semibold text-[#17171A]">System Emails</div>
+                  <div className="text-[10px] font-semibold text-[#17171A]">{t("settings:notifications.systemEmails")}</div>
                   <div className="text-[8.3px] text-[#96969D] mt-0.5 leading-snug">
-                    Send account, leave and operational notices by email.
+                    {t("settings:notifications.systemEmailsHelp")}
                   </div>
                 </div>
                 <SettingsToggle
                   on={systemEmailsOn}
-                  aria-label="System emails"
+                  aria-label={t("settings:notifications.systemEmailsAria")}
                   onClick={() => setSystemEmailsOn((v) => !v)}
                 />
               </div>
               {!isSSA && (
                 <div className="flex items-center justify-between gap-3.5 py-[11px]">
                   <div>
-                    <div className="text-[10px] font-semibold text-[#17171A]">Manager Digest</div>
+                    <div className="text-[10px] font-semibold text-[#17171A]">{t("settings:notifications.managerDigest")}</div>
                     <div className="text-[8.3px] text-[#96969D] mt-0.5 leading-snug">
-                      Send managers a summary of missed logs and attendance exceptions.
+                      {t("settings:notifications.managerDigestHelp")}
                     </div>
                   </div>
                   <SettingsToggle
                     on={managerDigestOn}
-                    aria-label="Manager digest"
+                    aria-label={t("settings:notifications.managerDigestAria")}
                     onClick={() => setManagerDigestOn((v) => !v)}
                   />
                 </div>
               )}
             </div>
           </section>
+          )}
 
           <section className="bg-white border border-black/[0.075] rounded-[13px] p-[17px]">
             <SectionHead
               icon={Check}
-              title="Configuration Health"
-              sub="Current platform configuration status."
+              title={t("settings:health.title")}
+              sub={t("settings:health.subtitle")}
             />
             <div>
               {!isSSA && (
                 <>
                   <HealthRow
-                    title="Geofence"
-                    copy="Location validation is configured."
+                    title={t("settings:health.geofenceTitle")}
+                    copy={t("settings:health.geofenceCopy")}
                     ready={geofenceReady}
+                    readyLabel={t("settings:health.ready")}
+                    needsSetupLabel={t("settings:health.needsSetup")}
                   />
                   <HealthRow
-                    title="Office Network"
-                    copy="Onsite IP verification is configured."
+                    title={t("settings:health.networkTitle")}
+                    copy={t("settings:health.networkCopy")}
                     ready={onsiteIpReady}
+                    readyLabel={t("settings:health.ready")}
+                    needsSetupLabel={t("settings:health.needsSetup")}
                   />
                 </>
               )}
               <HealthRow
-                title="Security"
-                copy="Session and lockout controls are set."
+                title={t("settings:health.securityTitle")}
+                copy={t("settings:health.securityCopy")}
                 ready={securityBaselineMet}
+                readyLabel={t("settings:health.ready")}
+                needsSetupLabel={t("settings:health.needsSetup")}
+                last={!features.notifications}
               />
-              <HealthRow
-                title="Notifications"
-                copy="Email delivery defaults are active."
-                ready={notificationsReady}
-                last
-              />
+              {features.notifications && (
+                <HealthRow
+                  title={t("settings:health.notificationsTitle")}
+                  copy={t("settings:health.notificationsCopy")}
+                  ready={notificationsReady}
+                  readyLabel={t("settings:health.ready")}
+                  needsSetupLabel={t("settings:health.needsSetup")}
+                  last
+                />
+              )}
             </div>
           </section>
         </div>
       </div>
     </TabsContent>
+
+    {!isSSA && (
+      <TabsContent value="global">
+        <GlobalSettingsTab />
+      </TabsContent>
+    )}
 
     {!isSSA && (
       <TabsContent value="branding">
@@ -539,11 +587,15 @@ function HealthRow({
   title,
   copy,
   ready,
+  readyLabel,
+  needsSetupLabel,
   last,
 }: {
   title: string;
   copy: string;
   ready: boolean;
+  readyLabel: string;
+  needsSetupLabel: string;
   last?: boolean;
 }) {
   return (
@@ -563,7 +615,7 @@ function HealthRow({
           ready ? "bg-[#E8F6EE] text-[#1F7A45]" : "bg-[#FDF3E3] text-[#A9720B]"
         )}
       >
-        {ready ? "Ready" : "Needs setup"}
+        {ready ? readyLabel : needsSetupLabel}
       </span>
     </div>
   );

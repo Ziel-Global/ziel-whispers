@@ -1,4 +1,8 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { formatNumber } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -30,6 +34,8 @@ export function ProjectMembersSheet({
   profile,
   queryClient,
 }: ProjectMembersSheetProps) {
+  const { t } = useTranslation(["projectModals", "common"]);
+  const { isRtl } = useLanguage();
   const [memberSearch, setMemberSearch] = useState("");
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
   const [userAllocations, setUserAllocations] = useState<Record<string, number>>({});
@@ -89,12 +95,36 @@ export function ProjectMembersSheet({
 
         const allocation = userAllocations[uid] ?? 100;
 
-        await supabase.from("project_members").insert({
-          project_id: id,
-          user_id: uid,
-          project_role_id: roleId,
-          allocation_percentage: allocation,
-        });
+        const { data: existingMember, error: lookupError } = await supabase
+          .from("project_members")
+          .select("id, removed_at")
+          .eq("project_id", id)
+          .eq("user_id", uid)
+          .maybeSingle();
+
+        if (lookupError) throw lookupError;
+
+        if (existingMember) {
+          if (existingMember.removed_at) {
+            const { error: reactivateError } = await supabase
+              .from("project_members")
+              .update({
+                removed_at: null,
+                project_role_id: roleId,
+                allocation_percentage: allocation,
+              } as any)
+              .eq("id", existingMember.id);
+            if (reactivateError) throw reactivateError;
+          }
+        } else {
+          const { error: insertError } = await supabase.from("project_members").insert({
+            project_id: id,
+            user_id: uid,
+            project_role_id: roleId,
+            allocation_percentage: allocation,
+          });
+          if (insertError) throw insertError;
+        }
 
         await supabase.from("audit_logs").insert({
           actor_id: profile?.id,
@@ -104,40 +134,41 @@ export function ProjectMembersSheet({
           metadata: { user_id: uid, allocation_percentage: allocation },
         });
       }
-      toast.success(`${selectedUsers.length} member(s) added`);
+      toast.success(t("membersSheet.toasts.membersAdded", { count: formatNumber(selectedUsers.length) }));
       setSelectedUsers([]);
       setUserAllocations({});
       setAddMemberOpen(false);
       queryClient.invalidateQueries({ queryKey: ["project-members", id] });
+      queryClient.invalidateQueries({ queryKey: ["employee-projects"] });
       queryClient.invalidateQueries({ queryKey: ["module5-project-members"] });
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     }
   };
 
   return (
     <Sheet open={addMemberOpen} onOpenChange={setAddMemberOpen}>
-      <SheetContent className="flex flex-col h-full">
-        <SheetHeader>
-          <SheetTitle>{addMemberMode === "client" ? "Add Client Member" : "Add Resource"}</SheetTitle>
+      <SheetContent side={isRtl ? "left" : "right"} className="flex flex-col h-full">
+        <SheetHeader className="text-start">
+          <SheetTitle>{addMemberMode === "client" ? t("membersSheet.addClientTitle") : t("membersSheet.addResourceTitle")}</SheetTitle>
         </SheetHeader>
-        <div className="space-y-3 mt-4 flex-1 min-h-0 overflow-y-auto pr-1">
+        <div className="space-y-3 mt-4 flex-1 min-h-0 overflow-y-auto pe-1">
           <div className="relative mb-2">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder={addMemberMode === "client" ? "Search client users..." : "Search resources..."}
+              placeholder={addMemberMode === "client" ? t("membersSheet.searchClientPlaceholder") : t("membersSheet.searchResourcePlaceholder")}
               value={memberSearch}
               onChange={(e) => setMemberSearch(e.target.value)}
-              className="pl-9"
+              className="ps-9"
             />
           </div>
           {availableEmployees.length === 0 && (
             <p className="text-sm text-muted-foreground text-center py-4">
               {memberSearch
-                ? "No matching users found."
+                ? t("membersSheet.noMatchingUsers")
                 : addMemberMode === "client"
-                ? "All client users are already on this project."
-                : "All resources are already on this project."}
+                ? t("membersSheet.allClientsAdded")
+                : t("membersSheet.allResourcesAdded")}
             </p>
           )}
           {availableEmployees.map((e) => (
@@ -154,7 +185,7 @@ export function ProjectMembersSheet({
                   <span className="text-xs text-muted-foreground block">{e.designation}</span>
                   {employeeProjects?.[e.id] && employeeProjects[e.id].length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-x-1.5 gap-y-0.5 text-black">
-                      <span className="text-[10px] uppercase tracking-wider font-semibold">Active Projects:</span>
+                      <span className="text-[10px] uppercase tracking-wider font-semibold">{t("membersSheet.activeProjects")}</span>
                       {employeeProjects[e.id].map((pName, idx) => (
                         <span key={idx} className="text-[10px] bg-primary px-1.5 py-0.5 rounded-sm">
                           {pName}
@@ -163,17 +194,17 @@ export function ProjectMembersSheet({
                     </div>
                   )}
                 </div>
-                {selectedUsers.includes(e.id) && <Badge className="bg-primary text-primary-foreground">Selected</Badge>}
+                {selectedUsers.includes(e.id) && <Badge className="bg-primary text-primary-foreground">{t("membersSheet.selected")}</Badge>}
               </div>
 
               {selectedUsers.includes(e.id) && (
                 <div className="mt-2.5 pt-2 border-t flex items-center justify-between gap-3" onClick={(e2) => e2.stopPropagation()}>
                   <p className="text-xs text-muted-foreground">
-                    Role: <span className="font-medium text-foreground">{e.designation || "Member"}</span>
+                    {t("membersSheet.roleLabel")} <span className="font-medium text-foreground">{e.designation || t("common.member")}</span>
                   </p>
                   {addMemberMode !== "client" && (
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[11px] font-medium text-muted-foreground">Allocation:</span>
+                      <span className="text-[11px] font-medium text-muted-foreground">{t("membersSheet.allocationLabel")}</span>
                       <Input
                         type="number"
                         min="5"
@@ -181,9 +212,9 @@ export function ProjectMembersSheet({
                         step="5"
                         value={userAllocations[e.id] ?? 100}
                         onChange={(ev) => setAllocation(e.id, Number(ev.target.value))}
-                        className="h-6 w-16 text-xs text-right pr-1"
+                        className="h-6 w-16 text-xs text-end pe-1"
                       />
-                      <span className="text-xs text-muted-foreground">%</span>
+                      <span className="text-xs text-muted-foreground">{isRtl ? "٪" : "%"}</span>
                     </div>
                   )}
                 </div>
@@ -193,8 +224,9 @@ export function ProjectMembersSheet({
         </div>
         <SheetFooter className="mt-4 pt-4 border-t shrink-0">
           <Button onClick={addMembers} disabled={selectedUsers.length === 0} className="rounded-button w-full">
-            Add {selectedUsers.length} {addMemberMode === "client" ? "Client Member" : "Resource"}
-            {selectedUsers.length !== 1 ? "s" : ""}
+            {addMemberMode === "client"
+              ? t("membersSheet.addClientButton", { count: formatNumber(selectedUsers.length) })
+              : t("membersSheet.addResourceButton", { count: formatNumber(selectedUsers.length) })}
           </Button>
         </SheetFooter>
       </SheetContent>

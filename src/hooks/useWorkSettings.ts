@@ -1,11 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { calculateShiftHoursPerDay } from "@/lib/metrics";
+import { getTenantWorkingDayMinutes } from "@/lib/hourlyLeave";
 import { normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 
 type WorkSettings = {
   shiftStart: string;
   shiftEnd: string;
+  /** Net daily work hours (shift length minus break) for capacity & utilization */
+  shiftHours: number;
+  /** Tenant default shift start/end (ignores per-employee custom shifts) */
+  tenantShiftStart: string;
+  tenantShiftEnd: string;
+  /** Gross tenant working-day length in minutes (end - start, break NOT deducted) */
+  tenantWorkingDayMinutes: number;
+  /** Gross tenant working-day length in hours */
+  tenantWorkingDayHours: number;
   hasCustomShift: boolean;
   annualLeaveEntitlement: number;
   timezone: string;
@@ -94,6 +105,15 @@ export function useWorkSettings() {
   const onsiteIp = globalSettings?.onsite_ip ?? "110.93.223.225";
   const onsiteIpEnabled = globalSettings?.onsite_ip_enabled !== "false";
 
+  const tenantShiftStart = globalSettings?.default_shift_start ?? "09:00";
+  const tenantShiftEnd = globalSettings?.default_shift_end ?? "18:00";
+  const tenantWorkingDayMinutes = getTenantWorkingDayMinutes(tenantShiftStart, tenantShiftEnd);
+  const tenantWorkingDayHours = Math.round((tenantWorkingDayMinutes / 60) * 100) / 100;
+  const shiftHours = calculateShiftHoursPerDay(
+    shiftStart || tenantShiftStart,
+    shiftEnd || tenantShiftEnd,
+    breakMinutes
+    );
   const workingDaysCount = Number((userShift as any)?.working_days || 5);
   const workingDaysOfWeek = normalizeWorkingDaysOfWeek(
     (userShift as any)?.working_days_of_week,
@@ -103,6 +123,11 @@ export function useWorkSettings() {
   const resolved: WorkSettings = {
     shiftStart,
     shiftEnd,
+    shiftHours,
+    tenantShiftStart,
+    tenantShiftEnd,
+    tenantWorkingDayMinutes,
+    tenantWorkingDayHours,
     hasCustomShift,
     annualLeaveEntitlement,
     timezone,

@@ -3,23 +3,44 @@ import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { useEffect, useRef } from "react";
 import { WorkspaceSuspendedScreen } from "@/components/WorkspaceSuspendedScreen";
+import { TenantFeatureKey, useTenantFeatures } from "@/lib/tenantFeatures";
 
 type Props = {
   children: React.ReactNode;
   allowedRoles?: string[];
+  requiredFeature?: TenantFeatureKey;
+  /** Optional override of allowedRoles when tenant is in attendance-only mode */
+  attendanceOnlyRoles?: string[];
 };
 
-export function ProtectedRoute({ children, allowedRoles }: Props) {
+export function ProtectedRoute({
+  children,
+  allowedRoles,
+  requiredFeature,
+  attendanceOnlyRoles,
+}: Props) {
   const { session, profile, isSuspended, isSSA, loading } = useAuth();
+  const features = useTenantFeatures();
   const location = useLocation();
   const toastShown = useRef(false);
 
+  const effectiveAllowedRoles =
+    features.isAttendanceOnly && attendanceOnlyRoles
+      ? attendanceOnlyRoles
+      : allowedRoles;
+
+  const featureDisabled = !!(
+    requiredFeature &&
+    !isSSA &&
+    !features[requiredFeature]
+  );
+
   // If user is an SSA, they possess universal access to platform views
   const unauthorized = !!(
-    allowedRoles &&
+    effectiveAllowedRoles &&
     profile &&
     !isSSA &&
-    !allowedRoles.includes(profile.role)
+    !effectiveAllowedRoles.includes(profile.role)
   );
 
   useEffect(() => {
@@ -61,6 +82,10 @@ export function ProtectedRoute({ children, allowedRoles }: Props) {
 
   if (profile?.must_change_password && location.pathname !== "/set-password") {
     return <Navigate to="/set-password" replace />;
+  }
+
+  if (featureDisabled) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   if (unauthorized) {

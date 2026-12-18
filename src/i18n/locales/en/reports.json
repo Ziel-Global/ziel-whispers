@@ -1,0 +1,456 @@
+{
+  "title": "Reports & Intelligence Hub",
+  "subtitleAttendanceOnly": "Attendance trends, punctuality analytics, and exportable attendance reports",
+  "subtitleFull": "13 scheduled and on-demand blueprints, workforce capacity, attendance, and compliance audits",
+  "scheduledDeliveries": "Scheduled Deliveries",
+  "exportAttendance": "Export Attendance Report (PDF / XLSX)",
+  "exportAny": "Export Any Report (PDF / XLSX)",
+  "tabs": {
+    "catalog": "Report Library ({{count}})",
+    "utilization": "Utilization",
+    "heatmap": "Heatmap",
+    "monthly": "Monthly Summary",
+    "attendance": "Attendance Trends",
+    "logs": "Daily Logs",
+    "leave": "Leave Report",
+    "missed": "Missed Logs"
+  },
+  "categories": {
+    "all": "All Reports ({{count}})",
+    "executive": "Executive",
+    "executiveCount": "Executive ({{count}})",
+    "workforce": "Workforce",
+    "workforceCount": "Workforce ({{count}})",
+    "project": "Projects & Clients",
+    "projectCount": "Projects & Clients ({{count}})",
+    "compliance": "Compliance & Timesheets",
+    "complianceCount": "Compliance & Timesheets ({{count}})",
+    "delivery": "Sprint Delivery",
+    "deliveryCount": "Sprint Delivery ({{count}})"
+  },
+  "cadences": {
+    "daily": "Daily",
+    "weekly": "Weekly",
+    "monthly": "Monthly",
+    "on_demand": "On Demand",
+    "sprint_end": "Sprint End",
+    "quarterly": "Quarterly"
+  },
+  "roles": {
+    "admin": "Admin",
+    "hr_manager": "HR Manager",
+    "project_manager": "Project Manager",
+    "employee": "Employee"
+  },
+  "catalog": {
+    "searchPlaceholder": "Search report catalog...",
+    "cadenceLabel": "Cadence:",
+    "columnsLabel": "Columns:",
+    "metricFields": "{{count}} metric fields",
+    "forLabel": "For: {{roles}}",
+    "generate": "Generate"
+  },
+  "generator": {
+    "title": "On-Demand Multi-Format Report Generator",
+    "description": "Generate branded PDF dossiers, Excel spreadsheets, or streaming CSV files",
+    "selectReport": "Select Report",
+    "defaultLabel": "Default:",
+    "audienceLabel": "Audience:",
+    "cadenceLabel": "Cadence:",
+    "previewTitle": "Report Data Preview",
+    "recordsGenerated": "{{count}} records generated",
+    "downloadCsv": "Download CSV",
+    "downloadXlsx": "Download Excel (XLSX)",
+    "downloadPdf": "Download Branded PDF",
+    "toastPdf": "PDF generated for {{title}}",
+    "toastCsv": "CSV exported for {{title}}",
+    "toastXlsx": "Excel spreadsheet exported for {{title}}"
+  },
+  "scheduled": {
+    "title": "Automated Scheduled Deliveries",
+    "descAttendanceOnly": "Configure recurrent delivery of attendance reports to Slack, Email, or In-App",
+    "descFull": "Configure recurrent delivery of the 13 blueprint reports to Slack, Email, or In-App",
+    "createTitle": "Create New Automated Delivery Schedule",
+    "selectReport": "Select Report",
+    "cadencePlaceholder": "Cadence",
+    "cadenceDaily": "Daily (9:00 AM)",
+    "cadenceWeekly": "Weekly (Mon 8:00 AM)",
+    "cadenceMonthly": "Monthly (1st)",
+    "channelPlaceholder": "Channel",
+    "channelSlack": "Slack Channel",
+    "channelEmail": "Email List",
+    "channelInApp": "In-App Notification",
+    "slackPlaceholder": "#channel-name",
+    "emailPlaceholder": "email@domain.com",
+    "saveSchedule": "Save Schedule",
+    "activeSchedules": "Active Schedules ({{count}})",
+    "destinationLabel": "Destination: {{destination}} ({{channel}})",
+    "lastRun": "Last run: {{time}}",
+    "runNowTitle": "Send immediate test dispatch",
+    "runNow": "Run Now",
+    "toastCreated": "Scheduled delivery created for {{title}}",
+    "toastDeleted": "Schedule deleted",
+    "toastTriggered": "[Scheduled Dispatch Triggered] \"{{title}}\" dispatched to {{destination}} via {{channel}}!"
+  },
+  "blueprints": {
+    "REPORT_01_EXEC_WEEKLY": {
+      "title": "Executive Weekly Brief",
+      "description": "Weekly high-level summary of headcount, company utilization, delivery SLAs, and critical alerts."
+    },
+    "REPORT_02_MONTHLY_BUSINESS": {
+      "title": "Monthly Business Review (MBR)",
+      "description": "Comprehensive monthly review of company gross vs net capacity, billable hours, and client distribution."
+    },
+    "REPORT_03_UTILIZATION": {
+      "title": "Workforce Capacity & Utilization Audit",
+      "description": "Detailed employee-level breakdown of shift hours, leaves taken, net capacity, and utilization classification."
+    },
+    "REPORT_04_BENCH_CAPACITY": {
+      "title": "Bench & Resource Capacity Forecast",
+      "description": "Identifies under-allocated staff, available FTE bandwidth, and bench risks for upcoming sprint cycles."
+    },
+    "REPORT_05_PROJECT_STATUS": {
+      "title": "Project Portfolio Status & Health",
+      "description": "Budget burn percentage, baseline target adherence, open deliverables, and schedule variance across projects."
+    },
+    "REPORT_06_PROJECT_CLOSURE": {
+      "title": "Project Post-Mortem & Closure Report",
+      "description": "Final delivered hours, budget variance, estimate accuracy, and milestone history for completed projects."
+    },
+    "REPORT_07_TIMESHEET": {
+      "title": "Detailed Timesheet & Work Log Audit",
+      "description": "Comprehensive line-by-line audit of daily work logs, billable flags, task descriptions, and late submission tags."
+    },
+    "REPORT_08_ATTENDANCE": {
+      "title": "Attendance & Punctuality Trends",
+      "description": "Daily clock-in/out records, work modes (onsite vs remote), minutes late, and auto-clockout incidents."
+    },
+    "REPORT_09_LEAVE": {
+      "title": "Leave Utilization & Balances",
+      "description": "Summary of approved, pending, and rejected leave requests with breakdown by leave category and total hours."
+    },
+    "REPORT_10_COMPLIANCE_EXCEPTIONS": {
+      "title": "Operational Compliance Exceptions",
+      "description": "Exceptions register highlighting unsubmitted daily logs, chronic late attendance arrivals, and pending approvals."
+    },
+    "REPORT_11_SPRINT_REVIEW": {
+      "title": "Sprint Delivery & Velocity Review",
+      "description": "Completed story points/hours, estimate accuracy, spillover items, and cycle time for agile sprints."
+    },
+    "REPORT_12_PERFORMANCE_PACK": {
+      "title": "Employee 1:1 Performance Dossier",
+      "description": "30-day individual performance review dossier covering utilization, punctuality, completed tasks, and coaching points."
+    },
+    "REPORT_13_CLIENT_SUMMARY": {
+      "title": "Client Portfolio & Audit Summary",
+      "description": "Billable work summary by client account, project hours, deliverable milestones, and invoice-ready logs."
+    }
+  },
+  "dailyLogs": {
+    "kpis": {
+      "logsSubmitted": "Logs Submitted",
+      "selectedPeriod": "Selected period",
+      "loggedHours": "Logged Hours",
+      "acrossAllProjects": "Across all projects",
+      "lateLogs": "Late Logs",
+      "pctOfSubmissions": "{{pct}} of submissions",
+      "avgDailyHours": "Avg. Daily Hours",
+      "perSubmittedLog": "Per submitted log"
+    },
+    "filters": {
+      "start": "Start",
+      "end": "End",
+      "employee": "Employee",
+      "allEmployees": "All Employees",
+      "project": "Project",
+      "allProjects": "All Projects",
+      "category": "Category",
+      "allCategories": "All Categories",
+      "late": "Late",
+      "all": "All"
+    },
+    "csvExport": "CSV Export",
+    "categoryChartTitle": "Logged Hours by Category",
+    "categoryChartSub": "Distribution of submitted work across activity types",
+    "categoryChartAxis": "Share of logged hours (%)",
+    "noCategoryData": "No category data",
+    "trendChartTitle": "Daily Submission Trend",
+    "trendChartSub": "Number of logs submitted each day",
+    "noTrendData": "No trend data",
+    "trendYAxis": "Logs submitted",
+    "columns": {
+      "date": "DATE",
+      "employee": "EMPLOYEE",
+      "project": "PROJECT",
+      "category": "CATEGORY",
+      "hours": "HOURS",
+      "late": "LATE"
+    },
+    "empty": "No logs match the current filters"
+  },
+  "attendanceTrend": {
+    "filters": {
+      "start": "Start",
+      "end": "End",
+      "department": "Department",
+      "allDepartments": "All Departments",
+      "workMode": "Work mode",
+      "allModes": "All Modes",
+      "onsite": "Onsite",
+      "remote": "Remote",
+      "attendance": "Attendance",
+      "allAttendance": "All Attendance",
+      "onTime": "On Time",
+      "late": "Late",
+      "absent": "Absent"
+    },
+    "png": "PNG",
+    "csv": "CSV",
+    "kpis": {
+      "avgClockIn": "Average Clock-in",
+      "minutesAfterSingular": "{{count}} minute after standard start",
+      "minutesAfterPlural": "{{count}} minutes after standard start",
+      "noClockInData": "No clock-in data",
+      "attendanceRate": "Attendance Rate",
+      "avgAbsenceRate": "Average daily absence rate",
+      "acrossPeriod": "Across selected period",
+      "remoteShare": "Remote Share",
+      "ofAttendedWorkdays": "Of attended workdays",
+      "lateArrivals": "Late Arrivals",
+      "acrossAllDepts": "Across all departments"
+    },
+    "charts": {
+      "avgClockInTitle": "Average Clock-in Time",
+      "avgClockInSub": "Daily team arrival trend",
+      "clockInAxis": "Clock-in time",
+      "dailyRateTitle": "Daily Attendance Rate",
+      "dailyRateAbsentSub": "Percentage of active employees absent",
+      "dailyRatePresentSub": "Percentage of active employees present",
+      "noAttendanceData": "No attendance data",
+      "attendanceRateAxis": "Attendance rate",
+      "remoteVsOnsiteTitle": "Remote vs Onsite",
+      "remoteVsOnsiteSub": "Work-mode mix by day",
+      "noWorkModeData": "No work-mode data",
+      "employeesAxis": "Employees"
+    }
+  },
+  "heatmap": {
+    "filters": {
+      "month": "Month",
+      "department": "Department",
+      "allDepartments": "All Departments",
+      "hoursBand": "Hours band",
+      "allHourBands": "All hour bands",
+      "searchEmployee": "Search employee",
+      "searchPlaceholder": "Search employee..."
+    },
+    "pngExport": "PNG Export",
+    "title": "Daily Logged Hours Heatmap",
+    "subtitle": "Spot under-logging, healthy days and unusually high entries at a glance",
+    "empty": "No employees match the current filters",
+    "notJoined": "Account Not Created",
+    "avgDailyTitle": "Average Daily Logged Hours",
+    "avgDailySub": "Selected workforce trend across the month",
+    "avgHoursAxis": "Avg. hours",
+    "lateRateTitle": "Late Submission Rate",
+    "lateRateSub": "Share of daily logs submitted after cutoff",
+    "lateSmall": "late",
+    "onTime": "On time",
+    "late": "Late"
+  },
+  "leaveReport": {
+    "kpis": {
+      "leaveDays": "Leave Days",
+      "approvedInPeriod": "Approved in selected period",
+      "requests": "Requests",
+      "acrossAllTypes": "Across all types",
+      "pending": "Pending",
+      "needsReview": "Needs review",
+      "approvalRate": "Approval Rate",
+      "forSelectedRange": "For selected range",
+      "lateDeductions": "Late Deductions",
+      "lateDeductionsSub": "Leave days taken for lateness"
+    },
+    "filters": {
+      "start": "Start",
+      "end": "End",
+      "leaveType": "Leave Type",
+      "allTypes": "All Types",
+      "status": "Status",
+      "allStatuses": "All Statuses",
+      "approved": "Approved",
+      "pending": "Pending",
+      "rejected": "Rejected",
+      "department": "Department",
+      "allDepartments": "All Departments"
+    },
+    "csvExport": "CSV Export",
+    "byTypeTitle": "Leave Days by Type",
+    "byTypeSub": "Approved and requested days in the selected period",
+    "byTypeAxis": "Leave days",
+    "noTypeData": "No leave type data",
+    "requestStatusTitle": "Request Status",
+    "requestStatusSub": "Current approval position for leave requests",
+    "requestsSmall": "requests",
+    "columns": {
+      "employee": "EMPLOYEE",
+      "type": "TYPE",
+      "from": "FROM",
+      "to": "TO",
+      "days": "DAYS",
+      "status": "STATUS"
+    },
+    "empty": "No leave requests match the current filters"
+  },
+  "missedLogs": {
+    "kpis": {
+      "missedToday": "Missed Logs Today",
+      "detectedAfterCutoff": "Detected after cutoff",
+      "repeatMisses": "Repeat Misses",
+      "moreThanOnce": "More than once this month",
+      "topDepartment": "Top Department",
+      "largestAffected": "Largest affected department",
+      "cutoff": "Cutoff",
+      "defaultCutoff": "Default daily detection time"
+    },
+    "filters": {
+      "start": "Start",
+      "end": "End",
+      "department": "Department",
+      "allDepartments": "All Departments",
+      "repeatMisses": "Repeat Misses",
+      "allEmployees": "All Employees",
+      "oneMiss": "1 miss",
+      "twoPlusMisses": "2+ misses",
+      "threePlusMisses": "3+ misses",
+      "searchEmployee": "Search employee",
+      "searchPlaceholder": "Search employee..."
+    },
+    "csvExport": "CSV Export",
+    "byDeptTitle": "Missed Logs by Department",
+    "byDeptSub": "Where missing submissions are concentrated",
+    "byDeptAxis": "Missed logs",
+    "noDeptData": "No department data",
+    "trendTitle": "7-Day Missed Log Trend",
+    "trendSub": "Daily missed-log detections over the last week",
+    "trendAxis": "Missed logs",
+    "columns": {
+      "employee": "EMPLOYEE",
+      "department": "DEPARTMENT",
+      "date": "DATE",
+      "detected": "DETECTED",
+      "misses": "MISSES",
+      "action": "ACTION"
+    },
+    "empty": "No missed logs match the current filters",
+    "missSingular": "{{count}} miss",
+    "missPlural": "{{count}} misses",
+    "remind": "Remind",
+    "reminderQueued": "Reminder queued",
+    "reminderFailed": "Failed to send reminder"
+  },
+  "monthlySummary": {
+    "filters": {
+      "employee": "Employee",
+      "selectEmployee": "Select employee",
+      "month": "Month",
+      "department": "Department",
+      "allDepartments": "All Departments",
+      "project": "Project",
+      "allProjects": "All Projects"
+    },
+    "exportSummary": "Export Summary",
+    "selectPrompt": "Select an employee to view their summary.",
+    "you": "You",
+    "employeeFallback": "Employee",
+    "weekLabel": "Week {{num}}",
+    "hero": {
+      "employee": "Employee",
+      "expected": "Expected",
+      "workDays": "{{count}} work days",
+      "logged": "Logged",
+      "utilizationSub": "{{pct}} utilization",
+      "attendance": "Attendance",
+      "daysValue": "{{count}} days",
+      "presenceSub": "{{pct}} presence",
+      "leave": "Leave",
+      "approvedSub": "approved"
+    },
+    "hoursByWeekTitle": "Hours by Week",
+    "hoursByWeekSub": "Logged versus expected working hours",
+    "noWeekData": "No week data",
+    "loggedHoursAxis": "Logged hours",
+    "expected": "Expected",
+    "logged": "Logged",
+    "weekTooltip": "{{label}}: Expected {{expected}}, Logged {{logged}}",
+    "attendanceSummaryTitle": "Attendance Summary",
+    "attendanceSummarySub": "Month-level employee attendance signals",
+    "onTimeDays": "On-time days",
+    "lateDays": "Late days",
+    "remoteDays": "Remote days",
+    "missedLogs": "Missed logs",
+    "hoursByActivityTitle": "Hours by Activity",
+    "hoursByActivitySub": "Where the employee's logged time is being spent",
+    "noActivityData": "No activity data",
+    "attendanceMixTitle": "Attendance Mix",
+    "attendanceMixSub": "Presence, remote work and leave days",
+    "workDaysSmall": "work days",
+    "onsite": "Onsite",
+    "remote": "Remote",
+    "leave": "Leave",
+    "absent": "Absent"
+  },
+  "utilization": {
+    "kpis": {
+      "avgUtilization": "Average Utilization",
+      "acrossActiveIn": "Across active employees in {{period}}",
+      "healthyHigh": "Healthy / High",
+      "above70": "Employees above 70% utilization",
+      "needsAttention": "Needs Attention",
+      "below70": "Employees below 70%",
+      "availableCapacity": "Available Capacity",
+      "unutilized": "Estimated unutilized capacity"
+    },
+    "filters": {
+      "start": "Start",
+      "end": "End",
+      "department": "Department",
+      "allDepartments": "All Departments",
+      "status": "Status",
+      "allStatuses": "All Statuses",
+      "searchEmployee": "Search employee",
+      "searchPlaceholder": "Search employee..."
+    },
+    "statuses": {
+      "High": "High",
+      "Healthy": "Healthy",
+      "Watch": "Watch",
+      "Low": "Low"
+    },
+    "csvExport": "CSV Export",
+    "byDeptTitle": "Utilization by Department",
+    "byDeptSub": "Average logged capacity for the selected period",
+    "byDeptAxis": "Utilization (%)",
+    "noDeptData": "No department data",
+    "capacityMixTitle": "Capacity Mix",
+    "capacityMixSub": "How available hours are currently distributed",
+    "healthySmall": "healthy",
+    "healthyHighLegend": "Healthy / high",
+    "teamUtilTitle": "Team Utilization",
+    "teamUtilSub": "Logged hours as a percentage of available capacity",
+    "empty": "No employees match the current filters",
+    "detailTitle": "Utilization Detail",
+    "detailSub": "Capacity and logged-hours breakdown by employee",
+    "employeesSingular": "{{count}} employee",
+    "employeesPlural": "{{count}} employees",
+    "activeEmployee": "Active employee",
+    "columns": {
+      "employee": "EMPLOYEE",
+      "department": "DEPARTMENT",
+      "available": "AVAILABLE",
+      "logged": "LOGGED",
+      "utilization": "UTILIZATION",
+      "status": "STATUS"
+    }
+  }
+}

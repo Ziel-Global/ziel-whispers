@@ -1,4 +1,8 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
+import { Badge } from "@/components/ui/badge";
 import { GlobalFilterBar } from "@/components/analytics/GlobalFilterBar";
 import { ExecutiveOverviewTab } from "@/components/executive/overview/ExecutiveOverviewTab";
 import { ExecutiveWorkforceTab } from "@/components/executive/workforce/ExecutiveWorkforceTab";
@@ -28,42 +32,44 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 export default function ExecutiveDashboardPage() {
+  const { t } = useTranslation(["analytics", "common"]);
+  const navigate = useNavigate();
   const analyticsData = useExecutiveAnalyticsData();
   const projectDeliveryData = useProjectAndDeliveryData();
   const complianceData = useComplianceAndClientData();
   const [activeTab, setActiveTab] = useState<string>("overview");
-  const [drilldownModalTitle, setDrilldownModalTitle] = useState<string | null>(null);
+  const [drilldownKey, setDrilldownKey] = useState<string | null>(null);
 
   const { summary } = analyticsData;
 
   const copyShareableUrl = () => {
     navigator.clipboard.writeText(window.location.href);
-    toast.success("Shareable URL copied to clipboard!");
+    toast.success(t("analytics:executive.shareCopied"));
   };
 
   const getTabLabel = (tab: string) => {
     switch (tab) {
       case "overview":
-        return "Overview";
+        return t("analytics:executive.tabs.overview");
       case "workforce":
-        return "Workforce & Skills";
+        return t("analytics:executive.tabs.workforce");
       case "projects":
-        return "Projects & Financials";
+        return t("analytics:executive.tabs.projects");
       case "delivery":
-        return "Delivery & SLAs";
+        return t("analytics:executive.tabs.delivery");
       case "compliance":
-        return "Discipline & Compliance";
+        return t("analytics:executive.tabs.compliance");
       case "alerts":
-        return "Alerts & Exceptions";
+        return t("analytics:executive.tabs.alerts");
       case "clients_targets":
-        return "Clients & Targets";
+        return t("analytics:executive.tabs.clientsTargets");
       default:
-        return "Overview";
+        return t("analytics:executive.tabs.overview");
     }
   };
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", level: "company" },
+    { label: t("analytics:executive.title"), level: "company" },
     { label: getTabLabel(activeTab), level: "department" },
   ];
 
@@ -74,10 +80,10 @@ export default function ExecutiveDashboardPage() {
         <div className="space-y-1">
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Executive Control Room
+            {t("analytics:executive.title")}
           </h1>
           <p className="text-xs text-muted-foreground">
-            Enterprise portfolio health, cross-functional utilization pacing, and compliance audit
+            {t("analytics:executive.subtitle")}
           </p>
         </div>
 
@@ -89,7 +95,7 @@ export default function ExecutiveDashboardPage() {
             className="h-8 text-xs font-semibold gap-1.5 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/40 hover:bg-rose-50"
           >
             <AlertCircle className="h-3.5 w-3.5" />
-            Alerts & Rules
+            {t("analytics:executive.alertsAndRules")}
           </Button>
 
           <Button
@@ -99,7 +105,7 @@ export default function ExecutiveDashboardPage() {
             className="h-8 text-xs font-semibold gap-1.5"
           >
             <Sliders className="h-3.5 w-3.5 text-primary" />
-            KPI Targets
+            {t("analytics:executive.kpiTargets")}
           </Button>
 
           <Button
@@ -108,18 +114,14 @@ export default function ExecutiveDashboardPage() {
             className="h-8 text-xs font-semibold gap-1.5"
             onClick={copyShareableUrl}
           >
-            <Share2 className="h-3.5 w-3.5" /> Share View
+            <Share2 className="h-3.5 w-3.5" /> {t("analytics:executive.shareView")}
           </Button>
         </div>
       </div>
 
       {/* 2. Global Filter Bar */}
       <GlobalFilterBar
-        complianceRate={
-          summary.totalNetCapacity > 0
-            ? Math.min(100, Math.round((summary.totalLoggedHours / summary.totalNetCapacity) * 100))
-            : 95
-        }
+        complianceRate={summary.logComplianceRate}
         loggedHours={Math.round(summary.totalLoggedHours)}
         expectedHours={Math.round(summary.totalNetCapacity)}
         missingHours={Math.max(0, Math.round(summary.totalNetCapacity - summary.totalLoggedHours))}
@@ -128,13 +130,13 @@ export default function ExecutiveDashboardPage() {
       {/* 3. Executive Tabs Navigation */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1 min-h-0 gap-4">
         <div className="shrink-0 border-b border-black/[0.08] dark:border-white/[0.08] overflow-x-auto">
-          <TabsList className="bg-transparent h-10 p-0 space-x-1 flex justify-start">
+          <TabsList className="bg-transparent h-10 p-0 gap-1 flex justify-start">
             <TabsTrigger
               value="overview"
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <BarChart3 className="h-3.5 w-3.5" />
-              Overview
+              {t("analytics:executive.tabs.overview")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -142,7 +144,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <Users className="h-3.5 w-3.5" />
-              Workforce & Skills
+              {t("analytics:executive.tabs.workforce")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -150,7 +152,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <FolderKanban className="h-3.5 w-3.5" />
-              Projects & Financials
+              {t("analytics:executive.tabs.projects")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -158,7 +160,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <CheckSquare className="h-3.5 w-3.5" />
-              Delivery & SLAs
+              {t("analytics:executive.tabs.delivery")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -166,7 +168,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              Discipline & Compliance
+              {t("analytics:executive.tabs.compliance")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -174,7 +176,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <AlertCircle className="h-3.5 w-3.5 text-rose-500" />
-              Alerts & Exceptions
+              {t("analytics:executive.tabs.alerts")}
             </TabsTrigger>
 
             <TabsTrigger
@@ -182,7 +184,7 @@ export default function ExecutiveDashboardPage() {
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none h-10 px-3 text-xs font-semibold gap-1.5 whitespace-nowrap"
             >
               <Briefcase className="h-3.5 w-3.5" />
-              Clients & KPI Targets
+              {t("analytics:executive.tabs.clientsKpiTargets")}
             </TabsTrigger>
           </TabsList>
         </div>
@@ -193,7 +195,7 @@ export default function ExecutiveDashboardPage() {
         <TabsContent value="overview" className="outline-none focus:outline-none">
           <ExecutiveOverviewTab
             analyticsData={analyticsData}
-            onDrilldown={(title) => setDrilldownModalTitle(title)}
+            onDrilldown={(key) => setDrilldownKey(key)}
           />
         </TabsContent>
 
@@ -229,17 +231,131 @@ export default function ExecutiveDashboardPage() {
         </div>
       </Tabs>
 
-      {/* Drill-down modal */}
-      <Dialog open={!!drilldownModalTitle} onOpenChange={(open) => !open && setDrilldownModalTitle(null)}>
-        <DialogContent className="max-w-xl">
+      {/* Drill-down modal (Real Underlying Rows) */}
+      <Dialog open={!!drilldownKey} onOpenChange={(open) => !open && setDrilldownKey(null)}>
+        <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">{drilldownModalTitle}</DialogTitle>
+            <DialogTitle className="text-base font-bold">
+              {drilldownKey === "portfolio_health"
+                ? "Active Project Portfolio Breakdown"
+                : drilldownKey === "work_mode"
+                ? "Today's Clocked-In Workforce"
+                : drilldownKey === "client_hours"
+                ? "Logged Hours by Client / Stream"
+                : drilldownKey}
+            </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Detailed audit trail and aggregated data view for the active date range.
+              {t("analytics:executive.drilldownDesc")}
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4 text-xs text-muted-foreground">
-            Displaying filtered operational metrics for {analyticsData.summary.activeProjectsCount} active projects across {analyticsData.departmentBreakdown.length} departments.
+
+          <div className="flex-1 overflow-y-auto py-2">
+            {drilldownKey === "portfolio_health" && (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b text-start text-muted-foreground">
+                    <th className="py-2 text-start font-medium">Project</th>
+                    <th className="py-2 text-start font-medium">Client</th>
+                    <th className="py-2 text-end font-medium">Baseline End</th>
+                    <th className="py-2 text-center font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+                  {analyticsData.drilldownData.activeProjects.length === 0 ? (
+                    <tr><td colSpan={4} className="py-6 text-center text-muted-foreground">No active projects match current filters.</td></tr>
+                  ) : (
+                    analyticsData.drilldownData.activeProjects.map((p) => (
+                      <tr
+                        key={p.id}
+                        className="hover:bg-muted/40 cursor-pointer"
+                        onClick={() => {
+                          setDrilldownKey(null);
+                          navigate(`/projects/${p.slug || p.id}`);
+                        }}
+                      >
+                        <td className="py-2 font-semibold text-primary hover:underline">{p.name}</td>
+                        <td className="py-2 text-muted-foreground">{p.clientName}</td>
+                        <td className="py-2 text-end font-mono text-muted-foreground">
+                          {p.baselineEndDate ? formatDate(p.baselineEndDate) : "—"}
+                        </td>
+                        <td className="py-2 text-center">
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] ${
+                              p.isDelayed
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            }`}
+                          >
+                            {p.isDelayed ? "Delayed" : "On Track"}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+
+            {drilldownKey === "work_mode" && (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b text-start text-muted-foreground">
+                    <th className="py-2 text-start font-medium">Employee</th>
+                    <th className="py-2 text-start font-medium">Department</th>
+                    <th className="py-2 text-center font-medium">Work Mode</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+                  {analyticsData.drilldownData.todayAttendance.length === 0 ? (
+                    <tr><td colSpan={3} className="py-6 text-center text-muted-foreground">No clock-ins recorded today for current filters.</td></tr>
+                  ) : (
+                    analyticsData.drilldownData.todayAttendance.map((a) => (
+                      <tr key={a.id} className="hover:bg-muted/40">
+                        <td className="py-2 font-semibold text-foreground">{a.name}</td>
+                        <td className="py-2 text-muted-foreground">{a.department}</td>
+                        <td className="py-2 text-center">
+                          <Badge variant="outline" className="text-[10px] capitalize">
+                            {a.workMode === "remote" || a.workMode === "wfh" ? "Remote / WFH" : "Onsite / Office"}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+
+            {drilldownKey === "client_hours" && (() => {
+              const rows = analyticsData.drilldownData.clientHours;
+              const totalHrs = rows.reduce((acc, r) => acc + r.hours, 0);
+              return (
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-start text-muted-foreground">
+                      <th className="py-2 text-start font-medium">Client / Stream</th>
+                      <th className="py-2 text-end font-medium">Logged Hours</th>
+                      <th className="py-2 text-end font-medium">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+                    {rows.length === 0 ? (
+                      <tr><td colSpan={3} className="py-6 text-center text-muted-foreground">No logged hours for current filters.</td></tr>
+                    ) : (
+                      rows.map((c, idx) => (
+                        <tr key={idx} className="hover:bg-muted/40">
+                          <td className="py-2 font-semibold text-foreground">{c.name}</td>
+                          <td className="py-2 text-end font-mono">{formatHours(c.hours, 0)}</td>
+                          <td className="py-2 text-end text-muted-foreground">
+                            {formatPercent(totalHrs > 0 ? Math.round((c.hours / totalHrs) * 100) : 0)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              );
+            })()}
           </div>
         </DialogContent>
       </Dialog>

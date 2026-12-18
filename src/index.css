@@ -185,3 +185,28 @@
     @apply border border-[#E5E5E8] rounded-[11px] bg-white px-5 py-12 text-center text-[#8B8B92];
   }
 }
+
+/* Arabic RTL Typography & Direction Helpers */
+html[lang="ar"] {
+  --font-sans: 'IBM Plex Sans Arabic', 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+html[lang="ar"] body {
+  font-family: var(--font-sans);
+}
+
+html[dir="rtl"] .rtl-flip {
+  transform: scaleX(-1);
+}
+
+html[dir="rtl"] input[type="time"],
+html[dir="rtl"] input[type="date"] {
+  text-align: right;
+  justify-content: flex-end;
+}
+
+html[dir="rtl"] input[type="time"]::-webkit-datetime-edit,
+html[dir="rtl"] input[type="date"]::-webkit-datetime-edit {
+  text-align: right;
+}
+

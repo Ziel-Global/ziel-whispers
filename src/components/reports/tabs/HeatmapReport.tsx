@@ -1,4 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { formatDate, formatHours, formatNumber, formatPercent, toArabicDigits } from "@/lib/formatters";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,7 +30,8 @@ import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkS
 import { CATEGORIES } from "@/utils/logDateUtils";
 import html2canvas from "html2canvas";
 import { cn } from "@/lib/utils";
-import { DEPARTMENTS } from "@/lib/constants";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
+import { useFilterDepartments } from "@/hooks/useDepartments";
 import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import {
   humanizeCategory,
@@ -67,9 +70,11 @@ function heatmapCellBg(h: number, isWeekend: boolean, notJoined: boolean) {
 }
 
 export function HeatmapReport() {
+  const { t } = useTranslation(["reports", "common"]);
   const heatmapRef = useRef<HTMLDivElement>(null);
   const [month, setMonth] = useState(getPKTDateString().slice(0, 7));
   const [dept, setDept] = useState("all");
+  const { filterDepartments } = useFilterDepartments();
   const [hoursBand, setHoursBand] = useState<HeatmapHoursBand>("all");
   const [search, setSearch] = useState("");
 
@@ -83,12 +88,12 @@ export function HeatmapReport() {
     queryFn: async () => {
       let q = supabase
         .from("users")
-        .select("id, full_name, department, created_at, working_days, working_days_of_week")
+        .select("id, full_name, department, role, designation, join_date, created_at, working_days")
         .eq("status", "active")
-        .neq("role", "admin");
+        .in("role", [...WORKFORCE_ROLES]);
       if (dept !== "all") q = q.eq("department", dept);
       const { data } = await q.order("full_name");
-      return data || [];
+      return (data || []).filter((u: any) => isWorkforceMember(u));
     },
   });
 
@@ -100,7 +105,7 @@ export function HeatmapReport() {
         .select("user_id, log_date, hours, is_late")
         .gte("log_date", start)
         .lte("log_date", end)
-        .eq("status", "submitted");
+        .in("status", ["submitted", "approved"]);
       return data || [];
     },
   });
@@ -113,10 +118,10 @@ export function HeatmapReport() {
       if (!map[l.user_id]) map[l.user_id] = {};
       map[l.user_id][l.log_date] = (map[l.user_id][l.log_date] || 0) + Number(l.hours);
     });
-    return employees.map((e) => ({
+    return employees.map((e: any) => ({
       id: e.id,
       name: e.full_name || "",
-      created_at: e.created_at,
+      join_date: e.join_date || (e.created_at ? e.created_at.split("T")[0] : null),
       working_days: e.working_days ?? 5,
       working_days_of_week: normalizeWorkingDaysOfWeek((e as any).working_days_of_week, e.working_days ?? 5),
       hours: map[e.id] || {},
@@ -131,7 +136,7 @@ export function HeatmapReport() {
 
       const values = days.map((d) => {
         const dateStr = format(d, "yyyy-MM-dd");
-        const notJoined = !!(row.created_at && dateStr <= row.created_at.split("T")[0]);
+        const notJoined = !!(row.join_date && dateStr < row.join_date);
         const isWeekend = !isWorkingDay(d, row.working_days_of_week, row.working_days);
         if (notJoined || isWeekend) return null;
         return row.hours[dateStr] || 0;
@@ -152,7 +157,7 @@ export function HeatmapReport() {
       let sum = 0;
       let count = 0;
       filtered.forEach((row) => {
-        const notJoined = !!(row.created_at && dateStr <= row.created_at.split("T")[0]);
+        const notJoined = !!(row.join_date && dateStr < row.join_date);
         const isWeekend = !isWorkingDay(d, row.working_days_of_week, row.working_days);
         if (notJoined || isWeekend) return;
         sum += row.hours[dateStr] || 0;
@@ -203,7 +208,7 @@ export function HeatmapReport() {
     const idxs = [0, Math.floor(days.length * 0.25), Math.floor(days.length * 0.5), Math.floor(days.length * 0.75), days.length - 1];
     const uniq = [...new Set(idxs)];
     return uniq.map((i) => ({
-      label: format(days[i], "MMM d"),
+      label: formatDate(days[i], "MMM d"),
       x: 48 + ((680 - 48) * i) / Math.max(1, days.length - 1),
       anchor: i === 0 ? "start" : i === days.length - 1 ? "end" : "middle",
     }));
@@ -215,23 +220,23 @@ export function HeatmapReport() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-2.5 min-w-0">
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Month</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:heatmap.filters.month")}</div>
             <Input
               type="month"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
-              className="h-9 w-[160px] min-w-[160px] text-[12px] pr-9 relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2.5 [&::-webkit-calendar-picker-indicator]:top-1/2 [&::-webkit-calendar-picker-indicator]:-translate-y-1/2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4"
+              className="h-9 w-[160px] min-w-[160px] text-[12px]"
             />
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Department</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:heatmap.filters.department")}</div>
             <Select value={dept} onValueChange={setDept}>
               <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                <SelectValue placeholder="All Departments" />
+                <SelectValue placeholder={t("reports:heatmap.filters.allDepartments")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Departments</SelectItem>
-                {DEPARTMENTS.map((d) => (
+                <SelectItem value="all">{t("reports:heatmap.filters.allDepartments")}</SelectItem>
+                {filterDepartments.map((d) => (
                   <SelectItem key={d} value={d}>
                     {d}
                   </SelectItem>
@@ -240,29 +245,29 @@ export function HeatmapReport() {
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Hours band</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:heatmap.filters.hoursBand")}</div>
             <Select value={hoursBand} onValueChange={(v) => setHoursBand(v as HeatmapHoursBand)}>
               <SelectTrigger className="h-9 w-[160px] min-w-[160px] text-[12px]">
-                <SelectValue placeholder="All hour bands" />
+                <SelectValue placeholder={t("reports:heatmap.filters.allHourBands")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All hour bands</SelectItem>
-                <SelectItem value="0">0h</SelectItem>
-                <SelectItem value="1-6">1–6h</SelectItem>
-                <SelectItem value="7-9">7–9h</SelectItem>
-                <SelectItem value=">9">&gt;9h</SelectItem>
+                <SelectItem value="all">{t("reports:heatmap.filters.allHourBands")}</SelectItem>
+                <SelectItem value="0">{formatHours(0, 0)}</SelectItem>
+                <SelectItem value="1-6">{toArabicDigits("1–6")} {formatHours(0, 0).replace(/[0٠]/g, "").trim()}</SelectItem>
+                <SelectItem value="7-9">{toArabicDigits("7–9")} {formatHours(0, 0).replace(/[0٠]/g, "").trim()}</SelectItem>
+                <SelectItem value=">9">&gt;{formatHours(9, 0)}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">Search employee</div>
+            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:heatmap.filters.searchEmployee")}</div>
             <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8B8B92]" />
+              <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8B8B92]" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search employee..."
-                className="h-9 w-[220px] min-w-[220px] pl-8 text-[12px]"
+                placeholder={t("reports:heatmap.filters.searchPlaceholder")}
+                className="h-9 w-[220px] min-w-[220px] ps-8 text-[12px]"
               />
             </div>
           </div>
@@ -273,8 +278,8 @@ export function HeatmapReport() {
           className="h-9 text-[12px] shrink-0"
           onClick={() => exportPNG(heatmapRef as any, "heatmap.png")}
         >
-          <Camera className="h-3.5 w-3.5 mr-1.5" />
-          PNG Export
+          <Camera className="h-3.5 w-3.5 me-1.5" />
+          {t("reports:heatmap.pngExport")}
         </Button>
       </div>
 
@@ -284,9 +289,9 @@ export function HeatmapReport() {
         className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0"
       >
         <div className="px-4 py-3.5 border-b border-black/[0.06]">
-          <div className="text-[12px] font-bold text-[#29292E]">Daily Logged Hours Heatmap</div>
+          <div className="text-[12px] font-bold text-[#29292E]">{t("reports:heatmap.title")}</div>
           <div className="text-[9px] text-[#93939A] mt-0.5 leading-normal">
-            Spot under-logging, healthy days and unusually high entries at a glance
+            {t("reports:heatmap.subtitle")}
           </div>
         </div>
         <div className="px-4 py-4">
@@ -305,12 +310,12 @@ export function HeatmapReport() {
                       d.getDay() === 0 || d.getDay() === 6 ? "text-[#C8C8CE]" : "text-[#A0A0A7]"
                     )}
                   >
-                    {format(d, "d")}
+                    {formatDate(d, "d")}
                   </div>
                 ))}
               </div>
               {filtered.length === 0 ? (
-                <p className="text-[12px] text-[#8B8B92] py-10 text-center">No employees match the current filters</p>
+                <p className="text-[12px] text-[#8B8B92] py-10 text-center">{t("reports:heatmap.empty")}</p>
               ) : (
                 filtered.map((row) => (
                   <div
@@ -319,7 +324,7 @@ export function HeatmapReport() {
                     style={{ gridTemplateColumns: gridTemplate }}
                   >
                     <div
-                      className="text-[9px] font-semibold text-[#55555C] whitespace-nowrap overflow-hidden text-ellipsis pr-2.5"
+                      className="text-[9px] font-semibold text-[#55555C] whitespace-nowrap overflow-hidden text-ellipsis pe-2.5"
                       title={row.name}
                     >
                       {row.name}
@@ -327,14 +332,14 @@ export function HeatmapReport() {
                     {days.map((d) => {
                       const dateStr = format(d, "yyyy-MM-dd");
                       const h = row.hours[dateStr] || 0;
-                      const notJoined = !!(row.created_at && dateStr <= row.created_at.split("T")[0]);
+                      const notJoined = !!(row.join_date && dateStr < row.join_date);
                       const isWeekend = !isWorkingDay(d, row.working_days_of_week, row.working_days);
                       return (
                         <div
                           key={dateStr}
                           className="w-5 h-5 rounded-[5px]"
                           style={{ background: heatmapCellBg(h, isWeekend, notJoined) }}
-                          title={`${row.name} · ${format(d, "MMM d")} · ${notJoined ? "Account Not Created" : `${h}h`}`}
+                          title={`${row.name} · ${formatDate(d, "MMM d")} · ${notJoined ? t("reports:heatmap.notJoined") : formatHours(h, 1)}`}
                         />
                       );
                     })}
@@ -345,10 +350,10 @@ export function HeatmapReport() {
           </div>
           <div className="flex items-center gap-3 mt-3 text-[8.5px] text-[#8B8B92]">
             {[
-              { label: "0h", color: "#F0F0F2" },
-              { label: "1–6h", color: "#C6F1D1" },
-              { label: "7–9h", color: "#72D891" },
-              { label: ">9h", color: "#F5C6C7" },
+              { label: formatHours(0, 0), color: "#F0F0F2" },
+              { label: `${toArabicDigits("1–6")} ${formatHours(0, 0).replace(/[0٠]/g, "").trim()}`, color: "#C6F1D1" },
+              { label: `${toArabicDigits("7–9")} ${formatHours(0, 0).replace(/[0٠]/g, "").trim()}`, color: "#72D891" },
+              { label: `>${formatHours(9, 0)}`, color: "#F5C6C7" },
             ].map((k) => (
               <div key={k.label} className="flex items-center gap-1.5">
                 <i className="w-[9px] h-[9px] rounded-[3px] not-italic shrink-0" style={{ background: k.color }} />
@@ -363,8 +368,8 @@ export function HeatmapReport() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
           <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">Average Daily Logged Hours</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">Selected workforce trend across the month</div>
+            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:heatmap.avgDailyTitle")}</div>
+            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:heatmap.avgDailySub")}</div>
           </div>
           <div className="h-[180px] w-full">
             <svg viewBox="0 0 700 180" preserveAspectRatio="none" className="w-full h-full overflow-visible">
@@ -377,13 +382,13 @@ export function HeatmapReport() {
               <line x1="48" y1="20" x2="48" y2="145" stroke="#CFCFD5" strokeWidth="1" />
               <line x1="48" y1="145" x2="680" y2="145" stroke="#CFCFD5" strokeWidth="1" />
               <g fill="#A0A0A7" fontSize="9">
-                <text x="40" y="139" textAnchor="end">0h</text>
-                <text x="40" y="102" textAnchor="end">3h</text>
-                <text x="40" y="65" textAnchor="end">6h</text>
-                <text x="40" y="28" textAnchor="end">9h</text>
-                {monthTickLabels.map((t) => (
-                  <text key={t.label + t.x} x={t.x} y="162" textAnchor={t.anchor as "start" | "middle" | "end"}>
-                    {t.label}
+                <text x="40" y="139" textAnchor="end">{formatHours(0, 0)}</text>
+                <text x="40" y="102" textAnchor="end">{formatHours(3, 0)}</text>
+                <text x="40" y="65" textAnchor="end">{formatHours(6, 0)}</text>
+                <text x="40" y="28" textAnchor="end">{formatHours(9, 0)}</text>
+                {monthTickLabels.map((tk) => (
+                  <text key={tk.label + tk.x} x={tk.x} y="162" textAnchor={tk.anchor as "start" | "middle" | "end"}>
+                    {tk.label}
                   </text>
                 ))}
               </g>
@@ -395,7 +400,7 @@ export function HeatmapReport() {
                 transform="rotate(-90 14 86)"
                 textAnchor="middle"
               >
-                Avg. hours
+                {t("reports:heatmap.avgHoursAxis")}
               </text>
               {avgLinePath ? (
                 <path d={avgLinePath} fill="none" stroke="#17171A" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -406,8 +411,8 @@ export function HeatmapReport() {
 
         <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
           <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">Late Submission Rate</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">Share of daily logs submitted after cutoff</div>
+            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:heatmap.lateRateTitle")}</div>
+            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:heatmap.lateRateSub")}</div>
           </div>
           <div className="flex items-center gap-6 flex-wrap justify-center sm:justify-start pt-2">
             <div
@@ -415,19 +420,19 @@ export function HeatmapReport() {
               style={{ background: lateRate.total === 0 ? "#EFEFF2" : lateDonut }}
             >
               <div className="absolute inset-[28px] rounded-full bg-white flex flex-col items-center justify-center shadow-[inset_0_0_0_1px_#F0F0F2]">
-                <b className="text-[20px] font-bold text-[#17171A] leading-none">{lateRate.latePct}%</b>
-                <span className="text-[9px] text-[#8B8B92] mt-0.5">late</span>
+                <b className="text-[20px] font-bold text-[#17171A] leading-none">{formatPercent(lateRate.latePct)}</b>
+                <span className="text-[9px] text-[#8B8B92] mt-0.5">{t("reports:heatmap.lateSmall")}</span>
               </div>
             </div>
             <div className="flex flex-col gap-2.5 min-w-[140px]">
               {[
-                { label: "On time", pct: lateRate.onTimePct, color: "#17171A" },
-                { label: "Late", pct: lateRate.latePct, color: "#EB5A1E" },
+                { label: t("reports:heatmap.onTime"), pct: lateRate.onTimePct, color: "#17171A" },
+                { label: t("reports:heatmap.late"), pct: lateRate.latePct, color: "#EB5A1E" },
               ].map((s) => (
                 <div key={s.label} className="flex items-center gap-2 text-[11px] text-[#55555C]">
                   <i className="w-2 h-2 rounded-full shrink-0 not-italic" style={{ background: s.color }} />
                   <span className="flex-1">{s.label}</span>
-                  <b className="text-[11px] font-semibold text-[#17171A]">{s.pct}%</b>
+                  <b className="text-[11px] font-semibold text-[#17171A]">{formatPercent(s.pct)}</b>
                 </div>
               ))}
             </div>

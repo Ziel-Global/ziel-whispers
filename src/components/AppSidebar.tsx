@@ -31,8 +31,12 @@ import { useLocation, Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { NavLink } from "@/components/NavLink";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
+import { toArabicDigits } from "@/lib/formatters";
 import { supabase } from "@/integrations/supabase/client";
 import { toSlug } from "@/lib/utils";
 import { isProjectVisibleToClientPortal } from "@/lib/workflow";
@@ -58,40 +62,43 @@ interface NavSection {
 }
 
 const CLIENT_NAV_GROUPS: {
-  label: string;
+  labelKey: string;
   items: {
-    label: string;
+    labelKey: string;
     value: string;
     icon: React.ComponentType<{ className?: string }>;
     countKey?: string;
   }[];
 }[] = [
   {
-    label: "Project",
+    labelKey: "sidebar.clientGroups.project",
     items: [
-      { label: "Overview", value: "overview", icon: LayoutGrid },
-      { label: "Phase Progress", value: "phase-progress", icon: TrendingUp },
+      { labelKey: "sidebar.clientGroups.overview", value: "overview", icon: LayoutGrid },
+      { labelKey: "sidebar.clientGroups.phaseProgress", value: "phase-progress", icon: TrendingUp },
     ],
   },
   {
-    label: "Work",
+    labelKey: "sidebar.clientGroups.work",
     items: [
-      { label: "Tasks", value: "tasks", icon: ListChecks, countKey: "tasks" },
-      { label: "Blockers", value: "blockers", icon: AlertCircle, countKey: "blockers" },
-      { label: "Action Items", value: "action-items", icon: CheckSquare, countKey: "actionItems" },
+      { labelKey: "sidebar.clientGroups.tasks", value: "tasks", icon: ListChecks, countKey: "tasks" },
+      { labelKey: "sidebar.clientGroups.blockers", value: "blockers", icon: AlertCircle, countKey: "blockers" },
+      { labelKey: "sidebar.clientGroups.actionItems", value: "action-items", icon: CheckSquare, countKey: "actionItems" },
     ],
   },
   {
-    label: "Collaboration",
+    labelKey: "sidebar.clientGroups.collaboration",
     items: [
-      { label: "Project Updates", value: "status-updates", icon: MessageSquare },
-      { label: "Resources", value: "resources", icon: Users, countKey: "resources" },
+      { labelKey: "sidebar.clientGroups.projectUpdates", value: "status-updates", icon: MessageSquare },
+      { labelKey: "sidebar.clientGroups.resources", value: "resources", icon: Users, countKey: "resources" },
     ],
   },
 ];
 
 export function AppSidebar() {
   const { profile, user, tenant, branding, isSSA, platformRole } = useAuth();
+  const { isRtl } = useLanguage();
+  const { t } = useTranslation("shell");
+  const features = useTenantFeatures();
   const { state, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed";
   const location = useLocation();
@@ -119,7 +126,6 @@ export function AppSidebar() {
             { title: "Tenants", url: "/super-admin/tenants", icon: Building2 },
             { title: "SSA Sub-Admins", url: "/super-admin/admins", icon: ShieldCheck },
             { title: "Analytics & Reports", url: "/super-admin/analytics", icon: BarChart3 },
-            { title: "Audit Logs", url: "/super-admin/audit", icon: Shield },
           ],
         },
         {
@@ -135,11 +141,95 @@ export function AppSidebar() {
       if (isClient) {
         return [
           {
-            label: "PORTAL",
+            label: t("sidebar.sections.portal"),
             items: [
-              { title: "My Projects", url: "/projects", icon: FolderKanban },
-              { title: "Announcements", url: "/announcements", icon: Megaphone },
-              { title: "Notifications", url: "/notifications", icon: Bell },
+              { title: t("sidebar.items.myProjects"), url: "/projects", icon: FolderKanban },
+              { title: t("sidebar.items.announcements"), url: "/announcements", icon: Megaphone },
+              { title: t("sidebar.items.notifications"), url: "/notifications", icon: Bell },
+            ],
+          },
+        ];
+      }
+
+      if (features.isAttendanceOnly) {
+        if (role === "admin") {
+          return [
+            {
+              label: t("sidebar.sections.overview"),
+              items: [
+                { title: t("sidebar.items.dashboard"), url: "/", icon: LayoutDashboard },
+              ],
+            },
+            {
+              label: t("sidebar.sections.management"),
+              items: [
+                { title: t("sidebar.items.activeUsers"), url: "/employees", icon: Users },
+                { title: t("sidebar.items.attendanceAdmin"), url: "/attendance", icon: Clock },
+              ],
+            },
+            {
+              label: t("sidebar.sections.tools"),
+              items: [
+                { title: t("sidebar.items.reports"), url: "/reports", icon: BarChart3 },
+                { title: t("sidebar.items.profile"), url: "/profile", icon: User },
+              ],
+            },
+            {
+              label: t("sidebar.sections.system"),
+              items: [
+                { title: t("sidebar.items.settings"), url: "/settings", icon: Settings },
+              ],
+            },
+          ];
+        }
+
+        if (role === "hr_manager") {
+          return [
+            {
+              label: t("sidebar.sections.overview"),
+              items: [
+                { title: t("sidebar.items.dashboard"), url: "/", icon: LayoutDashboard },
+              ],
+            },
+            {
+              label: t("sidebar.sections.management"),
+              items: [
+                { title: t("sidebar.items.attendanceAdmin"), url: "/attendance", icon: Clock },
+              ],
+            },
+            {
+              label: t("sidebar.sections.myWorkspace"),
+              items: [
+                { title: t("sidebar.items.myAttendance"), url: "/attendance/my", icon: Clock },
+              ],
+            },
+            {
+              label: t("sidebar.sections.tools"),
+              items: [
+                { title: t("sidebar.items.reports"), url: "/reports", icon: BarChart3 },
+                { title: t("sidebar.items.profile"), url: "/profile", icon: User },
+              ],
+            },
+          ];
+        }
+
+        return [
+          {
+            label: t("sidebar.sections.overview"),
+            items: [
+              { title: t("sidebar.items.dashboard"), url: "/", icon: LayoutDashboard },
+            ],
+          },
+          {
+            label: t("sidebar.sections.myWorkspace"),
+            items: [
+              { title: t("sidebar.items.myAttendance"), url: "/attendance/my", icon: Clock },
+            ],
+          },
+          {
+            label: t("sidebar.sections.tools"),
+            items: [
+              { title: t("sidebar.items.profile"), url: "/profile", icon: User },
             ],
           },
         ];
@@ -148,44 +238,44 @@ export function AppSidebar() {
     if (role === "admin") {
       return [
         {
-          label: "OVERVIEW",
+          label: t("sidebar.sections.overview"),
           items: [
-            { title: "Dashboard", url: "/", icon: LayoutDashboard },
+            { title: t("sidebar.items.dashboard"), url: "/", icon: LayoutDashboard },
           ],
         },
         {
-          label: "MANAGEMENT",
+          label: t("sidebar.sections.management"),
           items: [
-            { title: "Active Users", url: "/employees", icon: Users },
-            { title: "Attendance Admin", url: "/attendance", icon: Clock },
-            { title: "Employees Daily Log", url: "/logs/all", icon: FileText },
-            { title: "Leave Approvals", url: "/leave/requests", icon: Calendar },
-            { title: "Projects", url: "/projects", icon: FolderKanban },
-            { title: "Clients", url: "/clients", icon: Briefcase },
+            { title: t("sidebar.items.activeUsers"), url: "/employees", icon: Users },
+            { title: t("sidebar.items.attendanceAdmin"), url: "/attendance", icon: Clock },
+            { title: t("sidebar.items.employeesDailyLog"), url: "/logs/all", icon: FileText },
+            { title: t("sidebar.items.leaveApprovals"), url: "/leave/requests", icon: Calendar },
+            { title: t("sidebar.items.projects"), url: "/projects", icon: FolderKanban },
+            { title: t("sidebar.items.clients"), url: "/clients", icon: Briefcase },
           ],
         },
         {
-          label: "ANALYTICS & BI",
+          label: t("sidebar.sections.analyticsBi"),
           items: [
-            { title: "Executive Control Room", url: "/analytics", icon: BarChart3 },
-            { title: "Department Hub", url: "/analytics/department", icon: LayoutGrid },
-            { title: "Team Operations Deck", url: "/analytics/team", icon: Users },
+            { title: t("sidebar.items.executiveControlRoom"), url: "/analytics", icon: BarChart3 },
+            { title: t("sidebar.items.departmentHub"), url: "/analytics/department", icon: LayoutGrid },
+            { title: t("sidebar.items.teamOperationsDeck"), url: "/analytics/team", icon: Users },
           ],
         },
         {
-          label: "TOOLS",
+          label: t("sidebar.sections.tools"),
           items: [
-            { title: "Reports", url: "/reports", icon: BarChart3 },
-            { title: "Announcements", url: "/announcements", icon: Megaphone },
-            { title: "Notifications", url: "/notifications", icon: Bell },
+            { title: t("sidebar.items.reports"), url: "/reports", icon: BarChart3 },
+            { title: t("sidebar.items.announcements"), url: "/announcements", icon: Megaphone },
+            { title: t("sidebar.items.notifications"), url: "/notifications", icon: Bell },
           ],
         },
         {
-          label: "SYSTEM",
+          label: t("sidebar.sections.system"),
           items: [
-            { title: "Settings", url: "/settings", icon: Settings },
-            { title: "Workflow", url: "/workflow-templates", icon: GitBranch },
-            { title: "Audit Log", url: "/audit", icon: Shield },
+            { title: t("sidebar.items.settings"), url: "/settings", icon: Settings },
+            { title: t("sidebar.items.workflow"), url: "/workflow-templates", icon: GitBranch },
+            { title: t("sidebar.items.auditLog"), url: "/audit", icon: Shield },
           ],
         },
       ];
@@ -194,36 +284,36 @@ export function AppSidebar() {
     if (role === "hr_manager") {
       return [
         {
-          label: "OVERVIEW",
+          label: t("sidebar.sections.overview"),
           items: [
-            { title: "Dashboard", url: "/", icon: LayoutDashboard },
+            { title: t("sidebar.items.dashboard"), url: "/", icon: LayoutDashboard },
           ],
         },
         {
-          label: "MANAGEMENT",
+          label: t("sidebar.sections.management"),
           items: [
-            { title: "Attendance Admin", url: "/attendance", icon: Clock },
-            { title: "Employees Daily Log", url: "/logs/all", icon: FileText },
-            { title: "Leave Approvals", url: "/leave/requests", icon: Calendar },
+            { title: t("sidebar.items.attendanceAdmin"), url: "/attendance", icon: Clock },
+            { title: t("sidebar.items.employeesDailyLog"), url: "/logs/all", icon: FileText },
+            { title: t("sidebar.items.leaveApprovals"), url: "/leave/requests", icon: Calendar },
           ],
         },
         {
-          label: "MY WORKSPACE",
+          label: t("sidebar.sections.myWorkspace"),
           items: [
-            { title: "Clock In/Out", url: "/attendance/my", icon: Clock },
-            { title: "Submit Log", url: "/logs/submit", icon: Send },
-            { title: "My Logs", url: "/logs/my", icon: ClipboardList },
-            { title: "My Attendance", url: "/attendance/my", icon: Clock },
-            { title: "Leave & Requests", url: "/leave/my", icon: CalendarCheck },
+            { title: t("sidebar.items.clockInOut"), url: "/attendance/my", icon: Clock },
+            { title: t("sidebar.items.submitLog"), url: "/logs/submit", icon: Send },
+            { title: t("sidebar.items.myLogs"), url: "/logs/my", icon: ClipboardList },
+            { title: t("sidebar.items.myAttendance"), url: "/attendance/my", icon: Clock },
+            { title: t("sidebar.items.leaveAndRequests"), url: "/leave/my", icon: CalendarCheck },
           ],
         },
         {
-          label: "TOOLS",
+          label: t("sidebar.sections.tools"),
           items: [
-            { title: "Analytics", url: "/analytics", icon: BarChart3 },
-            { title: "Reports", url: "/reports", icon: BarChart3 },
-            { title: "Announcements", url: "/announcements", icon: Megaphone },
-            { title: "Notifications", url: "/notifications", icon: Bell },
+            { title: t("sidebar.items.analytics"), url: "/analytics", icon: BarChart3 },
+            { title: t("sidebar.items.reports"), url: "/reports", icon: BarChart3 },
+            { title: t("sidebar.items.announcements"), url: "/announcements", icon: Megaphone },
+            { title: t("sidebar.items.notifications"), url: "/notifications", icon: Bell },
           ],
         },
       ];
@@ -232,37 +322,37 @@ export function AppSidebar() {
     if (role === "project_manager") {
       return [
         {
-          label: "OVERVIEW",
+          label: t("sidebar.sections.overview"),
           items: [
-            { title: "Dashboard", url: "/", icon: LayoutDashboard },
+            { title: t("sidebar.items.dashboard"), url: "/", icon: LayoutDashboard },
           ],
         },
         {
-          label: "MANAGEMENT",
+          label: t("sidebar.sections.management"),
           items: [
-            { title: "Projects", url: "/projects", icon: FolderKanban },
-            { title: "Logs Review", url: "/logs/all", icon: FileText },
-            { title: "Clients", url: "/clients", icon: Briefcase },
-            { title: "Workflow", url: "/workflow-templates", icon: GitBranch },
+            { title: t("sidebar.items.projects"), url: "/projects", icon: FolderKanban },
+            { title: t("sidebar.items.logsReview"), url: "/logs/all", icon: FileText },
+            { title: t("sidebar.items.clients"), url: "/clients", icon: Briefcase },
+            { title: t("sidebar.items.workflow"), url: "/workflow-templates", icon: GitBranch },
           ],
         },
         {
-          label: "MY WORKSPACE",
+          label: t("sidebar.sections.myWorkspace"),
           items: [
-            { title: "Clock In/Out", url: "/attendance/my", icon: Clock },
-            { title: "Submit Log", url: "/logs/submit", icon: Send },
-            { title: "My Logs", url: "/logs/my", icon: ClipboardList },
-            { title: "My Attendance", url: "/attendance/my", icon: Clock },
-            { title: "Leave & Requests", url: "/leave/my", icon: CalendarCheck },
+            { title: t("sidebar.items.clockInOut"), url: "/attendance/my", icon: Clock },
+            { title: t("sidebar.items.submitLog"), url: "/logs/submit", icon: Send },
+            { title: t("sidebar.items.myLogs"), url: "/logs/my", icon: ClipboardList },
+            { title: t("sidebar.items.myAttendance"), url: "/attendance/my", icon: Clock },
+            { title: t("sidebar.items.leaveAndRequests"), url: "/leave/my", icon: CalendarCheck },
           ],
         },
         {
-          label: "TOOLS",
+          label: t("sidebar.sections.tools"),
           items: [
-            { title: "Analytics", url: "/analytics", icon: BarChart3 },
-            { title: "Reports", url: "/reports", icon: BarChart3 },
-            { title: "Announcements", url: "/announcements", icon: Megaphone },
-            { title: "Notifications", url: "/notifications", icon: Bell },
+            { title: t("sidebar.items.analytics"), url: "/analytics", icon: BarChart3 },
+            { title: t("sidebar.items.reports"), url: "/reports", icon: BarChart3 },
+            { title: t("sidebar.items.announcements"), url: "/announcements", icon: Megaphone },
+            { title: t("sidebar.items.notifications"), url: "/notifications", icon: Bell },
           ],
         },
       ];
@@ -270,44 +360,44 @@ export function AppSidebar() {
 
     return [
       {
-        label: "OVERVIEW",
+        label: t("sidebar.sections.overview"),
         items: [
-          { title: "Dashboard", url: "/", icon: LayoutDashboard },
+          { title: t("sidebar.items.dashboard"), url: "/", icon: LayoutDashboard },
         ],
       },
       {
-        label: "MY WORKSPACE",
+        label: t("sidebar.sections.myWorkspace"),
         items: [
-          { title: "Clock In/Out", url: "/attendance/my", icon: Clock },
-          { title: "Submit Log", url: "/logs/submit", icon: Send },
-          { title: "My Logs", url: "/logs/my", icon: ClipboardList },
-          { title: "My Attendance", url: "/attendance/my", icon: Clock },
-          { title: "Leave & Requests", url: "/leave/my", icon: CalendarCheck },
-          { title: "My Projects", url: "/my-projects", icon: FolderKanban },
+          { title: t("sidebar.items.clockInOut"), url: "/attendance/my", icon: Clock },
+          { title: t("sidebar.items.submitLog"), url: "/logs/submit", icon: Send },
+          { title: t("sidebar.items.myLogs"), url: "/logs/my", icon: ClipboardList },
+          { title: t("sidebar.items.myAttendance"), url: "/attendance/my", icon: Clock },
+          { title: t("sidebar.items.leaveAndRequests"), url: "/leave/my", icon: CalendarCheck },
+          { title: t("sidebar.items.myProjects"), url: "/my-projects", icon: FolderKanban },
         ],
       },
       {
-        label: "TOOLS",
+        label: t("sidebar.sections.tools"),
         items: [
-          { title: "Notifications", url: "/notifications", icon: Bell },
-          { title: "Announcements", url: "/announcements", icon: Megaphone },
-          { title: "Profile", url: "/profile", icon: User },
+          { title: t("sidebar.items.notifications"), url: "/notifications", icon: Bell },
+          { title: t("sidebar.items.announcements"), url: "/announcements", icon: Megaphone },
+          { title: t("sidebar.items.profile"), url: "/profile", icon: User },
         ],
       },
     ];
   };
 
     return getBase();
-  }, [role, isClient, isSSA]);
+  }, [role, isClient, isSSA, features.isAttendanceOnly, t]);
 
   const portalSubtitle = useMemo(() => {
     if (isSSA) return "Multi-Tenant Console";
-    if (isClient) return "Client Portal";
-    if (role === "admin") return "Admin Console";
-    if (role === "hr_manager") return "HR Console";
-    if (role === "project_manager") return "PM Console";
-    return "Employee Portal";
-  }, [role, isClient, isSSA]);
+    if (isClient) return t("sidebar.portals.client");
+    if (role === "admin") return t("sidebar.portals.admin");
+    if (role === "hr_manager") return t("sidebar.portals.hr");
+    if (role === "project_manager") return t("sidebar.portals.pm");
+    return t("sidebar.portals.employee");
+  }, [role, isClient, isSSA, t]);
 
   const projectMatch = location.pathname.match(/^\/projects\/([^/]+)/);
   const currentProjectSlug = projectMatch?.[1] || null;
@@ -456,7 +546,7 @@ export function AppSidebar() {
       const readIds = new Set(reads?.map((r) => r.announcement_id) || []);
       return announcements.filter((a) => !readIds.has(a.id)).length;
     },
-    enabled: !!user?.id && !!profile?.id && !isSSA,
+    enabled: !!user?.id && !!profile?.id && !isSSA && features.announcements,
     refetchInterval: 60000,
   });
 
@@ -477,7 +567,7 @@ export function AppSidebar() {
 
       return (leaveCount || 0) + (wfhCount || 0);
     },
-    enabled: isAdminOrManager && !isSSA,
+    enabled: isAdminOrManager && !isSSA && features.leave,
     refetchInterval: 30000,
   });
 
@@ -502,14 +592,14 @@ export function AppSidebar() {
 
       return (leaves?.length || 0) + (wfh?.length || 0);
     },
-    enabled: !isAdminOrManager && !isClient && !isSSA && !!user?.id,
+    enabled: !isAdminOrManager && !isClient && !isSSA && !!user?.id && features.leave,
     refetchInterval: 30000,
   });
 
-  const getBadgeCount = (title: string): number => {
-    if (title === "Announcements") return unreadCount || 0;
-    if ((title === "Leave" || title === "Leave Approvals") && isAdminOrManager) return pendingLeaveCount || 0;
-    if (title === "Leave & Requests" && !isAdminOrManager) return employeeUnseenCount || 0;
+  const getBadgeCount = (url: string): number => {
+    if (url === "/announcements") return unreadCount || 0;
+    if (url === "/leave/requests" && isAdminOrManager) return pendingLeaveCount || 0;
+    if (url === "/leave/my" && !isAdminOrManager) return employeeUnseenCount || 0;
     return 0;
   };
 
@@ -520,7 +610,7 @@ export function AppSidebar() {
   };
 
   return (
-    <Sidebar collapsible="icon" className="border-r border-black/10 bg-white">
+    <Sidebar side={isRtl ? "right" : "left"} collapsible="icon" className="border-e border-black/10 bg-white">
       <div className="flex items-center justify-between p-4 pb-3 border-b border-black/5">
         <Link
           to={isSSA ? "/super-admin/dashboard" : isClient ? "/projects" : "/"}
@@ -556,14 +646,14 @@ export function AppSidebar() {
             <SidebarGroup className="p-0 space-y-1">
               {!collapsed && (
                 <SidebarGroupLabel className="px-2 text-[9px] font-semibold text-[#A1A1A8] tracking-[0.03em] uppercase mb-1">
-                  MAIN MENU
+                  {t("sidebar.sections.mainMenu")}
                 </SidebarGroupLabel>
               )}
               <SidebarGroupContent>
                 <SidebarMenu className="space-y-1">
                   <SidebarMenuItem className="relative">
                     {(isProjectsList || isOnProjectDetail) && (
-                      <div className="absolute -left-3 top-1.5 bottom-1.5 w-[3px] rounded-r-[3px] bg-[#EB5A1E] z-10" />
+                      <div className="absolute -start-3 top-1.5 bottom-1.5 w-[3px] rounded-e-[3px] bg-[#EB5A1E] z-10" />
                     )}
                     <SidebarMenuButton
                       asChild
@@ -583,7 +673,7 @@ export function AppSidebar() {
                             isProjectsList || isOnProjectDetail ? "text-[#17171A]" : "text-[#8B8B92]"
                           }`}
                         />
-                        {!collapsed && <span>My Projects</span>}
+                        {!collapsed && <span>{t("sidebar.items.myProjects")}</span>}
                       </NavLink>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -597,7 +687,7 @@ export function AppSidebar() {
                   <button
                     type="button"
                     onClick={openSwitcher}
-                    className="w-full border border-[#E6E6E9] rounded-[11px] bg-gradient-to-b from-white to-[#FBFBFC] px-2.5 py-2 flex items-center gap-2.5 text-left hover:border-[#E7C6B8] transition-colors shadow-[0_4px_14px_rgba(20,20,23,0.03)]"
+                    className="w-full border border-[#E6E6E9] rounded-[11px] bg-gradient-to-b from-white to-[#FBFBFC] px-2.5 py-2 flex items-center gap-2.5 text-start hover:border-[#E7C6B8] transition-colors shadow-[0_4px_14px_rgba(20,20,23,0.03)]"
                   >
                     <span className="w-[29px] h-[29px] rounded-[8px] bg-gradient-to-br from-[#FF7638] to-[#EB5A1E] text-white flex items-center justify-center shrink-0 shadow-[0_7px_16px_rgba(235,90,30,0.16)]">
                       <FolderKanban className="h-3.5 w-3.5 text-white" />
@@ -610,7 +700,7 @@ export function AppSidebar() {
                         {currentProject?.name || currentProjectSlug}
                       </span>
                       <span className="block text-[8.5px] text-[#8B8B92] mt-px truncate">
-                        {(currentProject?.clients as any)?.name || "Project"}
+                        {(currentProject?.clients as any)?.name || t("sidebar.clientGroups.projectFallback")}
                       </span>
                     </span>
                     <ChevronDown
@@ -634,7 +724,7 @@ export function AppSidebar() {
                         className="bg-white border border-[#E0E0E4] rounded-[13px] shadow-[0_18px_45px_rgba(20,20,25,0.14)] p-1.5 max-h-64 overflow-y-auto"
                       >
                         {clientProjects.length === 0 ? (
-                          <div className="px-2 py-3 text-[10px] text-[#8B8B92] text-center">No projects available</div>
+                          <div className="px-2 py-3 text-[10px] text-[#8B8B92] text-center">{t("sidebar.clientGroups.noProjects")}</div>
                         ) : (
                           clientProjects.map((p) => {
                             const active = toSlug(p.name) === currentProjectSlug;
@@ -647,7 +737,7 @@ export function AppSidebar() {
                                   setOpenMobile(false);
                                   navigate(`/projects/${toSlug(p.name)}?tab=${currentTab}`);
                                 }}
-                                className={`w-full flex items-center gap-2 px-2 py-2 rounded-[7px] text-left transition-colors ${
+                                className={`w-full flex items-center gap-2 px-2 py-2 rounded-[7px] text-start transition-colors ${
                                   active ? "bg-[#FFF4EE]" : "hover:bg-[#F7F7F8]"
                                 }`}
                               >
@@ -664,7 +754,7 @@ export function AppSidebar() {
                                     {p.name}
                                   </span>
                                   <span className="block text-[8px] text-[#909097] mt-px truncate">
-                                    {(p.clients as any)?.name || "No Client"}
+                                    {(p.clients as any)?.name || t("sidebar.clientGroups.noClient")}
                                   </span>
                                 </span>
                               </button>
@@ -677,19 +767,20 @@ export function AppSidebar() {
                 </div>
 
                 {CLIENT_NAV_GROUPS.map((group) => (
-                  <div key={group.label} className="space-y-1 pt-1">
+                  <div key={group.labelKey} className="space-y-1 pt-1">
                     <div className="px-2 text-[9px] font-semibold text-[#A1A1A8] tracking-[0.03em] uppercase">
-                      {group.label}
+                      {t(group.labelKey)}
                     </div>
                     <div className="space-y-0.5">
                       {group.items.map((item) => {
                         const active = currentTab === item.value;
                         const count = getNavCount(item.countKey);
                         const Icon = item.icon;
+                        const itemLabel = t(item.labelKey);
                         return (
                           <div key={item.value} className="relative">
                             {active && (
-                              <div className="absolute -left-[7px] top-1.5 bottom-1.5 w-0.5 rounded-full bg-[#EB5A1E]" />
+                              <div className="absolute -start-[7px] top-1.5 bottom-1.5 w-0.5 rounded-full bg-[#EB5A1E]" />
                             )}
                             <NavLink
                               to={`/projects/${currentProjectSlug}?tab=${item.value}`}
@@ -705,7 +796,7 @@ export function AppSidebar() {
                                   active ? "text-[#EB5A1E]" : "text-[#9A9AA0]"
                                 }`}
                               />
-                              <TruncatedTitle text={item.label} className="truncate flex-1" side="right" />
+                              <TruncatedTitle text={itemLabel} className="truncate flex-1" side={isRtl ? "left" : "right"} />
                               {count != null && (
                                 <span
                                   className={`text-[9px] font-semibold rounded-full min-w-[18px] h-[16px] px-1 flex items-center justify-center ${
@@ -714,7 +805,7 @@ export function AppSidebar() {
                                       : "bg-[#F3F3F5] text-[#8B8B92]"
                                   }`}
                                 >
-                                  {count}
+                                  {toArabicDigits(count)}
                                 </span>
                               )}
                             </NavLink>
@@ -745,13 +836,13 @@ export function AppSidebar() {
                       : isAnalyticsRoot
                       ? location.pathname === "/analytics" || location.pathname === "/analytics/"
                       : location.pathname === item.url || (item.url !== "/" && location.pathname.startsWith(item.url + "/"));
-                    const badgeCount = getBadgeCount(item.title);
+                    const badgeCount = getBadgeCount(item.url);
                     const showBadge = badgeCount > 0;
 
                     return (
-                      <SidebarMenuItem key={item.title} className="relative">
+                      <SidebarMenuItem key={`${item.url}-${item.title}`} className="relative">
                         {isActive && (
-                          <div className="absolute -left-3 top-1.5 bottom-1.5 w-[3px] rounded-r-[3px] bg-[#EB5A1E] z-10" />
+                          <div className="absolute -start-3 top-1.5 bottom-1.5 w-[3px] rounded-e-[3px] bg-[#EB5A1E] z-10" />
                         )}
                         <SidebarMenuButton asChild isActive={isActive} onClick={() => setOpenMobile(false)}>
                           <NavLink
@@ -769,10 +860,10 @@ export function AppSidebar() {
                             />
                             {!collapsed && (
                               <span className="flex items-center justify-between flex-1 min-w-0">
-                                <TruncatedTitle text={item.title} className="truncate" side="right" />
+                                <TruncatedTitle text={item.title} className="truncate" side={isRtl ? "left" : "right"} />
                                 {showBadge && (
                                   <span className="bg-[#EB5A1E] text-white text-[10px] font-bold rounded-full h-4 min-w-[18px] flex items-center justify-center px-1 shrink-0">
-                                    {badgeCount > 99 ? "99+" : badgeCount}
+                                    {badgeCount > 99 ? toArabicDigits("99+") : toArabicDigits(badgeCount)}
                                   </span>
                                 )}
                               </span>

@@ -1,11 +1,10 @@
 import React, { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   evaluateProjectFinancials,
   DEFAULT_COST_RATES,
@@ -16,19 +15,16 @@ import {
   TrendingUp,
   CreditCard,
   PieChart,
-  ShieldAlert,
-  Sliders,
-  CheckCircle2,
-  AlertTriangle,
 } from "lucide-react";
-import { toast } from "sonner";
+import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 
 export default function FinancialsDashboardPage() {
-  const [billRateMap, setBillRateMap] = useState<Map<string, number>>(new Map());
-  const [costRateMap, setCostRateMap] = useState<Map<string, number>>(new Map());
+  const { t } = useTranslation("analytics");
+  const [billRateMap] = useState<Map<string, number>>(new Map());
+  const [costRateMap] = useState<Map<string, number>>(new Map());
 
   // 1. Fetch Projects
-  const { data: projects = [], isLoading: loadingProjects } = useQuery({
+  const { data: projects = [] } = useQuery({
     queryKey: ["financials-projects"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -41,7 +37,7 @@ export default function FinancialsDashboardPage() {
   });
 
   // 2. Fetch Daily Logs
-  const { data: logs = [], isLoading: loadingLogs } = useQuery({
+  const { data: logs = [] } = useQuery({
     queryKey: ["financials-logs"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -54,7 +50,7 @@ export default function FinancialsDashboardPage() {
   });
 
   // 3. Fetch Users
-  const { data: users = [], isLoading: loadingUsers } = useQuery({
+  const { data: users = [] } = useQuery({
     queryKey: ["financials-users"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -83,11 +79,16 @@ export default function FinancialsDashboardPage() {
   }, [projects, logs, activeCostRates, billRateMap]);
 
   const breadcrumbs: BreadcrumbSegment[] = [
-    { label: "Executive Control Room", href: "/analytics" },
-    { label: "Financial Margins & Profitability", level: "company" },
+    { label: t("executive.title"), href: "/analytics" },
+    { label: t("financials.breadcrumb"), level: "company" },
   ];
 
-  const isLoading = loadingProjects || loadingLogs || loadingUsers;
+  const formatUsd = (amount: number) => `$${formatNumber(Math.round(amount))}`;
+
+  const getBillingTypeLabel = (billingType: string) => {
+    const key = billingType.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    return t(`financials.billingTypes.${key}`, { defaultValue: billingType });
+  };
 
   return (
     <div className="flex flex-col gap-5 max-w-7xl mx-auto w-full pb-16">
@@ -96,16 +97,16 @@ export default function FinancialsDashboardPage() {
         <div className="space-y-1">
           <AnalyticsBreadcrumbs segments={breadcrumbs} />
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Project Financials & Gross Margin Hub
+            {t("financials.title")}
           </h1>
           <p className="text-xs text-muted-foreground">
-            Role-based labor costing, billable revenue tracking, and portfolio profitability analysis
+            {t("financials.subtitle")}
           </p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <Badge variant="outline" className="text-xs font-mono py-1 px-2.5">
-            Client Bill Rate: ${DEFAULT_BILL_RATE}/h SSoT
+            {t("financials.clientBillRate", { rate: formatNumber(DEFAULT_BILL_RATE) })}
           </Badge>
         </div>
       </div>
@@ -116,14 +117,16 @@ export default function FinancialsDashboardPage() {
         <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
-              Total Revenue
+              {t("financials.totalRevenue")}
             </span>
             <div className="flex items-baseline gap-1 my-1">
               <span className="text-2xl font-bold tracking-tight text-foreground">
-                ${portfolioSummary.totalRevenue.toLocaleString()}
+                {formatUsd(portfolioSummary.totalRevenue)}
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground font-medium">Billable client deliveries</p>
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {t("financials.totalRevenueDesc")}
+            </p>
           </div>
           <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
             <DollarSign className="h-5 w-5" />
@@ -134,14 +137,16 @@ export default function FinancialsDashboardPage() {
         <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
-              Total Labor Cost
+              {t("financials.totalLaborCost")}
             </span>
             <div className="flex items-baseline gap-1 my-1">
               <span className="text-2xl font-bold tracking-tight text-foreground">
-                ${portfolioSummary.totalLaborCost.toLocaleString()}
+                {formatUsd(portfolioSummary.totalLaborCost)}
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground font-medium">Internal fully-burdened cost</p>
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {t("financials.totalLaborCostDesc")}
+            </p>
           </div>
           <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
             <CreditCard className="h-5 w-5" />
@@ -152,7 +157,7 @@ export default function FinancialsDashboardPage() {
         <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
-              Gross Profit
+              {t("financials.grossProfit")}
             </span>
             <div className="flex items-baseline gap-1 my-1">
               <span
@@ -162,10 +167,12 @@ export default function FinancialsDashboardPage() {
                     : "text-rose-600 dark:text-rose-400"
                 }`}
               >
-                ${portfolioSummary.totalGrossProfit.toLocaleString()}
+                {formatUsd(portfolioSummary.totalGrossProfit)}
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground font-medium">Net operating earnings</p>
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {t("financials.grossProfitDesc")}
+            </p>
           </div>
           <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400">
             <TrendingUp className="h-5 w-5" />
@@ -176,7 +183,7 @@ export default function FinancialsDashboardPage() {
         <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
-              Portfolio Margin
+              {t("financials.portfolioMargin")}
             </span>
             <div className="flex items-baseline gap-1 my-1">
               <span
@@ -188,10 +195,12 @@ export default function FinancialsDashboardPage() {
                     : "text-rose-600 dark:text-rose-400"
                 }`}
               >
-                {portfolioSummary.portfolioGrossMarginPct}%
+                {formatPercent(portfolioSummary.portfolioGrossMarginPct)}
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground font-medium">Target: &ge; 45% Gross Margin</p>
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {t("financials.portfolioMarginTarget")}
+            </p>
           </div>
           <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
             <PieChart className="h-5 w-5" />
@@ -204,31 +213,31 @@ export default function FinancialsDashboardPage() {
         <div className="flex items-center justify-between pb-3 mb-3 border-b border-black/[0.06] dark:border-white/[0.06]">
           <div>
             <h3 className="text-sm font-bold text-foreground tracking-tight">
-              Project Profitability & Cost Breakdown
+              {t("financials.tableTitle")}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Live margin performance calculated from logged task hours and role hourly cost rates
+              {t("financials.tableSubtitle")}
             </p>
           </div>
 
           <Badge variant="outline" className="text-xs font-semibold">
-            {projectFinancials.length} Projects Analyzed
+            {t("financials.projectsAnalyzed", { count: formatNumber(projectFinancials.length) })}
           </Badge>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2.5 font-semibold">Project Name</th>
-                <th className="py-2.5 font-semibold">Client</th>
-                <th className="py-2.5 font-semibold text-center">Type</th>
-                <th className="py-2.5 font-semibold text-right">Logged (h)</th>
-                <th className="py-2.5 font-semibold text-right">Revenue</th>
-                <th className="py-2.5 font-semibold text-right">Labor Cost</th>
-                <th className="py-2.5 font-semibold text-right">Profit</th>
-                <th className="py-2.5 font-semibold text-center">Margin %</th>
-                <th className="py-2.5 font-semibold text-center">Health</th>
+              <tr className="border-b text-start text-muted-foreground">
+                <th className="py-2.5 font-semibold text-start">{t("financials.colProjectName")}</th>
+                <th className="py-2.5 font-semibold text-start">{t("financials.colClient")}</th>
+                <th className="py-2.5 font-semibold text-center">{t("financials.colType")}</th>
+                <th className="py-2.5 font-semibold text-end">{t("financials.colLogged")}</th>
+                <th className="py-2.5 font-semibold text-end">{t("financials.colRevenue")}</th>
+                <th className="py-2.5 font-semibold text-end">{t("financials.colLaborCost")}</th>
+                <th className="py-2.5 font-semibold text-end">{t("financials.colProfit")}</th>
+                <th className="py-2.5 font-semibold text-center">{t("financials.colMargin")}</th>
+                <th className="py-2.5 font-semibold text-center">{t("financials.colHealth")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
@@ -238,30 +247,34 @@ export default function FinancialsDashboardPage() {
 
                 return (
                   <tr key={p.projectId} className="hover:bg-black/[0.015] dark:hover:bg-white/[0.015]">
-                    <td className="py-3 font-semibold text-foreground">{p.projectName}</td>
-                    <td className="py-3 text-muted-foreground">{p.clientName}</td>
+                    <td className="py-3 font-semibold text-foreground text-start">{p.projectName}</td>
+                    <td className="py-3 text-muted-foreground text-start">{p.clientName}</td>
                     <td className="py-3 text-center">
                       <Badge variant="outline" className="text-[10px] uppercase">
-                        {p.billingType}
+                        {getBillingTypeLabel(p.billingType)}
                       </Badge>
                     </td>
-                    <td className="py-3 text-right font-mono text-muted-foreground">{p.loggedHours}h</td>
-                    <td className="py-3 text-right font-mono font-bold text-foreground">
-                      ${p.revenue.toLocaleString()}
+                    <td className="py-3 text-end font-mono text-muted-foreground">
+                      {formatHours(p.loggedHours, p.loggedHours % 1 === 0 ? 0 : 1)}
                     </td>
-                    <td className="py-3 text-right font-mono text-muted-foreground">
-                      ${p.laborCost.toLocaleString()}
+                    <td className="py-3 text-end font-mono font-bold text-foreground">
+                      {formatUsd(p.revenue)}
+                    </td>
+                    <td className="py-3 text-end font-mono text-muted-foreground">
+                      {formatUsd(p.laborCost)}
                     </td>
                     <td
-                      className={`py-3 text-right font-mono font-bold ${
+                      className={`py-3 text-end font-mono font-bold ${
                         p.grossProfit >= 0
                           ? "text-emerald-600 dark:text-emerald-400"
                           : "text-rose-600 dark:text-rose-400"
                       }`}
                     >
-                      ${p.grossProfit.toLocaleString()}
+                      {formatUsd(p.grossProfit)}
                     </td>
-                    <td className="py-3 text-center font-mono font-bold">{p.grossMarginPct}%</td>
+                    <td className="py-3 text-center font-mono font-bold">
+                      {formatPercent(p.grossMarginPct)}
+                    </td>
                     <td className="py-3 text-center">
                       <Badge
                         variant="outline"
@@ -273,7 +286,11 @@ export default function FinancialsDashboardPage() {
                             : "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400"
                         }`}
                       >
-                        {isHealthy ? "Healthy" : isWatch ? "Watch" : "Low Margin"}
+                        {isHealthy
+                          ? t("financials.healthHealthy")
+                          : isWatch
+                          ? t("financials.healthWatch")
+                          : t("financials.healthLow")}
                       </Badge>
                     </td>
                   </tr>

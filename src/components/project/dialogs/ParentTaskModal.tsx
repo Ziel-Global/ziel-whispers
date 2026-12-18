@@ -1,11 +1,16 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { format } from "date-fns";
+import i18n from "@/i18n";
+import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { CheckCircle2, Download, Eye, EyeOff, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { parseCSVLine, cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FileInput } from "@/components/ui/file-input";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
@@ -65,7 +70,7 @@ export function parseSubtaskCsvText(
 ): { rows: SubtaskCsvRow[]; error?: string } {
   const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length < 2) {
-    return { rows: [], error: "CSV must have a header row and at least one data row" };
+    return { rows: [], error: i18n.t("projectModals:parentTask.csvErrors.minRows") };
   }
   const headers = parseCSVLine(lines[0]).map((h) => h.toLowerCase().trim());
   const titleIdx = headers.indexOf("title");
@@ -77,7 +82,7 @@ export function parseSubtaskCsvText(
   const assignedToIdx = headers.indexOf("assigned_to");
 
   if (titleIdx === -1) {
-    return { rows: [], error: "CSV must have a 'title' column" };
+    return { rows: [], error: i18n.t("projectModals:parentTask.csvErrors.missingTitleColumn") };
   }
 
   const employeeNameToId: Record<string, string> = {};
@@ -98,17 +103,17 @@ export function parseSubtaskCsvText(
     const assigned_to = assignedToIdx !== -1 ? cols[assignedToIdx]?.trim() || "" : "";
     const errors: string[] = [];
 
-    if (!title) errors.push("Title is required");
+    if (!title) errors.push(i18n.t("projectModals:parentTask.csvErrors.titleRequired"));
     if (!priority) priority = "medium";
     if (!["high", "medium", "low"].includes(priority)) {
-      errors.push("Priority must be high, medium, or low");
+      errors.push(i18n.t("projectModals:parentTask.csvErrors.invalidPriority"));
       priority = "medium";
     }
-    if (estimated_hours && isNaN(Number(estimated_hours))) errors.push("Invalid estimated_hours");
+    if (estimated_hours && isNaN(Number(estimated_hours))) errors.push(i18n.t("projectModals:parentTask.csvErrors.invalidEstimatedHours"));
 
     const parsedDueDate = parseDateFlexible(due_date);
     const resolvedId = assigned_to ? employeeNameToId[assigned_to.trim().toLowerCase()] || null : null;
-    if (assigned_to && !resolvedId) errors.push(`Employee "${assigned_to}" not found`);
+    if (assigned_to && !resolvedId) errors.push(i18n.t("projectModals:parentTask.csvErrors.employeeNotFound", { name: assigned_to }));
 
     rows.push({
       rowNum: i,
@@ -155,6 +160,7 @@ export function ParentTaskModal({
   defaultClientVisible = true,
   onSuccess,
 }: Props) {
+  const { t } = useTranslation(["projectModals", "common"]);
   const addOnly = !!existingParentId;
 
   const [title, setTitle] = useState("");
@@ -214,12 +220,12 @@ export function ParentTaskModal({
   const handleSubmit = async () => {
     if (!projectId) return;
     if (!addOnly && !title.trim()) {
-      toast.error("Parent title is required");
+      toast.error(t("parentTask.toasts.parentTitleRequired"));
       return;
     }
     const validRows = csvRows.filter((r) => r.errors.length === 0);
     if (validRows.length === 0) {
-      toast.error("Upload a CSV with at least one valid subtask row");
+      toast.error(t("parentTask.toasts.uploadValidRow"));
       return;
     }
 
@@ -278,14 +284,14 @@ export function ParentTaskModal({
 
       toast.success(
         addOnly
-          ? `${inserts.length} subtask(s) added`
-          : `Parent created with ${inserts.length} subtask(s)`
+          ? t("parentTask.toasts.subtasksAdded", { count: formatNumber(inserts.length) })
+          : t("parentTask.toasts.parentCreated", { count: formatNumber(inserts.length) })
       );
       resetForm();
       onOpenChange(false);
       onSuccess();
     } catch (err: any) {
-      toast.error(err.message || "Failed to save");
+      toast.error(translateError(err, "projectModals:parentTask.toasts.saveFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -306,7 +312,9 @@ export function ParentTaskModal({
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {addOnly ? `Add subtasks to “${existingParentTitle || "Parent"}”` : "Add Parent Task"}
+            {addOnly
+              ? t("parentTask.addSubtasksTitle", { parent: existingParentTitle || t("parentTask.defaultParent") })
+              : t("parentTask.title")}
           </DialogTitle>
         </DialogHeader>
 
@@ -314,30 +322,30 @@ export function ParentTaskModal({
           {!addOnly && (
             <>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Parent title *</label>
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Parent task title" />
+                <label className="text-sm font-medium">{t("parentTask.parentTitle")}</label>
+                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("parentTask.parentTitlePlaceholder")} />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Description</label>
-                <ClassicEditor value={description} onChange={setDescription} rows={3} placeholder="Optional" variant="full" />
+                <label className="text-sm font-medium">{t("common:description")}</label>
+                <ClassicEditor value={description} onChange={setDescription} rows={3} placeholder={t("parentTask.descriptionPlaceholder")} variant="full" />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Priority *</label>
+                <label className="text-sm font-medium">{t("task.fields.priority")}</label>
                 <Select value={priority} onValueChange={setPriority}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="high">High</SelectItem>
-                    <SelectItem value="medium">Medium</SelectItem>
-                    <SelectItem value="low">Low</SelectItem>
+                    <SelectItem value="high">{t("common:priorities.high")}</SelectItem>
+                    <SelectItem value="medium">{t("common:priorities.medium")}</SelectItem>
+                    <SelectItem value="low">{t("common:priorities.low")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Due date</label>
+                <label className="text-sm font-medium">{t("parentTask.dueDate")}</label>
                 <Popover open={dateOpen} onOpenChange={setDateOpen}>
                   <PopoverTrigger asChild>
-                    <Button variant="outline" className={cn("w-full justify-start text-left font-normal", !dueDate && "text-muted-foreground")}>
-                      {dueDate ? format(new Date(dueDate + "T00:00:00"), "PPP") : <span>Pick a date</span>}
+                    <Button variant="outline" className={cn("w-full justify-start text-start font-normal", !dueDate && "text-muted-foreground")}>
+                      {dueDate ? formatDate(new Date(dueDate + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent className="w-auto p-0" align="start">
@@ -355,12 +363,12 @@ export function ParentTaskModal({
               </div>
               <div className="flex items-center gap-2">
                 <Checkbox id="parent-client-visible" checked={clientVisible} onCheckedChange={(v) => setClientVisible(v === true)} />
-                <label htmlFor="parent-client-visible" className="text-sm font-medium cursor-pointer">Visible to client</label>
+                <label htmlFor="parent-client-visible" className="text-sm font-medium cursor-pointer">{t("task.fields.visibleToClient")}</label>
               </div>
               <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
                 <div>
-                  <p className="text-sm font-medium">Require all subtasks done before closing parent</p>
-                  <p className="text-xs text-muted-foreground">When on, the parent cannot move to Done while subtasks are open.</p>
+                  <p className="text-sm font-medium">{t("parentTask.requireSubtasksTitle")}</p>
+                  <p className="text-xs text-muted-foreground">{t("parentTask.requireSubtasksDesc")}</p>
                 </div>
                 <Switch checked={requireSubtasksDone} onCheckedChange={setRequireSubtasksDone} />
               </div>
@@ -369,20 +377,19 @@ export function ParentTaskModal({
 
           <Card className="p-4 space-y-2">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium">Subtasks CSV</p>
+              <p className="text-sm font-medium">{t("parentTask.subtasksCsv")}</p>
               <Button type="button" variant="outline" size="sm" onClick={downloadTemplate}>
-                <Download className="h-4 w-4 mr-1" />Template
+                <Download className="h-4 w-4 me-1" />{t("parentTask.templateButton")}
               </Button>
             </div>
-            <div className="bg-muted rounded p-2 text-xs font-mono">title,description,priority,estimated_hours,due_date,client_visible,assigned_to</div>
+            <div dir="ltr" className="bg-muted rounded p-2 text-xs font-mono text-start">title,description,priority,estimated_hours,due_date,client_visible,assigned_to</div>
             <p className="text-xs text-muted-foreground">
-              Same format as Bulk Add. Assignees come from CSV. Sprint is assigned later from the Sprint section. Blank client_visible inherits the parent.
+              {t("parentTask.csvHint")}
             </p>
-            <Input type="file" accept=".csv" onChange={handleCSVUpload} className="h-9" />
-            {csvFileName && <p className="text-xs text-muted-foreground">File: {csvFileName}</p>}
+            <FileInput accept=".csv" onChange={handleCSVUpload} fileName={csvFileName} />
             {csvRows.some((r) => r.errors.length === 0) && (
               <p className="text-sm font-medium">
-                Estimated hours (from subtasks): {csvEstimateSum}
+                {t("parentTask.estimatedHoursSum", { hours: formatNumber(csvEstimateSum) })}
               </p>
             )}
           </Card>
@@ -392,22 +399,22 @@ export function ParentTaskModal({
               <table className="w-full text-xs">
                 <thead className="bg-muted sticky top-0">
                   <tr>
-                    <th className="text-left p-2">Row</th>
-                    <th className="text-left p-2">Title</th>
-                    <th className="text-left p-2">Est. hrs</th>
-                    <th className="text-left p-2">Priority</th>
-                    <th className="text-left p-2">Visible</th>
-                    <th className="text-left p-2">Assignee</th>
-                    <th className="text-left p-2">Status</th>
+                    <th className="text-start p-2">{t("parentTask.columns.row")}</th>
+                    <th className="text-start p-2">{t("parentTask.columns.title")}</th>
+                    <th className="text-start p-2">{t("parentTask.columns.estHrs")}</th>
+                    <th className="text-start p-2">{t("parentTask.columns.priority")}</th>
+                    <th className="text-start p-2">{t("parentTask.columns.visible")}</th>
+                    <th className="text-start p-2">{t("parentTask.columns.assignee")}</th>
+                    <th className="text-start p-2">{t("parentTask.columns.status")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {csvRows.map((r) => (
                     <tr key={r.rowNum} className="border-t">
-                      <td className="p-2">{r.rowNum}</td>
+                      <td className="p-2">{formatNumber(r.rowNum)}</td>
                       <td className="p-2">{r.title || "—"}</td>
-                      <td className="p-2">{r.estimated_hours || "—"}</td>
-                      <td className="p-2">{r.priority}</td>
+                      <td className="p-2">{r.estimated_hours ? toArabicDigits(r.estimated_hours) : "—"}</td>
+                      <td className="p-2">{t(`common:priorities.${r.priority}`, { defaultValue: r.priority })}</td>
                       <td className="p-2">
                         {resolveClientVisible(r.client_visible, true) ? (
                           <Eye className="h-3.5 w-3.5" />
@@ -418,7 +425,7 @@ export function ParentTaskModal({
                       <td className="p-2">{r.assigned_to || "—"}</td>
                       <td className="p-2">
                         {r.errors.length === 0 ? (
-                          <span className="text-green-600 inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3" />OK</span>
+                          <span className="text-green-600 inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3" />{t("task.bulk.ok")}</span>
                         ) : (
                           <span className="text-red-500 inline-flex items-center gap-1" title={r.errors.join("; ")}>
                             <XCircle className="h-3 w-3" />{r.errors[0]}
@@ -434,9 +441,9 @@ export function ParentTaskModal({
         </div>
 
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={submitting} onClick={() => handleOpenChange(false)}>Cancel</Button>
+          <Button type="button" variant="outline" disabled={submitting} onClick={() => handleOpenChange(false)}>{t("common:cancel")}</Button>
           <Button type="button" disabled={submitting} onClick={handleSubmit}>
-            {submitting ? "Saving…" : addOnly ? "Add subtasks" : "Create parent + subtasks"}
+            {submitting ? t("common:saving") : addOnly ? t("parentTask.addSubtasksButton") : t("parentTask.createParentButton")}
           </Button>
         </DialogFooter>
       </DialogContent>

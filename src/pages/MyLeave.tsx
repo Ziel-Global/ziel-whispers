@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -15,15 +16,22 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Plus, X, Eye } from "lucide-react";
-import { format } from "date-fns";
+import { Plus, X, Eye, Calendar } from "lucide-react";
+import { EmployeeRequestsHeader } from "@/components/employee/requests/EmployeeRequestsHeader";
+import { EmployeeLeaveTab } from "@/components/employee/requests/EmployeeLeaveTab";
+import { EmployeeWfhTab } from "@/components/employee/requests/EmployeeWfhTab";
+import { PortalFeatureIcon } from "@/components/portal/PortalFeatureIcon";
 import { useWorkSettings, getPKTDateString, getPKTISOString, formatTime12h } from "@/hooks/useWorkSettings";
 import { countWorkingDaysInRange, isWorkingDay } from "@/lib/workingDays";
 import { useServerClock } from "@/hooks/useServerClock";
 import { getCurrentLeaveYear, getLeaveYearRange, getLeaveYearOptions, getLeaveTypeName } from "@/lib/utils";
+import { formatDate, formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { createNotification, getLeaveAdminIds } from "@/lib/notification-helpers";
 import { deleteLeaveRequest } from "@/lib/leaveActions";
 import { QuarterHourTimePicker } from "@/components/leave/QuarterHourTimePicker";
+import { LateDeductionCard } from "@/components/leave/LateDeductionCard";
+import { fetchLateDeductionDays } from "@/lib/lateDeductions";
 import {
   calculateHourlyDuration,
   hasOverlappingLeave,
@@ -34,6 +42,7 @@ import {
   formatHourlyLeaveSummary,
   isTimeNextDayInShift,
   isOvernightShift,
+  convertHourlyLeaveToDays,
 } from "@/lib/hourlyLeave";
 
 const LEAVE_CATEGORIES = [
@@ -44,8 +53,13 @@ const LEAVE_CATEGORIES = [
 ];
 
 export default function MyLeavePage() {
-  const { user } = useAuth();
+  const { t } = useTranslation(["leave", "common"]);
+  const { user, profile } = useAuth();
+  const isEmployeePortal = profile?.role === "employee";
+  const [activeTab, setActiveTab] = useState<"leave" | "wfh">("leave");
+  const [typeFilter, setTypeFilter] = useState("all");
   const queryClient = useQueryClient();
+  const tLeaveType = (name: string) => t(`leave:categories.${name}`, { defaultValue: name });
 
   useEffect(() => {
     if (user?.id) {
@@ -64,7 +78,7 @@ export default function MyLeavePage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [historyYear, setHistoryYear] = useState<number>(getCurrentLeaveYear().startYear);
-  const { shiftStart, shiftEnd, workingDays, workingDaysOfWeek } = useWorkSettings();
+  const { shiftStart, shiftEnd, workingDays, workingDaysOfWeek, tenantWorkingDayMinutes } = useWorkSettings();
   const { serverNowMs, pktDateStr: today } = useServerClock();
   const tomorrow = addDaysToDateStr(today, 1);
   const earliestHourlyDate = useMemo(
@@ -77,6 +91,10 @@ export default function MyLeavePage() {
     () => calculateHourlyDuration(leaveStartTime, leaveEndTime),
     [leaveStartTime, leaveEndTime]
   );
+
+  // Helper using custom workingDaysOfWeek (also passed to EmployeeWfhTab)
+  const countWorkingDays = (start: string, end: string, fallbackWd?: number) =>
+    Math.max(1, countWorkingDaysInRange(start, end, workingDaysOfWeek, { fallbackCount: fallbackWd ?? workingDays }));
 
   // Work From Home state
   const [wfhStartDate, setWfhStartDate] = useState("");
@@ -95,10 +113,10 @@ export default function MyLeavePage() {
 
   const handleWfhSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!wfhStartDate || !wfhEndDate) { toast.error("Please select both From and To dates"); return; }
-    if (wfhStartDate <= today) { toast.error("Start date must be a future date (tomorrow or later)"); return; }
-    if (wfhEndDate < wfhStartDate) { toast.error("End date must be on or after start date"); return; }
-    if (!wfhReason.trim()) { toast.error("Please enter a reason"); return; }
+    if (!wfhStartDate || !wfhEndDate) { toast.error(t("leave:my.toasts.selectFromTo")); return; }
+    if (wfhStartDate <= today) { toast.error(t("leave:my.toasts.startFuture")); return; }
+    if (wfhEndDate < wfhStartDate) { toast.error(t("leave:my.toasts.endAfterStart")); return; }
+    if (!wfhReason.trim()) { toast.error(t("leave:my.toasts.enterReason")); return; }
 
     const wfhDaysCount = Math.max(1, countWorkingDaysInRange(wfhStartDate, wfhEndDate, workingDaysOfWeek, { fallbackCount: workingDays }));
 
@@ -108,7 +126,11 @@ export default function MyLeavePage() {
       (r.status === "pending" || r.status === "approved")
     );
     if (existing) {
-      toast.error(`You already have a ${existing.status} request that overlaps this date range.`);
+      toast.error(
+        t("leave:my.toasts.wfhOverlap", {
+          status: t(`common:statuses.${existing.status}`, { defaultValue: existing.status }),
+        })
+      );
       return;
     }
 
@@ -140,14 +162,14 @@ export default function MyLeavePage() {
         body: { type: "wfh", action: "new", request_id: newRequest.id, app_url: window.location.origin },
       }).catch(() => {});
 
-      toast.success("Work From Home request submitted");
+      toast.success(t("leave:my.toasts.wfhSubmitted"));
       setWfhStartDate("");
       setWfhEndDate("");
       setWfhReason("");
       queryClient.invalidateQueries({ queryKey: ["my-wfh-requests"] });
       queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] });
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(translateError(err));
     } finally {
       setWfhSubmitting(false);
     }
@@ -167,27 +189,27 @@ export default function MyLeavePage() {
     const sMin = s.hours * 60 + s.minutes;
     let eMin = e.hours * 60 + e.minutes;
     if (eMin < sMin) eMin += 24 * 60; // overnight
-    
+
     const isToday = dateStr === today;
     let remainingMinutes = eMin - sMin;
-    
+
     if (isToday) {
       const pktIso = getPKTISOString();
       const pktTimePart = pktIso.split("T")[1].split("+")[0];
       const currentPkt = parseShiftTime(pktTimePart);
       let nowMin = currentPkt.hours * 60 + currentPkt.minutes;
-      
+
       if (eMin > 24 * 60 && nowMin < (eMin - 24 * 60)) {
         nowMin += 24 * 60;
       }
-      
+
       if (nowMin >= sMin && nowMin < eMin) {
         remainingMinutes = eMin - nowMin;
       } else if (nowMin >= eMin) {
         remainingMinutes = 0;
       }
     }
-    
+
     return Math.max(0, Number((remainingMinutes / 60).toFixed(1)));
   };
 
@@ -207,9 +229,9 @@ export default function MyLeavePage() {
   const currentLeaveYear = useMemo(() => getCurrentLeaveYear(), []);
 
   // Calculate used days from approved leave requests (live calculation, current leave year)
-  // Includes full-day leaves (days_count) + half-day leaves converted to day-equivalent (every 8 hours = 1 day)
+  // Includes full-day leaves (days_count) + hourly leaves converted using tenant gross working-day length
   const { data: usedDays = 0 } = useQuery({
-    queryKey: ["my-used-leave-days", user?.id, currentLeaveYear.startYear],
+    queryKey: ["my-used-leave-days", user?.id, currentLeaveYear.startYear, tenantWorkingDayMinutes],
     queryFn: async () => {
       const { data } = await supabase
         .from("leave_requests")
@@ -220,14 +242,14 @@ export default function MyLeavePage() {
         .lte("start_date", currentLeaveYear.end);
       const daySum = (data || []).reduce((sum, r) => sum + r.days_count, 0);
       const hourSum = (data || []).reduce((sum, r) => sum + Number(r.hours || 0), 0);
-      return daySum + Math.floor(hourSum / 8);
+      return daySum + convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).days;
     },
     enabled: !!user?.id,
   });
 
-  // Half-day hours used (current leave year)
+  // Remaining hourly leave hours (modulo tenant working-day length, current leave year)
   const { data: halfDayHours = 0 } = useQuery({
-    queryKey: ["my-half-day-hours", user?.id, currentLeaveYear.startYear],
+    queryKey: ["my-half-day-hours", user?.id, currentLeaveYear.startYear, tenantWorkingDayMinutes],
     queryFn: async () => {
       const { data } = await supabase
         .from("leave_requests")
@@ -237,13 +259,21 @@ export default function MyLeavePage() {
         .not("hours", "is", null)
         .gte("start_date", currentLeaveYear.start)
         .lte("start_date", currentLeaveYear.end);
-      return (data || []).reduce((sum, r) => sum + Number(r.hours), 0) % 8;
+      const hourSum = (data || []).reduce((sum, r) => sum + Number(r.hours), 0);
+      return convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).remainderHours;
     },
     enabled: !!user?.id,
   });
 
+  // Leave days taken for late arrivals (0 if the feature is off / not installed)
+  const { data: lateDays = 0 } = useQuery({
+    queryKey: ["my-late-deduction-days", user?.id, currentLeaveYear.startYear],
+    queryFn: async () => (await fetchLateDeductionDays(currentLeaveYear.startYear, user!.id))[user!.id] || 0,
+    enabled: !!user?.id,
+  });
+
   const totalDays = annualEntitlement;
-  const remainingDays = Math.max(0, totalDays - usedDays);
+  const remainingDays = Math.max(0, totalDays - usedDays - lateDays);
   const isExhausted = remainingDays <= 0;
 
   const { data: requests = [] } = useQuery({
@@ -283,13 +313,15 @@ export default function MyLeavePage() {
   const hoursError = useMemo(() => {
     if (leaveCategory !== "half_day") return "";
     if (hourlyValidation && !hourlyValidation.valid) {
-      return hourlyValidation.reason || "Selected time is invalid. Please choose again.";
+      return hourlyValidation.reason
+        ? translateError(hourlyValidation.reason)
+        : t("leave:my.toasts.invalidTime");
     }
     if (leaveStartTime && hourlySlotAvailability && !hourlySlotAvailability.validStartTimes.includes(leaveStartTime)) {
-      return "Your selected start time is no longer available. Please choose a new time.";
+      return t("leave:my.toasts.startTimeUnavailable");
     }
     return "";
-  }, [leaveCategory, hourlyValidation, leaveStartTime, hourlySlotAvailability]);
+  }, [leaveCategory, hourlyValidation, leaveStartTime, hourlySlotAvailability, t]);
 
   const hourlySummary = useMemo(() => {
     if (leaveCategory !== "half_day" || !leaveStartTime || !leaveEndTime) return null;
@@ -300,16 +332,24 @@ export default function MyLeavePage() {
     leaveCategory === "half_day" &&
     (!!hourlySlotAvailability?.shiftEnded || !!hourlySlotAvailability?.noSlotsLeft);
 
-
+  const availableLeaveTypes = useMemo(() => {
+    const set = new Set<string>(LEAVE_CATEGORIES.map((c) => c.label));
+    requests.forEach((r: any) => {
+      const name = getLeaveTypeName(r);
+      if (name) set.add(name);
+    });
+    return Array.from(set);
+  }, [requests]);
 
   const filteredRequests = useMemo(() => {
     const yearRange = getLeaveYearRange(historyYear);
     return requests.filter((r: any) => {
       const matchStatus = statusFilter === "all" || r.status === statusFilter;
+      const matchType = typeFilter === "all" || getLeaveTypeName(r) === typeFilter;
       const matchYear = r.start_date >= yearRange.start && r.start_date <= yearRange.end;
-      return matchStatus && matchYear;
+      return matchStatus && matchType && matchYear;
     });
-  }, [requests, statusFilter, historyYear]);
+  }, [requests, statusFilter, typeFilter, historyYear]);
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -318,22 +358,25 @@ export default function MyLeavePage() {
     : 0;
 
   const handleApply = async () => {
-    if (!leaveCategory || !startDate || (leaveCategory !== "half_day" && !endDate)) { toast.error("Fill all required fields"); return; }
-    
+    if (!leaveCategory || !startDate || (leaveCategory !== "half_day" && !endDate)) { toast.error(t("leave:my.toasts.fillRequired")); return; }
+
     const finalEndDate = leaveCategory === "half_day" ? startDate : endDate;
     const finalDaysCount = leaveCategory === "half_day" ? 0 : workingDaysCount;
 
     // Prevent non-working day selection
     if (!isWorkingDay(startDate, workingDaysOfWeek, workingDays) || !isWorkingDay(finalEndDate, workingDaysOfWeek, workingDays)) {
-      toast.error("Selected date is not one of your assigned working days.");
+      toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Selected date is not one of your assigned working days." }));
       return;
     }
     const minAllowedDate = leaveCategory === "half_day" ? earliestHourlyDate : today;
-    if (startDate < minAllowedDate) { toast.error("Start date cannot be in the past"); return; }
-    if (finalEndDate < startDate) { toast.error("End date must be on or after start date"); return; }
+    if (startDate < minAllowedDate) { toast.error(t("leave:my.toasts.startNotPast")); return; }
+    if (finalEndDate < startDate) { toast.error(t("leave:my.toasts.endAfterStart")); return; }
 
-    if (isExhausted) { toast.error("You have exhausted your annual leave balance."); return; }
-    if (finalDaysCount > remainingDays) { toast.error(`Insufficient balance. You have ${remainingDays} days remaining.`); return; }
+    if (isExhausted) { toast.error(t("leave:my.toasts.balanceExhausted")); return; }
+    if (finalDaysCount > remainingDays) {
+      toast.error(t("leave:my.toasts.insufficientBalance", { days: formatNumber(remainingDays) }));
+      return;
+    }
 
     // Fetch fresh pending/approved leaves around the target date range for revalidation on submit
     const windowMinDate = addDaysToDateStr(startDate, -1);
@@ -364,7 +407,7 @@ export default function MyLeavePage() {
       });
 
       if (!check.valid) {
-        toast.error(check.reason || "Your selected time is no longer valid. Please choose again.");
+        toast.error(check.reason ? translateError(check.reason) : t("leave:my.toasts.invalidTime"));
         return;
       }
       validatedHourlyDuration = check.durationHours ?? computedLeaveHours;
@@ -378,7 +421,7 @@ export default function MyLeavePage() {
         end_time: null,
       };
       if (existingLeaves && hasOverlappingLeave(candidateLeave, existingLeaves as any)) {
-        toast.error("This leave request overlaps with an existing pending or approved leave");
+        toast.error(t("leave:my.toasts.leaveOverlap"));
         return;
       }
     }
@@ -406,7 +449,7 @@ export default function MyLeavePage() {
       } as any).select("id").single();
       if (error) throw error;
       await supabase.from("audit_logs").insert({ actor_id: user!.id, action: "leave.requested", target_entity: "leave_requests" });
-      
+
       const leaveAdminIds = await getLeaveAdminIds(user!.id);
       for (const adminId of leaveAdminIds) {
         await createNotification({
@@ -416,18 +459,18 @@ export default function MyLeavePage() {
           message: `${user!.email} submitted a leave request from ${startDate} to ${finalEndDate}`,
         });
       }
-      
+
       supabase.functions.invoke("send-request-notification", {
         body: { type: "leave", action: "new", request_id: newRequest.id, app_url: window.location.origin },
       }).catch(() => {});
-      
-      toast.success("Leave request submitted");
+
+      toast.success(t("leave:my.toasts.leaveSubmitted"));
       setApplyOpen(false);
       setLeaveCategory(""); setStartDate(""); setEndDate(""); setReason(""); setOtherReason(""); setLeaveStartTime(""); setLeaveEndTime("");
       queryClient.invalidateQueries({ queryKey: ["my-leave-requests", user!.id] });
       queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] });
       queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] });
-    } catch (err: any) { toast.error(err.message); }
+    } catch (err: any) { toast.error(translateError(err)); }
     finally { setSubmitting(false); }
   };
 
@@ -436,104 +479,163 @@ export default function MyLeavePage() {
     setDeleting(true);
     try {
       await deleteLeaveRequest(deleteId);
-      toast.success("Leave request cancelled");
+      toast.success(t("leave:my.toasts.leaveCancelled"));
       setDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["my-leave-requests", user!.id] });
       queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] });
       queryClient.invalidateQueries({ queryKey: ["my-half-day-hours"] });
       queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] });
     } catch (err: any) {
-      toast.error(err.message || "Could not cancel leave request.");
+      toast.error(err?.message ? translateError(err) : t("leave:my.toasts.cancelFailed"));
     } finally {
       setDeleting(false);
     }
   };
 
-
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">Leave & Requests</h1>
-      </div>
+    <div className="space-y-5">
+      {isEmployeePortal ? (
+        <>
+          <EmployeeRequestsHeader activeTab={activeTab} onTabChange={setActiveTab} />
 
-      <Tabs defaultValue="leave" className="space-y-6">
+          {activeTab === "leave" ? (
+            <EmployeeLeaveTab
+              currentLeaveYear={currentLeaveYear}
+              remainingDays={remainingDays}
+              totalDays={totalDays}
+              usedDays={usedDays}
+              lateDays={lateDays}
+              halfDayHours={halfDayHours}
+              isExhausted={isExhausted}
+              onApplyOpen={() => setApplyOpen(true)}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              typeFilter={typeFilter}
+              setTypeFilter={setTypeFilter}
+              availableLeaveTypes={availableLeaveTypes}
+              historyYear={historyYear}
+              setHistoryYear={setHistoryYear}
+              filteredRequests={filteredRequests}
+              onDeleteRequest={setDeleteId}
+            />
+          ) : (
+            <EmployeeWfhTab
+              today={today}
+              tomorrow={tomorrow}
+              workingDays={workingDays}
+              wfhStartDate={wfhStartDate}
+              setWfhStartDate={setWfhStartDate}
+              wfhEndDate={wfhEndDate}
+              setWfhEndDate={setWfhEndDate}
+              wfhReason={wfhReason}
+              setWfhReason={setWfhReason}
+              wfhSubmitting={wfhSubmitting}
+              onWfhSubmit={handleWfhSubmit}
+              wfhRequests={wfhRequests}
+              countWorkingDays={countWorkingDays}
+            />
+          )}
+        </>
+      ) : (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <h1 className="text-2xl font-bold tracking-tight">{t("leave:my.title")}</h1>
+          </div>
+
+          <Tabs defaultValue="leave" className="space-y-6">
         <TabsList>
-          <TabsTrigger value="leave">Leave</TabsTrigger>
-          <TabsTrigger value="wfh">Work From Home</TabsTrigger>
+          <TabsTrigger value="leave">{t("leave:my.tabs.leave")}</TabsTrigger>
+          <TabsTrigger value="wfh">{t("leave:my.tabs.wfh")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="leave" className="space-y-6 mt-0">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold tracking-tight">My Leave</h2>
+            <h2 className="text-lg font-semibold tracking-tight">{t("leave:my.myLeaveTitle")}</h2>
             <Button onClick={() => setApplyOpen(true)} disabled={isExhausted} className="rounded-button">
-              <Plus className="h-4 w-4 mr-2" />Apply for Leave
+              <Plus className="h-4 w-4 me-2" />{t("leave:my.applyForLeave")}
             </Button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Card className="p-4 flex flex-col justify-between">
               <div>
-                <p className="text-sm font-medium">Annual Leaves</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{currentLeaveYear.label}</p>
+                <p className="text-sm font-medium">{t("leave:my.annualLeaves")}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{toArabicDigits(currentLeaveYear.label)}</p>
                 <div className="flex items-baseline gap-2 mt-1">
-                  <span className={`text-2xl font-bold ${remainingDays <= 2 ? "text-destructive" : "text-foreground"}`}>{remainingDays}</span>
-                  <span className="text-sm text-muted-foreground">/ {totalDays} days remaining</span>
+                  <span className={`text-2xl font-bold ${remainingDays <= 2 ? "text-destructive" : "text-foreground"}`}>
+                    {formatNumber(remainingDays)}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {t("leave:my.daysRemainingSuffix", { total: formatNumber(totalDays) })}
+                  </span>
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">{usedDays} used</p>
-                {halfDayHours > 0 && (
-                  <p className="text-xs text-muted-foreground mt-1">{halfDayHours} hour{halfDayHours !== 1 ? "s" : ""} of half day leave used this year</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {t("leave:my.usedCount", { count: formatNumber(usedDays) })}
+                </p>
+                {lateDays > 0 && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {t(lateDays === 1 ? "leave:my.lateDeducted" : "leave:my.lateDeductedPlural", {
+                      count: formatNumber(lateDays),
+                    })}
+                  </p>
                 )}
-                {usedDays >= totalDays && (
+                {halfDayHours > 0 && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {t(halfDayHours === 1 ? "leave:my.halfDayUsed" : "leave:my.halfDayUsedPlural", {
+                      count: formatNumber(halfDayHours),
+                    })}
+                  </p>
+                )}
+                {isExhausted && (
                   <p className="text-sm text-destructive mt-2 font-medium">
-                    Your leave limit for this leave year has been reached. Please contact the admin.
+                    {t("leave:my.exhaustedBanner")}
                   </p>
                 )}
               </div>
             </Card>
 
-
-
+            <LateDeductionCard leaveYear={currentLeaveYear.startYear} />
           </div>
 
       <div className="flex gap-3 flex-wrap">
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="approved">Approved</SelectItem>
-            <SelectItem value="rejected">Rejected</SelectItem>
-            <SelectItem value="cancelled">Cancelled</SelectItem>
+            <SelectItem value="all">{t("common:all")}</SelectItem>
+            <SelectItem value="pending">{t("common:statuses.pending")}</SelectItem>
+            <SelectItem value="approved">{t("common:statuses.approved")}</SelectItem>
+            <SelectItem value="rejected">{t("common:statuses.rejected")}</SelectItem>
+            <SelectItem value="cancelled">{t("common:statuses.cancelled")}</SelectItem>
           </SelectContent>
         </Select>
         <Select value={String(historyYear)} onValueChange={(v) => setHistoryYear(Number(v))}>
           <SelectTrigger className="w-[200px]"><SelectValue /></SelectTrigger>
           <SelectContent>
             {getLeaveYearOptions().map((y) => (
-              <SelectItem key={y.startYear} value={String(y.startYear)}>{y.label}</SelectItem>
+              <SelectItem key={y.startYear} value={String(y.startYear)}>{toArabicDigits(y.label)}</SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
 
       {filteredRequests.length === 0 ? (
-        <Card><div className="py-12 text-center text-muted-foreground">No leave requests</div></Card>
+        <Card><div className="py-12 text-center text-muted-foreground">{t("leave:my.noLeaveRequests")}</div></Card>
       ) : (
         <div>
           <TableHeader gridCols="1fr 112px 112px 80px 96px 112px 80px">
-            <span>TYPE</span>
-            <span>FROM</span>
-            <span>TO</span>
-            <span>DAYS</span>
-            <span>STATUS</span>
-            <span>APPLIED ON</span>
-            <span className="text-right">ACTIONS</span>
+            <span>{t("leave:my.columns.type")}</span>
+            <span>{t("leave:my.columns.from")}</span>
+            <span>{t("leave:my.columns.to")}</span>
+            <span>{t("leave:my.columns.days")}</span>
+            <span>{t("leave:my.columns.status")}</span>
+            <span>{t("leave:my.columns.appliedOn")}</span>
+            <span className="text-end">{t("leave:my.columns.actions")}</span>
           </TableHeader>
           {filteredRequests.map((r: any) => (
             <DataRow key={r.id} gridCols="1fr 112px 112px 80px 96px 112px 80px">
               <div className="min-w-0">
                 <RowPrimary>
-                  {getLeaveTypeName(r)}
+                  {tLeaveType(getLeaveTypeName(r))}
                 </RowPrimary>
                 {r.reason ? (
                   <TooltipProvider delayDuration={200}>
@@ -543,7 +645,7 @@ export default function MyLeavePage() {
                           <RowSecondary>{r.reason}</RowSecondary>
                         </div>
                       </TooltipTrigger>
-                      <TooltipContent side="bottom" className="max-w-sm break-words">
+                      <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words">
                         {r.reason}
                       </TooltipContent>
                     </Tooltip>
@@ -551,15 +653,39 @@ export default function MyLeavePage() {
                 ) : (
                   <RowSecondary>—</RowSecondary>
                 )}
+                {r.admin_comment && (
+                  <TooltipProvider delayDuration={200}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <p
+                          className={`text-xs mt-1 truncate italic ${
+                            r.status === "rejected"
+                              ? "text-destructive"
+                              : "text-blue-600 dark:text-blue-400"
+                          }`}
+                        >
+                          <span className="font-semibold not-italic">Admin: </span>
+                          {r.admin_comment}
+                        </p>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words text-xs">
+                        <span className="font-semibold">Admin: </span>
+                        {r.admin_comment}
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                )}
               </div>
-              <RowDataItem label="FROM">{format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
-              <RowDataItem label="TO">{format(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
-              <RowDataItem label="DAYS">{r.hours ? `${r.hours} hrs` : r.days_count}</RowDataItem>
-              <RowDataItem label="STATUS"><StatusBadge status={r.status} /></RowDataItem>
-              <RowDataItem label="APPLIED ON">{format(new Date(r.created_at), "MMM d, yyyy")}</RowDataItem>
+              <RowDataItem label={t("leave:my.columns.from")}>{formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
+              <RowDataItem label={t("leave:my.columns.to")}>{formatDate(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
+              <RowDataItem label={t("leave:my.columns.days")}>
+                {r.hours ? t("leave:my.hoursShort", { hours: formatNumber(r.hours) }) : formatNumber(r.days_count)}
+              </RowDataItem>
+              <RowDataItem label={t("leave:my.columns.status")}><StatusBadge status={r.status} /></RowDataItem>
+              <RowDataItem label={t("leave:my.columns.appliedOn")}>{formatDate(new Date(r.created_at), "MMM d, yyyy")}</RowDataItem>
               {r.status === "pending" ? (
                 <RowActions className="justify-self-end">
-                  <button onClick={() => setDeleteId(r.id)} className="shrink-0 p-1.5 rounded hover:bg-[#f3f4f6] transition-colors text-destructive" title="Cancel">
+                  <button onClick={() => setDeleteId(r.id)} className="shrink-0 p-1.5 rounded hover:bg-[#f3f4f6] transition-colors text-destructive" title={t("leave:my.cancelTitle")}>
                     <X className="h-4 w-4" />
                   </button>
                 </RowActions>
@@ -571,17 +697,17 @@ export default function MyLeavePage() {
         </div>
       )}
       </TabsContent>
-      
+
       <TabsContent value="wfh" className="space-y-6 mt-0">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold tracking-tight">Work From Home</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{t("leave:my.wfh.title")}</h2>
         </div>
 
         <Card className="p-6">
           <form onSubmit={handleWfhSubmit} className="space-y-4 max-w-lg">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label htmlFor="wfhStartDate">From Date <span className="text-destructive">*</span></Label>
+                <Label htmlFor="wfhStartDate">{t("leave:my.wfh.fromDate")} <span className="text-destructive">*</span></Label>
                 <Input
                   id="wfhStartDate"
                   type="date"
@@ -589,15 +715,15 @@ export default function MyLeavePage() {
                   onChange={(e) => {
                     const v = e.target.value;
                     if (!v) { setWfhStartDate(v); return; }
-                    if (v <= today) { toast.error("Start date must be a future date (tomorrow or later)"); return; }
-                    if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error("Date cannot be on a non-working day"); return; }
+                    if (v <= today) { toast.error(t("leave:my.toasts.startFuture")); return; }
+                    if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" })); return; }
                     setWfhStartDate(v);
                   }}
                   min={tomorrow}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="wfhEndDate">To Date <span className="text-destructive">*</span></Label>
+                <Label htmlFor="wfhEndDate">{t("leave:my.wfh.toDate")} <span className="text-destructive">*</span></Label>
                 <Input
                   id="wfhEndDate"
                   type="date"
@@ -605,8 +731,8 @@ export default function MyLeavePage() {
                   onChange={(e) => {
                     const v = e.target.value;
                     if (!v) { setWfhEndDate(v); return; }
-                    if (v <= today) { toast.error("End date must be a future date (tomorrow or later)"); return; }
-                    if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error("Date cannot be on a non-working day"); return; }
+                    if (v <= today) { toast.error(t("leave:my.toasts.endFuture")); return; }
+                    if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" })); return; }
                     setWfhEndDate(v);
                   }}
                   min={wfhStartDate || tomorrow}
@@ -615,42 +741,42 @@ export default function MyLeavePage() {
             </div>
             {wfhStartDate && wfhEndDate && (
               <p className="text-sm text-muted-foreground">
-                {Math.max(1, countWorkingDaysInRange(wfhStartDate, wfhEndDate, workingDaysOfWeek, { fallbackCount: workingDays }))} working day(s)
+                {t("leave:my.wfh.workingDays", { count: formatNumber(countWorkingDays(wfhStartDate, wfhEndDate, workingDays)) })}
               </p>
             )}
             <div className="space-y-2">
-              <Label htmlFor="wfhReason">Reason <span className="text-destructive">*</span></Label>
+              <Label htmlFor="wfhReason">{t("leave:my.wfh.reason")} <span className="text-destructive">*</span></Label>
               <Textarea
                 id="wfhReason"
                 value={wfhReason}
                 onChange={(e) => setWfhReason(e.target.value)}
-                placeholder="Why are you requesting to work from home?"
+                placeholder={t("leave:my.wfh.reasonPlaceholder")}
                 rows={3}
               />
             </div>
             <Button type="submit" disabled={wfhSubmitting}>
-              {wfhSubmitting ? "Submitting..." : "Submit Request"}
+              {wfhSubmitting ? t("common:submitting") : t("leave:my.wfh.submitRequest")}
             </Button>
           </form>
         </Card>
 
         {wfhRequests.length === 0 ? (
-          <Card><div className="py-12 text-center text-muted-foreground">No Work From Home requests</div></Card>
+          <Card><div className="py-12 text-center text-muted-foreground">{t("leave:my.wfh.noRequests")}</div></Card>
         ) : (
           <div>
             <TableHeader gridCols="1fr 80px 96px 160px">
-              <span>DATE RANGE</span>
-              <span>DAYS</span>
-              <span>STATUS</span>
-              <span>REVIEWED</span>
+              <span>{t("leave:my.columns.dateRange")}</span>
+              <span>{t("leave:my.columns.days")}</span>
+              <span>{t("leave:my.columns.status")}</span>
+              <span>{t("leave:my.columns.reviewed")}</span>
             </TableHeader>
             {wfhRequests.map((r: any) => (
               <DataRow key={r.id} gridCols="1fr 80px 96px 160px">
                 <div className="min-w-0">
                   <RowPrimary>
                     {r.start_date === r.end_date
-                      ? format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")
-                      : `${format(new Date(r.start_date + "T00:00:00"), "MMM d")} – ${format(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}`}
+                      ? formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")
+                      : `${formatDate(new Date(r.start_date + "T00:00:00"), "MMM d")} – ${formatDate(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}`}
                   </RowPrimary>
                   {r.reason ? (
                     <TooltipProvider delayDuration={200}>
@@ -669,11 +795,16 @@ export default function MyLeavePage() {
                     <RowSecondary>—</RowSecondary>
                   )}
                 </div>
-                <RowDataItem label="DAYS">{r.days_count ?? 1}</RowDataItem>
-                <RowDataItem label="STATUS"><StatusBadge status={r.status} /></RowDataItem>
-                <RowDataItem label="REVIEWED">
+                <RowDataItem label={t("leave:my.columns.days")}>{formatNumber(r.days_count ?? 1)}</RowDataItem>
+                <RowDataItem label={t("leave:my.columns.status")}><StatusBadge status={r.status} /></RowDataItem>
+                <RowDataItem label={t("leave:my.columns.reviewed")}>
                   {r.reviewed_at ? (
-                    <>{format(new Date(r.reviewed_at), "MMM d, yyyy")} <span className="text-[11px] text-[#9ca3af]">by {r.users?.full_name || "Admin"}</span></>
+                    <>
+                      {formatDate(new Date(r.reviewed_at), "MMM d, yyyy")}{" "}
+                      <span className="text-[11px] text-[#9ca3af]">
+                        {t("leave:my.wfh.byAdmin", { name: r.users?.full_name || t("leave:my.wfh.adminFallback") })}
+                      </span>
+                    </>
                   ) : "—"}
                 </RowDataItem>
               </DataRow>
@@ -682,41 +813,62 @@ export default function MyLeavePage() {
         )}
       </TabsContent>
     </Tabs>
+        </div>
+      )}
 
       <Dialog open={applyOpen} onOpenChange={setApplyOpen}>
         <DialogContent className="max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden sm:max-w-md">
           <DialogHeader className="px-6 pt-6 pb-4 shrink-0 border-b">
-            <DialogTitle>Apply for Leave</DialogTitle>
+            <DialogTitle>{t("leave:my.applyDialog.title")}</DialogTitle>
           </DialogHeader>
           <div className="flex-1 overflow-y-auto px-6 py-4">
             {isExhausted ? (
               <p className="text-sm text-destructive font-medium py-4">
-                Your leave limit for this leave year has been reached. Please contact the admin.
+                {t("leave:my.applyDialog.exhausted")}
               </p>
             ) : (
               <div className="space-y-4">
+                {isEmployeePortal && (
+                  <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[#ebebeb] dark:border-border bg-[#f9f9f8] dark:bg-muted/40 px-3.5 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <PortalFeatureIcon tone="brand" size="sm">
+                        <Calendar className="h-4 w-4" />
+                      </PortalFeatureIcon>
+                      <span className="text-[12.5px] font-medium text-[#66666d] dark:text-muted-foreground">
+                        {t("leave:my.annualLeaves")}
+                      </span>
+                    </div>
+                    <strong className="text-[13px] font-semibold text-[#17171a] dark:text-foreground tabular-nums">
+                      {formatNumber(remainingDays)} {remainingDays === 1 ? "day" : "days"}
+                    </strong>
+                  </div>
+                )}
                 <div className="space-y-1">
-                  <Label>Leave Type <span className="text-destructive">*</span></Label>
+                  <Label>{t("leave:my.applyDialog.leaveType")} <span className="text-destructive">*</span></Label>
                   <Select value={leaveCategory} onValueChange={setLeaveCategory}>
-                    <SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder={t("leave:my.applyDialog.selectType")} /></SelectTrigger>
                     <SelectContent>
-                      {LEAVE_CATEGORIES.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                      {LEAVE_CATEGORIES.map((c) => (
+                        <SelectItem key={c.value} value={c.value}>
+                          {t(`leave:categories.${c.value}`, { defaultValue: c.label })}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
                 {leaveCategory === "other" && (
                   <div className="space-y-1">
-                    <Label>Please specify <span className="text-destructive">*</span></Label>
-                    <Input value={otherReason} onChange={(e) => setOtherReason(e.target.value)} placeholder="Reason for leave" />
+                    <Label>{t("leave:my.applyDialog.pleaseSpecify")} <span className="text-destructive">*</span></Label>
+                    <Input value={otherReason} onChange={(e) => setOtherReason(e.target.value)} placeholder={t("leave:my.applyDialog.reasonPlaceholder")} />
                   </div>
                 )}
                 {leaveCategory === "half_day" ? (
                   <div className="space-y-1">
                     <Label>
-                      Date <span className="text-destructive">*</span>
+                      {t("leave:my.applyDialog.date")} <span className="text-destructive">*</span>
                       {isOvernightShift(shiftStart, shiftEnd) && earliestHourlyDate < today && (
-                        <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
-                          (Active overnight shift started {earliestHourlyDate})
+                        <span className="ms-1.5 text-[11px] font-normal text-muted-foreground">
+                          {t("leave:my.applyDialog.overnightStarted", { date: toArabicDigits(earliestHourlyDate) })}
                         </span>
                       )}
                     </Label>
@@ -727,7 +879,7 @@ export default function MyLeavePage() {
                         const v = e.target.value;
                         if (!v) { setStartDate(v); setEndDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) {
-                          toast.error("Date cannot be on a non-working day");
+                          toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" }));
                           setStartDate(""); setEndDate(""); return;
                         }
                         setStartDate(v);
@@ -741,20 +893,20 @@ export default function MyLeavePage() {
                 ) : (
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <Label>Start Date <span className="text-destructive">*</span></Label>
+                      <Label>{t("leave:my.applyDialog.startDate")} <span className="text-destructive">*</span></Label>
                       <Input type="date" value={startDate} onChange={(e) => {
                         const v = e.target.value;
                         if (!v) { setStartDate(v); return; }
-                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error("Start date cannot be on a non-working day"); setStartDate(""); return; }
+                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.startNonWorkingDay", { defaultValue: "Start date cannot be on a non-working day" })); setStartDate(""); return; }
                         setStartDate(v);
                       }} min={today} />
                     </div>
                     <div className="space-y-1">
-                      <Label>End Date <span className="text-destructive">*</span></Label>
+                      <Label>{t("leave:my.applyDialog.endDate")} <span className="text-destructive">*</span></Label>
                       <Input type="date" value={endDate} onChange={(e) => {
                         const v = e.target.value;
                         if (!v) { setEndDate(v); return; }
-                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error("End date cannot be on a non-working day"); setEndDate(""); return; }
+                        if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.endNonWorkingDay", { defaultValue: "End date cannot be on a non-working day" })); setEndDate(""); return; }
                         setEndDate(v);
                       }} min={startDate || today} />
                     </div>
@@ -766,58 +918,67 @@ export default function MyLeavePage() {
                     {shiftStart && shiftEnd && (
                       <div className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground flex items-center justify-between gap-2">
                         <span>
-                          Shift:{" "}
+                          {t("leave:my.applyDialog.shiftLabel")}{" "}
                           <strong className="text-foreground">
-                            {formatTime12h(shiftStart)} – {formatTime12h(shiftEnd)}
-                            {isOvernightShift(shiftStart, shiftEnd) ? " (next day)" : ""} PKT
+                            {toArabicDigits(`${formatTime12h(shiftStart)} – ${formatTime12h(shiftEnd)}`)}
+                            {isOvernightShift(shiftStart, shiftEnd) ? t("leave:my.applyDialog.nextDayParen") : ""}{" "}
+                            {t("leave:my.applyDialog.pkt")}
                           </strong>
                         </span>
                         {hourlySlotAvailability && !hourlySlotAvailability.shiftEnded && (
-                          <span className="shrink-0">Max: {hourlySlotAvailability.maxRemainingHours}h</span>
+                          <span className="shrink-0">
+                            {t("leave:my.applyDialog.maxHours", {
+                              hours: formatHours(hourlySlotAvailability.maxRemainingHours),
+                            })}
+                          </span>
                         )}
                       </div>
                     )}
 
                     {startDate && hourlySlotAvailability?.shiftEnded ? (
                       <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive font-medium">
-                        Your shift for this date has already ended. Please choose an upcoming working date.
+                        {t("leave:my.applyDialog.shiftEnded")}
                       </div>
                     ) : startDate && hourlySlotAvailability?.noSlotsLeft ? (
                       <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive font-medium">
                         {hourlySlotAvailability.hasFullDayConflict
-                          ? "You already have a full-day leave on this date."
-                          : "No available hourly leave slots remain for this shift."}
+                          ? t("leave:my.applyDialog.fullDayConflict")
+                          : t("leave:my.applyDialog.noSlotsLeft")}
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                          <Label htmlFor="hourly-from-time">From (PKT) <span className="text-destructive">*</span></Label>
+                          <Label htmlFor="hourly-from-time">
+                            {t("leave:my.applyDialog.fromPkt")} <span className="text-destructive">*</span>
+                          </Label>
                           <QuarterHourTimePicker
                             id="hourly-from-time"
-                            label="From"
+                            label={t("leave:my.applyDialog.fromLabel")}
                             value={leaveStartTime}
-                            onChange={(t) => setLeaveStartTime(t)}
+                            onChange={(val) => setLeaveStartTime(val)}
                             validTimes={hourlySlotAvailability?.validStartTimes || []}
                             disabled={!startDate || !hourlySlotAvailability || hourlySlotAvailability.noSlotsLeft}
                             hasError={!!hoursError}
-                            placeholder={startDate ? "Select From" : "Pick date first"}
-                            isNextDayTime={(t) => isTimeNextDayInShift(t, shiftStart, shiftEnd)}
+                            placeholder={startDate ? t("leave:my.applyDialog.selectFrom") : t("leave:my.applyDialog.pickDateFirst")}
+                            isNextDayTime={(val) => isTimeNextDayInShift(val, shiftStart, shiftEnd)}
                           />
                         </div>
                         <div className="space-y-1">
-                          <Label htmlFor="hourly-to-time">To (PKT) <span className="text-destructive">*</span></Label>
+                          <Label htmlFor="hourly-to-time">
+                            {t("leave:my.applyDialog.toPkt")} <span className="text-destructive">*</span>
+                          </Label>
                           <QuarterHourTimePicker
                             id="hourly-to-time"
-                            label="To"
+                            label={t("leave:my.applyDialog.toLabel")}
                             value={leaveEndTime}
-                            onChange={(t) => setLeaveEndTime(t)}
+                            onChange={(val) => setLeaveEndTime(val)}
                             validTimes={hourlySlotAvailability?.validEndTimes || []}
                             disabled={!startDate || !leaveStartTime || !hourlySlotAvailability || hourlySlotAvailability.validEndTimes.length === 0}
                             hasError={!!hoursError}
-                            placeholder={leaveStartTime ? "Select To" : "Pick From first"}
-                            isNextDayTime={(t) =>
-                              isTimeNextDayInShift(t, shiftStart, shiftEnd) ||
-                              (!!leaveStartTime && t <= leaveStartTime)
+                            placeholder={leaveStartTime ? t("leave:my.applyDialog.selectTo") : t("leave:my.applyDialog.pickFromFirst")}
+                            isNextDayTime={(val) =>
+                              isTimeNextDayInShift(val, shiftStart, shiftEnd) ||
+                              (!!leaveStartTime && val <= leaveStartTime)
                             }
                           />
                         </div>
@@ -826,7 +987,7 @@ export default function MyLeavePage() {
 
                     {hourlySummary && !hoursError && (
                       <div className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs font-medium text-foreground">
-                        {hourlySummary}
+                        {toArabicDigits(hourlySummary)}
                       </div>
                     )}
 
@@ -838,28 +999,37 @@ export default function MyLeavePage() {
 
                 {leaveCategory === "half_day" ? (
                   startDate && (
-                    <p className="text-sm text-muted-foreground">Hourly Leave · {remainingDays} days remaining</p>
+                    <p className="text-sm text-muted-foreground">
+                      {t("leave:my.applyDialog.hourlyRemaining", { days: formatNumber(remainingDays) })}
+                    </p>
                   )
                 ) : (
                   workingDaysCount > 0 && (
-                    <p className="text-sm text-muted-foreground">{workingDaysCount} working day{workingDaysCount > 1 ? "s" : ""} · {remainingDays} days remaining</p>
+                    <p className="text-sm text-muted-foreground">
+                      {t(
+                        workingDaysCount === 1
+                          ? "leave:my.applyDialog.workingDaysRemaining"
+                          : "leave:my.applyDialog.workingDaysRemainingPlural",
+                        { working: formatNumber(workingDaysCount), days: formatNumber(remainingDays) }
+                      )}
+                    </p>
                   )
                 )}
                 <div className="space-y-1">
-                  <Label>Additional Notes</Label>
-                  <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional" rows={2} />
+                  <Label>{t("leave:my.applyDialog.additionalNotes")}</Label>
+                  <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("leave:my.applyDialog.optionalPlaceholder")} rows={2} />
                 </div>
               </div>
             )}
           </div>
           <DialogFooter className="px-6 py-4 shrink-0 border-t bg-background">
-            <Button variant="outline" onClick={() => setApplyOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setApplyOpen(false)}>{t("common:cancel")}</Button>
             {!isExhausted && (
               <Button
                 onClick={handleApply}
                 disabled={submitting || hourlySubmitDisabled}
               >
-                {submitting ? "Submitting…" : "Submit"}
+                {submitting ? t("common:submitting") : t("common:submit")}
               </Button>
             )}
           </DialogFooter>
@@ -869,15 +1039,15 @@ export default function MyLeavePage() {
       <AlertDialog open={!!deleteId} onOpenChange={(o) => !o && setDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel Leave Request?</AlertDialogTitle>
+            <AlertDialogTitle>{t("leave:my.cancelDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to cancel this leave request?
+              {t("leave:my.cancelDialog.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>No, Keep It</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{t("leave:my.cancelDialog.keepIt")}</AlertDialogCancel>
             <AlertDialogAction onClick={deleteRequest} disabled={deleting} className="bg-destructive hover:bg-destructive/90">
-              {deleting ? "Cancelling..." : "Yes, Cancel"}
+              {deleting ? t("leave:my.cancelDialog.cancelling") : t("leave:my.cancelDialog.yesCancel")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

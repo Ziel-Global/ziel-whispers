@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toSlug } from "@/lib/utils";
+import { translateError } from "@/lib/errorTranslator";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,26 +19,43 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from "@/components/ui/form";
 import { ArrowLeft } from "lucide-react";
 
-const schema = z.object({
-  name: z.string().min(1, "Project name is required").max(200),
-  description: z.string().optional(),
-  client_id: z.string().min(1, "Client is required"),
-  workflow_template_id: z.string().min(1, "Workflow template is required"),
-  start_date: z.string().min(1, "Start date is required"),
-  end_date: z.string().optional(),
-  baseline_end_date: z.string().optional(),
-  budget_hours: z.string().optional(),
-  billing_type: z.enum(["t_and_m", "fixed", "retainer", "internal"]),
-  is_billable: z.boolean(),
-  document_link: z.string().url("Must be a valid URL").optional().or(z.literal("")),
-});
-
-type FormValues = z.infer<typeof schema>;
+type FormValues = {
+  name: string;
+  description?: string;
+  client_id: string;
+  workflow_template_id: string;
+  start_date: string;
+  end_date?: string;
+  baseline_end_date?: string;
+  budget_hours?: string;
+  billing_type: "t_and_m" | "fixed" | "retainer" | "internal";
+  is_billable: boolean;
+  document_link?: string;
+};
 
 export default function ProjectNewPage() {
+  const { t } = useTranslation(["projects", "common"]);
   const navigate = useNavigate();
   const { profile } = useAuth();
   const [saving, setSaving] = useState(false);
+
+  const schema = useMemo(
+    () =>
+      z.object({
+        name: z.string().min(1, t("projects:create.validation.nameRequired")).max(200),
+        description: z.string().optional(),
+        client_id: z.string().min(1, t("projects:create.validation.clientRequired")),
+        workflow_template_id: z.string().min(1, t("projects:create.validation.templateRequired")),
+        start_date: z.string().min(1, t("projects:create.validation.startDateRequired")),
+        end_date: z.string().optional(),
+        baseline_end_date: z.string().optional(),
+        budget_hours: z.string().optional(),
+        billing_type: z.enum(["t_and_m", "fixed", "retainer", "internal"]),
+        is_billable: z.boolean(),
+        document_link: z.string().url(t("projects:create.validation.validUrl")).optional().or(z.literal("")),
+      }),
+    [t]
+  );
 
   const { data: clients = [] } = useQuery({
     queryKey: ["clients-active"],
@@ -104,10 +123,10 @@ export default function ProjectNewPage() {
         target_id: project.id,
       });
 
-      toast.success("Project created successfully");
+      toast.success(t("projects:create.createdToast"));
       navigate(`/projects/${toSlug(data.name)}`);
     } catch (err: any) {
-      toast.error(err.message || "Failed to create project");
+      toast.error(err?.message ? translateError(err) : t("projects:create.failedToast"));
     } finally {
       setSaving(false);
     }
@@ -125,12 +144,12 @@ export default function ProjectNewPage() {
             else navigate("/projects");
           }}
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4 rtl-flip" />
         </Button>
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">New Project</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">{t("projects:create.title")}</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Configure project scope, timeline baselines, and budget parameters.
+            {t("projects:create.subtitle")}
           </p>
         </div>
       </div>
@@ -141,7 +160,7 @@ export default function ProjectNewPage() {
             {/* 1. General Project Details */}
             <div className="space-y-4">
               <div className="pb-2 border-b">
-                <h2 className="text-sm font-semibold text-foreground">1. Project Overview</h2>
+                <h2 className="text-sm font-semibold text-foreground">{t("projects:create.section1")}</h2>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -150,9 +169,9 @@ export default function ProjectNewPage() {
                   name="name"
                   render={({ field }) => (
                     <FormItem className="md:col-span-2">
-                      <FormLabel className="text-xs font-semibold">Project Name *</FormLabel>
+                      <FormLabel className="text-xs font-semibold">{t("projects:create.name")}</FormLabel>
                       <FormControl>
-                        <Input placeholder="e.g. Acme Mobile Banking App" {...field} />
+                        <Input placeholder={t("projects:create.namePlaceholder")} {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -164,11 +183,11 @@ export default function ProjectNewPage() {
                   name="client_id"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-xs font-semibold">Client *</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <FormLabel className="text-xs font-semibold">{t("projects:create.client")}</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value || undefined}>
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Select client" />
+                            <SelectValue placeholder={t("projects:create.selectClient")} />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
@@ -189,17 +208,17 @@ export default function ProjectNewPage() {
                   name="workflow_template_id"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-xs font-semibold">Workflow Template *</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <FormLabel className="text-xs font-semibold">{t("projects:create.workflowTemplate")}</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value || undefined}>
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Select template" />
+                            <SelectValue placeholder={t("projects:create.selectTemplate")} />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          {templates.map((t) => (
-                            <SelectItem key={t.id} value={t.id}>
-                              {t.name}
+                          {templates.map((tmpl) => (
+                            <SelectItem key={tmpl.id} value={tmpl.id}>
+                              {tmpl.name}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -214,12 +233,12 @@ export default function ProjectNewPage() {
                   name="description"
                   render={({ field }) => (
                     <FormItem className="md:col-span-2">
-                      <FormLabel className="text-xs font-semibold">Description</FormLabel>
+                      <FormLabel className="text-xs font-semibold">{t("projects:create.description")}</FormLabel>
                       <FormControl>
                         <ClassicEditor
                           value={field.value || ""}
                           onChange={field.onChange}
-                          placeholder="Key deliverables, scope summary..."
+                          placeholder={t("projects:create.descriptionPlaceholder")}
                           variant="full"
                           rows={3}
                         />
@@ -234,7 +253,7 @@ export default function ProjectNewPage() {
             {/* 2. Timeline & Schedule Baseline */}
             <div className="space-y-4">
               <div className="pb-2 border-b">
-                <h2 className="text-sm font-semibold text-foreground">2. Timeline & Baseline Target</h2>
+                <h2 className="text-sm font-semibold text-foreground">{t("projects:create.section2")}</h2>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -243,7 +262,7 @@ export default function ProjectNewPage() {
                   name="start_date"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-xs font-semibold">Start Date *</FormLabel>
+                      <FormLabel className="text-xs font-semibold">{t("projects:create.startDate")}</FormLabel>
                       <FormControl>
                         <Input type="date" {...field} />
                       </FormControl>
@@ -257,7 +276,7 @@ export default function ProjectNewPage() {
                   name="end_date"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-xs font-semibold">Target End Date</FormLabel>
+                      <FormLabel className="text-xs font-semibold">{t("projects:create.targetEndDate")}</FormLabel>
                       <FormControl>
                         <Input
                           type="date"
@@ -282,14 +301,14 @@ export default function ProjectNewPage() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-xs font-semibold flex items-center justify-between">
-                        <span>Baseline Date</span>
-                        <span className="text-[10px] text-muted-foreground font-normal">Slippage ref</span>
+                        <span>{t("projects:create.baselineDate")}</span>
+                        <span className="text-[10px] text-muted-foreground font-normal">{t("projects:create.slippageRef")}</span>
                       </FormLabel>
                       <FormControl>
                         <Input type="date" {...field} />
                       </FormControl>
                       <FormDescription className="text-[10px]">
-                        Contract/target deadline for Schedule Variance RAG.
+                        {t("projects:create.baselineHelp")}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -301,7 +320,7 @@ export default function ProjectNewPage() {
             {/* 3. Budget & Commercial Model */}
             <div className="space-y-4">
               <div className="pb-2 border-b">
-                <h2 className="text-sm font-semibold text-foreground">3. Budget & Commercial Model</h2>
+                <h2 className="text-sm font-semibold text-foreground">{t("projects:create.section3")}</h2>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -310,7 +329,7 @@ export default function ProjectNewPage() {
                   name="billing_type"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-xs font-semibold">Billing Type</FormLabel>
+                      <FormLabel className="text-xs font-semibold">{t("projects:create.billingType")}</FormLabel>
                       <Select
                         onValueChange={(val: any) => {
                           field.onChange(val);
@@ -324,14 +343,14 @@ export default function ProjectNewPage() {
                       >
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Select billing type" />
+                            <SelectValue placeholder={t("projects:create.selectBillingType")} />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value="t_and_m">Time & Materials (T&M)</SelectItem>
-                          <SelectItem value="fixed">Fixed Price</SelectItem>
-                          <SelectItem value="retainer">Retainer</SelectItem>
-                          <SelectItem value="internal">Internal Project</SelectItem>
+                          <SelectItem value="t_and_m">{t("projects:create.billingTypes.t_and_m")}</SelectItem>
+                          <SelectItem value="fixed">{t("projects:create.billingTypes.fixed")}</SelectItem>
+                          <SelectItem value="retainer">{t("projects:create.billingTypes.retainer")}</SelectItem>
+                          <SelectItem value="internal">{t("projects:create.billingTypes.internal")}</SelectItem>
                         </SelectContent>
                       </Select>
                       <FormMessage />
@@ -345,14 +364,14 @@ export default function ProjectNewPage() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-xs font-semibold flex items-center justify-between">
-                        <span>Budget Hours</span>
-                        <span className="text-[10px] text-muted-foreground font-normal">Capacity cap</span>
+                        <span>{t("projects:create.budgetHours")}</span>
+                        <span className="text-[10px] text-muted-foreground font-normal">{t("projects:create.capacityCap")}</span>
                       </FormLabel>
                       <FormControl>
-                        <Input type="number" min="0" step="1" placeholder="e.g. 160" {...field} />
+                        <Input type="number" min="0" step="1" placeholder={t("projects:create.budgetPlaceholder")} {...field} />
                       </FormControl>
                       <FormDescription className="text-[10px]">
-                        Used to track Project Burn % and over-budget warnings.
+                        {t("projects:create.budgetHelp")}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -365,9 +384,9 @@ export default function ProjectNewPage() {
                   render={({ field }) => (
                     <FormItem className="md:col-span-2 flex flex-row items-center justify-between rounded-lg border p-3 bg-muted/20">
                       <div className="space-y-0.5">
-                        <FormLabel className="text-xs font-semibold">Billable Project</FormLabel>
+                        <FormLabel className="text-xs font-semibold">{t("projects:create.billableProject")}</FormLabel>
                         <FormDescription className="text-[11px]">
-                          Hours logged to this project count towards Billable Utilization %
+                          {t("projects:create.billableHelp")}
                         </FormDescription>
                       </div>
                       <FormControl>
@@ -387,7 +406,8 @@ export default function ProjectNewPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel className="text-xs font-semibold">
-                      Document Link <span className="text-muted-foreground font-normal">(optional)</span>
+                      {t("projects:create.documentLink")}{" "}
+                      <span className="text-muted-foreground font-normal">{t("projects:create.optional")}</span>
                     </FormLabel>
                     <FormControl>
                       <Input placeholder="https://drive.google.com/..." {...field} />
@@ -406,10 +426,10 @@ export default function ProjectNewPage() {
                 onClick={() => navigate("/projects")}
                 disabled={saving}
               >
-                Cancel
+                {t("common:cancel")}
               </Button>
               <Button type="submit" disabled={saving} className="font-semibold px-6">
-                {saving ? "Creating…" : "Create Project"}
+                {saving ? t("projects:create.creating") : t("projects:create.createProject")}
               </Button>
             </div>
           </form>

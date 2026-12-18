@@ -1,0 +1,106 @@
+{
+  "title": "My Profile",
+  "tabs": {
+    "profile": "Profile Details",
+    "skills": "Skills"
+  },
+  "fields": {
+    "fullName": "Full Name",
+    "email": "Email",
+    "role": "Role",
+    "department": "Department",
+    "designation": "Designation",
+    "employmentType": "Employment Type",
+    "joinDate": "Join Date",
+    "shiftStart": "Shift Start",
+    "shiftEnd": "Shift End",
+    "contactAdminNote": "Contact your admin to change name, email, department, shift timing, or other details."
+  },
+  "editable": {
+    "heading": "Editable Fields",
+    "phone": "Phone Number",
+    "phonePlaceholder": "Phone number",
+    "invalidPhone": "Please enter a valid phone number (03XXXXXXXXX)",
+    "saveChanges": "Save Changes",
+    "saving": "Saving…",
+    "profileUpdated": "Profile updated"
+  },
+  "password": {
+    "heading": "Change Password",
+    "currentPassword": "Current Password",
+    "currentPasswordPlaceholder": "Enter current password",
+    "newPassword": "New Password",
+    "newPasswordPlaceholder": "Enter new password",
+    "confirmPassword": "Confirm Password",
+    "confirmPasswordPlaceholder": "Confirm new password",
+    "submit": "Change Password",
+    "changing": "Changing…",
+    "currentRequired": "Current password is required",
+    "minChars": "Min 8 characters",
+    "needNumber": "Must contain a number",
+    "needSpecial": "Must contain a special character",
+    "mismatch": "Passwords don't match",
+    "currentIncorrect": "Current password is incorrect",
+    "changedSuccess": "Password changed successfully"
+  },
+  "avatar": {
+    "uploadPhoto": "Upload Photo",
+    "hint": "Max 2MB, JPG or PNG",
+    "tooLarge": "Image must be under 2MB",
+    "invalidType": "Please select an image file"
+  },
+  "skills": {
+    "title": "Skill Matrix & Proficiencies",
+    "subtitle": "Verified technical, domain and soft skills on a 1–5 scale.",
+    "addSkill": "Add Skill",
+    "loading": "Loading skills…",
+    "emptyTitle": "No skills recorded yet",
+    "emptySubtitleManage": "Click \"Add Skill\" to assign skills to this profile.",
+    "emptySubtitleReadOnly": "No skills on this profile yet.",
+    "skillFallback": "Skill",
+    "verified": "Verified",
+    "selfAssessed": "Self assessed",
+    "removeSkill": "Remove skill",
+    "proficiency": "Proficiency {{level}}/{{max}}",
+    "adjustLevel": "Adjust level",
+    "categories": {
+      "Technical": "Technical",
+      "Domain": "Domain",
+      "Soft Skill": "Soft Skills",
+      "Tools": "Tools"
+    },
+    "levels": {
+      "1": "Beginner",
+      "2": "Basic",
+      "3": "Intermediate",
+      "4": "Advanced",
+      "5": "Expert"
+    },
+    "kpis": {
+      "technical": "Technical Skills",
+      "noTechnical": "No technical skills yet",
+      "averageLevel": "Average level {{avg}}",
+      "domain": "Domain Skills",
+      "soft": "Soft Skills",
+      "verified": "Verified",
+      "verificationCoverage": "{{pct}} verification coverage"
+    },
+    "evaluations": {
+      "title": "Verified Skill Evaluations",
+      "subtitle": "Admin-submitted verification notes for this employee.",
+      "by": "by {{name}}",
+      "admin": "Admin"
+    },
+    "modal": {
+      "title": "Add or Update Skill",
+      "selectSkill": "Select Skill",
+      "chooseSkill": "Choose a skill…",
+      "proficiencyLevel": "Proficiency Level",
+      "levelOption": "Level {{level}} — {{label}}",
+      "adminNote": "Admin Evaluation Note (Optional)",
+      "adminNotePlaceholder": "e.g. Verified through recent project deliverable",
+      "cancel": "Cancel",
+      "saveSkill": "Save Skill"
+    }
+  }
+}

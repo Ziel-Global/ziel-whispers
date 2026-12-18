@@ -1,5 +1,9 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
+import { formatDate, formatHours, toArabicDigits } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkSettings, formatShiftTime, formatLateness, getPKTDateString, isAttendanceLate, isLogSubmissionLate } from "@/hooks/useWorkSettings";
@@ -21,6 +25,7 @@ import { reviewLeaveRequest } from "@/lib/leaveActions";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format, formatDistanceToNow, subDays } from "date-fns";
 import { getAvatarUrl, getLeaveTypeName, getCurrentLeaveYear, toSlug, getInitials } from "@/lib/utils";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { DashboardKpiCards } from "@/components/dashboard/DashboardKpiCards";
 import { RecentActivityFeed } from "@/components/dashboard/RecentActivityFeed";
 import { AttendanceScoreGauge } from "@/components/dashboard/AttendanceScoreGauge";
@@ -32,6 +37,8 @@ import { SSADashboard } from "@/components/platform-admin/SSADashboard";
 
 export default function DashboardPage() {
   const { profile, user, isSSA } = useAuth();
+  const features = useTenantFeatures();
+  const { t } = useTranslation(["dashboard", "common"]);
 
   if (isSSA) {
     return <Navigate to="/super-admin/dashboard" replace />;
@@ -46,7 +53,14 @@ export default function DashboardPage() {
   const isClient = profile?.role === "client" || profile?.role === "client member";
   const hasProfile = !!profile?.id;
   const today = getPKTDateString();
-  const { annualLeaveEntitlement, shiftStart, shiftEnd, workingDaysOfWeek, graceMinutes } = useWorkSettings();
+  const currentPktYear = Number(today.slice(0, 4));
+  const [trendYear, setTrendYear] = useState<string>("This Year");
+  const trendYearsList = useMemo(
+    () => ["This Year", String(currentPktYear - 1), String(currentPktYear - 2)],
+    [currentPktYear]
+  );
+  const numericTrendYear = trendYear === "This Year" ? currentPktYear : Number(trendYear) || currentPktYear;
+  const { annualLeaveEntitlement, shiftStart, shiftEnd, workingDays, workingDaysOfWeek, graceMinutes } = useWorkSettings();
   
   const isWeekendDay = !isWorkingDay(today, workingDaysOfWeek);
 
@@ -74,33 +88,221 @@ export default function DashboardPage() {
 
   // ——— Admin queries ———
   const { data: stats } = useQuery({
-    queryKey: ["dashboard-stats"],
+    queryKey: ["dashboard-stats", today],
     queryFn: async () => {
-      const [activeEmployeesResult, todayAttendanceResult, pendingLeavesResult, activeProjectsResult] = await Promise.all([
-        supabase.from("users").select("*", { count: "exact", head: true }).eq("status", "active").lte("join_date", today),
+      const yesterdayStr = addDaysToDateStr(today, -1);
+      const sevenDaysAgoStr = addDaysToDateStr(today, -7);
+      const sevenDaysAgoIso = `${sevenDaysAgoStr}T00:00:00Z`;
+      const [
+        activeEmployeesResult,
+        todayAttendanceResult,
+        yesterdayAttendanceResult,
+        pendingLeavesResult,
+        activeProjectsResult,
+      ] = await Promise.all([
+        supabase
+          .from("users")
+          .select("id, role, designation, join_date")
+          .eq("status", "active")
+          .in("role", [...WORKFORCE_ROLES])
+          .lte("join_date", today),
         supabase.from("attendance").select("user_id").eq("date", today).not("clock_in", "is", null),
-        supabase.from("leave_requests").select("*", { count: "exact", head: true }).eq("status", "pending"),
-        supabase.from("projects").select("*", { count: "exact", head: true }).eq("status", "active"),
+        supabase.from("attendance").select("user_id").eq("date", yesterdayStr).not("clock_in", "is", null),
+        supabase.from("leave_requests").select("id, created_at").eq("status", "pending"),
+        supabase.from("projects").select("id, created_at").eq("status", "active"),
       ]);
+      const activeWorkforceUsers = (activeEmployeesResult.data || []).filter((u: any) => isWorkforceMember(u));
+      const activeWorkforceIds = new Set(activeWorkforceUsers.map((u: any) => u.id));
+      const todayClockedIn = new Set(
+        (todayAttendanceResult.data || [])
+          .map((r: any) => r.user_id)
+          .filter((uid: string) => activeWorkforceIds.has(uid))
+      ).size;
+      const yesterdayClockedIn = new Set(
+        (yesterdayAttendanceResult.data || [])
+          .map((r: any) => r.user_id)
+          .filter((uid: string) => activeWorkforceIds.has(uid))
+      ).size;
+      const employeesAddedLast7d = activeWorkforceUsers.filter(
+        (u: any) => u.join_date && u.join_date > sevenDaysAgoStr
+      ).length;
+      const projectsList = activeProjectsResult.data || [];
+      const projectsAddedLast7d = projectsList.filter(
+        (p: any) => p.created_at && p.created_at >= sevenDaysAgoIso
+      ).length;
+      const pendingList = pendingLeavesResult.data || [];
+      const pendingNewLast7d = pendingList.filter(
+        (l: any) => l.created_at && l.created_at >= sevenDaysAgoIso
+      ).length;
+
       return {
-        activeEmployees: activeEmployeesResult.count || 0,
-        todayClockedIn: new Set((todayAttendanceResult.data || []).map((r: any) => r.user_id)).size,
-        pendingLeaves: pendingLeavesResult.count || 0,
-        activeProjects: activeProjectsResult.count || 0,
+        activeEmployees: activeWorkforceUsers.length,
+        employeesDelta: employeesAddedLast7d,
+        todayClockedIn,
+        yesterdayClockedIn,
+        attendanceDelta: todayClockedIn - yesterdayClockedIn,
+        pendingLeaves: pendingList.length,
+        pendingNewLast7d,
+        activeProjects: projectsList.length,
+        projectsDelta: projectsAddedLast7d,
       };
     },
     enabled: isAdmin && hasProfile,
     refetchInterval: 60000,
   });
 
-  const { data: lateLogs } = useQuery({
-    queryKey: ["dashboard-late-logs"],
+  const { data: attendanceTrendData } = useQuery({
+    queryKey: ["dashboard-attendance-trend", numericTrendYear, today, workingDays, shiftEnd],
     queryFn: async () => {
-      const { data, error } = await supabase.from("daily_logs").select("*, users!daily_logs_user_id_fkey(full_name)").eq("log_date", today).eq("status", "submitted").limit(50);
+      const yearStart = `${numericTrendYear}-01-01`;
+      const yearEnd = `${numericTrendYear}-12-31`;
+      const [usersRes, attRes, logsRes, holidaysRes] = await Promise.all([
+        supabase
+          .from("users")
+          .select("id, role, designation, join_date")
+          .eq("status", "active")
+          .in("role", [...WORKFORCE_ROLES]),
+        supabase
+          .from("attendance")
+          .select("user_id, date")
+          .gte("date", yearStart)
+          .lte("date", yearEnd)
+          .not("clock_in", "is", null),
+        supabase
+          .from("daily_logs")
+          .select("user_id, log_date, submitted_at")
+          .gte("log_date", yearStart)
+          .lte("log_date", yearEnd)
+          .in("status", ["submitted", "approved"]),
+        supabase
+          .from("holidays")
+          .select("date")
+          .gte("date", yearStart)
+          .lte("date", yearEnd),
+      ]);
+
+      const workforce = (usersRes.data || []).filter((u: any) => isWorkforceMember(u));
+      const workforceIds = new Set(workforce.map((u: any) => u.id));
+      const holidaySet = new Set((holidaysRes.data || []).map((h: any) => h.date));
+
+      const presentByMonth: Set<string>[] = Array.from({ length: 12 }, () => new Set<string>());
+      (attRes.data || []).forEach((r: any) => {
+        if (!r.user_id || !r.date || !workforceIds.has(r.user_id)) return;
+        const mIdx = Number(String(r.date).slice(5, 7)) - 1;
+        if (mIdx >= 0 && mIdx < 12) {
+          presentByMonth[mIdx].add(`${r.user_id}:${r.date}`);
+        }
+      });
+
+      const lateByMonth = Array(12).fill(0);
+      (logsRes.data || []).forEach((l: any) => {
+        if (!l.user_id || !l.log_date || !workforceIds.has(l.user_id)) return;
+        if (l.submitted_at && isLogSubmissionLate(l.submitted_at, shiftEnd, l.log_date)) {
+          const mIdx = Number(String(l.log_date).slice(5, 7)) - 1;
+          if (mIdx >= 0 && mIdx < 12) lateByMonth[mIdx] += 1;
+        }
+      });
+
+      const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      return MONTH_SHORT.map((name, mIdx) => {
+        const monthNum = String(mIdx + 1).padStart(2, "0");
+        const daysInMonth = new Date(numericTrendYear, mIdx + 1, 0).getDate();
+        const monthStart = `${numericTrendYear}-${monthNum}-01`;
+        const monthEnd = `${numericTrendYear}-${monthNum}-${String(daysInMonth).padStart(2, "0")}`;
+
+        // Future month in current year -> 0%
+        if (monthStart > today) {
+          return { name, attendancePct: 0, late: 0, heightPct: 0 };
+        }
+        const effectiveEnd = monthEnd > today ? today : monthEnd;
+
+        // Collect all working dates in [monthStart, effectiveEnd]
+        const workDates: string[] = [];
+        for (let d = 1; d <= daysInMonth; d++) {
+          const ds = `${numericTrendYear}-${monthNum}-${String(d).padStart(2, "0")}`;
+          if (ds > effectiveEnd) break;
+          if (holidaySet.has(ds)) continue;
+          const dow = new Date(`${ds}T00:00:00`).getDay();
+          const isWknd = dow === 0 || (dow === 6 && workingDays === 5);
+          if (!isWknd) workDates.push(ds);
+        }
+
+        let expectedStaffDays = 0;
+        for (const u of workforce) {
+          const joinStr = u.join_date || "1970-01-01";
+          if (joinStr > effectiveEnd) continue;
+          for (const ds of workDates) {
+            if (ds >= joinStr) expectedStaffDays += 1;
+          }
+        }
+
+        const presentStaffDays = presentByMonth[mIdx].size;
+        const pct = expectedStaffDays > 0 ? Math.min(100, Math.round((presentStaffDays / expectedStaffDays) * 100)) : 0;
+        return {
+          name,
+          attendancePct: pct,
+          late: lateByMonth[mIdx],
+          heightPct: pct,
+        };
+      });
+    },
+    enabled: isAdmin && hasProfile,
+  });
+
+  const { data: logsHeatmapRows } = useQuery({
+    queryKey: ["dashboard-logs-heatmap", today],
+    queryFn: async () => {
+      // Find Monday of current PKT week (Mon=0..Sun=6)
+      const dow = new Date(`${today}T00:00:00`).getDay();
+      const offsetToMonday = dow === 0 ? -6 : 1 - dow;
+      const thisMonday = addDaysToDateStr(today, offsetToMonday);
+      const startMonday = addDaysToDateStr(thisMonday, -21);
+      const endSunday = addDaysToDateStr(thisMonday, 6);
+
+      const { data, error } = await supabase
+        .from("daily_logs")
+        .select("log_date")
+        .gte("log_date", startMonday)
+        .lte("log_date", endSunday)
+        .in("status", ["submitted", "approved"]);
+      if (error) throw error;
+
+      const countByDate: Record<string, number> = {};
+      (data || []).forEach((row: any) => {
+        if (row.log_date) {
+          countByDate[row.log_date] = (countByDate[row.log_date] || 0) + 1;
+        }
+      });
+
+      const weekLabels = ["3 Wks Ago", "2 Wks Ago", "Last Week", "This Week"];
+      return weekLabels.map((label, wIdx) => {
+        const weekMonday = addDaysToDateStr(startMonday, wIdx * 7);
+        const cells = Array.from({ length: 7 }, (_, dIdx) => {
+          const dateStr = addDaysToDateStr(weekMonday, dIdx);
+          return {
+            dateStr,
+            count: countByDate[dateStr] || 0,
+          };
+        });
+        return { label, cells };
+      });
+    },
+    enabled: isAdmin && hasProfile && features.logs,
+  });
+
+  const { data: lateLogs } = useQuery({
+    queryKey: ["dashboard-late-logs", today],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("daily_logs")
+        .select("*, users!daily_logs_user_id_fkey(full_name)")
+        .eq("log_date", today)
+        .in("status", ["submitted", "approved"])
+        .limit(50);
       if (error) throw error;
       return (data || []).filter((l: any) => l.submitted_at && isLogSubmissionLate(l.submitted_at, shiftEnd, l.log_date)).slice(0, 10);
     },
-    enabled: isAdmin && hasProfile,
+    enabled: isAdmin && hasProfile && features.logs,
   });
 
   const { data: pendingLeaveList } = useQuery({
@@ -110,7 +312,7 @@ export default function DashboardPage() {
       if (error) throw error;
       return data || [];
     },
-    enabled: isAdmin && hasProfile,
+    enabled: isAdmin && hasProfile && features.leave,
   });
 
   const { data: recentAudit } = useQuery({
@@ -120,7 +322,7 @@ export default function DashboardPage() {
       if (error) throw error;
       return data || [];
     },
-    enabled: isAdmin && hasProfile,
+    enabled: isAdmin && hasProfile && features.audit,
   });
 
   // ——— Employee queries ———
@@ -224,7 +426,7 @@ export default function DashboardPage() {
       const thirtyDaysAgo = subDays(new Date(), 30).toISOString();
       const { data, error } = await supabase
         .from("leave_requests")
-        .select("id, status, start_date, end_date, hours, reviewed_at, leave_types(name)")
+        .select("id, status, start_date, end_date, hours, reviewed_at, admin_comment, leave_types(name)")
         .eq("user_id", user!.id)
         .in("status", ["approved", "rejected"])
         .gte("reviewed_at", thirtyDaysAgo)
@@ -340,7 +542,7 @@ export default function DashboardPage() {
       const minD = addDaysToDateStr(today, -1);
       const maxD = addDaysToDateStr(today, 1);
       const [{ data: users }, { data: attendance }, { data: todayLeaves }] = await Promise.all([
-        supabase.from("users").select("id, full_name, designation, avatar_url, role, is_on_leave, is_on_leave_from, is_on_leave_to").eq("role", "employee").eq("status", "active"),
+        supabase.from("users").select("id, full_name, designation, avatar_url, role, is_on_leave, is_on_leave_from, is_on_leave_to").in("role", [...WORKFORCE_ROLES]).eq("status", "active"),
         supabase.from("attendance").select("user_id, work_mode, clock_in, clock_out").eq("date", today),
         supabase.from("leave_requests").select("user_id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)").lte("start_date", maxD).gte("end_date", minD).eq("status", "approved")
       ]);
@@ -428,7 +630,7 @@ export default function DashboardPage() {
     
     if (!error) {
       queryClient.invalidateQueries({ queryKey: ["dashboard-unnotified-projects"] });
-      toast.success("Notification dismissed");
+      toast.success(t("dashboard:admin.toasts.notificationDismissed"));
     }
   };
 
@@ -449,7 +651,7 @@ export default function DashboardPage() {
 
   const handleLeaveAction = async (requestId: string, action: "approve" | "reject", comment?: string) => {
     if (action === "reject" && !comment?.trim()) {
-      toast.error("Rejection reason is required");
+      toast.error(t("dashboard:admin.rejectDialog.reasonRequired"));
       return;
     }
     setReviewingLeaveId(requestId);
@@ -459,7 +661,7 @@ export default function DashboardPage() {
         action,
         adminComment: comment,
       });
-      toast.success(`Leave request ${action}d`);
+      toast.success(action === "approve" ? t("dashboard:admin.toasts.leaveApproved") : t("dashboard:admin.toasts.leaveRejected"));
       if (action === "reject") {
         setRejectModalReq(null);
         setRejectComment("");
@@ -471,7 +673,7 @@ export default function DashboardPage() {
         queryClient.invalidateQueries({ queryKey: ["admin-leave-requests"] }),
       ]);
     } catch (err: any) {
-      toast.error(err.message || `Failed to ${action} leave request`);
+      toast.error(translateError(err) || t("dashboard:admin.toasts.leaveActionFailed"));
     } finally {
       setReviewingLeaveId(null);
     }
@@ -499,14 +701,16 @@ export default function DashboardPage() {
       <div className="space-y-6">
         <div className="flex items-center justify-between pb-1">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#17171A]">Admin Dashboard</h1>
-            <p className="text-sm text-[#8B8B92] mt-0.5">Welcome back, {profile?.full_name ?? "User"}</p>
+            <h1 className="text-2xl font-bold tracking-tight text-[#17171A]">{t("dashboard:admin.title")}</h1>
+            <p className="text-sm text-[#8B8B92] mt-0.5">
+              {t("dashboard:admin.welcome", { name: profile?.full_name ?? t("dashboard:admin.userFallback") })}
+            </p>
           </div>
-          <div className="text-right hidden sm:block">
-            <span className="text-xs font-semibold text-[#8B8B92] block">{format(new Date(), "EEEE, MMMM d, yyyy")}</span>
+          <div className="text-end hidden sm:block">
+            <span className="text-xs font-semibold text-[#8B8B92] block">{formatDate(new Date(today + "T00:00:00"), "EEEE, MMMM d, yyyy")}</span>
             <span className="text-[11.5px] font-medium text-[#1FAA59] inline-flex items-center gap-1 mt-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#1FAA59] animate-pulse" />
-              System Operational
+              {t("dashboard:admin.systemOperational")}
             </span>
           </div>
         </div>
@@ -517,58 +721,87 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div className="lg:col-span-1 flex flex-col">
             <AttendanceScoreGauge
-              score={stats?.activeEmployees ? Math.min(100, Math.max(0, Math.round(((stats?.todayClockedIn || 0) / stats.activeEmployees) * 100))) || 94 : 94}
+              score={
+                stats?.activeEmployees
+                  ? Math.min(100, Math.max(0, Math.round(((stats.todayClockedIn || 0) / stats.activeEmployees) * 100)))
+                  : 0
+              }
+              isWeekend={isWeekendDay}
             />
           </div>
           <div className="lg:col-span-2 flex flex-col">
-            <AttendanceTrendChart />
+            <AttendanceTrendChart
+              data={attendanceTrendData}
+              selectedYear={trendYear}
+              displayYear={numericTrendYear}
+              yearsList={trendYearsList}
+              onYearChange={setTrendYear}
+            />
           </div>
         </div>
 
         {/* Late Attendance Alert */}
-        {(lateLogs?.length ?? 0) > 0 && (
+        {features.logs && (lateLogs?.length ?? 0) > 0 && (
           <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 rounded-md p-3">
             <AlertTriangle className="h-5 w-5 text-yellow-600 shrink-0" />
             <p className="text-sm text-yellow-800">
-              <strong>{lateLogs!.length}</strong> employee{lateLogs!.length > 1 ? "s" : ""} submitted logs late today.
+              {t(lateLogs!.length > 1 ? "dashboard:admin.lateLogsAlertPlural" : "dashboard:admin.lateLogsAlert", {
+                count: toArabicDigits(lateLogs!.length) as any,
+              })}
             </p>
-            <Button variant="ghost" size="sm" className="ml-auto text-xs" onClick={() => navigate("/logs/all?filter=late")}>View</Button>
+            <Button variant="ghost" size="sm" className="ms-auto text-xs" onClick={() => navigate("/logs/all?filter=late")}>
+              {t("dashboard:admin.view")}
+            </Button>
           </div>
         )}
 
+        {features.leave && (
         <Card className={`p-[22px] rounded-[14px] border-black/[0.08] ${(pendingLeaveList?.length ?? 0) > 0 ? "border-yellow-200 bg-yellow-50/20" : ""}`}>
-            <div className="flex items-center gap-2 mb-3">
-              <Calendar className="h-4 w-4 text-muted-foreground" />
-              <h3 className="font-medium text-sm">Pending Leave Requests</h3>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-muted-foreground" />
+                <h3 className="font-medium text-sm">{t("dashboard:admin.pendingLeaveRequests")}</h3>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+                onClick={() => navigate("/leave/requests")}
+              >
+                {t("common:viewAll", { defaultValue: "View All" })}
+                <ArrowRight className="h-3 w-3 rtl-flip" />
+              </Button>
             </div>
             {(!pendingLeaveList || pendingLeaveList.length === 0) ? (
-              <p className="text-sm text-muted-foreground">No pending requests</p>
+              <p className="text-sm text-muted-foreground">{t("dashboard:admin.noPendingRequests")}</p>
             ) : (
               <div>
                 <TableHeader gridCols="1fr 112px 112px 112px 96px 80px">
-                  <span>EMPLOYEE</span>
-                  <span>TYPE</span>
-                  <span>FROM</span>
-                  <span>TO</span>
-                  <span>STATUS</span>
-                  <span className="text-right">ACTIONS</span>
+                  <span>{t("dashboard:admin.columns.employee")}</span>
+                  <span>{t("dashboard:admin.columns.type")}</span>
+                  <span>{t("dashboard:admin.columns.from")}</span>
+                  <span>{t("dashboard:admin.columns.to")}</span>
+                  <span>{t("dashboard:admin.columns.status")}</span>
+                  <span className="text-end">{t("dashboard:admin.columns.actions")}</span>
                 </TableHeader>
                 {pendingLeaveList.map((r) => (
                   <DataRow key={r.id} gridCols="1fr 112px 112px 112px 96px 80px">
                     <div>
                       <RowPrimary>{(r.users as any)?.full_name}</RowPrimary>
-                      <RowSecondary>{getLeaveTypeName(r)} ({r.hours ? `${r.hours}h` : `${r.days_count}d`})</RowSecondary>
+                      <RowSecondary>
+                        {getLeaveTypeName(r)} ({r.hours ? formatHours(r.hours, 0) : toArabicDigits(`${r.days_count}d`)})
+                      </RowSecondary>
                     </div>
-                    <RowDataItem label="TYPE">{getLeaveTypeName(r)}</RowDataItem>
-                    <RowDataItem label="FROM">{format(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
-                    <RowDataItem label="TO">{format(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
-                    <RowDataItem label="STATUS"><StatusBadge status={r.status} /></RowDataItem>
+                    <RowDataItem label={t("dashboard:admin.columns.type")}>{getLeaveTypeName(r)}</RowDataItem>
+                    <RowDataItem label={t("dashboard:admin.columns.from")}>{formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
+                    <RowDataItem label={t("dashboard:admin.columns.to")}>{formatDate(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
+                    <RowDataItem label={t("dashboard:admin.columns.status")}><StatusBadge status={r.status} /></RowDataItem>
                     <RowActions className="justify-self-end">
                       <button
                         onClick={() => handleLeaveAction(r.id, "approve")}
                         disabled={reviewingLeaveId === r.id}
                         className="shrink-0 p-1.5 rounded hover:bg-[#f3f4f6] transition-colors text-green-600 disabled:opacity-50"
-                        title="Approve"
+                        title={t("dashboard:admin.approve")}
                       >
                         <CheckCircle className="h-4 w-4" />
                       </button>
@@ -576,7 +809,7 @@ export default function DashboardPage() {
                         onClick={() => { setRejectModalReq(r); setRejectComment(""); }}
                         disabled={reviewingLeaveId === r.id}
                         className="shrink-0 p-1.5 rounded hover:bg-[#f3f4f6] transition-colors text-destructive disabled:opacity-50"
-                        title="Reject"
+                        title={t("dashboard:admin.reject")}
                       >
                         <XCircle className="h-4 w-4" />
                       </button>
@@ -586,47 +819,57 @@ export default function DashboardPage() {
               </div>
             )}
           </Card>
+        )}
 
         <div className="flex gap-3 flex-wrap">
-          <Button variant="outline" size="sm" onClick={() => navigate("/employees/new")}><Plus className="h-4 w-4 mr-1" />Add Users</Button>
-          <Button variant="outline" size="sm" onClick={() => navigate("/projects/new")}><Plus className="h-4 w-4 mr-1" />Add Project</Button>
-          <Button variant="outline" size="sm" onClick={() => navigate("/clients")}><Building2 className="h-4 w-4 mr-1" />Add Client</Button>
-          <Button variant="outline" size="sm" onClick={() => navigate("/reports")}><BarChart3 className="h-4 w-4 mr-1" />View Reports</Button>
+          <Button variant="outline" size="sm" onClick={() => navigate("/employees/new")}><Plus className="h-4 w-4 me-1" />{t("dashboard:admin.quickActions.addUsers")}</Button>
+          {features.projects && (
+            <Button variant="outline" size="sm" onClick={() => navigate("/projects/new")}><Plus className="h-4 w-4 me-1" />{t("dashboard:admin.quickActions.addProject")}</Button>
+          )}
+          {features.clients && (
+            <Button variant="outline" size="sm" onClick={() => navigate("/clients")}><Building2 className="h-4 w-4 me-1" />{t("dashboard:admin.quickActions.addClient")}</Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => navigate("/reports")}><BarChart3 className="h-4 w-4 me-1" />{t("dashboard:admin.quickActions.viewReports")}</Button>
         </div>
 
         {/* Row 2: Daily Logs Activity Heatmap & Workforce Split Donut */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 flex flex-col">
-            <DailyLogsHeatmap />
-          </div>
+        <div className={`grid grid-cols-1 ${features.logs ? "lg:grid-cols-3" : "lg:grid-cols-1"} gap-5`}>
+          {features.logs && (
+            <div className="lg:col-span-2 flex flex-col">
+              <DailyLogsHeatmap rows={logsHeatmapRows} />
+            </div>
+          )}
           <div className="lg:col-span-1 flex flex-col">
             <WorkforceSplitDonut
               totalEmployees={stats?.activeEmployees || 0}
               onsiteCount={(teamStatus || []).filter((m: any) => m.attendance?.work_mode === "onsite" || m.attendance?.work_mode === "office").length}
               remoteCount={(teamStatus || []).filter((m: any) => m.attendance?.work_mode === "remote" || m.attendance?.work_mode === "wfh").length}
+              growthPct={stats?.employeesDelta && stats.employeesDelta > 0 ? `↑ ${stats.employeesDelta} this wk` : undefined}
             />
           </div>
         </div>
 
         {/* Row 3: Recent Activity Stream */}
-        <RecentActivityFeed logs={recentAudit} onViewAll={() => navigate("/audit")} />
+        {features.audit && (
+          <RecentActivityFeed logs={recentAudit} onViewAll={() => navigate("/audit")} />
+        )}
 
         {/* Quick Reject Leave Dialog (requires rejection reason, uses shared review flow) */}
         <Dialog open={!!rejectModalReq} onOpenChange={(o) => { if (!o) { setRejectModalReq(null); setRejectComment(""); } }}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Reject Leave Request</DialogTitle>
+              <DialogTitle>{t("dashboard:admin.rejectDialog.title")}</DialogTitle>
             </DialogHeader>
             {rejectModalReq && (
               <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">
-                  <strong>{(rejectModalReq.users as any)?.full_name}</strong> — {getLeaveTypeName(rejectModalReq)} ({rejectModalReq.hours ? `${rejectModalReq.hours}h` : `${rejectModalReq.days_count}d`})
+                  <strong>{(rejectModalReq.users as any)?.full_name}</strong> — {getLeaveTypeName(rejectModalReq)} ({rejectModalReq.hours ? formatHours(rejectModalReq.hours, 0) : toArabicDigits(`${rejectModalReq.days_count}d`)})
                 </p>
                 <div className="space-y-1.5">
-                  <Label htmlFor="dashboard-reject-comment">Rejection Reason *</Label>
+                  <Label htmlFor="dashboard-reject-comment">{t("dashboard:admin.rejectDialog.reasonLabel")}</Label>
                   <Textarea
                     id="dashboard-reject-comment"
-                    placeholder="Enter reason for rejection…"
+                    placeholder={t("dashboard:admin.rejectDialog.reasonPlaceholder")}
                     value={rejectComment}
                     onChange={(e) => setRejectComment(e.target.value)}
                     rows={3}
@@ -636,14 +879,14 @@ export default function DashboardPage() {
             )}
             <DialogFooter>
               <Button variant="outline" onClick={() => { setRejectModalReq(null); setRejectComment(""); }}>
-                Cancel
+                {t("dashboard:admin.rejectDialog.cancel")}
               </Button>
               <Button
                 variant="destructive"
                 disabled={!rejectModalReq || !rejectComment.trim() || reviewingLeaveId === rejectModalReq?.id}
                 onClick={() => rejectModalReq && handleLeaveAction(rejectModalReq.id, "reject", rejectComment)}
               >
-                {reviewingLeaveId === rejectModalReq?.id ? "Rejecting…" : "Reject Request"}
+                {reviewingLeaveId === rejectModalReq?.id ? t("dashboard:admin.rejectDialog.rejecting") : t("dashboard:admin.rejectDialog.submit")}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -660,7 +903,7 @@ export default function DashboardPage() {
   // ——— EMPLOYEE DASHBOARD ———
   return (
     <div className="space-y-6">
-      {urgentAnnouncements && urgentAnnouncements.length > 0 && (
+      {features.announcements && urgentAnnouncements && urgentAnnouncements.length > 0 && (
         <div className="space-y-2">
           {urgentAnnouncements.map((a) => (
             <div key={a.id} className="bg-red-50 border border-red-200 rounded-md p-3 flex items-start justify-between">
@@ -668,67 +911,70 @@ export default function DashboardPage() {
                 <p className="text-sm font-medium text-red-800">{a.title}</p>
                 <p className="text-xs text-red-600 mt-0.5 line-clamp-1">{a.body.replace(/<[^>]*>/g, "")}</p>
               </div>
-              <Button variant="ghost" size="sm" className="text-xs shrink-0" onClick={() => dismissAnnouncement(a.id)}>Dismiss</Button>
+              <Button variant="ghost" size="sm" className="text-xs shrink-0" onClick={() => dismissAnnouncement(a.id)}>
+                {t("dashboard:employee.dismiss")}
+              </Button>
             </div>
           ))}
         </div>
       )}
 
-      {visibleProjectNotifications && visibleProjectNotifications.length > 0 && (
+      {features.projects && visibleProjectNotifications && visibleProjectNotifications.length > 0 && (
         <div className="bg-black border border-black/10 rounded-xl p-5 flex items-center justify-between shadow-xl animate-in fade-in slide-in-from-top duration-500">
           <div className="flex items-center gap-4">
             <div className="p-3 bg-white/10 rounded-full">
               <FolderKanban className="h-6 w-6 text-white" />
             </div>
             <div>
-              <p className="text-sm font-bold text-white tracking-tight">New Project Assignment</p>
+              <p className="text-sm font-bold text-white tracking-tight">{t("dashboard:employee.newProjectAssignment")}</p>
               <p className="text-xs text-white/70 mt-0.5">
-                You've been added to: <span className="font-bold text-white uppercase tracking-wider">{visibleProjectNotifications.map((p: any) => p.projects?.name).join(", ")}</span>
+                {t("dashboard:employee.addedTo")} <span className="font-bold text-white uppercase tracking-wider">{visibleProjectNotifications.map((p: any) => p.projects?.name).join(", ")}</span>
               </p>
             </div>
           </div>
           <Button variant="outline" size="sm" className="rounded-button bg-white text-black hover:bg-white/90 border-none font-bold px-6 shadow-sm" onClick={dismissProjectNotification}>
-            <CheckCircle className="h-4 w-4 mr-2" /> Got it
+            <CheckCircle className="h-4 w-4 me-2" /> {t("dashboard:employee.gotIt")}
           </Button>
         </div>
       )}
 
-      {visibleRequestNotifications && visibleRequestNotifications.length > 0 && (
+      {features.leave && visibleRequestNotifications && visibleRequestNotifications.length > 0 && (
         <div className="bg-black border border-black/10 rounded-xl p-5 flex items-center justify-between shadow-xl animate-in fade-in slide-in-from-top duration-500">
           <div className="flex items-center gap-4">
             <div className="p-3 bg-white/10 rounded-full">
               <Calendar className="h-6 w-6 text-white" />
             </div>
             <div>
-              <p className="text-sm font-bold text-white tracking-tight">Request Update</p>
+              <p className="text-sm font-bold text-white tracking-tight">{t("dashboard:employee.requestUpdate")}</p>
               <div className="text-xs text-white/70 mt-0.5 space-y-0.5">
                 {visibleRequestNotifications.map((n, idx) => {
                   if (n.type === "leave") {
                     const l = n.data;
-                    const typeName = l.leave_types?.name || "Leave";
-                    const dates = l.start_date === l.end_date 
-                      ? format(new Date(l.start_date + "T00:00:00"), "MMM d, yyyy")
-                      : `${format(new Date(l.start_date + "T00:00:00"), "MMM d")} - ${format(new Date(l.end_date + "T00:00:00"), "MMM d, yyyy")}`;
-                    
+                    const typeName = l.leave_types?.name || t("dashboard:employee.leave");
+                    const dates = l.start_date === l.end_date
+                      ? formatDate(new Date(l.start_date + "T00:00:00"), "MMM d, yyyy")
+                      : `${formatDate(new Date(l.start_date + "T00:00:00"), "MMM d")} - ${formatDate(new Date(l.end_date + "T00:00:00"), "MMM d, yyyy")}`;
+
                     return (
                       <p key={idx}>
                         <span className={`font-bold uppercase tracking-wider ${l.status === 'approved' ? 'text-green-400' : 'text-red-400'}`}>
-                          {l.status}
+                          {t(`common:${l.status}` as any)}
                         </span>
-                        : {typeName} for <span className="font-bold text-white tracking-wider">{dates}</span> {l.hours ? `(${l.hours} hrs)` : ""}
+                        : {typeName} {t("dashboard:employee.forDate")} <span className="font-bold text-white tracking-wider">{dates}</span> {l.hours ? `(${toArabicDigits(l.hours)} ${t("dashboard:employee.hrsUnit")})` : ""}
+                        {l.admin_comment ? <span className="text-white/90"> — &ldquo;{l.admin_comment}&rdquo;</span> : null}
                       </p>
                     );
                   } else {
                     const w = n.data;
                     const date = w.start_date === w.end_date
-                      ? format(new Date(w.start_date + "T00:00:00"), "MMM d, yyyy")
-                      : `${format(new Date(w.start_date + "T00:00:00"), "MMM d")} - ${format(new Date(w.end_date + "T00:00:00"), "MMM d, yyyy")}`;
+                      ? formatDate(new Date(w.start_date + "T00:00:00"), "MMM d, yyyy")
+                      : `${formatDate(new Date(w.start_date + "T00:00:00"), "MMM d")} - ${formatDate(new Date(w.end_date + "T00:00:00"), "MMM d, yyyy")}`;
                     return (
                       <p key={idx}>
                         <span className={`font-bold uppercase tracking-wider ${w.status === 'approved' ? 'text-green-400' : 'text-red-400'}`}>
-                          {w.status}
+                          {t(`common:${w.status}` as any)}
                         </span>
-                        : Work From Home for <span className="font-bold text-white tracking-wider">{date}</span>
+                        : {t("dashboard:employee.workFromHome")} {t("dashboard:employee.forDate")} <span className="font-bold text-white tracking-wider">{date}</span>
                       </p>
                     );
                   }
@@ -737,7 +983,7 @@ export default function DashboardPage() {
             </div>
           </div>
           <Button variant="outline" size="sm" className="rounded-button bg-white text-black hover:bg-white/90 border-none font-bold px-6 shadow-sm" onClick={dismissRequestNotifications}>
-            <CheckCircle className="h-4 w-4 mr-2" /> Got it
+            <CheckCircle className="h-4 w-4 me-2" /> {t("dashboard:employee.gotIt")}
           </Button>
         </div>
       )}

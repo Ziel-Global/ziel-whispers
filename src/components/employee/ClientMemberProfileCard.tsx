@@ -1,7 +1,7 @@
 import React from "react";
 import { UseFormReturn } from "react-hook-form";
 import { z } from "zod";
-import { format } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -10,6 +10,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { clientEditSchema, ROLES } from "@/hooks/useEmployeeProfileData";
 import { roleLabel, statusLabel } from "@/lib/constants";
+import { formatDate, formatNumber } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 const inputClass =
@@ -56,17 +57,20 @@ export function ClientMemberProfileCard({
   settingPassword = false,
   handleUpdatePassword,
 }: ClientMemberProfileCardProps) {
+  const { t } = useTranslation(["employees", "common"]);
   const watchJoin = clientEditForm.watch("join_date");
   const watchRole = clientEditForm.watch("role");
   const watchProjects = clientEditForm.watch("project_ids");
 
   const joinLabel = watchJoin
-    ? format(new Date(watchJoin + "T00:00:00"), "dd/MM/yyyy")
+    ? formatDate(new Date(watchJoin + "T00:00:00"), "dd/MM/yyyy")
     : employee?.join_date
-      ? format(new Date(employee.join_date + "T00:00:00"), "dd/MM/yyyy")
+      ? formatDate(new Date(employee.join_date + "T00:00:00"), "dd/MM/yyyy")
       : "—";
 
   const status = employee?.status || "active";
+  const tStatus = (s: string) => t(`employees:list.statuses.${s}`, { defaultValue: statusLabel(s) });
+  const tRole = (r: string) => t(`employees:list.roles.${r}`, { defaultValue: roleLabel(r) });
   const statusPillClass =
     status === "active"
       ? "bg-[#DFF6E4] text-[#1B8A46]"
@@ -76,7 +80,7 @@ export function ClientMemberProfileCard({
 
   return (
     <div className="grid grid-cols-1 min-[1100px]:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start w-full min-w-0">
-      {/* Left column: Profile + Assign to Projects + Security & Password */}
+      {/* Main column: Profile + Assign to Projects + Security & Password */}
       <div className="flex flex-col gap-4 min-w-0">
         <Form {...clientEditForm}>
           <form onSubmit={clientEditForm.handleSubmit(clientEditOnSubmit)} className="flex flex-col gap-4 min-w-0">
@@ -84,13 +88,15 @@ export function ClientMemberProfileCard({
             <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
               <div className="flex items-start justify-between gap-3.5 mb-[17px]">
                 <div>
-                  <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Profile Details</div>
+                  <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+                    {t("employees:detail.profileTab.sectionTitle")}
+                  </div>
                   <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-                    Identity, contact and account information.
+                    {t("employees:detail.profileTab.sectionSub")}
                   </div>
                 </div>
                 <span className={cn("text-[11px] font-bold px-[9px] py-[3px] rounded-[20px] whitespace-nowrap", statusPillClass)}>
-                  {statusLabel(status)} client member
+                  {t("employees:detail.profileTab.statusClientMember", { status: tStatus(status) })}
                 </span>
               </div>
 
@@ -109,9 +115,9 @@ export function ClientMemberProfileCard({
                   name="full_name"
                   render={({ field }) => (
                     <FormItem className="min-w-0 space-y-0">
-                      <FieldLabel>Full Name</FieldLabel>
+                      <FieldLabel>{t("employees:detail.profileTab.fullName")}</FieldLabel>
                       <FormControl>
-                        <Input {...field} disabled={!canEdit} placeholder="e.g. Sara Ahmed" className={inputClass} />
+                        <Input {...field} disabled={!canEdit} placeholder={t("employees:create.fullNamePlaceholderClient")} className={inputClass} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -122,9 +128,9 @@ export function ClientMemberProfileCard({
                   name="email"
                   render={({ field }) => (
                     <FormItem className="min-w-0 space-y-0">
-                      <FieldLabel>Email</FieldLabel>
+                      <FieldLabel>{t("employees:detail.profileTab.email")}</FieldLabel>
                       <FormControl>
-                        <Input {...field} type="email" disabled={!canEdit} placeholder="member@client-company.com" className={inputClass} />
+                        <Input {...field} type="email" disabled={!canEdit} placeholder={t("employees:create.emailPlaceholderClient")} className={inputClass} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -135,9 +141,9 @@ export function ClientMemberProfileCard({
                   name="phone"
                   render={({ field }) => (
                     <FormItem className="min-w-0 space-y-0">
-                      <FieldLabel>Phone</FieldLabel>
+                      <FieldLabel>{t("employees:detail.profileTab.phone")}</FieldLabel>
                       <FormControl>
-                        <Input {...field} disabled={!canEdit} placeholder="03001234567" className={inputClass} />
+                        <Input {...field} disabled={!canEdit} placeholder={t("employees:create.phonePlaceholder")} className={inputClass} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -148,7 +154,7 @@ export function ClientMemberProfileCard({
                   name="join_date"
                   render={({ field }) => (
                     <FormItem className="min-w-0 space-y-0">
-                      <FieldLabel>Join Date</FieldLabel>
+                      <FieldLabel>{t("employees:detail.profileTab.joinDate")}</FieldLabel>
                       <FormControl>
                         <Input {...field} type="date" disabled={!canEdit} className={inputClass} />
                       </FormControl>
@@ -161,19 +167,19 @@ export function ClientMemberProfileCard({
                   name="role"
                   render={({ field }) => (
                     <FormItem className="min-w-0 space-y-0">
-                      <FieldLabel>Role</FieldLabel>
+                      <FieldLabel>{t("employees:detail.profileTab.role")}</FieldLabel>
                       <Select onValueChange={field.onChange} value={field.value} disabled={!canEdit}>
                         <FormControl>
                           <SelectTrigger className={selectTriggerClass}>
                             <SelectValue>
-                              <span>{roleLabel(field.value)}</span>
+                              <span>{tRole(field.value)}</span>
                             </SelectValue>
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
                           {ROLES.map((r) => (
                             <SelectItem key={r} value={r}>
-                              {roleLabel(r)}
+                              {tRole(r)}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -194,7 +200,8 @@ export function ClientMemberProfileCard({
                       <div className="space-y-2.5">
                         <div className="flex items-center justify-between">
                           <div className="text-[11.5px] font-bold text-[#39393F]">
-                            Assign to Projects <span className="text-[#8B8B92] font-normal text-[11px]">(optional)</span>
+                            {t("employees:create.assignToProjects")}{" "}
+                            <span className="text-[#8B8B92] font-normal text-[11px]">{t("employees:create.optional")}</span>
                           </div>
                           {clientProjects.length > 0 && canEdit && (
                             <div className="flex items-center gap-2 text-[11.5px]">
@@ -203,7 +210,7 @@ export function ClientMemberProfileCard({
                                 onClick={() => field.onChange(clientProjects.map((p: any) => p.id))}
                                 className="text-[#EB5A1E] font-semibold hover:underline"
                               >
-                                Select All
+                                {t("employees:create.selectAll")}
                               </button>
                               <span className="text-gray-300">|</span>
                               <button
@@ -211,14 +218,16 @@ export function ClientMemberProfileCard({
                                 onClick={() => field.onChange([])}
                                 className="text-[#8B8B92] hover:underline"
                               >
-                                Clear
+                                {t("employees:create.clear")}
                               </button>
                             </div>
                           )}
                         </div>
                         <div className="border border-black/10 rounded-[10px] p-3 max-h-48 overflow-y-auto space-y-1.5 bg-[#FBFBFA]">
                           {clientProjects.length === 0 ? (
-                            <p className="text-[12px] text-[#8B8B92] py-2 text-center">No active projects found</p>
+                            <p className="text-[12px] text-[#8B8B92] py-2 text-center">
+                              {t("employees:create.noActiveProjects")}
+                            </p>
                           ) : (
                             clientProjects.map((p: any) => {
                               const selected = (field.value || []).includes(p.id);
@@ -254,8 +263,13 @@ export function ClientMemberProfileCard({
                         </div>
                         <p className="text-[11px] text-[#8B8B92]">
                           {(field.value || []).length === 0
-                            ? "No projects assigned."
-                            : `Assigned to ${(field.value || []).length} project${(field.value || []).length > 1 ? "s" : ""}.`}
+                            ? t("employees:create.noProjectsSelected")
+                            : t(
+                                (field.value || []).length === 1
+                                  ? "employees:create.assignedProjectsCount"
+                                  : "employees:create.assignedProjectsCountPlural",
+                                { count: formatNumber((field.value || []).length) }
+                              )}
                         </p>
                       </div>
                       <FormMessage />
@@ -271,7 +285,7 @@ export function ClientMemberProfileCard({
                     disabled={saving}
                     className="h-[38px] rounded-[9px] px-3.5 bg-[#EB5A1E] hover:bg-[#C64715] border-[#EB5A1E] text-white text-[12px] font-semibold"
                   >
-                    {saving ? "Saving..." : "Save Changes"}
+                    {saving ? t("employees:detail.profileTab.saving") : t("employees:detail.profileTab.saveChanges")}
                   </Button>
                 </div>
               )}
@@ -283,30 +297,34 @@ export function ClientMemberProfileCard({
         {showPasswordCard && setAdminNewPassword && setAdminConfirmPassword && handleUpdatePassword && (
           <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
             <div className="mb-[17px]">
-              <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Security & Password</div>
+              <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+                {t("employees:detail.profileTab.securityTitle")}
+              </div>
               <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-                Reset credentials without exposing the current password.
+                {t("employees:detail.profileTab.securitySub")}
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">New Password</div>
+                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
+                  {t("employees:detail.profileTab.newPassword")}
+                </div>
                 <PasswordInput
                   value={adminNewPassword}
                   onChange={(e) => setAdminNewPassword(e.target.value)}
-                  placeholder="Enter new password"
+                  placeholder={t("employees:detail.profileTab.newPasswordPlaceholder")}
                   showStrength
                   className="h-9 rounded-[9px] border-black/10 bg-[#FBFBFA] text-[12.5px]"
                 />
               </div>
               <div>
                 <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
-                  Confirm Password
+                  {t("employees:detail.profileTab.confirmPassword")}
                 </div>
                 <PasswordInput
                   value={adminConfirmPassword}
                   onChange={(e) => setAdminConfirmPassword(e.target.value)}
-                  placeholder="Confirm new password"
+                  placeholder={t("employees:detail.profileTab.confirmPasswordPlaceholder")}
                   className="h-9 rounded-[9px] border-black/10 bg-[#FBFBFA] text-[12.5px]"
                 />
               </div>
@@ -321,39 +339,51 @@ export function ClientMemberProfileCard({
                 disabled={settingPassword}
                 className="h-[38px] rounded-[9px] px-3.5 bg-[#17171A] hover:bg-[#2C2C31] text-white text-[12px] font-semibold"
               >
-                {settingPassword ? "Updating…" : "Update Password"}
+                {settingPassword
+                  ? t("employees:detail.profileTab.updating")
+                  : t("employees:detail.profileTab.updatePassword")}
               </Button>
             </div>
           </section>
         )}
       </div>
 
-      {/* Right sidebar: Client Member Snapshot */}
+      {/* Sidebar: Client Member Snapshot */}
       <div className="flex flex-col gap-4 min-w-0">
         <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px]">
-          <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">Client Member Snapshot</div>
+          <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+            {t("employees:detail.profileTab.clientSnapshotTitle")}
+          </div>
           <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-            Account summary visible to administrators.
+            {t("employees:detail.profileTab.clientSnapshotSub")}
           </div>
           <div className="grid grid-cols-2 gap-2.5 mt-3.5">
             <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
-              <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">Status</div>
-              <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">{statusLabel(status)}</div>
+              <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">
+                {t("employees:detail.profileTab.status")}
+              </div>
+              <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">{tStatus(status)}</div>
             </div>
             <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
-              <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">Role</div>
+              <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">
+                {t("employees:detail.profileTab.role")}
+              </div>
               <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">
-                {roleLabel(watchRole || employee?.role || "client member")}
+                {tRole(watchRole || employee?.role || "client member")}
               </div>
             </div>
             <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
-              <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">Assigned Projects</div>
+              <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">
+                {t("employees:detail.profileTab.assignedProjects")}
+              </div>
               <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">
-                {(watchProjects || []).length}
+                {formatNumber((watchProjects || []).length)}
               </div>
             </div>
             <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
-              <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">Join Date</div>
+              <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">
+                {t("employees:detail.profileTab.joinDate")}
+              </div>
               <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">{joinLabel}</div>
             </div>
           </div>

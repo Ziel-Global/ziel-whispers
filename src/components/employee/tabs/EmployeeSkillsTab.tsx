@@ -13,7 +13,8 @@
  * DEFERRED: page header chrome; other user-detail tabs
  */
 import { useMemo, useState } from "react";
-import { formatDistanceToNow, format, parseISO, isValid } from "date-fns";
+import { parseISO, isValid } from "date-fns";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -22,16 +23,12 @@ import { useSkillMetricsData } from "@/hooks/useSkillMetricsData";
 import { ProficiencyLevel, PROFICIENCY_MAP, SkillCategory } from "@/types/skills";
 import { Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatDate, formatNumber, formatPercent, formatRelativeTime, toArabicDigits } from "@/lib/formatters";
 
 export interface EmployeeSkillsTabProps {
   userId: string;
   isAdmin: boolean;
   isOwnProfile: boolean;
-}
-
-function categoryLabel(cat?: string) {
-  if (cat === "Soft Skill") return "Soft Skills";
-  return cat || "Technical";
 }
 
 function isTechnicalCategory(cat?: string) {
@@ -44,8 +41,8 @@ function formatUpdated(iso?: string) {
     const d = parseISO(iso);
     if (!isValid(d)) return "—";
     const days = (Date.now() - d.getTime()) / (1000 * 60 * 60 * 24);
-    if (days < 7) return formatDistanceToNow(d, { addSuffix: true });
-    return format(d, "MMM d, yyyy");
+    if (days < 7) return formatRelativeTime(d);
+    return formatDate(d, "MMM d, yyyy");
   } catch {
     return "—";
   }
@@ -66,6 +63,7 @@ function SkillSegments({ level }: { level: number }) {
 }
 
 export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSkillsTabProps) {
+  const { t } = useTranslation("profile");
   const {
     allSkills,
     employeeSkills,
@@ -75,6 +73,11 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
     removeEmployeeSkill,
     submitEvaluation,
   } = useSkillMetricsData({ userId });
+
+  const categoryLabel = (cat?: string) =>
+    t(`skills.categories.${cat || "Technical"}` as any, { defaultValue: cat || "Technical" });
+  const levelLabel = (lvl: ProficiencyLevel) =>
+    t(`skills.levels.${lvl}` as any, { defaultValue: PROFICIENCY_MAP[lvl].label });
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [selectedSkillId, setSelectedSkillId] = useState("");
@@ -134,10 +137,10 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
         <div className="flex items-start justify-between gap-3.5 mb-[17px] flex-wrap">
           <div className="min-w-0">
             <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
-              Skill Matrix & Proficiencies
+              {t("skills.title")}
             </div>
             <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-              Verified technical, domain and soft skills on a 1–5 scale.
+              {t("skills.subtitle")}
             </div>
           </div>
           {canManage && (
@@ -147,18 +150,18 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
               className="h-[38px] rounded-[9px] px-3.5 bg-[#EB5A1E] hover:bg-[#C64715] text-white text-[12px] font-semibold gap-1.5 shrink-0"
             >
               <Plus className="h-[13px] w-[13px]" />
-              Add Skill
+              {t("skills.addSkill")}
             </Button>
           )}
         </div>
 
         {loadingEmployeeSkills ? (
-          <div className="py-10 text-center text-[12px] text-[#8B8B92]">Loading skills…</div>
+          <div className="py-10 text-center text-[12px] text-[#8B8B92]">{t("skills.loading")}</div>
         ) : employeeSkills.length === 0 ? (
           <div className="py-10 px-4 text-center border border-dashed border-[#D8D8DD] rounded-xl bg-[#FCFCFD]">
-            <div className="text-[11px] font-bold text-[#66666D]">No skills recorded yet</div>
+            <div className="text-[11px] font-bold text-[#66666D]">{t("skills.emptyTitle")}</div>
             <div className="text-[10px] text-[#9A9AA0] mt-1">
-              {canManage ? 'Click "Add Skill" to assign skills to this profile.' : "No skills on this profile yet."}
+              {canManage ? t("skills.emptySubtitleManage") : t("skills.emptySubtitleReadOnly")}
             </div>
           </div>
         ) : (
@@ -173,10 +176,10 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="min-w-0">
                       <div className="text-[13px] font-bold text-[#2F2F34] truncate">
-                        {skillObj?.name || "Skill"}
+                        {skillObj?.name || t("skills.skillFallback")}
                       </div>
                       <div className="text-[10.5px] text-[#929298] mt-0.5">
-                        {categoryLabel(category)} · {isVerified ? "Verified" : "Self assessed"}
+                        {categoryLabel(category)} · {isVerified ? t("skills.verified") : t("skills.selfAssessed")}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -186,13 +189,13 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
                           type="button"
                           onClick={() => removeEmployeeSkill(userId, es.skill_id)}
                           className="w-7 h-7 rounded-lg border border-black/[0.08] flex items-center justify-center text-[#C23A3A] hover:bg-[#FDECEC]"
-                          title="Remove skill"
+                          title={t("skills.removeSkill")}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       )}
                       <div className="min-w-[30px] h-7 rounded-lg bg-[#FDECE3] text-[#B84A1D] flex items-center justify-center text-[10.5px] font-extrabold px-1.5">
-                        L{level}
+                        L{toArabicDigits(level)}
                       </div>
                     </div>
                   </div>
@@ -200,14 +203,14 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
                   <SkillSegments level={level} />
 
                   <div className="flex justify-between gap-2 text-[10px] text-[#96969C] mt-2">
-                    <span>Proficiency {level}/5</span>
+                    <span>{t("skills.proficiency", { level: toArabicDigits(level), max: toArabicDigits(5) })}</span>
                     <span>{formatUpdated(es.updated_at)}</span>
                   </div>
 
                   {/* BEYOND MOCK: inline level adjust */}
                   {canManage && (
                     <div className="pt-2.5 mt-2.5 border-t border-black/[0.06] flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-[#96969C]">Adjust level</span>
+                      <span className="text-[10px] text-[#96969C]">{t("skills.adjustLevel")}</span>
                       <Select
                         value={String(level)}
                         onValueChange={(val) =>
@@ -220,7 +223,7 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
                         <SelectContent>
                           {([1, 2, 3, 4, 5] as ProficiencyLevel[]).map((lvl) => (
                             <SelectItem key={lvl} value={String(lvl)} className="text-[11px]">
-                              L{lvl}: {PROFICIENCY_MAP[lvl].label}
+                              L{toArabicDigits(lvl)}: {levelLabel(lvl)}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -237,35 +240,35 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
       {/* KPI row — derived */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="bg-white border border-black/[0.08] rounded-[13px] p-[15px] min-w-0">
-          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">Technical Skills</div>
+          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">{t("skills.kpis.technical")}</div>
           <div className="text-[22px] font-bold tracking-[-0.45px] text-[#17171A] mt-1">
-            {kpis.technicalCount}
+            {formatNumber(kpis.technicalCount)}
           </div>
           <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug">
-            {kpis.techAvg === "—" ? "No technical skills yet" : `Average level ${kpis.techAvg}`}
+            {kpis.techAvg === "—" ? t("skills.kpis.noTechnical") : t("skills.kpis.averageLevel", { avg: toArabicDigits(kpis.techAvg) })}
           </div>
         </div>
         <div className="bg-white border border-black/[0.08] rounded-[13px] p-[15px] min-w-0">
-          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">Domain Skills</div>
+          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">{t("skills.kpis.domain")}</div>
           <div className="text-[22px] font-bold tracking-[-0.45px] text-[#17171A] mt-1">
-            {kpis.domainCount}
+            {formatNumber(kpis.domainCount)}
           </div>
           <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug truncate">{kpis.domainSub}</div>
         </div>
         <div className="bg-white border border-black/[0.08] rounded-[13px] p-[15px] min-w-0">
-          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">Soft Skills</div>
+          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">{t("skills.kpis.soft")}</div>
           <div className="text-[22px] font-bold tracking-[-0.45px] text-[#17171A] mt-1">
-            {kpis.softCount}
+            {formatNumber(kpis.softCount)}
           </div>
           <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug truncate">{kpis.softSub}</div>
         </div>
         <div className="bg-white border border-black/[0.08] rounded-[13px] p-[15px] min-w-0">
-          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">Verified</div>
+          <div className="text-[10.5px] text-[#8B8B92] font-medium truncate">{t("skills.kpis.verified")}</div>
           <div className="text-[22px] font-bold tracking-[-0.45px] text-[#17171A] mt-1">
-            {kpis.verifiedLabel}
+            {toArabicDigits(kpis.verifiedLabel)}
           </div>
           <div className="text-[10px] text-[#A0A0A7] mt-1 leading-snug">
-            {kpis.verifiedPct}% verification coverage
+            {t("skills.kpis.verificationCoverage", { pct: formatPercent(kpis.verifiedPct) })}
           </div>
         </div>
       </div>
@@ -274,10 +277,10 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
       {skillEvaluations.length > 0 && (
         <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px]">
           <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
-            Verified Skill Evaluations
+            {t("skills.evaluations.title")}
           </div>
           <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px] mb-3.5">
-            Admin-submitted verification notes for this employee.
+            {t("skills.evaluations.subtitle")}
           </div>
           <div className="flex flex-col">
             {skillEvaluations.map((ev, idx) => (
@@ -291,10 +294,10 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[12.5px] font-semibold text-[#2F2F34]">
-                      {ev.skills?.name || "Skill"}
+                      {ev.skills?.name || t("skills.skillFallback")}
                     </span>
                     <span className="min-w-[28px] h-6 px-1.5 rounded-md bg-[#FDECE3] text-[#B84A1D] inline-flex items-center justify-center text-[10px] font-extrabold">
-                      L{ev.score}
+                      L{toArabicDigits(ev.score)}
                     </span>
                   </div>
                   {ev.comments && (
@@ -302,7 +305,7 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
                   )}
                 </div>
                 <span className="text-[10px] text-[#96969C] whitespace-nowrap shrink-0">
-                  by {ev.evaluator?.full_name || "Admin"}
+                  {t("skills.evaluations.by", { name: ev.evaluator?.full_name || t("skills.evaluations.admin") })}
                 </span>
               </div>
             ))}
@@ -314,22 +317,22 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
       <Dialog open={addModalOpen} onOpenChange={setAddModalOpen}>
         <DialogContent className="sm:max-w-md rounded-[13px] border-black/[0.075] p-0 gap-0 overflow-hidden">
           <DialogHeader className="px-5 py-4 border-b border-black/[0.06]">
-            <DialogTitle className="text-[15px] font-bold text-[#17171A]">Add or Update Skill</DialogTitle>
+            <DialogTitle className="text-[15px] font-bold text-[#17171A]">{t("skills.modal.title")}</DialogTitle>
           </DialogHeader>
 
           <div className="px-5 py-4 space-y-3.5">
             <div>
               <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
-                Select Skill
+                {t("skills.modal.selectSkill")}
               </div>
               <Select value={selectedSkillId} onValueChange={setSelectedSkillId}>
                 <SelectTrigger className="h-9 text-[12px]">
-                  <SelectValue placeholder="Choose a skill…" />
+                  <SelectValue placeholder={t("skills.modal.chooseSkill")} />
                 </SelectTrigger>
                 <SelectContent>
                   {allSkills.map((sk) => (
                     <SelectItem key={sk.id} value={sk.id}>
-                      {sk.name} ({sk.category})
+                      {sk.name} ({categoryLabel(sk.category)})
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -338,7 +341,7 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
 
             <div>
               <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
-                Proficiency Level
+                {t("skills.modal.proficiencyLevel")}
               </div>
               <Select
                 value={String(selectedLevel)}
@@ -350,7 +353,7 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
                 <SelectContent>
                   {([1, 2, 3, 4, 5] as ProficiencyLevel[]).map((lvl) => (
                     <SelectItem key={lvl} value={String(lvl)}>
-                      Level {lvl} — {PROFICIENCY_MAP[lvl].label}
+                      {t("skills.modal.levelOption", { level: toArabicDigits(lvl), label: levelLabel(lvl) })}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -360,10 +363,10 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
             {isAdmin && (
               <div>
                 <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
-                  Admin Evaluation Note (Optional)
+                  {t("skills.modal.adminNote")}
                 </div>
                 <Input
-                  placeholder="e.g. Verified through recent project deliverable"
+                  placeholder={t("skills.modal.adminNotePlaceholder")}
                   value={evalComment}
                   onChange={(e) => setEvalComment(e.target.value)}
                   className="h-9 text-[12px]"
@@ -374,14 +377,14 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
 
           <DialogFooter className="px-5 py-3.5 border-t border-black/[0.06] sm:justify-end gap-2">
             <Button variant="outline" onClick={() => setAddModalOpen(false)} className="h-9 text-[12px]">
-              Cancel
+              {t("skills.modal.cancel")}
             </Button>
             <Button
               onClick={handleSaveSkill}
               disabled={!selectedSkillId}
               className="h-9 text-[12px] rounded-[10px] bg-[#EB5A1E] hover:bg-[#C64715] text-white"
             >
-              Save Skill
+              {t("skills.modal.saveSkill")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -5,7 +5,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString, isAttendanceLate } from "@/hooks/useWorkSettings";
 import { isWorkingDay } from "@/lib/workingDays";
 import { useServerClock } from "@/hooks/useServerClock";
-import { addDaysToDateStr, getActiveHourlyLeave, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
+import { addDaysToDateStr, convertHourlyLeaveToDays, getActiveHourlyLeave, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
+import { fetchLateDeductionDays } from "@/lib/lateDeductions";
 import { getCurrentLeaveYear } from "@/lib/utils";
 import {
   startOfWeek,
@@ -44,6 +45,7 @@ export function useEmployeeDashboardData() {
     graceMinutes,
     breakMinutes,
     annualLeaveEntitlement,
+    tenantWorkingDayMinutes,
   } = useWorkSettings();
 
   const userId = user?.id;
@@ -286,7 +288,7 @@ export function useEmployeeDashboardData() {
   const currentLeaveYear = useMemo(() => getCurrentLeaveYear(), []);
 
   const { data: leaveBalances = [] } = useQuery({
-    queryKey: ["employee-leave-balances", userId, currentLeaveYear.startYear, annualLeaveEntitlement],
+    queryKey: ["employee-leave-balances", userId, currentLeaveYear.startYear, annualLeaveEntitlement, tenantWorkingDayMinutes],
     queryFn: async () => {
       if (!userId) return [];
       const { data, error } = await supabase
@@ -299,7 +301,8 @@ export function useEmployeeDashboardData() {
       if (error) throw error;
       const daySum = (data || []).reduce((sum, r) => sum + (Number(r.days_count) || 0), 0);
       const hourSum = (data || []).reduce((sum, r) => sum + (Number(r.hours) || 0), 0);
-      const used = daySum + Math.floor(hourSum / 8);
+      const lateDays = (await fetchLateDeductionDays(currentLeaveYear.startYear, userId))[userId] || 0;
+      const used = daySum + convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).days + lateDays;
       return [{ allocated: annualLeaveEntitlement, used }];
     },
     enabled: !!userId,
@@ -571,6 +574,32 @@ export function useEmployeeDashboardData() {
     }));
   }, [monthLogs]);
 
+  // Recent 7 workdays submitted hours (derived from existing monthLogs)
+  const recentDailyHours = useMemo(() => {
+    const byDate: Record<string, number> = {};
+    monthLogs.forEach((l: any) => {
+      if (!l.log_date) return;
+      byDate[l.log_date] = (byDate[l.log_date] || 0) + Number(l.hours || 0);
+    });
+    const days: { date: string; hours: number }[] = [];
+    let cursor = new Date(`${today}T12:00:00`);
+    let guard = 0;
+    while (days.length < 7 && guard < 21) {
+      const dow = cursor.getDay();
+      const isWorkday = dow !== 0 && (dow !== 6 || workingDays === 6);
+      if (isWorkday) {
+        const key = format(cursor, "yyyy-MM-dd");
+        days.unshift({
+          date: key,
+          hours: Math.round((byDate[key] || 0) * 100) / 100,
+        });
+      }
+      cursor = subDays(cursor, 1);
+      guard++;
+    }
+    return days;
+  }, [monthLogs, today, workingDays]);
+
   return {
     today,
     shiftStart,
@@ -603,6 +632,7 @@ export function useEmployeeDashboardData() {
     hasTeammates,
     hoursByCategory,
     hoursByProject,
+    recentDailyHours,
     unacknowledgedAutoClockout,
     standupMutation,
     acknowledgeAutoClockoutMutation,

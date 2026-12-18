@@ -1,15 +1,19 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLeaveAdminData } from "@/hooks/useLeaveAdminData";
 import { LeaveRequestsTab } from "@/components/leave-admin/tabs/LeaveRequestsTab";
 import { WFHRequestsTab } from "@/components/leave-admin/tabs/WFHRequestsTab";
 import { LeaveCalendarTab } from "@/components/leave-admin/tabs/LeaveCalendarTab";
 import { LeaveSettingsTab } from "@/components/leave-admin/tabs/LeaveSettingsTab";
+import { LateDeductionsTab } from "@/components/leave-admin/tabs/LateDeductionsTab";
 import { LeaveAdminModals } from "@/components/leave-admin/dialogs/LeaveAdminModals";
 import { PageHeader } from "@/components/ui/page-header";
+import { formatNumber } from "@/lib/formatters";
 import { Wallet } from "lucide-react";
 
 export default function LeaveAdminPage() {
+  const { t } = useTranslation("leave");
   const data = useLeaveAdminData();
 
   const pendingLeaveCount = data.requests.filter((r: any) => r.status === "pending").length;
@@ -18,7 +22,7 @@ export default function LeaveAdminPage() {
   return (
     <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
       <PageHeader
-        title="Leave Management"
+        title={t("admin.title")}
         actions={
           <button
             type="button"
@@ -29,21 +33,21 @@ export default function LeaveAdminPage() {
             className="flex items-center gap-2 bg-[#EB5A1E] hover:bg-[#C64715] text-white font-semibold rounded-[10px] px-4 py-2 text-[13px] transition-colors shadow-sm whitespace-nowrap"
           >
             <Wallet className="h-3.5 w-3.5 text-white" />
-            Leave Balances
+            {t("admin.leaveBalancesBtn")}
           </button>
         }
       />
 
       <Tabs defaultValue="requests" className="flex flex-col flex-1 min-h-0 overflow-hidden gap-4">
-        <TabsList className="bg-white border border-black/[0.08] rounded-[11px] p-[5px] h-auto flex items-center gap-1 w-fit max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shrink-0">
+        <TabsList className="bg-white border border-black/[0.08] rounded-[11px] p-[5px] h-auto flex items-center justify-start gap-1 w-fit max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shrink-0">
           <TabsTrigger
             value="requests"
             className="rounded-[8px] px-4 py-2 text-[13px] font-semibold text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none flex items-center gap-2 shrink-0 whitespace-nowrap"
           >
-            Leave Requests
+            {t("admin.tabs.requests")}
             {pendingLeaveCount > 0 && (
               <span className="bg-[#E5484D] text-white text-[10px] font-bold rounded-full h-4.5 min-w-[18px] flex items-center justify-center px-1">
-                {pendingLeaveCount}
+                {formatNumber(pendingLeaveCount)}
               </span>
             )}
           </TabsTrigger>
@@ -52,10 +56,10 @@ export default function LeaveAdminPage() {
             value="wfh"
             className="rounded-[8px] px-4 py-2 text-[13px] font-medium text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none flex items-center gap-2 shrink-0 whitespace-nowrap"
           >
-            Remote Requests
+            {t("admin.tabs.wfh")}
             {pendingWfhCount > 0 && (
               <span className="bg-[#E5484D] text-white text-[10px] font-bold rounded-full h-4.5 min-w-[18px] flex items-center justify-center px-1">
-                {pendingWfhCount}
+                {formatNumber(pendingWfhCount)}
               </span>
             )}
           </TabsTrigger>
@@ -64,13 +68,19 @@ export default function LeaveAdminPage() {
             value="calendar"
             className="rounded-[8px] px-4 py-2 text-[13px] font-medium text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
           >
-            Calendar
+            {t("admin.tabs.calendar")}
+          </TabsTrigger>
+          <TabsTrigger
+            value="late"
+            className="rounded-[8px] px-4 py-2 text-[13px] font-medium text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
+          >
+            {t("admin.tabs.late")}
           </TabsTrigger>
           <TabsTrigger
             value="settings"
             className="rounded-[8px] px-4 py-2 text-[13px] font-medium text-[#8B8B92] data-[state=active]:bg-[#17171A] data-[state=active]:text-white transition-all shadow-none shrink-0 whitespace-nowrap"
           >
-            Leave Settings
+            {t("admin.tabs.settings")}
           </TabsTrigger>
         </TabsList>
 
@@ -126,6 +136,11 @@ export default function LeaveAdminPage() {
             namesModal={data.namesModal}
             setNamesModal={data.setNamesModal}
           />
+        </TabsContent>
+
+        {/* Late arrival deductions */}
+        <TabsContent value="late" className="mt-0 flex-1 min-h-0 overflow-hidden data-[state=inactive]:hidden">
+          <LateDeductionsTab />
         </TabsContent>
 
         {/* Tab 4: Leave Settings */}

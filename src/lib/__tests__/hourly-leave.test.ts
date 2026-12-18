@@ -14,6 +14,9 @@ import {
   getActiveHourlyLeave,
   getFullDayLeaveForDate,
   getDailyRegularLogCap,
+  getTenantWorkingDayMinutes,
+  getTenantWorkingDayHours,
+  convertHourlyLeaveToDays,
   calculateAttendanceLatenessWithLeaves,
   getHourlyLeaveAdjustedLogDeadlineMs,
   getNextLeaveBoundaryMs,
@@ -440,5 +443,25 @@ describe("Tenant holiday & night-shift lateness handling", () => {
       isHoliday: true,
     });
     expect(nightShiftOnHoliday).toEqual({ isLate: false, minutesLate: 0 });
+  });
+});
+
+describe("Tenant working-day length & hourly leave conversion", () => {
+  it("computes gross tenant working-day minutes/hours without deducting breaks (day, fractional, overnight)", () => {
+    expect(getTenantWorkingDayMinutes("09:00", "18:00")).toBe(540);
+    expect(getTenantWorkingDayHours("09:00", "18:00")).toBe(9);
+    expect(getTenantWorkingDayMinutes("09:30", "18:00")).toBe(510);
+    expect(getTenantWorkingDayHours("09:30", "18:00")).toBe(8.5);
+    expect(getTenantWorkingDayMinutes("22:00", "06:00")).toBe(480);
+    expect(getTenantWorkingDayHours("22:00", "06:00")).toBe(8);
+  });
+
+  it("converts accumulated hourly leave hours using exact tenant working-day minutes", () => {
+    // 9h tenant (540m): 8h is still 0 days (8h remainder); 9h is 1 day (0h remainder); 10.5h is 1 day + 1.5h
+    expect(convertHourlyLeaveToDays(8, 540)).toEqual({ days: 0, remainderHours: 8 });
+    expect(convertHourlyLeaveToDays(9, 540)).toEqual({ days: 1, remainderHours: 0 });
+    expect(convertHourlyLeaveToDays(10.5, 540)).toEqual({ days: 1, remainderHours: 1.5 });
+    // 8.5h tenant (510m): 8.5h is exactly 1 day (no float precision drift)
+    expect(convertHourlyLeaveToDays(8.5, 510)).toEqual({ days: 1, remainderHours: 0 });
   });
 });

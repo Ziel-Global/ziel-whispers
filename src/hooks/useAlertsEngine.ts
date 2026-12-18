@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { getPKTDateString, useWorkSettings } from "@/hooks/useWorkSettings";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import {
   ALERT_RULES_REGISTRY,
   SystemAlertItem,
@@ -13,17 +14,24 @@ import {
   evaluateBudgetBurnRule,
   evaluateScheduleSlipRule,
   evaluateBlockerAgingRule,
+  evaluateTaskIdleRule,
   evaluateApprovalAgingRule,
+  evaluateClientInputOverdueRule,
   evaluateCapacityCrunchRule,
+  evaluateSecuritySignalRule,
 } from "@/lib/alerts/alertEngine";
 import { createNotification } from "@/lib/notification-helpers";
 import { format, subDays, addDays } from "date-fns";
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
+import { formatNumber } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
 
 const SNOOZE_STORAGE_KEY = "ziel_alerts_snoozed_map_v1";
 const DISMISSED_STORAGE_KEY = "ziel_alerts_dismissed_ids_v1";
 
 export function useAlertsEngine() {
+  const { t, i18n } = useTranslation("analytics");
   const { user, profile } = useAuth();
   const queryClient = useQueryClient();
   const { shiftHours } = useWorkSettings();
@@ -76,16 +84,17 @@ export function useAlertsEngine() {
     }
   }, []);
 
-  // 1. Fetch Users
+  // 1. Fetch Active Workforce Users (exclude admins, platform admins, and clients)
   const { data: users = [], isLoading: isLoadingUsers } = useQuery({
     queryKey: ["alerts-engine-users"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("users")
         .select("id, full_name, email, role, department, designation, status")
-        .eq("status", "active");
+        .eq("status", "active")
+        .in("role", [...WORKFORCE_ROLES]);
       if (error) throw error;
-      return data || [];
+      return (data || []).filter((u) => isWorkforceMember(u));
     },
   });
 
@@ -101,15 +110,14 @@ export function useAlertsEngine() {
     },
   });
 
-  // 3. Fetch 30-day Daily Logs
+  // 3. Fetch Daily Logs (cumulative for project budget burn + recent for utilization/missing/idle)
   const { data: dailyLogs = [], isLoading: isLoadingLogs } = useQuery({
-    queryKey: ["alerts-engine-logs", thirtyDaysAgoStr],
+    queryKey: ["alerts-engine-logs"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("daily_logs")
-        .select("id, user_id, project_id, log_date, hours, status, is_late")
-        .gte("log_date", thirtyDaysAgoStr)
-        .eq("status", "submitted");
+        .select("id, user_id, project_id, task_id, log_date, hours, status, is_late")
+        .in("status", ["submitted", "approved"]);
       if (error) throw error;
       return data || [];
     },
@@ -128,28 +136,56 @@ export function useAlertsEngine() {
     },
   });
 
-  // 5. Fetch Flagged / Blocked Tasks
+  // 5. Fetch Active / Flagged Tasks (for Blocker Aging + Task Idle)
   const { data: tasks = [], isLoading: isLoadingTasks } = useQuery({
     queryKey: ["alerts-engine-tasks"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("tasks")
-        .select("id, title, assigned_to, status, priority, is_flagged, created_at, projects (name)")
-        .or("is_flagged.eq.true,status.ilike.%block%,status.ilike.%review%");
+        .select("id, title, assigned_to, status, priority, is_flagged, created_at, started_at, completed_at, projects (name)")
+        .or("is_flagged.eq.true,status.eq.in_progress");
       if (error) throw error;
       return data || [];
     },
   });
 
-  // 6. Fetch Pending Leaves
+  // 5b. Fetch recent task status history (for Task Idle rule)
+  const { data: recentTaskHistory = [] } = useQuery({
+    queryKey: ["alerts-engine-task-history", fourteenDaysAgoStr],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("task_status_history")
+        .select("task_id, changed_at")
+        .gte("changed_at", fourteenDaysAgoStr);
+      if (error) return [];
+      return data || [];
+    },
+  });
+
+  // 6. Fetch Pending Leaves (no ambiguous users embed — resolve name from users map)
   const { data: pendingLeaves = [], isLoading: isLoadingLeaves } = useQuery({
     queryKey: ["alerts-engine-leaves"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("leave_requests")
-        .select("id, user_id, created_at, status, hours, users (full_name)")
+        .select("id, user_id, created_at, status, hours")
         .eq("status", "pending");
       if (error) throw error;
+      return data || [];
+    },
+  });
+
+  // 6b. Fetch Approved Leaves in last 14 days (for RULE_02 Underutilization & RULE_03 Missing Logs)
+  const { data: approvedLeaves14d = [] } = useQuery({
+    queryKey: ["alerts-engine-approved-leaves", fourteenDaysAgoStr, todayStr],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("leave_requests")
+        .select("id, user_id, start_date, end_date, days_count, hours, status")
+        .eq("status", "approved")
+        .lte("start_date", todayStr)
+        .gte("end_date", fourteenDaysAgoStr);
+      if (error) return [];
       return data || [];
     },
   });
@@ -160,45 +196,93 @@ export function useAlertsEngine() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("project_members")
-        .select("id, user_id, project_id, allocation_percentage");
+        .select("id, user_id, project_id, allocation_percentage")
+        .is("removed_at", null);
       if (error) throw error;
       return data || [];
     },
   });
 
-  // Run Alert Rule Evaluations
+  // 8. Fetch Pending Client Action Items (RULE_10)
+  const { data: clientActionItems = [] } = useQuery({
+    queryKey: ["alerts-engine-client-actions"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("client_action_items")
+        .select("id, title, status, due_date, projects (name)")
+        .eq("status", "pending");
+      if (error) return [];
+      return data || [];
+    },
+  });
+
+  // 9. Fetch Recent Failed Login Attempts (RULE_12)
+  const { data: recentLogins = [] } = useQuery({
+    queryKey: ["alerts-engine-logins"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("login_attempts")
+        .select("id, email, success, attempted_at, ip_address")
+        .eq("success", false)
+        .order("attempted_at", { ascending: false })
+        .limit(100);
+      if (error) return [];
+      return data || [];
+    },
+  });
+
+  // Run Alert Rule Evaluations (All 12 Blueprint Rules)
   const allGeneratedAlerts = useMemo(() => {
     const list: SystemAlertItem[] = [];
     const now = new Date();
+    const userNameMap = new Map(users.map((u) => [u.id, u.full_name]));
 
-    // Map: User 14-day utilization
+    // Map: User 14-day utilization & real approved leave hours
     const util14Map = new Map<string, number>();
     const leave14Map = new Map<string, number>();
     const expected14h = 10 * shiftHours; // ~10 working days in 14 calendar days
 
+    approvedLeaves14d.forEach((lr: any) => {
+      if (!lr.user_id) return;
+      const hrs = Number(lr.hours) || (Number(lr.days_count) || 1) * shiftHours;
+      leave14Map.set(lr.user_id, (leave14Map.get(lr.user_id) || 0) + hrs);
+    });
+
     users.forEach((u) => {
       const userLogs = dailyLogs.filter((l) => l.user_id === u.id && l.log_date >= fourteenDaysAgoStr);
       const totalLogged = userLogs.reduce((acc, l) => acc + (Number(l.hours) || 0), 0);
-      const util = expected14h > 0 ? Math.round((totalLogged / expected14h) * 100) : 0;
+      const leaveHrs = leave14Map.get(u.id) || 0;
+      const netExpected = Math.max(0, expected14h - leaveHrs);
+      const util = netExpected > 0 ? Math.round((totalLogged / netExpected) * 100) : 0;
       util14Map.set(u.id, util);
-      leave14Map.set(u.id, 0);
     });
 
     // Rule 1: Overutilization
     list.push(...evaluateOverutilizationRule(users, util14Map));
 
-    // Rule 2: Underutilization
+    // Rule 2: Underutilization (with real leave hours)
     list.push(...evaluateUnderutilizationRule(users, util14Map, leave14Map));
 
-    // Rule 3: Missing Logs (Yesterday)
-    const yesterday = format(subDays(new Date(), 1), "yyyy-MM-dd");
-    const yesterdaySubmitters = new Set<string>();
+    // Rule 3: Missing Logs (last working day, excluding staff on approved leave that day)
+    let lastWorkDate = subDays(new Date(), 1);
+    while (lastWorkDate.getDay() === 0 || lastWorkDate.getDay() === 6) {
+      lastWorkDate = subDays(lastWorkDate, 1);
+    }
+    const lastWorkDateStr = format(lastWorkDate, "yyyy-MM-dd");
+    const lastWorkSubmitters = new Set<string>();
     dailyLogs.forEach((l) => {
-      if (l.log_date === yesterday && l.status === "submitted") {
-        yesterdaySubmitters.add(l.user_id);
+      if (l.log_date === lastWorkDateStr) {
+        lastWorkSubmitters.add(l.user_id);
       }
     });
-    list.push(...evaluateMissingLogsRule(users, yesterdaySubmitters, yesterday));
+    const onLeaveLastWorkDay = new Set<string>();
+    approvedLeaves14d.forEach((lr: any) => {
+      if (lr.user_id && lr.start_date <= lastWorkDateStr && lr.end_date >= lastWorkDateStr) {
+        onLeaveLastWorkDay.add(lr.user_id);
+      }
+    });
+    const usersExpectedToLog = users.filter((u) => !onLeaveLastWorkDay.has(u.id));
+    list.push(...evaluateMissingLogsRule(usersExpectedToLog, lastWorkSubmitters, lastWorkDateStr));
 
     // Rule 4: Repeated Lateness (>= 3 in 30 days)
     const lateCountMap = new Map<string, number>();
@@ -209,7 +293,7 @@ export function useAlertsEngine() {
     });
     list.push(...evaluateRepeatedLatenessRule(users, lateCountMap));
 
-    // Rule 5: Project Budget Burn (75% and 90%)
+    // Rule 5: Project Budget Burn (cumulative all-time project logs vs budget_hours)
     const projectLoggedHoursMap = new Map<string, number>();
     dailyLogs.forEach((l) => {
       if (l.project_id) {
@@ -227,8 +311,32 @@ export function useAlertsEngine() {
     // Rule 7: Blocker Aging (>3 days)
     list.push(...evaluateBlockerAgingRule(tasks, now));
 
-    // Rule 9: Approval Aging (>48h)
-    list.push(...evaluateApprovalAgingRule(pendingLeaves, now));
+    // Rule 8: Stale In-Progress Task (>= 3 days with no status change or work log)
+    const latestTaskActivity = new Map<string, string>();
+    recentTaskHistory.forEach((h: any) => {
+      if (h.task_id && h.changed_at) {
+        const prev = latestTaskActivity.get(h.task_id);
+        if (!prev || h.changed_at > prev) latestTaskActivity.set(h.task_id, h.changed_at);
+      }
+    });
+    dailyLogs.forEach((l: any) => {
+      if (l.task_id && l.log_date) {
+        const iso = `${l.log_date}T23:59:59Z`;
+        const prev = latestTaskActivity.get(l.task_id);
+        if (!prev || iso > prev) latestTaskActivity.set(l.task_id, iso);
+      }
+    });
+    list.push(...evaluateTaskIdleRule(tasks as any, latestTaskActivity, now));
+
+    // Rule 9: Approval Aging (>48h) — enriched with employee full_name from users map
+    const enrichedPendingLeaves = pendingLeaves.map((l: any) => ({
+      ...l,
+      users: { full_name: userNameMap.get(l.user_id) || "Employee" },
+    }));
+    list.push(...evaluateApprovalAgingRule(enrichedPendingLeaves, now));
+
+    // Rule 10: Client Feedback / Action Item Overdue
+    list.push(...evaluateClientInputOverdueRule(clientActionItems as any, todayStr));
 
     // Rule 11: Department Capacity Crunch
     const deptMemberCountMap = new Map<string, number>();
@@ -254,6 +362,9 @@ export function useAlertsEngine() {
     }));
     list.push(...evaluateCapacityCrunchRule(deptCrunchInput));
 
+    // Rule 12: Security & System Access Anomaly (5+ failed logins for one email in 15m)
+    list.push(...evaluateSecuritySignalRule(recentLogins as any));
+
     // Attach snooze status
     const nowIso = now.toISOString();
     return list.map((item) => {
@@ -271,12 +382,17 @@ export function useAlertsEngine() {
     dailyLogs,
     attendanceRecords,
     tasks,
+    recentTaskHistory,
     pendingLeaves,
+    approvedLeaves14d,
     projectMembers,
+    clientActionItems,
+    recentLogins,
     fourteenDaysAgoStr,
     shiftHours,
     todayStr,
     snoozeMap,
+    i18n.language,
   ]);
 
   // Filter by user role, severity, category, and search
@@ -333,26 +449,30 @@ export function useAlertsEngine() {
     const until = addDays(new Date(), durationDays).toISOString();
     const updated = { ...snoozeMap, [alertId]: until };
     saveSnooze(updated);
-    toast.success(`Alert snoozed for ${durationDays} ${durationDays === 1 ? "day" : "days"}`);
+    toast.success(
+      t(durationDays === 1 ? "alertsCenter.toasts.snoozedSingle" : "alertsCenter.toasts.snoozedPlural", {
+        count: formatNumber(durationDays),
+      })
+    );
   };
 
   const unsnoozeAlert = (alertId: string) => {
     const updated = { ...snoozeMap };
     delete updated[alertId];
     saveSnooze(updated);
-    toast.success("Alert restored to active feed");
+    toast.success(t("alertsCenter.toasts.restored"));
   };
 
   const dismissAlert = (alertId: string) => {
     const updated = new Set(dismissedSet);
     updated.add(alertId);
     saveDismissed(updated);
-    toast.info("Alert dismissed");
+    toast.info(t("alertsCenter.toasts.dismissed"));
   };
 
   const clearAllDismissed = () => {
     saveDismissed(new Set());
-    toast.success("Dismissed alerts cleared");
+    toast.success(t("alertsCenter.toasts.clearedDismissed"));
   };
 
   // Dispatch In-App Notification trigger
@@ -365,16 +485,16 @@ export function useAlertsEngine() {
           title: `[${alert.severity.toUpperCase()}] ${alert.title}`,
           message: alert.description,
         });
-        toast.success(`In-app notification created for ${alert.title}`);
+        toast.success(t("alertsCenter.toasts.inAppCreated", { title: alert.title }));
       }
     } catch (err: any) {
-      toast.error(`Dispatch failed: ${err.message}`);
+      toast.error(t("alertsCenter.toasts.dispatchFailed", { error: translateError(err) }));
     }
   };
 
   // Simulate Slack Webhook dispatch
   const dispatchToSlack = (alert: SystemAlertItem) => {
-    toast.success(`[Slack Webhook Dispatched] Alert sent to #ops-alerts channel!`, {
+    toast.success(t("alertsCenter.toasts.slackDispatched"), {
       description: `${alert.title} — ${alert.suggestedAction}`,
     });
   };

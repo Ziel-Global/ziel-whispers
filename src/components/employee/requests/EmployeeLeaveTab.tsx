@@ -225,13 +225,35 @@ export function EmployeeLeaveTab({
                               {r.reason}
                             </p>
                           </TooltipTrigger>
-                          <TooltipContent side="bottom" className="max-w-sm break-words text-xs">
+                          <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words text-xs">
                             {r.reason}
                           </TooltipContent>
                         </Tooltip>
                       </TooltipProvider>
                     ) : (
                       <p className="text-[11.5px] text-[#66666d]">—</p>
+                    )}
+                    {r.admin_comment && (
+                      <TooltipProvider delayDuration={200}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <p
+                              className={`text-[11.5px] mt-1 truncate italic ${
+                                r.status === "rejected"
+                                  ? "text-destructive"
+                                  : "text-blue-600 dark:text-blue-400"
+                              }`}
+                            >
+                              <span className="font-semibold not-italic">Admin: </span>
+                              {r.admin_comment}
+                            </p>
+                          </TooltipTrigger>
+                          <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words text-xs">
+                            <span className="font-semibold">Admin: </span>
+                            {r.admin_comment}
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
                     )}
                   </td>
                   <td className="px-4 py-3 tabular-nums text-[#17171a] dark:text-foreground whitespace-nowrap">

@@ -660,13 +660,35 @@ export default function MyLeavePage() {
                           <RowSecondary>{r.reason}</RowSecondary>
                         </div>
                       </TooltipTrigger>
-                      <TooltipContent side="bottom" className="max-w-sm break-words">
+                      <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words">
                         {r.reason}
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
                 ) : (
                   <RowSecondary>—</RowSecondary>
+                )}
+                {r.admin_comment && (
+                  <TooltipProvider delayDuration={200}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <p
+                          className={`text-xs mt-1 truncate italic ${
+                            r.status === "rejected"
+                              ? "text-destructive"
+                              : "text-blue-600 dark:text-blue-400"
+                          }`}
+                        >
+                          <span className="font-semibold not-italic">Admin: </span>
+                          {r.admin_comment}
+                        </p>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words text-xs">
+                        <span className="font-semibold">Admin: </span>
+                        {r.admin_comment}
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
                 )}
               </div>
               <RowDataItem label={t("leave:my.columns.from")}>{formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>

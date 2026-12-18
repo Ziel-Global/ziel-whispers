@@ -13,8 +13,6 @@ import { getWeekdayName, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import { formatDate, formatHours, toArabicDigits } from "@/lib/formatters";
 import { addDaysToDateStr, getDailyRegularLogCap, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
 
-import { formatHours, toArabicDigits } from "@/lib/formatters";
-
 export function MissingLogAlert() {
   const { user, profile } = useAuth();
   const { expectedDailyHours, shiftStart, shiftEnd, breakMinutes } = useWorkSettings();

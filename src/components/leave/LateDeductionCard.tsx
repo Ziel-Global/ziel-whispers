@@ -16,7 +16,7 @@ export function LateDeductionCard({ leaveYear }: { leaveYear: number }) {
     queryFn: () => getLateDeductionSummary(undefined, leaveYear),
     retry: false,
   });
-
+  console.log("==== Testing ======", s);
   if (!s || (!s.settings.enabled && s.deductions.length === 0)) return null;
 
   const day = s.day_length_minutes || 1;

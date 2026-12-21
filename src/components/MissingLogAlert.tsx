@@ -65,7 +65,7 @@ export function MissingLogAlert() {
         .eq("user_id", user!.id)
         .eq("log_date", targetDateStr)
         .eq("status", "submitted");
-      
+
       const totalLogged = (logs || []).reduce((sum, log) => sum + Number(log.hours), 0);
 
       return { totalLogged, expectedHours };
@@ -80,7 +80,7 @@ export function MissingLogAlert() {
       if (totalLogged < expectedHours) {
         const storageKey = `missing_log_alert_dismissed_${user?.id}`;
         const lastDismissedDate = localStorage.getItem(storageKey);
-        
+
         if (lastDismissedDate !== todayPKTStr) {
           setOpen(true);
         }
@@ -107,7 +107,7 @@ export function MissingLogAlert() {
 
   const { totalLogged, expectedHours } = logsData;
   const missingHours = Math.max(0, expectedHours - totalLogged);
-  
+
   const targetDateObj = new Date(targetDateStr + "T00:00:00");
   const todayObj = new Date(todayPKTStr + "T00:00:00");
   const diffDays = Math.round((todayObj.getTime() - targetDateObj.getTime()) / 86400000);
@@ -145,9 +145,9 @@ export function MissingLogAlert() {
               {totalLogged === 0
                 ? t("alerts.missingLog.missedEntirely", { dayLabel: dateLabel })
                 : t("alerts.missingLog.loggedPartial", {
-                    logged: formatHours(totalLogged, 1),
-                    expected: formatHours(expectedHours, 1),
-                  })}
+                  logged: formatHours(totalLogged, 1),
+                  expected: formatHours(expectedHours, 1),
+                })}
             </p>
           </div>
 

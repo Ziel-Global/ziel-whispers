@@ -2,7 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { LeaveDatePicker } from "@/components/leave/LeaveDatePicker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PortalStatusBadge, type PortalStatusTone } from "@/components/portal/PortalStatusBadge";
@@ -22,6 +22,8 @@ export interface EmployeeWfhTabProps {
   onWfhSubmit: (e: React.FormEvent) => void;
   wfhRequests: any[];
   countWorkingDays: (start: string, end: string, daysPerWeek: number) => number;
+  /** Greys out non-working days and dates at the daily remote limit. */
+  isDateDisabled?: (dateStr: string) => boolean;
 }
 
 function mapStatusTone(status?: string): PortalStatusTone {
@@ -45,6 +47,7 @@ export function EmployeeWfhTab({
   onWfhSubmit,
   wfhRequests,
   countWorkingDays,
+  isDateDisabled,
 }: EmployeeWfhTabProps) {
   const { t } = useTranslation(["leave", "common"]);
 
@@ -67,12 +70,11 @@ export function EmployeeWfhTab({
               <Label htmlFor="empWfhStartDate" className="text-[12px] font-medium text-[#17171a] dark:text-foreground">
                 {t("leave:my.wfh.fromDate")} <span className="text-primary">*</span>
               </Label>
-              <Input
+              <LeaveDatePicker
                 id="empWfhStartDate"
-                type="date"
+                isDateDisabled={isDateDisabled}
                 value={wfhStartDate}
-                onChange={(e) => {
-                  const v = e.target.value;
+                onChange={(v) => {
                   if (!v) {
                     setWfhStartDate(v);
                     return;
@@ -98,12 +100,11 @@ export function EmployeeWfhTab({
               <Label htmlFor="empWfhEndDate" className="text-[12px] font-medium text-[#17171a] dark:text-foreground">
                 {t("leave:my.wfh.toDate")} <span className="text-primary">*</span>
               </Label>
-              <Input
+              <LeaveDatePicker
                 id="empWfhEndDate"
-                type="date"
+                isDateDisabled={isDateDisabled}
                 value={wfhEndDate}
-                onChange={(e) => {
-                  const v = e.target.value;
+                onChange={(v) => {
                   if (!v) {
                     setWfhEndDate(v);
                     return;

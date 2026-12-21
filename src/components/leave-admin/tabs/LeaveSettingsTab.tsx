@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Save } from "lucide-react";
 import { CompanyHolidaysCard } from "@/components/leave-admin/CompanyHolidaysCard";
 import { LateDeductionSettingsCard } from "@/components/leave-admin/LateDeductionSettingsCard";
+import { LeaveCapacitySettingsCard } from "@/components/leave-admin/LeaveCapacitySettingsCard";
 
 export interface LeaveSettingsTabProps {
   annualEntitlement: string;
@@ -67,6 +68,8 @@ export function LeaveSettingsTab({
           </p>
         </div>
       </div>
+
+      <LeaveCapacitySettingsCard />
 
       <LateDeductionSettingsCard />
 

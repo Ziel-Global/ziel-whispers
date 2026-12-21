@@ -32,6 +32,8 @@ import { deleteLeaveRequest } from "@/lib/leaveActions";
 import { QuarterHourTimePicker } from "@/components/leave/QuarterHourTimePicker";
 import { LateDeductionCard } from "@/components/leave/LateDeductionCard";
 import { fetchLateDeductionDays } from "@/lib/lateDeductions";
+import { LeaveDatePicker } from "@/components/leave/LeaveDatePicker";
+import { fetchCapacityFullDates, fullDatesInRange, formatFullDates } from "@/lib/leaveCapacity";
 import {
   calculateHourlyDuration,
   hasOverlappingLeave,
@@ -96,6 +98,23 @@ export default function MyLeavePage() {
   const countWorkingDays = (start: string, end: string, fallbackWd?: number) =>
     Math.max(1, countWorkingDaysInRange(start, end, workingDaysOfWeek, { fallbackCount: fallbackWd ?? workingDays }));
 
+  // Daily capacity limits: dates already full for this user over the next year ([] when off / not installed)
+  const capacityFrom = addDaysToDateStr(today, -1);
+  const capacityTo = addDaysToDateStr(today, 366);
+  const { data: leaveFullDates = [] } = useQuery({
+    queryKey: ["capacity-full-dates", "leave", user?.id, capacityFrom],
+    queryFn: () => fetchCapacityFullDates("leave", capacityFrom, capacityTo),
+    enabled: !!user?.id && !!today,
+  });
+  const { data: remoteFullDates = [] } = useQuery({
+    queryKey: ["capacity-full-dates", "remote", user?.id, capacityFrom],
+    queryFn: () => fetchCapacityFullDates("remote", capacityFrom, capacityTo),
+    enabled: !!user?.id && !!today,
+  });
+  const isNonWorking = (d: string) => !isWorkingDay(d, workingDaysOfWeek, workingDays);
+  const isLeaveDateBlocked = (d: string) => isNonWorking(d) || leaveFullDates.includes(d);
+  const isRemoteDateBlocked = (d: string) => isNonWorking(d) || remoteFullDates.includes(d);
+
   // Work From Home state
   const [wfhStartDate, setWfhStartDate] = useState("");
   const [wfhEndDate, setWfhEndDate] = useState("");
@@ -131,6 +150,12 @@ export default function MyLeavePage() {
           status: t(`common:statuses.${existing.status}`, { defaultValue: existing.status }),
         })
       );
+      return;
+    }
+
+    const wfhFull = await fetchCapacityFullDates("remote", wfhStartDate, wfhEndDate);
+    if (wfhFull.length) {
+      toast.error(t("leave:capacity.remoteFull", { dates: formatFullDates(wfhFull) }));
       return;
     }
 
@@ -357,6 +382,11 @@ export default function MyLeavePage() {
     ? Math.max(1, countWorkingDaysInRange(startDate, endDate, workingDaysOfWeek, { fallbackCount: workingDays }))
     : 0;
 
+  // Full dates inside the selected range (a range can span a full day even if both ends are free)
+  const leaveRangeFull = startDate
+    ? fullDatesInRange(leaveFullDates, startDate, leaveCategory === "half_day" ? startDate : endDate || startDate)
+    : [];
+
   const handleApply = async () => {
     if (!leaveCategory || !startDate || (leaveCategory !== "half_day" && !endDate)) { toast.error(t("leave:my.toasts.fillRequired")); return; }
 
@@ -375,6 +405,12 @@ export default function MyLeavePage() {
     if (isExhausted) { toast.error(t("leave:my.toasts.balanceExhausted")); return; }
     if (finalDaysCount > remainingDays) {
       toast.error(t("leave:my.toasts.insufficientBalance", { days: formatNumber(remainingDays) }));
+      return;
+    }
+
+    const leaveFull = await fetchCapacityFullDates("leave", startDate, finalEndDate);
+    if (leaveFull.length) {
+      toast.error(t("leave:capacity.leaveFull", { dates: formatFullDates(leaveFull) }));
       return;
     }
 
@@ -533,6 +569,7 @@ export default function MyLeavePage() {
               onWfhSubmit={handleWfhSubmit}
               wfhRequests={wfhRequests}
               countWorkingDays={countWorkingDays}
+              isDateDisabled={isRemoteDateBlocked}
             />
           )}
         </>
@@ -708,12 +745,11 @@ export default function MyLeavePage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label htmlFor="wfhStartDate">{t("leave:my.wfh.fromDate")} <span className="text-destructive">*</span></Label>
-                <Input
+                <LeaveDatePicker
                   id="wfhStartDate"
-                  type="date"
                   value={wfhStartDate}
-                  onChange={(e) => {
-                    const v = e.target.value;
+                  isDateDisabled={isRemoteDateBlocked}
+                  onChange={(v) => {
                     if (!v) { setWfhStartDate(v); return; }
                     if (v <= today) { toast.error(t("leave:my.toasts.startFuture")); return; }
                     if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" })); return; }
@@ -724,12 +760,11 @@ export default function MyLeavePage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="wfhEndDate">{t("leave:my.wfh.toDate")} <span className="text-destructive">*</span></Label>
-                <Input
+                <LeaveDatePicker
                   id="wfhEndDate"
-                  type="date"
                   value={wfhEndDate}
-                  onChange={(e) => {
-                    const v = e.target.value;
+                  isDateDisabled={isRemoteDateBlocked}
+                  onChange={(v) => {
                     if (!v) { setWfhEndDate(v); return; }
                     if (v <= today) { toast.error(t("leave:my.toasts.endFuture")); return; }
                     if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" })); return; }
@@ -872,11 +907,10 @@ export default function MyLeavePage() {
                         </span>
                       )}
                     </Label>
-                    <Input
-                      type="date"
+                    <LeaveDatePicker
                       value={startDate}
-                      onChange={(e) => {
-                        const v = e.target.value;
+                      isDateDisabled={isLeaveDateBlocked}
+                      onChange={(v) => {
                         if (!v) { setStartDate(v); setEndDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) {
                           toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" }));
@@ -894,8 +928,7 @@ export default function MyLeavePage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label>{t("leave:my.applyDialog.startDate")} <span className="text-destructive">*</span></Label>
-                      <Input type="date" value={startDate} onChange={(e) => {
-                        const v = e.target.value;
+                      <LeaveDatePicker value={startDate} isDateDisabled={isLeaveDateBlocked} onChange={(v) => {
                         if (!v) { setStartDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.startNonWorkingDay", { defaultValue: "Start date cannot be on a non-working day" })); setStartDate(""); return; }
                         setStartDate(v);
@@ -903,13 +936,18 @@ export default function MyLeavePage() {
                     </div>
                     <div className="space-y-1">
                       <Label>{t("leave:my.applyDialog.endDate")} <span className="text-destructive">*</span></Label>
-                      <Input type="date" value={endDate} onChange={(e) => {
-                        const v = e.target.value;
+                      <LeaveDatePicker value={endDate} isDateDisabled={isLeaveDateBlocked} onChange={(v) => {
                         if (!v) { setEndDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.endNonWorkingDay", { defaultValue: "End date cannot be on a non-working day" })); setEndDate(""); return; }
                         setEndDate(v);
                       }} min={startDate || today} />
                     </div>
+                  </div>
+                )}
+
+                {leaveRangeFull.length > 0 && (
+                  <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive font-medium">
+                    {t("leave:capacity.leaveFull", { dates: formatFullDates(leaveRangeFull) })}
                   </div>
                 )}
 

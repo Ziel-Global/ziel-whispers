@@ -10,6 +10,8 @@ import { addDaysToDateStr, getActiveHourlyLeave, getFullDayLeaveForDate } from "
 import { useServerClock } from "@/hooks/useServerClock";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import i18n from "@/i18n";
+import { fetchCapacityFullDates, formatFullDates } from "@/lib/leaveCapacity";
 import { getAvatarUrl, MISC_PROJECT_ID } from "@/lib/utils";
 import {
   countWorkingDaysInRange,
@@ -894,6 +896,12 @@ export function useEmployeeProfileData(id: string | undefined) {
       }
 
       toast.success("Access controls updated and leave synced");
+
+      // Admin grant overrides the daily leave limit; warn if the dates were already full
+      if (employeeIsOnLeave && employeeIsOnLeaveFrom && employeeIsOnLeaveTo) {
+        const full = await fetchCapacityFullDates("leave", employeeIsOnLeaveFrom, employeeIsOnLeaveTo, employee.id);
+        if (full.length) toast.warning(i18n.t("leave:capacity.adminOverride", { dates: formatFullDates(full) }));
+      }
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["my-leave-requests"] });
       queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] });

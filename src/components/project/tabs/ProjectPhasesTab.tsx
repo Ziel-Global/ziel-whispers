@@ -8,6 +8,8 @@ import { Pencil, Plus, Trash2, ChevronDown } from "lucide-react";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { translateError } from "@/lib/errorTranslator";
 import { formatDate, formatNumber, formatPercent } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 interface ProjectPhasesTabProps {
   id: string;
@@ -44,6 +46,7 @@ export function ProjectPhasesTab({
   sprintTaskCount,
 }: ProjectPhasesTabProps) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const navigate = useNavigate();
   const [confirmPhaseDelId, setConfirmPhaseDelId] = useState<string | null>(null);
   const [expandedPhaseId, setExpandedPhaseId] = useState<string | null>(null);
@@ -136,7 +139,11 @@ export function ProjectPhasesTab({
                       </span>
                     </div>
                   )}
-                  <TruncatedTitle as="div" text={p.title} className="text-[15px] font-bold text-[#17171A] mb-1.5 pe-14 truncate" />
+                  <TruncatedTitle
+                    as="div"
+                    text={getLocalizedText(p.title, (p as any).translations, "title", language)}
+                    className="text-[15px] font-bold text-[#17171A] mb-1.5 pe-14 truncate"
+                  />
                   <div className="text-[12.5px] text-[#8B8B92] mb-3.5">
                     {t("common.sprintCount", { count: sprintCount }).replace(String(sprintCount), formatNumber(sprintCount))}
                   </div>
@@ -224,7 +231,9 @@ export function ProjectPhasesTab({
                         onClick={() => setExpandedPhaseId(expanded ? null : p.id)}
                       >
                         <td className="px-3.5 py-[13px] align-middle">
-                          <div className="text-[10.5px] font-semibold text-[#202024] leading-[1.45]">{p.title}</div>
+                          <div className="text-[10.5px] font-semibold text-[#202024] leading-[1.45]">
+                            {getLocalizedText(p.title, (p as any).translations, "title", language)}
+                          </div>
                           <div className="text-[8.3px] text-[#96969D] mt-0.5">
                             {t("common.sprintCount", { count: phaseSprints.length }).replace(String(phaseSprints.length), formatNumber(phaseSprints.length))}
                           </div>
@@ -268,7 +277,9 @@ export function ProjectPhasesTab({
                                       className="inline-flex items-center gap-1.5 me-1 px-2.5 py-1.5 border border-[#E4E4E7] bg-white rounded-lg text-[9.5px] text-[#4C4C53]"
                                     >
                                       <i className="w-1.5 h-1.5 rounded-full bg-[#4C8DF5] flex-none not-italic" />
-                                      <b className="font-semibold text-[#17171A]">{s.name}</b>
+                                      <b className="font-semibold text-[#17171A]">
+                                        {getLocalizedText(s.name, (s as any).translations, "name", language)}
+                                      </b>
                                       <span>{dates}</span>
                                       <span>
                                         {t("common.taskCount", { count: n }).replace(String(n), formatNumber(n))}

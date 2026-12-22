@@ -9,10 +9,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { ClassicEditor } from "@/components/ui/classic-editor";
+import { LocalizedInput, LocalizedTextarea } from "@/components/ui/localized-field";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
-import { getAvatarUrl, truncateWords, hasRichContent } from "@/lib/utils";
+import { getAvatarUrl, truncateWords } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  getLocalizedText,
+  validateLocalizedField,
+  buildTranslationsPayload,
+} from "@/lib/localizedContent";
 import { createProjectRelatedNotifications } from "@/lib/notification-helpers";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import {
@@ -35,6 +40,8 @@ type Props = {
   sendActionItemMessage: (actionItemId: string) => Promise<void>;
   newActionItemMessage: string;
   setNewActionItemMessage: (s: string) => void;
+  newActionItemMessageTranslated?: string;
+  setNewActionItemMessageTranslated?: (s: string) => void;
   renderMessageContent: (content: string) => ReactNode;
   isAdmin?: boolean;
 };
@@ -46,10 +53,16 @@ function statusPill(a: any, t: any) {
   return { label: t("actionItems.statusOpen"), bg: "#E6E9FF", color: "#4C57D9" };
 }
 
-function sourceLabel(a: any, tasks: any[], t: any) {
-  if (a.blockers?.description) return a.blockers.description;
+function sourceLabel(a: any, tasks: any[], t: any, language: string) {
+  if (a.blockers?.description) {
+    return getLocalizedText(a.blockers.description, (a.blockers as any).translations, "description", language);
+  }
   const linked = (tasks || []).find((tk: any) => tk.id === a.blockers?.task_id);
-  if (linked?.title) return t("actionItems.sourceTask", { title: linked.title });
+  if (linked?.title) {
+    return t("actionItems.sourceTask", {
+      title: getLocalizedText(linked.title, (linked as any).translations, "title", language),
+    });
+  }
   if (a.requested_by_user?.full_name) return t("actionItems.sourceRequest", { name: a.requested_by_user.full_name });
   return t("actionItems.sourceClientRequest");
 }
@@ -69,28 +82,39 @@ export function AdminActionItemsPanel({
   sendActionItemMessage,
   newActionItemMessage,
   setNewActionItemMessage,
+  newActionItemMessageTranslated = "",
+  setNewActionItemMessageTranslated,
   renderMessageContent,
   isAdmin = true,
 }: Props) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const [showCreate, setShowCreate] = useState(false);
   const [createTitle, setCreateTitle] = useState("");
+  const [createTitleTranslated, setCreateTitleTranslated] = useState("");
   const [creating, setCreating] = useState(false);
 
   const items = actionItems || [];
 
   const createItem = async () => {
-    if (!createTitle.trim() || !profile || !id) return;
+    if (!profile || !id) return;
+    const validation = validateLocalizedField(createTitle, createTitleTranslated, language, { required: true });
+    if (!validation.valid) {
+      toast.error(validation.error);
+      return;
+    }
     const itemTitle = createTitle.trim();
+    const translations = buildTranslationsPayload(null, language, { title: createTitleTranslated });
     setCreating(true);
     const { error } = await supabase.from("client_action_items").insert({
       project_id: id,
       title: itemTitle,
+      translations,
       status: "pending",
       priority: "medium",
       requested_by: profile.id,
       visible_to_client: true,
-    });
+    } as any);
     setCreating(false);
     if (error) {
       toast.error(translateError(error));
@@ -98,6 +122,7 @@ export function AdminActionItemsPanel({
     }
     toast.success(t("actionItems.createdToast"));
     setCreateTitle("");
+    setCreateTitleTranslated("");
     setShowCreate(false);
     queryClient.invalidateQueries({ queryKey: ["project-action-items", id] });
 
@@ -133,16 +158,25 @@ export function AdminActionItemsPanel({
       </div>
 
       {isAdmin && showCreate && (
-        <div className="bg-white border border-black/[0.08] rounded-[14px] p-4 mb-4 flex gap-2 items-start flex-wrap">
-          <Input
-            value={createTitle}
-            onChange={(e) => setCreateTitle(e.target.value)}
-            placeholder={t("actionItems.titlePlaceholder")}
-            className="flex-1 min-w-[200px] rounded-[10px] border-black/10"
-          />
+        <div className="bg-white border border-black/[0.08] rounded-[14px] p-4 mb-4 flex gap-2 items-end flex-wrap">
+          <div className="flex-1 min-w-[200px]">
+            <LocalizedInput
+              value={createTitle}
+              onChange={setCreateTitle}
+              translatedValue={createTitleTranslated}
+              onTranslatedChange={setCreateTitleTranslated}
+              placeholder={t("actionItems.titlePlaceholder")}
+              className="rounded-[10px] border-black/10"
+              inline
+            />
+          </div>
           <Button
             onClick={createItem}
-            disabled={!createTitle.trim() || creating}
+            disabled={
+              !createTitle.trim() ||
+              (language !== "en" && !createTitleTranslated.trim()) ||
+              creating
+            }
             className="bg-[#EB5A1E] hover:bg-[#d64f18] text-white rounded-[10px]"
           >
             {t("common:save")}
@@ -173,9 +207,13 @@ export function AdminActionItemsPanel({
             const owner = a.assigned_to_user?.full_name as string | undefined;
             const av = owner ? avatarStyleFor(owner) : null;
             const st = statusPill(a, t);
-            const source = sourceLabel(a, tasks, t);
+            const source = sourceLabel(a, tasks, t, language);
             const linkedTask = (tasks || []).find((tk: any) => tk.id === a.blockers?.task_id);
             const due = a.due_date || linkedTask?.due_date;
+            const localizedTitle = getLocalizedText(a.title, (a as any).translations, "title", language);
+            const localizedDesc = a.description
+              ? getLocalizedText(a.description, (a as any).translations, "description", language)
+              : "";
 
             return (
               <div key={a.id}>
@@ -196,12 +234,12 @@ export function AdminActionItemsPanel({
                     <div className="min-w-0">
                       <TruncatedTitle
                         as="div"
-                        text={a.title}
+                        text={localizedTitle}
                         className="text-[13.5px] font-semibold text-[#17171A] truncate"
                       />
-                      {a.description && (
+                      {localizedDesc && (
                         <div className="text-[12px] text-[#8B8B92] truncate">
-                          {truncateWords(a.description, 8)}
+                          {truncateWords(localizedDesc, 8)}
                         </div>
                       )}
                     </div>
@@ -260,8 +298,8 @@ export function AdminActionItemsPanel({
                 </div>
                 {isExpanded && (
                   <div className="bg-[#F9F9F8] border-b border-black/[0.05] px-[22px] py-4 space-y-3 ms-0">
-                    {a.description && (
-                      <RichTextDisplay content={a.description} className="text-sm text-[#4B4B52]" />
+                    {localizedDesc && (
+                      <RichTextDisplay content={localizedDesc} className="text-sm text-[#4B4B52]" />
                     )}
                     <div className="space-y-2 max-h-64 overflow-y-auto">
                       {actionItemMessages.length === 0 ? (
@@ -291,7 +329,7 @@ export function AdminActionItemsPanel({
                                 </span>
                               </div>
                               <RichTextDisplay
-                                content={m.content}
+                                content={getLocalizedText(m.content, (m as any).translations, "content", language)}
                                 className="text-sm mt-0.5"
                               />
                             </div>
@@ -301,18 +339,22 @@ export function AdminActionItemsPanel({
                     </div>
                     {a.status === "pending" && (
                       <div className="space-y-2">
-                        <ClassicEditor
+                        <LocalizedTextarea
                           value={newActionItemMessage}
                           onChange={setNewActionItemMessage}
+                          translatedValue={newActionItemMessageTranslated}
+                          onTranslatedChange={setNewActionItemMessageTranslated ?? (() => {})}
                           placeholder={t("actionItems.replyPlaceholder")}
-                          variant="compact"
                           rows={2}
                         />
                         <div className="flex justify-end">
                           <Button
                             size="sm"
                             className="bg-[#EB5A1E] hover:bg-[#d64f18] text-white rounded-[10px] shrink-0"
-                            disabled={!hasRichContent(newActionItemMessage)}
+                            disabled={
+                              !newActionItemMessage.trim() ||
+                              (language !== "en" && !newActionItemMessageTranslated.trim())
+                            }
                             onClick={() => sendActionItemMessage(a.id)}
                           >
                             <Send className="h-4 w-4 me-1.5" /> {t("actionItems.sendReply")}

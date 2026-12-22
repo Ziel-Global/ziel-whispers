@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 import { formatNumber } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
 import { supabase } from "@/integrations/supabase/client";
@@ -35,7 +36,7 @@ export function ProjectMembersSheet({
   queryClient,
 }: ProjectMembersSheetProps) {
   const { t } = useTranslation(["projectModals", "common"]);
-  const { isRtl } = useLanguage();
+  const { isRtl, language } = useLanguage();
   const [memberSearch, setMemberSearch] = useState("");
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
   const [userAllocations, setUserAllocations] = useState<Record<string, number>>({});
@@ -181,8 +182,8 @@ export function ProjectMembersSheet({
             >
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="font-medium text-sm">{e.full_name}</span>
-                  <span className="text-xs text-muted-foreground block">{e.designation}</span>
+                  <span className="font-medium text-sm">{getLocalizedText(e.full_name, e.translations, "full_name", language)}</span>
+                  <span className="text-xs text-muted-foreground block">{getLocalizedText(e.designation, e.translations, "designation", language)}</span>
                   {employeeProjects?.[e.id] && employeeProjects[e.id].length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-x-1.5 gap-y-0.5 text-black">
                       <span className="text-[10px] uppercase tracking-wider font-semibold">{t("membersSheet.activeProjects")}</span>

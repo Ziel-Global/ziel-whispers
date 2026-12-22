@@ -1,0 +1,142 @@
+{
+  "topbar": {
+    "myProfile": "Mon profil",
+    "signOut": "Se déconnecter"
+  },
+  "sidebar": {
+    "portals": {
+      "client": "Portail client",
+      "admin": "Console d'administration",
+      "hr": "Console RH",
+      "pm": "Console Chef de projet",
+      "employee": "Portail employé"
+    },
+    "sections": {
+      "overview": "VUE D'ENSEMBLE",
+      "management": "GESTION",
+      "analyticsBi": "ANALYTIQUE & BI",
+      "tools": "OUTILS",
+      "system": "SYSTÈME",
+      "myWorkspace": "MON ESPACE DE TRAVAIL",
+      "portal": "PORTAIL",
+      "mainMenu": "MENU PRINCIPAL"
+    },
+    "items": {
+      "dashboard": "Tableau de bord",
+      "activeUsers": "Utilisateurs actifs",
+      "attendanceAdmin": "Gestion des présences",
+      "employeesDailyLog": "Journal quotidien des employés",
+      "logsReview": "Révision des journaux",
+      "leaveApprovals": "Validation des congés",
+      "projects": "Projets",
+      "myProjects": "Mes projets",
+      "clients": "Clients",
+      "executiveControlRoom": "Salle de pilotage exécutif",
+      "departmentHub": "Pôle départements",
+      "teamOperationsDeck": "Tableau des opérations d'équipe",
+      "analytics": "Analytique",
+      "reports": "Rapports",
+      "announcements": "Annonces",
+      "notifications": "Notifications",
+      "settings": "Paramètres",
+      "workflow": "Flux de travail",
+      "auditLog": "Journal d'audit",
+      "profile": "Profil",
+      "clockInOut": "Pointage entrée/sortie",
+      "submitLog": "Soumettre un journal",
+      "myLogs": "Mes journaux",
+      "myAttendance": "Ma présence",
+      "leaveAndRequests": "Congés et demandes"
+    },
+    "clientGroups": {
+      "project": "Projet",
+      "work": "Travail",
+      "collaboration": "Collaboration",
+      "overview": "Vue d'ensemble",
+      "phaseProgress": "Avancement des phases",
+      "tasks": "Tâches",
+      "blockers": "Blocages",
+      "actionItems": "Actions à mener",
+      "projectUpdates": "Mises à jour du projet",
+      "resources": "Ressources",
+      "noProjects": "Aucun projet disponible",
+      "noClient": "Aucun client",
+      "projectFallback": "Projet"
+    }
+  },
+  "notifications": {
+    "title": "Notifications",
+    "markAllRead": "Tout marquer comme lu",
+    "loading": "Chargement…",
+    "empty": "Aucune notification",
+    "showAll": "Tout afficher",
+    "projectNotification": "Notification de projet",
+    "leaveApprovedTitle": "Demande de congé approuvée",
+    "leaveRejectedTitle": "Demande de congé refusée",
+    "leaveExhaustedTitle": "Solde de congés épuisé",
+    "leaveFallback": "Votre demande de {{type}}{{daysPart}} a été {{outcome}}",
+    "daysPart": " ({{count}} jour)",
+    "daysPartPlural": " ({{count}} jours)",
+    "approved": "approuvée",
+    "rejected": "refusée"
+  },
+  "alerts": {
+    "autoClockout": {
+      "title": "Pointage de sortie oublié",
+      "headsUp": "Attention",
+      "body": "Vous avez oublié de pointer votre sortie le {{date}} ; le système a donc automatiquement enregistré votre sortie à {{time}}.",
+      "reminder": "Veuillez prendre l'habitude de pointer votre sortie à la fin de votre poste. Les oublis répétés peuvent être consignés dans votre relevé de présence.",
+      "thanks": "Merci de votre compréhension.",
+      "more": "Vous avez encore {{count}} pointage de sortie oublié à confirmer.",
+      "morePlural": "Vous avez encore {{count}} pointages de sortie oubliés à confirmer.",
+      "acknowledge": "J'ai compris",
+      "ackError": "Impossible d'enregistrer votre confirmation. Veuillez réessayer."
+    },
+    "missingLog": {
+      "title": "Journal de travail manquant",
+      "yesterday": "hier",
+      "friday": "vendredi",
+      "saturday": "samedi",
+      "intro": "Nos dossiers indiquent que vos journaux de travail pour {{dayLabel}} ({{date}}) sont incomplets.",
+      "status": "Statut",
+      "incomplete": "Incomplet",
+      "partial": "Partiel",
+      "missingHours": "Heures manquantes",
+      "missedEntirely": "Vous n'avez soumis aucun journal pour {{dayLabel}}.",
+      "loggedPartial": "Vous avez enregistré {{logged}} sur les {{expected}} attendues.",
+      "reminder": "Veuillez mettre à jour vos journaux dès que possible afin d'assurer un suivi précis de votre présence et de vos performances.",
+      "submitNow": "Soumettre les journaux maintenant",
+      "dismiss": "Ignorer"
+    }
+  },
+  "suspended": {
+    "title": "Espace de travail suspendu",
+    "body": "L'espace de travail « {{name}} » a été temporairement suspendu par l'administrateur de la plateforme.",
+    "yourOrg": "votre organisation",
+    "needAssistance": "Besoin d'aide ?",
+    "contactNote": "Veuillez contacter l'administrateur de votre organisation ou l'équipe de support de la plateforme pour lever cette suspension.",
+    "signOut": "Se déconnecter"
+  },
+  "setPassword": {
+    "title": "Définir votre mot de passe",
+    "subtitle": "Veuillez choisir un nouveau mot de passe pour continuer",
+    "newPassword": "Nouveau mot de passe",
+    "newPasswordPlaceholder": "8 caractères minimum",
+    "confirmPassword": "Confirmer le mot de passe",
+    "confirmPasswordPlaceholder": "Saisissez à nouveau le mot de passe",
+    "submit": "Définir le mot de passe",
+    "updating": "Mise à jour…",
+    "tooShort": "Le mot de passe doit contenir au moins 8 caractères",
+    "needNumber": "Le mot de passe doit contenir au moins un chiffre",
+    "needSpecial": "Le mot de passe doit contenir au moins un caractère spécial",
+    "mismatch": "Les mots de passe ne correspondent pas",
+    "sessionExpired": "Session expirée. Veuillez vous reconnecter.",
+    "success": "Mot de passe défini avec succès ! Bienvenue sur le portail.",
+    "failed": "Échec de la mise à jour du mot de passe"
+  },
+  "notFound": {
+    "code": "404",
+    "title": "Oups ! Page introuvable",
+    "returnHome": "Retour à l'accueil"
+  }
+}

@@ -5,6 +5,8 @@ import { cn, truncateWords } from "@/lib/utils";
 import { getStatusDisplay } from "@/lib/workflow";
 import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 import {
   AdminWorkFilters,
   DEFAULT_ADMIN_WORK_FILTERS,
@@ -76,6 +78,7 @@ export function AdminTasksPanel({
   setFilters: propSetFilters,
 }: Props) {
   const { t: tr } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const gridCols = isAdmin ? ADMIN_GRID_COLS : EMP_GRID_COLS;
   const [internalFilters, setInternalFilters] = useState<AdminWorkFilterState>(DEFAULT_ADMIN_WORK_FILTERS);
   const filters = propFilters ?? internalFilters;
@@ -207,7 +210,13 @@ export function AdminTasksPanel({
     const pct = taskProgress(t);
     const pColor = PRIORITY_TEXT[t.priority] || "#6B6B72";
     const sColor = statusColorHex(t);
-    const statusName = getStatusDisplay(workflowStatuses || [], t.status_id).name;
+    const statusObj = (workflowStatuses || []).find((s: any) => s.id === t.status_id);
+    const statusName = statusObj
+      ? getLocalizedText(statusObj.name, (statusObj as any).translations, "name", language).replace(/_/g, " ")
+      : getStatusDisplay(workflowStatuses || [], t.status_id).name;
+    const taskTitle = getLocalizedText(t.title, (t as any).translations, "title", language);
+    const taskDesc = getLocalizedText(t.description, (t as any).translations, "description", language);
+    const sprintTitle = sprint ? getLocalizedText(sprint.name, (sprint as any).translations, "name", language) : null;
     const isParent = kind === "parent";
     const isSubtask = kind === "subtask";
 
@@ -310,7 +319,7 @@ export function AdminTasksPanel({
               <span className="w-4 shrink-0" aria-hidden />
             )}
             <TruncatedTitle
-              text={t.title}
+              text={taskTitle}
               className={cn(
                 "text-[14px] text-foreground truncate",
                 isParent ? "font-medium" : "font-normal"
@@ -331,9 +340,9 @@ export function AdminTasksPanel({
                 {tr("tasks.sub")}
               </span>
             )}
-            {sprint && (
+            {sprintTitle && (
               <span className="bg-[#E6E9FF] text-[#4C57D9] text-[10.5px] font-bold px-2 py-0.5 rounded-xl whitespace-nowrap shrink-0">
-                {sprint.name}
+                {sprintTitle}
               </span>
             )}
             {criticalTaskIds.has(t.id) && (
@@ -343,7 +352,7 @@ export function AdminTasksPanel({
             )}
           </div>
           <div className="text-xs text-muted-foreground truncate max-w-[260px] ms-4">
-            {truncateWords(t.description, 8) || "—"}
+            {truncateWords(taskDesc, 8) || "—"}
           </div>
         </div>
 

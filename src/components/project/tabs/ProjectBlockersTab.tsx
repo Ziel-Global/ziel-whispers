@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { formatDate, formatNumber } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 interface ProjectBlockersTabProps {
   blockers: any[];
@@ -10,9 +12,11 @@ interface ProjectBlockersTabProps {
 
 export function ProjectBlockersTab({ blockers, tasks }: ProjectBlockersTabProps) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const taskTitle = (taskId: string | null) => {
     if (!taskId) return "—";
-    return (tasks || []).find((tk: any) => tk.id === taskId)?.title || "—";
+    const tk = (tasks || []).find((item: any) => item.id === taskId);
+    return tk ? getLocalizedText(tk.title, (tk as any).translations, "title", language) || "—" : "—";
   };
 
   const openCount = blockers.filter((b: any) => b.status !== "resolved").length;
@@ -55,7 +59,11 @@ export function ProjectBlockersTab({ blockers, tasks }: ProjectBlockersTabProps)
                 {blockers.map((b: any) => (
                   <tr key={b.id} className="border-b border-[#F3F3F5] last:border-0 hover:bg-[#FAFAFB]">
                     <td className="px-4 py-3">
-                      <RichTextDisplay content={b.description} emptyText="—" className="text-[13px] font-semibold text-[#17171A]" />
+                      <RichTextDisplay
+                        content={getLocalizedText(b.description, (b as any).translations, "description", language)}
+                        emptyText="—"
+                        className="text-[13px] font-semibold text-[#17171A]"
+                      />
                       <div className="text-[11px] text-[#8B8B92] mt-0.5">
                         {t("blockers.byAuthor", { name: b.raiser?.full_name || t("common.unknown") })}
                       </div>

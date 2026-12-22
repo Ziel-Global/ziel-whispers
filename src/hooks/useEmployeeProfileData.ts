@@ -5,6 +5,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 import { useWorkSettings, getPKTDateString, formatPKTTime } from "@/hooks/useWorkSettings";
 import { addDaysToDateStr, getActiveHourlyLeave, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
 import { useServerClock } from "@/hooks/useServerClock";
@@ -54,6 +60,8 @@ export const clientEditSchema = z.object({
 
 export function useEmployeeProfileData(id: string | undefined) {
   const { profile: myProfile } = useAuth();
+  const { language } = useLanguage();
+  const [fullNameTranslated, setFullNameTranslated] = useState("");
   const queryClient = useQueryClient();
   const { expectedDailyHours } = useWorkSettings();
 
@@ -239,8 +247,9 @@ export function useEmployeeProfileData(id: string | undefined) {
         role: employee.role || "client member",
         project_ids: clientProjectIds || [],
       });
+      setFullNameTranslated(getFieldTranslation((employee as any).translations, "full_name", language));
     }
-  }, [employee, clientProjectIds, isClientMember, clientEditForm]);
+  }, [employee, clientProjectIds, isClientMember, clientEditForm, language]);
 
   // Logged Hours tab — month boundaries
   const [lhYear, lhMonth] = loggedHoursMonth.split("-").map(Number);
@@ -481,8 +490,9 @@ export function useEmployeeProfileData(id: string | undefined) {
       setEmployeeIsOnLeave(employee.is_on_leave ?? isOnLeaveToday);
       setEmployeeIsOnLeaveFrom(employee.is_on_leave_from ?? "");
       setEmployeeIsOnLeaveTo(employee.is_on_leave_to ?? "");
+      setFullNameTranslated(getFieldTranslation((employee as any).translations, "full_name", language));
     }
-  }, [employee, form, isOnLeaveToday]);
+  }, [employee, form, isOnLeaveToday, language]);
 
   const avatarUrl = getAvatarUrl(employee?.avatar_url);
   const canEdit = isAdmin;
@@ -500,8 +510,21 @@ export function useEmployeeProfileData(id: string | undefined) {
       }
       const hasCustomShift = data.shift_start !== globalShiftStart || data.shift_end !== globalShiftEnd;
 
+      const fullNameCheck = validateLocalizedField(data.full_name, fullNameTranslated, language, {
+        required: true,
+      });
+      if (!fullNameCheck.valid) {
+        toast.error(fullNameCheck.error);
+        setSaving(false);
+        return;
+      }
+      const nextTranslations = buildTranslationsPayload((employee as any).translations, language, {
+        full_name: fullNameTranslated,
+      });
+
       const { error } = await supabase.from("users").update({
         full_name: data.full_name,
+        translations: nextTranslations,
         phone: data.phone || null,
         designation: data.designation,
         department: data.department,
@@ -560,10 +583,21 @@ export function useEmployeeProfileData(id: string | undefined) {
 
   const saveClientMemberProfile = async (data: z.infer<typeof clientEditSchema>) => {
     if (!employee) return;
+    const fullNameCheck = validateLocalizedField(data.full_name, fullNameTranslated, language, {
+      required: true,
+    });
+    if (!fullNameCheck.valid) {
+      toast.error(fullNameCheck.error);
+      return;
+    }
+    const nextTranslations = buildTranslationsPayload((employee as any).translations, language, {
+      full_name: fullNameTranslated,
+    });
     setSaving(true);
     try {
       const { error } = await supabase.from("users").update({
         full_name: data.full_name,
+        translations: nextTranslations,
         email: data.email,
         phone: data.phone || null,
         join_date: data.join_date,
@@ -1014,6 +1048,8 @@ export function useEmployeeProfileData(id: string | undefined) {
     handleSaveAccessControls,
     form,
     onSubmit,
+    fullNameTranslated,
+    setFullNameTranslated,
     canEdit,
     adminNewPassword,
     setAdminNewPassword,

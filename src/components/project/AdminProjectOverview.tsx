@@ -26,11 +26,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ClassicEditor } from "@/components/ui/classic-editor";
+import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
-import { hasRichContent } from "@/lib/utils";
 import { healthPill } from "@/lib/adminProjectNav";
 import { computeBurndownData } from "@/lib/projectBurndown";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 type Props = {
   project: any;
@@ -54,6 +55,8 @@ type Props = {
   setBurndownScope: (s: string) => void;
   newStatusUpdate: string;
   setNewStatusUpdate: (s: string) => void;
+  newStatusUpdateTranslated?: string;
+  setNewStatusUpdateTranslated?: (s: string) => void;
   newStatusUpdateVisible: boolean;
   setNewStatusUpdateVisible: (v: boolean) => void;
   addStatusUpdate: () => void;
@@ -102,12 +105,15 @@ export function AdminProjectOverview({
   setBurndownScope,
   newStatusUpdate,
   setNewStatusUpdate,
+  newStatusUpdateTranslated = "",
+  setNewStatusUpdateTranslated,
   newStatusUpdateVisible: _newStatusUpdateVisible,
   setNewStatusUpdateVisible: _setNewStatusUpdateVisible,
   addStatusUpdate,
   isAdmin = true,
 }: Props) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const list = tasks || [];
   const today = startOfDay(new Date());
   const doneIds = new Set(
@@ -170,7 +176,15 @@ export function AdminProjectOverview({
     },
     {
       label: t("overview.openBlockerCount", { count: blockedCount }).replace(String(blockedCount), formatNumber(blockedCount)),
-      sub: blockedCount > 0 ? openBlockers[0]?.description || t("overview.needsResolution") : t("overview.noneActive"),
+      sub:
+        blockedCount > 0
+          ? getLocalizedText(
+              openBlockers[0]?.description,
+              (openBlockers[0] as any)?.translations,
+              "description",
+              language
+            ) || t("overview.needsResolution")
+          : t("overview.noneActive"),
       warn: blockedCount > 0,
       tab: "kanban",
     },
@@ -410,7 +424,9 @@ export function AdminProjectOverview({
           </div>
           {activeSprint ? (
             <>
-              <div className="text-base font-bold text-[#17171A] mb-1.5">{activeSprint.name}</div>
+              <div className="text-base font-bold text-[#17171A] mb-1.5">
+                {getLocalizedText(activeSprint.name, (activeSprint as any).translations, "name", language)}
+              </div>
               <div className="text-[12.5px] text-[#8B8B92] mb-3.5">
                 {activeSprint.start_date && activeSprint.end_date
                   ? `${formatDate(new Date(activeSprint.start_date), "MMM d")} – ${formatDate(new Date(activeSprint.end_date), "MMM d")}`
@@ -459,7 +475,11 @@ export function AdminProjectOverview({
                     className="w-[7px] h-[7px] rounded-full shrink-0"
                     style={{ background: PRIORITY_DOT[tItem.priority] || "#B0B0B6" }}
                   />
-                  <TruncatedTitle as="div" text={tItem.title} className="text-[13px] text-[#17171A] flex-1 min-w-0 truncate" />
+                  <TruncatedTitle
+                    as="div"
+                    text={getLocalizedText(tItem.title, (tItem as any).translations, "title", language)}
+                    className="text-[13px] text-[#17171A] flex-1 min-w-0 truncate"
+                  />
                   <div className="text-xs text-[#8B8B92] shrink-0">
                     {formatDate(new Date(tItem.due_date), "MMM d")}
                   </div>
@@ -481,7 +501,11 @@ export function AdminProjectOverview({
                   className="flex items-center gap-2.5 min-w-0 pb-2.5 mb-2.5 border-b border-black/[0.06] last:border-0 last:mb-0 last:pb-0"
                 >
                   <Check className="h-[15px] w-[15px] text-[#1FAA59] shrink-0" strokeWidth={2.2} />
-                  <TruncatedTitle as="div" text={tItem.title} className="text-[13px] text-[#17171A] flex-1 min-w-0 truncate" />
+                  <TruncatedTitle
+                    as="div"
+                    text={getLocalizedText(tItem.title, (tItem as any).translations, "title", language)}
+                    className="text-[13px] text-[#17171A] flex-1 min-w-0 truncate"
+                  />
                 </div>
               ))}
             </div>
@@ -492,7 +516,9 @@ export function AdminProjectOverview({
       {/* Workflow card */}
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-6">
         {project.description && (
-          <p className="text-sm text-[#4B4B52] leading-relaxed mb-[22px] m-0">{project.description}</p>
+          <p className="text-sm text-[#4B4B52] leading-relaxed mb-[22px] m-0">
+            {getLocalizedText(project.description, (project as any).translations, "description", language)}
+          </p>
         )}
         <div className="flex flex-wrap gap-x-7 gap-y-5">
           <div className="flex items-center gap-2.5">
@@ -502,7 +528,9 @@ export function AdminProjectOverview({
             <div>
               <div className="text-[11px] text-[#8B8B92]">{t("overview.workflow")}</div>
               <div className="text-[13.5px] font-bold text-[#17171A] whitespace-nowrap">
-                {workflowTemplate?.name || "—"}
+                {workflowTemplate
+                  ? getLocalizedText(workflowTemplate.name, (workflowTemplate as any).translations, "name", language)
+                  : "—"}
               </div>
             </div>
           </div>
@@ -523,7 +551,7 @@ export function AdminProjectOverview({
                 <SelectItem value="project">{t("common.project")}</SelectItem>
                 {(phases || []).map((p: any) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.title || p.name}
+                    {getLocalizedText(p.title || p.name, (p as any).translations, p.title ? "title" : "name", language)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -665,12 +693,15 @@ export function AdminProjectOverview({
                       background: ct.isToday ? "#17171A" : "#F6F5F3",
                       color: ct.isToday ? "#fff" : "#17171A",
                     }}
-                    title={ct.task.title}
+                    title={getLocalizedText(ct.task.title, (ct.task as any).translations, "title", language)}
                   >
                     <span className="font-bold shrink-0">
                       {formatDate(new Date(ct.task.due_date), "d MMM")}
                     </span>
-                    <TruncatedTitle text={ct.task.title} className="truncate" />
+                    <TruncatedTitle
+                      text={getLocalizedText(ct.task.title, (ct.task as any).translations, "title", language)}
+                      className="truncate"
+                    />
                   </div>
                 ))
               )}
@@ -771,7 +802,7 @@ export function AdminProjectOverview({
                     </span>
                   </div>
                   <RichTextDisplay
-                    content={u.summary}
+                    content={getLocalizedText(u.summary, (u as any).translations, "summary", language)}
                     className="text-[13.5px] text-[#4B4B52] mt-[3px]"
                   />
                 </div>
@@ -781,18 +812,22 @@ export function AdminProjectOverview({
         </div>
         {isAdmin && (
           <div>
-            <ClassicEditor
+            <LocalizedTextarea
               value={newStatusUpdate}
               onChange={setNewStatusUpdate}
+              translatedValue={newStatusUpdateTranslated}
+              onTranslatedChange={setNewStatusUpdateTranslated ?? (() => {})}
               placeholder={t("overview.postStatusPlaceholder")}
-              variant="compact"
               rows={2}
             />
             <div className="flex items-center justify-end mt-2.5 gap-3 flex-wrap">
               <button
                 type="button"
                 onClick={addStatusUpdate}
-                disabled={!hasRichContent(newStatusUpdate)}
+                disabled={
+                  !newStatusUpdate.trim() ||
+                  (language !== "en" && !newStatusUpdateTranslated.trim())
+                }
                 className="bg-[#EB5A1E] text-white font-semibold text-[13px] px-[22px] py-2.5 rounded-[10px] disabled:opacity-50 hover:bg-[#d64f18] transition-colors"
               >
                 {t("overview.post")}

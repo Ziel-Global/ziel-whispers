@@ -9,12 +9,16 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataRow, RowPrimary, RowSecondary, RowDataItem, RowBadgeItem, RowActions, TableHeader, editButtonClass } from "@/components/ui/data-row";
 import { formatDate, formatNumber, formatPercent } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
+import { LocalizedInput } from "@/components/ui/localized-field";
 
 export interface PhaseModalsProps {
   addPhaseOpen: boolean; setAddPhaseOpen: (open: boolean) => void;
   phaseTasksOpen: boolean; setPhaseTasksOpen: (open: boolean) => void;
   selectedPhase: any;
   phaseTitle: string; setPhaseTitle: (v: string) => void;
+  phaseTitleLoc?: string; setPhaseTitleLoc?: (v: string) => void;
   phaseDueDate: string;
   setPhaseDueDate: (v: string) => void;
   handleCreatePhase: (e: React.FormEvent) => void;
@@ -28,10 +32,12 @@ export interface PhaseModalsProps {
 
 export function PhaseModals(props: PhaseModalsProps) {
   const { t } = useTranslation(["projectModals", "common"]);
+  const { language } = useLanguage();
   const {
     addPhaseOpen, setAddPhaseOpen,
     phaseTasksOpen, setPhaseTasksOpen,
     selectedPhase, phaseTitle, setPhaseTitle,
+    phaseTitleLoc, setPhaseTitleLoc,
     phaseDueDate, setPhaseDueDate,
     handleCreatePhase,
     tasks, sprints, openEditTask, setViewTaskData, PRIORITY_COLORS, doneStatusIds
@@ -64,7 +70,18 @@ export function PhaseModals(props: PhaseModalsProps) {
           <form onSubmit={handleCreatePhase} className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("phase.phaseTitle")}</label>
-              <Input value={phaseTitle} onChange={(e) => setPhaseTitle(e.target.value)} placeholder={t("phase.phaseTitlePlaceholder")} required />
+              {setPhaseTitleLoc ? (
+                <LocalizedInput
+                  value={phaseTitle}
+                  onChange={setPhaseTitle}
+                  translatedValue={phaseTitleLoc ?? ""}
+                  onTranslatedChange={setPhaseTitleLoc}
+                  placeholder={t("phase.phaseTitlePlaceholder")}
+                  required
+                />
+              ) : (
+                <Input value={phaseTitle} onChange={(e) => setPhaseTitle(e.target.value)} placeholder={t("phase.phaseTitlePlaceholder")} required />
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("phase.dueDate")}</label>
@@ -78,7 +95,7 @@ export function PhaseModals(props: PhaseModalsProps) {
       {/* Phase Tasks Dialog */}
       <Dialog open={phaseTasksOpen} onOpenChange={setPhaseTasksOpen}>
         <DialogContent>
-          <DialogHeader><DialogTitle>{selectedPhase?.title}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{getLocalizedText(selectedPhase?.title, selectedPhase?.translations, "title", language)}</DialogTitle></DialogHeader>
           <Tabs defaultValue="sprints">
             <TabsList className="grid w-full grid-cols-1">
               <TabsTrigger value="sprints">{t("phase.sprintsTab")}</TabsTrigger>
@@ -90,7 +107,7 @@ export function PhaseModals(props: PhaseModalsProps) {
                 return phaseSprints.map((s: any) => (
                   <div key={s.id} className="flex items-center justify-between p-3 border rounded-md">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-sm font-medium">{s.name}</span>
+                      <span className="text-sm font-medium">{getLocalizedText(s.name, s.translations, "name", language)}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="flex items-center gap-1.5">

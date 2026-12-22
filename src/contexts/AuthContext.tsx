@@ -95,29 +95,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const fetchTenantData = useCallback(async (tenantId: string) => {
     try {
-      // 1. Fetch Tenant Status, Feature Mode & Language Flag
+      // 1. Fetch Tenant Status, Feature Mode & Language Flags
       let { data: tenantData, error: tenantErr } = await (supabase as any)
         .from("tenants")
-        .select("id, name, slug, status, feature_mode, arabic_enabled")
+        .select("id, name, slug, status, feature_mode, arabic_enabled, french_enabled")
         .eq("id", tenantId)
         .maybeSingle();
 
       // Fallback if newer columns haven't been migrated yet
       if (tenantErr) {
-        const fallback = await (supabase as any)
+        const fallbackWithArabic = await (supabase as any)
           .from("tenants")
-          .select("id, name, slug, status, feature_mode")
+          .select("id, name, slug, status, feature_mode, arabic_enabled")
           .eq("id", tenantId)
           .maybeSingle();
-        if (fallback.error) {
-          const minimal = await (supabase as any)
+        if (!fallbackWithArabic.error) {
+          tenantData = fallbackWithArabic.data;
+        } else {
+          const fallback = await (supabase as any)
             .from("tenants")
-            .select("id, name, slug, status")
+            .select("id, name, slug, status, feature_mode")
             .eq("id", tenantId)
             .maybeSingle();
-          tenantData = minimal.data;
-        } else {
-          tenantData = fallback.data;
+          if (fallback.error) {
+            const minimal = await (supabase as any)
+              .from("tenants")
+              .select("id, name, slug, status")
+              .eq("id", tenantId)
+              .maybeSingle();
+            tenantData = minimal.data;
+          } else {
+            tenantData = fallback.data;
+          }
         }
       }
 
@@ -126,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ...tenantData,
           feature_mode: tenantData.feature_mode || "all",
           arabic_enabled: Boolean(tenantData.arabic_enabled),
+          french_enabled: Boolean(tenantData.french_enabled),
         } as TenantInfo);
         if (tenantData.status === "suspended") {
           setIsSuspended(true);

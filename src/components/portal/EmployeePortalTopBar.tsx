@@ -9,13 +9,28 @@ import {
   FolderKanban,
   Megaphone,
   Languages,
+  ChevronDown,
+  Check,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { SupportedLanguage } from "@/i18n";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { EmployeeNotificationBell } from "@/components/portal/EmployeeNotificationBell";
 import { ExpandableNavPill } from "./ExpandableNavPill";
 import { PortalAccountMenu } from "./PortalAccountMenu";
+
+const LANGUAGE_META: Record<SupportedLanguage, { short: string; native: string }> = {
+  en: { short: "EN", native: "English" },
+  ar: { short: "العربية", native: "العربية" },
+  fr: { short: "FR", native: "Français" },
+};
 
 interface PortalNavItem {
   to: string;
@@ -27,7 +42,7 @@ interface PortalNavItem {
 export function EmployeePortalTopBar() {
   const { tenant, branding } = useAuth();
   const features = useTenantFeatures();
-  const { language, canSwitchLanguage, setLanguage } = useLanguage();
+  const { language, availableLanguages, canSwitchLanguage, setLanguage } = useLanguage();
   const { t } = useTranslation(["shell", "common"]);
   const { pathname } = useLocation();
 
@@ -147,39 +162,35 @@ export function EmployeePortalTopBar() {
       {/* Right: Language Switcher + Notification Bell + Account Menu */}
       <div className="row-start-1 col-start-2 lg:col-start-3 justify-self-end flex items-center gap-2 min-w-0">
         {canSwitchLanguage && (
-          <div
-            className="inline-flex items-center rounded-[10px] border border-[#ebebeb] dark:border-border bg-[#f6f5f3] dark:bg-muted/60 p-0.5 text-xs font-semibold h-[42px]"
-            role="group"
-            aria-label={
-              language === "ar"
-                ? t("common:language.switchToEnglish")
-                : t("common:language.switchToArabic")
-            }
-          >
-            <Languages className="h-3.5 w-3.5 text-[#66666d] mx-1.5 hidden xl:block" />
-            <button
-              type="button"
-              onClick={() => setLanguage("en")}
-              className={`px-2 py-1.5 rounded-[7px] transition-colors ${
-                language === "en"
-                  ? "bg-white dark:bg-card text-[#17171a] dark:text-foreground shadow-xs"
-                  : "text-[#66666d] hover:text-[#17171a]"
-              }`}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => setLanguage("ar")}
-              className={`px-2 py-1.5 rounded-[7px] transition-colors ${
-                language === "ar"
-                  ? "bg-white dark:bg-card text-[#17171a] dark:text-foreground shadow-xs"
-                  : "text-[#66666d] hover:text-[#17171a]"
-              }`}
-            >
-              العربية
-            </button>
-          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#ebebeb] dark:border-border bg-[#f6f5f3] dark:bg-muted/60 hover:bg-[#eceae6] dark:hover:bg-muted px-2.5 text-xs font-semibold text-[#17171a] dark:text-foreground h-[42px] transition-colors focus:outline-none"
+                aria-label={t("common:language.label")}
+              >
+                <Languages className="h-3.5 w-3.5 text-[#66666d] dark:text-muted-foreground" />
+                <span>{(LANGUAGE_META[language] ?? LANGUAGE_META.en).short}</span>
+                <ChevronDown className="h-3 w-3 text-[#66666d] dark:text-muted-foreground" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40">
+              {availableLanguages.map((langCode) => {
+                const meta = LANGUAGE_META[langCode];
+                const isSelected = language === langCode;
+                return (
+                  <DropdownMenuItem
+                    key={langCode}
+                    onClick={() => setLanguage(langCode)}
+                    className="flex items-center justify-between cursor-pointer"
+                  >
+                    <span className={isSelected ? "font-semibold" : ""}>{meta.native}</span>
+                    {isSelected && <Check className="h-3.5 w-3.5 text-primary" />}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
 
         {features.notifications && <EmployeeNotificationBell />}

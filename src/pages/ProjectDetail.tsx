@@ -5,6 +5,13 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { translateError } from "@/lib/errorTranslator";
 import { formatNumber } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  getLocalizedText,
+  getFieldTranslation,
+  validateLocalizedField,
+  buildTranslationsPayload,
+} from "@/lib/localizedContent";
 import { createProjectRelatedNotifications, getProjectAdminManagerIds, notifyTaskAssigned } from "@/lib/notification-helpers";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -124,6 +131,7 @@ export default function ProjectDetailPage() {
   } = useProjectDetailData();
 
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const navigate = useNavigate();
   const [urlParams] = useSearchParams();
   // One schedule model for header, Overview and Timeline (spec 1.3).
@@ -141,13 +149,16 @@ export default function ProjectDetailPage() {
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [addMemberMode, setAddMemberMode] = useState<"resource" | "client">("resource");
   const [statusNote, setStatusNote] = useState("");
+  const [statusNoteTranslated, setStatusNoteTranslated] = useState("");
   const [completionWarning, setCompletionWarning] = useState(false);
   const [pendingStatus, setPendingStatus] = useState("");
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [addTaskOpen, setAddTaskOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
+  const [taskTitleLoc, setTaskTitleLoc] = useState("");
   const [taskDescription, setTaskDescription] = useState("");
+  const [taskDescriptionLoc, setTaskDescriptionLoc] = useState("");
   const [taskPriority, setTaskPriority] = useState("medium");
   const [taskEstimatedHours, setTaskEstimatedHours] = useState("");
   const [taskDueDate, setTaskDueDate] = useState("");
@@ -158,7 +169,10 @@ export default function ProjectDetailPage() {
   const [editTaskOpen, setEditTaskOpen] = useState(false);
   const [editTaskId, setEditTaskId] = useState<string | null>(null);
   const [editTaskTitle, setEditTaskTitle] = useState("");
+  const [editTaskTitleLoc, setEditTaskTitleLoc] = useState("");
   const [editTaskDescription, setEditTaskDescription] = useState("");
+  const [editTaskDescriptionLoc, setEditTaskDescriptionLoc] = useState("");
+  const [editTaskExistingTranslations, setEditTaskExistingTranslations] = useState<any>(null);
   const [editTaskPriority, setEditTaskPriority] = useState("medium");
   const [editTaskStatusId, setEditTaskStatusId] = useState("");
   const [editTaskOriginalStatusId, setEditTaskOriginalStatusId] = useState("");
@@ -180,12 +194,14 @@ export default function ProjectDetailPage() {
 
   const [addPhaseOpen, setAddPhaseOpen] = useState(false);
   const [phaseTitle, setPhaseTitle] = useState("");
+  const [phaseTitleLoc, setPhaseTitleLoc] = useState("");
   const [phaseDueDate, setPhaseDueDate] = useState("");
   const [selectedPhase, setSelectedPhase] = useState<any>(null);
   const [phaseTasksOpen, setPhaseTasksOpen] = useState(false);
 
   const [addSprintOpen, setAddSprintOpen] = useState(false);
   const [sprintName, setSprintName] = useState("");
+  const [sprintNameLoc, setSprintNameLoc] = useState("");
   const [sprintStartDate, setSprintStartDate] = useState("");
   const [sprintEndDate, setSprintEndDate] = useState("");
   const [sprintPhaseId, setSprintPhaseId] = useState("");
@@ -195,6 +211,8 @@ export default function ProjectDetailPage() {
   const [editSprintOpen, setEditSprintOpen] = useState(false);
   const [editSprintId, setEditSprintId] = useState<string | null>(null);
   const [editSprintName, setEditSprintName] = useState("");
+  const [editSprintNameLoc, setEditSprintNameLoc] = useState("");
+  const [editSprintExistingTranslations, setEditSprintExistingTranslations] = useState<any>(null);
   const [editSprintStartDate, setEditSprintStartDate] = useState("");
   const [editSprintEndDate, setEditSprintEndDate] = useState("");
   const [editSprintStatus, setEditSprintStatus] = useState("");
@@ -228,6 +246,7 @@ export default function ProjectDetailPage() {
   const [descExpanded, setDescExpanded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newStatusUpdate, setNewStatusUpdate] = useState("");
+  const [newStatusUpdateTranslated, setNewStatusUpdateTranslated] = useState("");
   const [newStatusUpdateVisible, setNewStatusUpdateVisible] = useState(false);
   const [burndownScope, setBurndownScope] = useState<string>("project");
 
@@ -282,25 +301,47 @@ export default function ProjectDetailPage() {
 
   const saveStatusNote = async () => {
     if (!id) return;
-    await supabase.from("projects").update({ status_note: statusNote || null }).eq("id", id);
+    const validation = validateLocalizedField(statusNote, statusNoteTranslated, language, { required: false });
+    if (!validation.valid) {
+      toast.error(validation.error);
+      return;
+    }
+    const translations = buildTranslationsPayload((project as any)?.translations, language, {
+      status_note: statusNoteTranslated,
+    });
+    await supabase
+      .from("projects")
+      .update({ status_note: statusNote.trim() || null, translations } as any)
+      .eq("id", id);
     toast.success(t("page.noteSaved"));
+    queryClient.invalidateQueries({ queryKey: ["project", id] });
   };
 
   const addStatusUpdate = async () => {
-    if (!hasRichContent(newStatusUpdate) || !profile || !id) return;
+    if (!profile || !id) return;
+    const validation = validateLocalizedField(newStatusUpdate, newStatusUpdateTranslated, language, { required: true });
+    if (!validation.valid) {
+      toast.error(validation.error);
+      return;
+    }
+    const translations = buildTranslationsPayload(null, language, {
+      summary: newStatusUpdateTranslated,
+    });
     const visibleToClient = newStatusUpdateVisible;
     const { error } = await supabase.from("project_status_updates").insert({
       project_id: id,
       author_id: profile.id,
       author_type: "human",
       summary: newStatusUpdate.trim(),
+      translations,
       visible_to_client: visibleToClient,
-    });
+    } as any);
     if (error) {
       toast.error(translateError(error));
       return;
     }
     setNewStatusUpdate("");
+    setNewStatusUpdateTranslated("");
     setNewStatusUpdateVisible(false);
     toast.success(t("page.statusUpdatePosted"));
     queryClient.invalidateQueries({ queryKey: ["project-status-updates", id] });
@@ -323,10 +364,10 @@ export default function ProjectDetailPage() {
   ): Promise<boolean> => {
     if (!taskId) return false;
 
-    const { data: taskRow } = await supabase.from("tasks").select("is_flagged, title").eq("id", taskId).maybeSingle();
+    const { data: taskRow } = await supabase.from("tasks").select("is_flagged, title, translations").eq("id", taskId).maybeSingle();
     const { data: openBlockers } = await supabase
       .from("task_blockers")
-      .select("id, description, created_at, raised_by, status, client_visible")
+      .select("id, description, translations, created_at, raised_by, status, client_visible")
       .eq("task_id", taskId)
       .eq("status", "open");
 
@@ -346,7 +387,7 @@ export default function ProjectDetailPage() {
         }
         mapped = openBlockers.map((b: any) => ({
           id: b.id,
-          description: b.description,
+          description: getLocalizedText(b.description, (b as any).translations, "description", language),
           created_at: b.created_at,
           raised_by_name: userNameMap[b.raised_by] || t("common.teamMember"),
           status: b.status,
@@ -364,7 +405,11 @@ export default function ProjectDetailPage() {
         ];
       }
 
-      setBlockerAlertTaskTitle(title || taskRow?.title || t("page.taskFallback"));
+      setBlockerAlertTaskTitle(
+        title ||
+        getLocalizedText(taskRow?.title, (taskRow as any)?.translations, "title", language) ||
+        t("page.taskFallback")
+      );
       setBlockerAlertBlockers(mapped);
       setBlockerAlertAction(actionType);
       setBlockerAlertOpen(true);
@@ -375,12 +420,28 @@ export default function ProjectDetailPage() {
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!taskTitle.trim() || !id) return;
+    if (!id) return;
+    const titleCheck = validateLocalizedField(taskTitle, taskTitleLoc, language, { required: true });
+    if (!titleCheck.valid) {
+      toast.error(titleCheck.error);
+      return;
+    }
+    const descEnPlain = hasRichContent(taskDescription) ? taskDescription.trim() : "";
+    const descLocPlain = hasRichContent(taskDescriptionLoc) ? taskDescriptionLoc.trim() : "";
+    const descCheck = validateLocalizedField(descEnPlain, descLocPlain, language, { required: false });
+    if (!descCheck.valid) {
+      toast.error(descCheck.error);
+      return;
+    }
+    const translations = buildTranslationsPayload(null, language, {
+      title: taskTitleLoc,
+      description: descLocPlain,
+    });
     try {
       const { error } = await supabase.from("tasks").insert({
         project_id: id,
         title: taskTitle.trim(),
-        description: hasRichContent(taskDescription) ? taskDescription.trim() : null,
+        description: descEnPlain || null,
         priority: taskPriority,
         estimated_hours: taskEstimatedHours ? parseFloat(taskEstimatedHours) : null,
         due_date: taskDueDate || null,
@@ -389,7 +450,8 @@ export default function ProjectDetailPage() {
         sprint_id: taskSprintId || null,
         status_id: initialStatus?.id || null,
         created_by: profile?.id,
-      });
+        translations,
+      } as any);
       if (error) throw error;
 
       const createdTitle = taskTitle.trim();
@@ -400,7 +462,9 @@ export default function ProjectDetailPage() {
       toast.success(t("page.taskCreated"));
       setAddTaskOpen(false);
       setTaskTitle("");
+      setTaskTitleLoc("");
       setTaskDescription("");
+      setTaskDescriptionLoc("");
       setTaskPriority("medium");
       setTaskEstimatedHours("");
       setTaskDueDate("");
@@ -442,7 +506,10 @@ export default function ProjectDetailPage() {
     setViewTaskData(null);
     setEditTaskId(task.id);
     setEditTaskTitle(task.title);
+    setEditTaskTitleLoc(getFieldTranslation((task as any).translations, "title", language));
     setEditTaskDescription(task.description || "");
+    setEditTaskDescriptionLoc(getFieldTranslation((task as any).translations, "description", language));
+    setEditTaskExistingTranslations((task as any).translations || null);
     setEditTaskPriority(task.priority);
     setEditTaskStatusId(task.status_id || "");
     setEditTaskOriginalStatusId(task.status_id || "");
@@ -473,7 +540,23 @@ export default function ProjectDetailPage() {
 
   const handleEditTaskSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editTaskTitle.trim() || !editTaskId || !id) return;
+    if (!editTaskId || !id) return;
+    const titleCheck = validateLocalizedField(editTaskTitle, editTaskTitleLoc, language, { required: true });
+    if (!titleCheck.valid) {
+      toast.error(titleCheck.error);
+      return;
+    }
+    const descEnPlain = hasRichContent(editTaskDescription) ? editTaskDescription.trim() : "";
+    const descLocPlain = hasRichContent(editTaskDescriptionLoc) ? editTaskDescriptionLoc.trim() : "";
+    const descCheck = validateLocalizedField(descEnPlain, descLocPlain, language, { required: false });
+    if (!descCheck.valid) {
+      toast.error(descCheck.error);
+      return;
+    }
+    const translations = buildTranslationsPayload(editTaskExistingTranslations, language, {
+      title: editTaskTitleLoc,
+      description: descLocPlain,
+    });
     try {
       const { data: oldTask } = await supabase
         .from("tasks")
@@ -483,10 +566,11 @@ export default function ProjectDetailPage() {
 
       const updates: any = {
         title: editTaskTitle.trim(),
-        description: hasRichContent(editTaskDescription) ? editTaskDescription.trim() : null,
+        description: descEnPlain || null,
         priority: editTaskPriority,
         due_date: editTaskDueDate || null,
         client_visible: editTaskClientVisible,
+        translations,
       };
 
       if (editTaskIsContainer) {
@@ -832,17 +916,25 @@ export default function ProjectDetailPage() {
 
   const handleCreatePhase = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phaseTitle.trim() || !id) return;
+    if (!id) return;
+    const titleCheck = validateLocalizedField(phaseTitle, phaseTitleLoc, language, { required: true });
+    if (!titleCheck.valid) {
+      toast.error(titleCheck.error);
+      return;
+    }
+    const translations = buildTranslationsPayload(null, language, { title: phaseTitleLoc });
     try {
       const { error } = await supabase.from("project_phases").insert({
         project_id: id,
         title: phaseTitle.trim(),
         due_date: phaseDueDate || null,
-      });
+        translations,
+      } as any);
       if (error) throw error;
       toast.success(t("page.phaseCreated"));
       setAddPhaseOpen(false);
       setPhaseTitle("");
+      setPhaseTitleLoc("");
       setPhaseDueDate("");
       queryClient.invalidateQueries({ queryKey: ["project-phases", id] });
     } catch (err: any) {
@@ -852,7 +944,13 @@ export default function ProjectDetailPage() {
 
   const createSprint = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sprintName.trim() || !sprintStartDate || !sprintEndDate || !id) return;
+    if (!sprintStartDate || !sprintEndDate || !id) return;
+    const nameCheck = validateLocalizedField(sprintName, sprintNameLoc, language, { required: true });
+    if (!nameCheck.valid) {
+      toast.error(nameCheck.error);
+      return;
+    }
+    const translations = buildTranslationsPayload(null, language, { name: sprintNameLoc });
     const { data: newSprint, error } = await supabase
       .from("sprints")
       .insert({
@@ -861,7 +959,8 @@ export default function ProjectDetailPage() {
         name: sprintName.trim(),
         start_date: sprintStartDate,
         end_date: sprintEndDate,
-      })
+        translations,
+      } as any)
       .select("id")
       .single();
 
@@ -875,6 +974,7 @@ export default function ProjectDetailPage() {
     toast.success(t("page.sprintCreated"));
     setAddSprintOpen(false);
     setSprintName("");
+    setSprintNameLoc("");
     setSprintStartDate("");
     setSprintEndDate("");
     setSprintPhaseId("");
@@ -886,6 +986,8 @@ export default function ProjectDetailPage() {
   const openEditSprint = (sprint: any) => {
     setEditSprintId(sprint.id);
     setEditSprintName(sprint.name);
+    setEditSprintNameLoc(getFieldTranslation((sprint as any).translations, "name", language));
+    setEditSprintExistingTranslations((sprint as any).translations || null);
     setEditSprintStartDate(sprint.start_date);
     setEditSprintEndDate(sprint.end_date);
     setEditSprintStatus(sprint.status);
@@ -896,12 +998,22 @@ export default function ProjectDetailPage() {
 
   const handleEditSprintSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editSprintName.trim() || !editSprintStartDate || !editSprintEndDate || !editSprintId || !id) return;
+    if (!sprintStartDate && !editSprintStartDate) return;
+    if (!editSprintStartDate || !editSprintEndDate || !editSprintId || !id) return;
+    const nameCheck = validateLocalizedField(editSprintName, editSprintNameLoc, language, { required: true });
+    if (!nameCheck.valid) {
+      toast.error(nameCheck.error);
+      return;
+    }
+    const translations = buildTranslationsPayload(editSprintExistingTranslations, language, {
+      name: editSprintNameLoc,
+    });
     const updates: any = {
       name: editSprintName.trim(),
       start_date: editSprintStartDate,
       end_date: editSprintEndDate,
       phase_id: editSprintPhaseId || null,
+      translations,
     };
     if (editSprintStatus) updates.status = editSprintStatus;
 
@@ -1108,56 +1220,56 @@ export default function ProjectDetailPage() {
   return (
     <div className={isClient ? "client-page w-full min-w-0 flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4" : "flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4"}>
       <div className="shrink-0">
-      {!isClient ? (
-        <AdminProjectDetailChrome
-          isAdmin={isAdmin}
-          project={project}
-          latestHealth={latestHealth}
-          liveHealth={schedule.health}
-          scheduleRange={schedule.range ? { first: toIso(schedule.range.first), last: toIso(schedule.range.last) } : null}
-          activeTab={activeTab}
-          onTabChange={setTab}
-          onBack={goBack}
-          statusOptions={STATUS_OPTIONS}
-          changeStatus={changeStatus}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onAddTask={() => setAddTaskOpen(true)}
-          onAddPhase={() => setAddPhaseOpen(true)}
-          onAddSprint={() => setAddSprintOpen(true)}
-          onAddTeamMember={() => {
-            setAddMemberMode("resource");
-            setAddMemberOpen(true);
-          }}
-          onAddClientMember={() => {
-            setAddMemberMode("client");
-            setAddMemberOpen(true);
-          }}
-          onAddActionItem={() => setTab("action-items")}
-          onArchive={() => changeStatus("archived")}
-          counts={{
-            tasks: filteredTasksCount,
-            actionItems: isAdmin
-              ? actionItems?.length ?? 0
-              : actionItems.filter((a: any) => a.assigned_to === profile?.id || a.requested_by === profile?.id).length,
-            sprints: sprints?.length ?? 0,
-            resources: resourceMembers?.length ?? 0,
-            clients: clientMembers?.length ?? 0,
-            automation: automationRules?.length ?? 0,
-          }}
-          onExport={() =>
-            exportCSV(
-              (tasks || []).map((t: any) => ({
-                title: t.title,
-                status: t.status_id,
-                priority: t.priority,
-                due_date: t.due_date,
-                assigned_to: t.users?.full_name || t.assigned_to,
-              })),
-              `${project.name}-tasks.csv`
-            )
-          }
-        />
-      ) : (
+        {!isClient ? (
+          <AdminProjectDetailChrome
+            isAdmin={isAdmin}
+            project={project}
+            latestHealth={latestHealth}
+            liveHealth={schedule.health}
+            scheduleRange={schedule.range ? { first: toIso(schedule.range.first), last: toIso(schedule.range.last) } : null}
+            activeTab={activeTab}
+            onTabChange={setTab}
+            onBack={goBack}
+            statusOptions={STATUS_OPTIONS}
+            changeStatus={changeStatus}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onAddTask={() => setAddTaskOpen(true)}
+            onAddPhase={() => setAddPhaseOpen(true)}
+            onAddSprint={() => setAddSprintOpen(true)}
+            onAddTeamMember={() => {
+              setAddMemberMode("resource");
+              setAddMemberOpen(true);
+            }}
+            onAddClientMember={() => {
+              setAddMemberMode("client");
+              setAddMemberOpen(true);
+            }}
+            onAddActionItem={() => setTab("action-items")}
+            onArchive={() => changeStatus("archived")}
+            counts={{
+              tasks: filteredTasksCount,
+              actionItems: isAdmin
+                ? actionItems?.length ?? 0
+                : actionItems.filter((a: any) => a.assigned_to === profile?.id || a.requested_by === profile?.id).length,
+              sprints: sprints?.length ?? 0,
+              resources: resourceMembers?.length ?? 0,
+              clients: clientMembers?.length ?? 0,
+              automation: automationRules?.length ?? 0,
+            }}
+            onExport={() =>
+              exportCSV(
+                (tasks || []).map((t: any) => ({
+                  title: getLocalizedText(t.title, (t as any).translations, "title", language),
+                  status: t.status_id,
+                  priority: t.priority,
+                  due_date: t.due_date,
+                  assigned_to: t.users?.full_name || t.assigned_to,
+                })),
+                `${getLocalizedText(project.name, (project as any).translations, "name", language)}-tasks.csv`
+              )
+            }
+          />
+        ) : (
           <div className={`flex items-center gap-3 ${isClient ? "items-start mb-1" : ""}`}>
             <Button
               variant="ghost"
@@ -1179,7 +1291,7 @@ export default function ProjectDetailPage() {
                     : "text-2xl font-bold tracking-tight"
                 }
               >
-                {project.name}
+                {getLocalizedText(project.name, (project as any).translations, "name", language)}
               </h1>
               <div className={`flex items-center gap-2 ${isClient ? "mt-[5px] flex-wrap gap-2.5" : "mt-1"}`}>
                 <Badge
@@ -1198,7 +1310,7 @@ export default function ProjectDetailPage() {
                   {t(`common:statuses.${project.status}`, project.status)}
                 </Badge>
                 <span className={isClient ? "text-[12px] text-[#8B8B92] font-medium" : "text-muted-foreground text-sm"}>
-                  {(project.clients as any)?.name}
+                  {getLocalizedText((project.clients as any)?.name, (project.clients as any)?.translations, "name", language)}
                 </span>
               </div>
             </div>
@@ -1220,6 +1332,8 @@ export default function ProjectDetailPage() {
             changeStatus={changeStatus}
             statusNote={statusNote}
             setStatusNote={setStatusNote}
+            statusNoteTranslated={statusNoteTranslated}
+            setStatusNoteTranslated={setStatusNoteTranslated}
             saveStatusNote={saveStatusNote}
             portalMessages={portalMessages}
             burndownScope={burndownScope}
@@ -1233,6 +1347,8 @@ export default function ProjectDetailPage() {
             getAvatarUrl={getAvatarUrl}
             newStatusUpdate={newStatusUpdate}
             setNewStatusUpdate={setNewStatusUpdate}
+            newStatusUpdateTranslated={newStatusUpdateTranslated}
+            setNewStatusUpdateTranslated={setNewStatusUpdateTranslated}
             newStatusUpdateVisible={newStatusUpdateVisible}
             setNewStatusUpdateVisible={setNewStatusUpdateVisible}
             addStatusUpdate={addStatusUpdate}
@@ -1284,7 +1400,7 @@ export default function ProjectDetailPage() {
             setAddMemberMode={setAddMemberMode}
             setAddMemberOpen={setAddMemberOpen}
             employeeProjects={employeeProjects}
-            projectName={project?.name}
+            projectName={getLocalizedText(project?.name, (project as any)?.translations, "name", language)}
           />
         </TabsContent>
 
@@ -1292,7 +1408,7 @@ export default function ProjectDetailPage() {
           {!isAdmin && (
             <ProjectSkillsTab
               projectId={project.id}
-              projectName={project.name}
+              projectName={getLocalizedText(project.name, (project as any).translations, "name", language)}
               isAdmin={isAdmin}
               onAssignCandidate={async (candidateUserId) => {
                 const emp = (allEmployees || []).find((e: any) => e.id === candidateUserId);
@@ -1750,8 +1866,12 @@ export default function ProjectDetailPage() {
         setViewTaskData={setViewTaskData}
         taskTitle={taskTitle}
         setTaskTitle={setTaskTitle}
+        taskTitleLoc={taskTitleLoc}
+        setTaskTitleLoc={setTaskTitleLoc}
         taskDescription={taskDescription}
         setTaskDescription={setTaskDescription}
+        taskDescriptionLoc={taskDescriptionLoc}
+        setTaskDescriptionLoc={setTaskDescriptionLoc}
         taskPriority={taskPriority}
         setTaskPriority={setTaskPriority}
         taskAssignedTo={taskAssignedTo}
@@ -1766,8 +1886,12 @@ export default function ProjectDetailPage() {
         setTaskClientVisible={setTaskClientVisible}
         editTaskTitle={editTaskTitle}
         setEditTaskTitle={setEditTaskTitle}
+        editTaskTitleLoc={editTaskTitleLoc}
+        setEditTaskTitleLoc={setEditTaskTitleLoc}
         editTaskDescription={editTaskDescription}
         setEditTaskDescription={setEditTaskDescription}
+        editTaskDescriptionLoc={editTaskDescriptionLoc}
+        setEditTaskDescriptionLoc={setEditTaskDescriptionLoc}
         editTaskPriority={editTaskPriority}
         setEditTaskPriority={setEditTaskPriority}
         editTaskStatusId={editTaskStatusId}
@@ -1838,7 +1962,11 @@ export default function ProjectDetailPage() {
         allEmployees={allEmployees || []}
         initialStatusId={initialStatus?.id || null}
         existingParentId={addSubtasksParent?.id || null}
-        existingParentTitle={addSubtasksParent?.title || null}
+        existingParentTitle={
+          addSubtasksParent
+            ? getLocalizedText(addSubtasksParent.title, (addSubtasksParent as any).translations, "title", language)
+            : null
+        }
         defaultClientVisible={addSubtasksParent?.client_visible !== false}
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
@@ -1853,6 +1981,8 @@ export default function ProjectDetailPage() {
         selectedPhase={selectedPhase}
         phaseTitle={phaseTitle}
         setPhaseTitle={setPhaseTitle}
+        phaseTitleLoc={phaseTitleLoc}
+        setPhaseTitleLoc={setPhaseTitleLoc}
         phaseDueDate={phaseDueDate}
         setPhaseDueDate={setPhaseDueDate}
         handleCreatePhase={handleCreatePhase}
@@ -1873,6 +2003,8 @@ export default function ProjectDetailPage() {
         selectedSprint={selectedSprint}
         sprintName={sprintName}
         setSprintName={setSprintName}
+        sprintNameLoc={sprintNameLoc}
+        setSprintNameLoc={setSprintNameLoc}
         sprintStartDate={sprintStartDate}
         setSprintStartDate={setSprintStartDate}
         sprintEndDate={sprintEndDate}
@@ -1887,6 +2019,8 @@ export default function ProjectDetailPage() {
         setEditSprintId={setEditSprintId}
         editSprintName={editSprintName}
         setEditSprintName={setEditSprintName}
+        editSprintNameLoc={editSprintNameLoc}
+        setEditSprintNameLoc={setEditSprintNameLoc}
         editSprintStartDate={editSprintStartDate}
         setEditSprintStartDate={setEditSprintStartDate}
         editSprintEndDate={editSprintEndDate}

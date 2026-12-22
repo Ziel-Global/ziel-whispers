@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { avatarStyleFor, initialsFromName } from "@/components/project/AdminWorkFilters";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { formatDate, formatHours, formatPercent } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 const PRIORITY_PILL: Record<string, { bg: string; color: string }> = {
   high: { bg: "#FDECEC", color: "#E5484D" },
@@ -18,11 +20,15 @@ type Props = {
 
 export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: Props) {
   const { t: tr } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const assignee = t.users?.full_name as string | undefined;
   const av = assignee ? avatarStyleFor(assignee) : null;
   const sprint = t.sprint_id ? (sprints || []).find((s: any) => s.id === t.sprint_id) : null;
   const pri = PRIORITY_PILL[t.priority] || PRIORITY_PILL.medium;
   const progress = t.completed_at ? 100 : showProgressBar ? 50 : 0;
+  const taskTitle = getLocalizedText(t.title, (t as any).translations, "title", language);
+  const taskDesc = getLocalizedText(t.description, (t as any).translations, "description", language);
+  const sprintName = sprint ? getLocalizedText(sprint.name, (sprint as any).translations, "name", language) : null;
 
   return (
     <button
@@ -33,10 +39,10 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: P
       <div className="flex items-start justify-between gap-2 mb-2">
         <TruncatedTitle
           as="div"
-          text={t.title}
+          text={taskTitle}
           className="text-[13.5px] font-bold text-[#17171A] truncate min-w-0"
         >
-          {t.title}
+          {taskTitle}
           {t.parent_id ? (
             <span className="ms-1.5 inline-flex align-middle bg-[#F0F0F2] text-[#55555B] text-[10px] font-bold px-1.5 py-0.5 rounded-xl">
               {tr("tasks.subtask")}
@@ -50,15 +56,15 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: P
           {t.priority ? tr(`common:priorities.${t.priority}`, t.priority) : "—"}
         </span>
       </div>
-      {sprint && (
+      {sprintName && (
         <div className="mb-2.5">
           <span className="bg-[#E6E9FF] text-[#4C57D9] text-[10.5px] font-bold px-2 py-0.5 rounded-xl">
-            {sprint.name}
+            {sprintName}
           </span>
         </div>
       )}
-      {t.description && (
-        <div className="text-xs text-[#8B8B92] leading-relaxed mb-2.5 line-clamp-3">{t.description}</div>
+      {taskDesc && (
+        <div className="text-xs text-[#8B8B92] leading-relaxed mb-2.5 line-clamp-3">{taskDesc}</div>
       )}
       <div className="flex items-center gap-2 mb-2">
         {assignee && av ? (

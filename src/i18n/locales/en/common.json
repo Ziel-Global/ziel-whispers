@@ -44,10 +44,13 @@
   "chooseFile": "Choose File",
   "noFileChosen": "No file chosen",
   "language": {
+    "label": "Language",
     "english": "English",
     "arabic": "العربية",
+    "french": "Français",
     "switchToArabic": "Switch to Arabic",
-    "switchToEnglish": "Switch to English"
+    "switchToEnglish": "Switch to English",
+    "switchToFrench": "Switch to French"
   },
   "roles": {
     "admin": "Admin",
@@ -87,5 +90,16 @@
     "medium": "Medium",
     "high": "High",
     "urgent": "Urgent"
+  },
+  "localizedField": {
+    "english": "English",
+    "requiredGeneric": "This field is required.",
+    "requiredSingle": "{{field}} is required.",
+    "bothRequired": "Please fill in both English and {{language}}.",
+    "bothRequiredNamed": "Please fill in {{field}} in both English and {{language}}.",
+    "bothRequiredOptional": "If provided, please fill in both English and {{language}}.",
+    "bothRequiredOptionalNamed": "If provided, please fill in {{field}} in both English and {{language}}.",
+    "minLengthSingle": "Must be at least {{count}} characters.",
+    "minLengthBoth": "Both English and {{language}} must be at least {{count}} characters."
   }
 }

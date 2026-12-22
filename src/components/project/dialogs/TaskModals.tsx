@@ -39,6 +39,14 @@ import { toast } from "sonner";
 import { PRIORITY_PILL_CLASS } from "@/lib/clientTaskBuckets";
 import { createProjectRelatedNotifications } from "@/lib/notification-helpers";
 import { buildTaskCommentInsert } from "@/lib/taskComments";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  buildTranslationsPayload,
+  getLanguageMeta,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
+import { LocalizedInput } from "@/components/ui/localized-field";
 
 export interface TaskModalsProps {
   addTaskOpen: boolean;
@@ -51,7 +59,9 @@ export interface TaskModalsProps {
   setViewTaskData: (task: any) => void;
 
   taskTitle: string; setTaskTitle: (v: string) => void;
+  taskTitleLoc?: string; setTaskTitleLoc?: (v: string) => void;
   taskDescription: string; setTaskDescription: (v: string) => void;
+  taskDescriptionLoc?: string; setTaskDescriptionLoc?: (v: string) => void;
   taskPriority: string; setTaskPriority: (v: string) => void;
   taskAssignedTo: string; setTaskAssignedTo: (v: string) => void;
   taskSprintId: string; setTaskSprintId: (v: string) => void;
@@ -60,7 +70,9 @@ export interface TaskModalsProps {
   taskClientVisible: boolean; setTaskClientVisible: (v: boolean) => void;
 
   editTaskTitle: string; setEditTaskTitle: (v: string) => void;
+  editTaskTitleLoc?: string; setEditTaskTitleLoc?: (v: string) => void;
   editTaskDescription: string; setEditTaskDescription: (v: string) => void;
+  editTaskDescriptionLoc?: string; setEditTaskDescriptionLoc?: (v: string) => void;
   editTaskPriority: string; setEditTaskPriority: (v: string) => void;
   editTaskStatusId?: string; setEditTaskStatusId?: (v: string) => void;
   editTaskOriginalStatusId?: string;
@@ -114,6 +126,8 @@ export interface TaskModalsProps {
 
 export function TaskModals(props: TaskModalsProps) {
   const { t } = useTranslation(["projectModals", "common"]);
+  const { language } = useLanguage();
+  const activeMeta = getLanguageMeta(language);
   const statusColor = (statusId: string | null) => {
     if (!statusId) return "";
     return getStatusColor(props.workflowStatuses || [], statusId);
@@ -124,6 +138,7 @@ export function TaskModals(props: TaskModalsProps) {
   const [viewCommentsLoading, setViewCommentsLoading] = useState(false);
   const [viewComments, setViewComments] = useState<any[]>([]);
   const [newViewComment, setNewViewComment] = useState("");
+  const [newViewCommentLoc, setNewViewCommentLoc] = useState("");
 
   const [viewDepsLoading, setViewDepsLoading] = useState(false);
   const [viewDeps, setViewDeps] = useState<any[]>([]);
@@ -139,6 +154,7 @@ export function TaskModals(props: TaskModalsProps) {
   const [viewBlockers, setViewBlockers] = useState<any[]>([]);
   const [showViewAddBlocker, setShowViewAddBlocker] = useState(false);
   const [newViewBlockerDescription, setNewViewBlockerDescription] = useState("");
+  const [newViewBlockerDescriptionLoc, setNewViewBlockerDescriptionLoc] = useState("");
   const [newBlockerVisibility, setNewBlockerVisibility] = useState<"all" | "team">("all");
   const [newBlockerAssignType, setNewBlockerAssignType] = useState<"employee" | "client">("employee");
   const [newBlockerAssignUserId, setNewBlockerAssignUserId] = useState("");
@@ -198,15 +214,26 @@ export function TaskModals(props: TaskModalsProps) {
   const resourceMembers = assignableMembers.map((m: any) => m.users).filter(Boolean);
 
   const addViewComment = async () => {
+    const enCheck = hasRichContent(newViewComment) ? stripHtml(newViewComment) || "[media]" : "";
+    const locCheck = hasRichContent(newViewCommentLoc) ? stripHtml(newViewCommentLoc) || "[media]" : "";
+    const validation = validateLocalizedField(enCheck, locCheck, language, { required: true });
+    if (!validation.valid) {
+      toast.error(validation.error);
+      return;
+    }
     const row = buildTaskCommentInsert(props.viewTaskData?.id, props.profile?.id, newViewComment);
     if (!row) return;
-    const { error } = await supabase.from("task_comments").insert(row);
+    const translations = buildTranslationsPayload(null, language, {
+      body: hasRichContent(newViewCommentLoc) ? newViewCommentLoc : "",
+    });
+    const { error } = await supabase.from("task_comments").insert({ ...row, translations } as any);
     if (error) {
       toast.error(translateError(error, "projectModals:task.toasts.commentFailed"));
       return;
     }
-    setViewComments([...viewComments, { id: Date.now().toString(), body: row.body, created_at: new Date().toISOString(), author: props.profile }]);
+    setViewComments([...viewComments, { id: Date.now().toString(), body: row.body, translations, created_at: new Date().toISOString(), author: props.profile }]);
     setNewViewComment("");
+    setNewViewCommentLoc("");
     queryClient.invalidateQueries({ queryKey: ["task-comments-view", row.task_id] });
   };
 
@@ -227,7 +254,7 @@ export function TaskModals(props: TaskModalsProps) {
           dependency_type: viewAddDepType,
           created_by: props.profile?.id || null,
         })
-        .select("*, depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, title)")
+        .select("*, depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, title, translations)")
         .single();
 
       if (error || !inserted) {
@@ -275,7 +302,14 @@ export function TaskModals(props: TaskModalsProps) {
   const addViewBlocker = async () => {
     const task = props.viewTaskData;
     const profile = props.profile;
-    if (!hasRichContent(newViewBlockerDescription) || !task?.id || !profile?.id) return;
+    if (!task?.id || !profile?.id) return;
+    const enCheck = hasRichContent(newViewBlockerDescription) ? stripHtml(newViewBlockerDescription) || "[media]" : "";
+    const locCheck = hasRichContent(newViewBlockerDescriptionLoc) ? stripHtml(newViewBlockerDescriptionLoc) || "[media]" : "";
+    const validation = validateLocalizedField(enCheck, locCheck, language, { required: true });
+    if (!validation.valid) {
+      toast.error(validation.error);
+      return;
+    }
     const projectId = task.project_id || props.project?.id;
     if (!projectId) {
       toast.error(t("task.toasts.missingProject"));
@@ -284,7 +318,12 @@ export function TaskModals(props: TaskModalsProps) {
 
     const clientVisible = newBlockerVisibility === "all";
     const description = newViewBlockerDescription.trim();
+    const descriptionLoc = hasRichContent(newViewBlockerDescriptionLoc) ? newViewBlockerDescriptionLoc.trim() : "";
     const plainSummary = truncateWords(description, 10) || "Blocker";
+    const plainSummaryLoc = descriptionLoc ? truncateWords(descriptionLoc, 10) : "";
+    const blockerTranslations = buildTranslationsPayload(null, language, {
+      description: descriptionLoc,
+    });
 
     // Columns must match live task_blockers schema (no title / requires_client_action).
     const { data: blocker, error } = await supabase
@@ -295,7 +334,8 @@ export function TaskModals(props: TaskModalsProps) {
         description,
         raised_by: profile.id,
         client_visible: clientVisible,
-      })
+        translations: blockerTranslations,
+      } as any)
       .select("*, raiser:users!task_blockers_raised_by_fkey(full_name)")
       .single();
 
@@ -305,6 +345,10 @@ export function TaskModals(props: TaskModalsProps) {
     }
 
     if (newBlockerAssignUserId) {
+      const actionTranslations = buildTranslationsPayload(null, language, {
+        title: plainSummaryLoc ? `Resolve Blocker: ${plainSummaryLoc}` : "",
+        description: descriptionLoc,
+      });
       const { error: actionError } = await supabase.from("client_action_items").insert({
         project_id: projectId,
         title: `Resolve Blocker: ${plainSummary}`,
@@ -316,6 +360,7 @@ export function TaskModals(props: TaskModalsProps) {
         blocker_id: blocker.id,
         visible_to_client: clientVisible,
         due_date: task.due_date || null,
+        translations: actionTranslations,
       } as any);
 
       if (actionError) {
@@ -332,6 +377,7 @@ export function TaskModals(props: TaskModalsProps) {
     setViewBlockers([blocker, ...viewBlockers]);
     setShowViewAddBlocker(false);
     setNewViewBlockerDescription("");
+    setNewViewBlockerDescriptionLoc("");
     setNewBlockerVisibility("all");
     setNewBlockerAssignType("employee");
     setNewBlockerAssignUserId("");
@@ -423,7 +469,7 @@ export function TaskModals(props: TaskModalsProps) {
     if (!taskId) return [] as { id: string; title: string }[];
     const { data } = await supabase
       .from("task_dependencies")
-      .select("depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, title, status_id, completed_at)")
+      .select("depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, title, translations, status_id, completed_at)")
       .eq("task_id", taskId);
     const doneIds = new Set(
       (statuses || []).filter((s: any) => s.category === "done").map((s: any) => s.id)
@@ -436,7 +482,10 @@ export function TaskModals(props: TaskModalsProps) {
           !dep.completed_at &&
           !(dep.status_id && doneIds.has(dep.status_id))
       )
-      .map((dep: any) => ({ id: dep.id, title: dep.title || "Untitled task" }));
+      .map((dep: any) => ({
+        id: dep.id,
+        title: getLocalizedText(dep.title, dep.translations, "title", language) || "Untitled task",
+      }));
   };
   const id = props.viewTaskData?.project_id || "";
 
@@ -446,7 +495,9 @@ export function TaskModals(props: TaskModalsProps) {
     editTaskOpen, setEditTaskOpen,
     viewTaskData, setViewTaskData,
     taskTitle, setTaskTitle,
+    taskTitleLoc, setTaskTitleLoc,
     taskDescription, setTaskDescription,
+    taskDescriptionLoc, setTaskDescriptionLoc,
     taskPriority, setTaskPriority,
     taskAssignedTo, setTaskAssignedTo,
     taskSprintId, setTaskSprintId,
@@ -454,7 +505,9 @@ export function TaskModals(props: TaskModalsProps) {
     taskDueDate, setTaskDueDate,
     taskClientVisible, setTaskClientVisible,
     editTaskTitle, setEditTaskTitle,
+    editTaskTitleLoc, setEditTaskTitleLoc,
     editTaskDescription, setEditTaskDescription,
+    editTaskDescriptionLoc, setEditTaskDescriptionLoc,
     editTaskPriority, setEditTaskPriority,
     editTaskStatusId, setEditTaskStatusId,
     editTaskAssignedTo, setEditTaskAssignedTo,
@@ -488,7 +541,9 @@ export function TaskModals(props: TaskModalsProps) {
     ? sprints.find((sp: any) => sp.id === viewTaskData.sprint_id)
     : undefined;
   const hasClientSprint = Boolean(matchedClientSprint?.name);
-  const clientSprintName = matchedClientSprint?.name || t("common.unassigned");
+  const clientSprintName = matchedClientSprint?.name
+    ? getLocalizedText(matchedClientSprint.name, matchedClientSprint.translations, "name", language)
+    : t("common.unassigned");
   const clientShortId = (viewTaskData?.id || "").replace(/-/g, "").slice(0, 6).toUpperCase() || "???";
   const clientActivity = (() => {
     if (!viewTaskData) return [] as { text: string; time: string; primary?: boolean }[];
@@ -528,11 +583,41 @@ export function TaskModals(props: TaskModalsProps) {
           <form onSubmit={handleCreateTask} className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.title")}</label>
-              <Input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
+              {setTaskTitleLoc ? (
+                <LocalizedInput
+                  value={taskTitle}
+                  onChange={setTaskTitle}
+                  translatedValue={taskTitleLoc ?? ""}
+                  onTranslatedChange={setTaskTitleLoc}
+                  placeholder={t("task.fields.titlePlaceholder")}
+                  required
+                />
+              ) : (
+                <Input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.description")}</label>
-              <ClassicEditor value={taskDescription} onChange={setTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+              {language === "en" || !setTaskDescriptionLoc ? (
+                <ClassicEditor value={taskDescription} onChange={setTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="space-y-1" dir="ltr">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                      <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+                    </div>
+                    <ClassicEditor value={taskDescription} onChange={setTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+                  </div>
+                  <div className="space-y-1" dir={activeMeta.dir}>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                      <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+                    </div>
+                    <ClassicEditor value={taskDescriptionLoc ?? ""} onChange={setTaskDescriptionLoc} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+                  </div>
+                </div>
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.priority")}</label>
@@ -588,7 +673,7 @@ export function TaskModals(props: TaskModalsProps) {
                   <SelectItem value="__backlog__">{t("common.backlog")}</SelectItem>
                   {sprints.filter((s: any) => s.status !== "completed").map((s: any) => (
                     <SelectItem key={s.id} value={s.id}>
-                      {s.name} ({t(`sprint.statuses.${s.status}`, { defaultValue: s.status })})
+                      {getLocalizedText(s.name, s.translations, "name", language)} ({t(`sprint.statuses.${s.status}`, { defaultValue: s.status })})
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -748,11 +833,41 @@ export function TaskModals(props: TaskModalsProps) {
           <form onSubmit={handleEditTaskSave} className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.title")}</label>
-              <Input value={editTaskTitle} onChange={(e) => setEditTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
+              {setEditTaskTitleLoc ? (
+                <LocalizedInput
+                  value={editTaskTitle}
+                  onChange={setEditTaskTitle}
+                  translatedValue={editTaskTitleLoc ?? ""}
+                  onTranslatedChange={setEditTaskTitleLoc}
+                  placeholder={t("task.fields.titlePlaceholder")}
+                  required
+                />
+              ) : (
+                <Input value={editTaskTitle} onChange={(e) => setEditTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.description")}</label>
-              <ClassicEditor value={editTaskDescription} onChange={setEditTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+              {language === "en" || !setEditTaskDescriptionLoc ? (
+                <ClassicEditor value={editTaskDescription} onChange={setEditTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="space-y-1" dir="ltr">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                      <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+                    </div>
+                    <ClassicEditor value={editTaskDescription} onChange={setEditTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+                  </div>
+                  <div className="space-y-1" dir={activeMeta.dir}>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                      <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+                    </div>
+                    <ClassicEditor value={editTaskDescriptionLoc ?? ""} onChange={setEditTaskDescriptionLoc} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+                  </div>
+                </div>
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.priority")}</label>
@@ -878,8 +993,10 @@ export function TaskModals(props: TaskModalsProps) {
           setViewTaskData(null);
           setDescExpanded(false);
           setNewViewComment("");
+          setNewViewCommentLoc("");
           setShowViewAddBlocker(false);
           setNewViewBlockerDescription("");
+          setNewViewBlockerDescriptionLoc("");
           setNewBlockerVisibility("all");
           setNewBlockerAssignType("employee");
           setNewBlockerAssignUserId("");
@@ -903,10 +1020,10 @@ export function TaskModals(props: TaskModalsProps) {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-[10px] font-bold tracking-[0.055em] uppercase text-[#929299]">
-                      {t("task.details.taskIdPrefix", { id: clientShortId })} · {project?.name || t("common.project")}
+                      {t("task.details.taskIdPrefix", { id: clientShortId })} · {project?.name ? getLocalizedText(project.name, project.translations, "name", language) : t("common.project")}
                     </div>
                     <DialogTitle className="mt-1 pe-10 text-[23px] leading-[1.3] tracking-[-0.55px] font-bold text-[#17171A]">
-                      {viewTaskData?.title || t("task.details.title")}
+                      {viewTaskData?.title ? getLocalizedText(viewTaskData.title, viewTaskData.translations, "title", language) : t("task.details.title")}
                     </DialogTitle>
                     <div className="flex flex-wrap gap-[7px] mt-[11px] pb-0">
                       {clientStatusInfo && (
@@ -1013,7 +1130,7 @@ export function TaskModals(props: TaskModalsProps) {
                       </div>
                     </div>
                     <div className="px-4 py-[15px] border border-[#E9E9EC] bg-[#FCFCFD] rounded-[11px] text-[11px] leading-[1.75] text-[#5E5E65]">
-                      <RichTextDisplay content={viewTaskData?.description} emptyText={t("task.details.noDescription")} />
+                      <RichTextDisplay content={getLocalizedText(viewTaskData?.description, viewTaskData?.translations, "description", language)} emptyText={t("task.details.noDescription")} />
                     </div>
                   </section>
 
@@ -1071,7 +1188,7 @@ export function TaskModals(props: TaskModalsProps) {
                                 <span className="w-[7px] h-[7px] rounded-full bg-[#E1A52D] mt-1 shrink-0" />
                                 <div className="min-w-0">
                                   <div className="text-[9px] font-semibold text-[#4C4C53] leading-snug">
-                                    {d.depends_on?.title || t("common.unknown")}
+                                    {d.depends_on?.title ? getLocalizedText(d.depends_on.title, d.depends_on.translations, "title", language) : t("common.unknown")}
                                   </div>
                                   <div className="text-[8px] text-[#98989F] mt-0.5 leading-snug">
                                     {t(`task.dependencyTypes.${d.dependency_type}`, {
@@ -1127,7 +1244,7 @@ export function TaskModals(props: TaskModalsProps) {
                                     </span>
                                   </div>
                                   <RichTextDisplay
-                                    content={c.body}
+                                    content={getLocalizedText(c.body, c.translations, "body", language)}
                                     className="text-[9.5px] text-[#64646B] leading-[1.6] mt-[5px]"
                                   />
                                 </div>
@@ -1141,17 +1258,48 @@ export function TaskModals(props: TaskModalsProps) {
                           {getInitials(profile?.full_name || "CT")}
                         </div>
                         <div>
-                          <ClassicEditor
-                            value={newViewComment}
-                            onChange={setNewViewComment}
-                            placeholder={t("task.details.clientCommentPlaceholder")}
-                            variant="compact"
-                            rows={2}
-                          />
+                          {language === "en" ? (
+                            <ClassicEditor
+                              value={newViewComment}
+                              onChange={setNewViewComment}
+                              placeholder={t("task.details.clientCommentPlaceholder")}
+                              variant="compact"
+                              rows={2}
+                            />
+                          ) : (
+                            <div className="space-y-2">
+                              <div className="space-y-1" dir="ltr">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                                  <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+                                </div>
+                                <ClassicEditor
+                                  value={newViewComment}
+                                  onChange={setNewViewComment}
+                                  placeholder={t("task.details.clientCommentPlaceholder")}
+                                  variant="compact"
+                                  rows={2}
+                                />
+                              </div>
+                              <div className="space-y-1" dir={activeMeta.dir}>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                                  <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+                                </div>
+                                <ClassicEditor
+                                  value={newViewCommentLoc}
+                                  onChange={setNewViewCommentLoc}
+                                  placeholder={t("task.details.clientCommentPlaceholder")}
+                                  variant="compact"
+                                  rows={2}
+                                />
+                              </div>
+                            </div>
+                          )}
                           <div className="flex justify-end mt-[7px]">
                             <button
                               type="button"
-                              disabled={!hasRichContent(newViewComment)}
+                              disabled={language === "en" ? !hasRichContent(newViewComment) : (!hasRichContent(newViewComment) && !hasRichContent(newViewCommentLoc))}
                               onClick={addViewComment}
                               className="h-[30px] px-3 rounded-[7px] bg-[#17171A] text-white text-[8.5px] font-semibold disabled:bg-[#D7D7DC] disabled:cursor-not-allowed"
                             >
@@ -1299,7 +1447,7 @@ export function TaskModals(props: TaskModalsProps) {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <RichTextDisplay
-                              content={b.description}
+                              content={getLocalizedText(b.description, b.translations, "description", language)}
                               className="text-[8.5px] font-semibold text-[#48484F] leading-snug"
                             />
                             <span
@@ -1344,13 +1492,13 @@ export function TaskModals(props: TaskModalsProps) {
             <>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
-                  {viewTaskData?.title || t("task.details.title")}
+                  {viewTaskData?.title ? getLocalizedText(viewTaskData.title, viewTaskData.translations, "title", language) : t("task.details.title")}
                   {viewTaskData?.is_flagged && <Flag className="h-4 w-4 text-red-500 shrink-0" />}
                 </DialogTitle>
                 {viewTaskData?.description && (
                   <div className="mt-1">
                     <RichTextDisplay
-                      content={viewTaskData.description}
+                      content={getLocalizedText(viewTaskData.description, viewTaskData.translations, "description", language)}
                       collapsible
                       collapseWords={8}
                       expanded={descExpanded}
@@ -1367,7 +1515,7 @@ export function TaskModals(props: TaskModalsProps) {
                 {viewTaskData?.parent_id && <Badge variant="outline">{t("task.details.subtask")}</Badge>}
                 {viewTaskData?.estimated_hours && <span className="text-xs text-muted-foreground">{t("task.details.estHours", { hours: formatHours(Number(viewTaskData.estimated_hours)) })}</span>}
                 {viewTaskData?.due_date && <span className="text-xs text-muted-foreground">{t("task.details.dueDateShort", { date: formatDate(new Date(viewTaskData.due_date + "T00:00:00"), "MMM d") })}</span>}
-                {viewTaskData?.sprint_id && (() => { const s = sprints.find((sp: any) => sp.id === viewTaskData.sprint_id); return s ? <Badge className="bg-blue-100 text-blue-800 text-[10px]">{s.name}</Badge> : null; })()}
+                {viewTaskData?.sprint_id && (() => { const s = sprints.find((sp: any) => sp.id === viewTaskData.sprint_id); return s ? <Badge className="bg-blue-100 text-blue-800 text-[10px]">{getLocalizedText(s.name, s.translations, "name", language)}</Badge> : null; })()}
               </div>
 
               {(viewTaskData?.assigned_to === profile?.id || isAdmin || viewTaskData?.created_by === profile?.id) && viewTaskData?.status_id && workflowStatuses && !isClient && (
@@ -1465,7 +1613,10 @@ export function TaskModals(props: TaskModalsProps) {
                       if (parent) setViewTaskData(parent);
                     }}
                   >
-                    {(tasks || []).find((tk: any) => tk.id === viewTaskData.parent_id)?.title || t("task.details.parentTaskFallback")}
+                    {(() => {
+                      const parent = (tasks || []).find((tk: any) => tk.id === viewTaskData.parent_id);
+                      return parent ? getLocalizedText(parent.title, parent.translations, "title", language) : t("task.details.parentTaskFallback");
+                    })()}
                   </button>
                 </p>
               )}
@@ -1526,7 +1677,7 @@ export function TaskModals(props: TaskModalsProps) {
                                   className="w-full text-start flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-sm hover:bg-muted/40"
                                   onClick={() => setViewTaskData(c)}
                                 >
-                                  <TruncatedTitle text={c.title} className="truncate font-medium" />
+                                  <TruncatedTitle text={getLocalizedText(c.title, c.translations, "title", language)} className="truncate font-medium" />
                                   <span className="text-xs text-muted-foreground shrink-0">
                                     {c.users?.full_name || t("common.unassigned")} · {getStatusDisplay(workflowStatuses || [], c.status_id).name}
                                   </span>
@@ -1576,7 +1727,7 @@ export function TaskModals(props: TaskModalsProps) {
                             <span className="text-xs font-semibold">{c.author?.full_name || (c.author_type === "ai" ? t("common.ai") : c.author_type === "system" ? t("common.system") : t("common.unknown"))}</span>
                             <span className="text-[10px] text-muted-foreground">{formatDate(c.created_at, "MMM d, h:mm a")}</span>
                           </div>
-                          <RichTextDisplay content={c.body} className="text-sm mt-0.5" />
+                          <RichTextDisplay content={getLocalizedText(c.body, c.translations, "body", language)} className="text-sm mt-0.5" />
                         </div>
                       </div>
                     ))}
@@ -1584,15 +1735,46 @@ export function TaskModals(props: TaskModalsProps) {
                 )}
                 {!isClient && (
                   <div className="space-y-2">
-                    <ClassicEditor
-                      value={newViewComment}
-                      onChange={setNewViewComment}
-                      placeholder={t("task.details.commentPlaceholder")}
-                      variant="compact"
-                      rows={2}
-                    />
+                    {language === "en" ? (
+                      <ClassicEditor
+                        value={newViewComment}
+                        onChange={setNewViewComment}
+                        placeholder={t("task.details.commentPlaceholder")}
+                        variant="compact"
+                        rows={2}
+                      />
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="space-y-1" dir="ltr">
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                            <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+                          </div>
+                          <ClassicEditor
+                            value={newViewComment}
+                            onChange={setNewViewComment}
+                            placeholder={t("task.details.commentPlaceholder")}
+                            variant="compact"
+                            rows={2}
+                          />
+                        </div>
+                        <div className="space-y-1" dir={activeMeta.dir}>
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                            <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+                          </div>
+                          <ClassicEditor
+                            value={newViewCommentLoc}
+                            onChange={setNewViewCommentLoc}
+                            placeholder={t("task.details.commentPlaceholder")}
+                            variant="compact"
+                            rows={2}
+                          />
+                        </div>
+                      </div>
+                    )}
                     <div className="flex justify-end">
-                      <Button type="button" size="sm" onClick={addViewComment} disabled={!hasRichContent(newViewComment)} className="shrink-0">{t("task.details.commentButton")}</Button>
+                      <Button type="button" size="sm" onClick={addViewComment} disabled={language === "en" ? !hasRichContent(newViewComment) : (!hasRichContent(newViewComment) && !hasRichContent(newViewCommentLoc))} className="shrink-0">{t("task.details.commentButton")}</Button>
                     </div>
                   </div>
                 )}
@@ -1612,7 +1794,7 @@ export function TaskModals(props: TaskModalsProps) {
                     {viewDeps.map((d: any) => (
                       <div key={d.id} className="flex items-center justify-between bg-muted/30 rounded-md p-2.5">
                         <div className="flex items-center gap-2 min-w-0">
-                          <TruncatedTitle text={d.depends_on?.title || t("common.unknown")} className="text-sm truncate" />
+                          <TruncatedTitle text={d.depends_on?.title ? getLocalizedText(d.depends_on.title, d.depends_on.translations, "title", language) : t("common.unknown")} className="text-sm truncate" />
                           <Badge variant="outline" className="text-[10px]">
                             {t(`task.dependencyTypes.${d.dependency_type}`, {
                               defaultValue: (d.dependency_type || "").replace(/_/g, " "),
@@ -1651,7 +1833,7 @@ export function TaskModals(props: TaskModalsProps) {
                             .map((tk: any) => (
                               <SelectItem key={tk.id} value={tk.id}>
                                 <div className="flex items-center gap-2">
-                                  <span>{tk.title}</span>
+                                  <span>{getLocalizedText(tk.title, tk.translations, "title", language)}</span>
                                   <span className="text-xs text-muted-foreground">— {tk.users?.full_name || t("common.unassigned")}</span>
                                   <Badge className={`text-[10px] ${statusColor(tk.status_id) || ""}`}>{getStatusDisplay(workflowStatuses || [], tk.status_id).name}</Badge>
                                 </div>
@@ -1701,7 +1883,7 @@ export function TaskModals(props: TaskModalsProps) {
                       <div key={b.id} className="flex items-start justify-between gap-2 bg-muted/30 rounded-md p-2.5">
                         <div className="min-w-0">
                           <div className="flex items-start gap-2">
-                            <RichTextDisplay content={b.description} className="text-sm font-medium" />
+                            <RichTextDisplay content={getLocalizedText(b.description, b.translations, "description", language)} className="text-sm font-medium" />
                             {b.status === "resolved" ? (
                               <Badge className="bg-green-100 text-green-700 text-[10px] shrink-0">{t("task.details.resolved")}</Badge>
                             ) : (
@@ -1727,13 +1909,44 @@ export function TaskModals(props: TaskModalsProps) {
                 )}
                 {!isClient && (showViewAddBlocker ? (
                   <div className="space-y-3 border rounded-md p-3">
-                    <ClassicEditor
-                      value={newViewBlockerDescription}
-                      onChange={setNewViewBlockerDescription}
-                      placeholder={t("task.details.describeBlockerPlaceholder")}
-                      variant="compact"
-                      rows={2}
-                    />
+                    {language === "en" ? (
+                      <ClassicEditor
+                        value={newViewBlockerDescription}
+                        onChange={setNewViewBlockerDescription}
+                        placeholder={t("task.details.describeBlockerPlaceholder")}
+                        variant="compact"
+                        rows={2}
+                      />
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="space-y-1" dir="ltr">
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                            <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+                          </div>
+                          <ClassicEditor
+                            value={newViewBlockerDescription}
+                            onChange={setNewViewBlockerDescription}
+                            placeholder={t("task.details.describeBlockerPlaceholder")}
+                            variant="compact"
+                            rows={2}
+                          />
+                        </div>
+                        <div className="space-y-1" dir={activeMeta.dir}>
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                            <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+                          </div>
+                          <ClassicEditor
+                            value={newViewBlockerDescriptionLoc}
+                            onChange={setNewViewBlockerDescriptionLoc}
+                            placeholder={t("task.details.describeBlockerPlaceholder")}
+                            variant="compact"
+                            rows={2}
+                          />
+                        </div>
+                      </div>
+                    )}
                     <div className="space-y-1">
                       <label className="text-xs font-medium">{t("task.details.visibility")}</label>
                       <Select value={newBlockerVisibility} onValueChange={(v: "all" | "team") => setNewBlockerVisibility(v)}>
@@ -1771,8 +1984,8 @@ export function TaskModals(props: TaskModalsProps) {
                       </Select>
                     </div>
                     <div className="flex gap-2">
-                      <Button type="button" size="sm" onClick={addViewBlocker} disabled={!hasRichContent(newViewBlockerDescription) || !newBlockerAssignUserId}>{t("common:add")}</Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => { setShowViewAddBlocker(false); setNewViewBlockerDescription(""); setNewBlockerVisibility("all"); setNewBlockerAssignType("employee"); setNewBlockerAssignUserId(""); }}>{t("common:cancel")}</Button>
+                      <Button type="button" size="sm" onClick={addViewBlocker} disabled={(language === "en" ? !hasRichContent(newViewBlockerDescription) : (!hasRichContent(newViewBlockerDescription) && !hasRichContent(newViewBlockerDescriptionLoc))) || !newBlockerAssignUserId}>{t("common:add")}</Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => { setShowViewAddBlocker(false); setNewViewBlockerDescription(""); setNewViewBlockerDescriptionLoc(""); setNewBlockerVisibility("all"); setNewBlockerAssignType("employee"); setNewBlockerAssignUserId(""); }}>{t("common:cancel")}</Button>
                     </div>
                   </div>
                 ) : (

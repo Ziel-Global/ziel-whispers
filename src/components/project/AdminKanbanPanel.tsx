@@ -10,6 +10,8 @@ import {
 } from "@/components/project/AdminWorkFilters";
 import { KanbanTaskCard } from "@/components/project/KanbanTaskCard";
 import { getKanbanBoardStatuses, workflowStatusDotColor } from "@/lib/workflow";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 type Props = {
   tasks: any[];
@@ -83,6 +85,7 @@ export function AdminKanbanPanel({
   title,
 }: Props) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const resolvedTitle = title ?? t("kanban.title");
   const [filters, setFilters] = useState<AdminWorkFilterState>(DEFAULT_ADMIN_WORK_FILTERS);
 
@@ -153,7 +156,7 @@ export function AdminKanbanPanel({
                       className="w-[7px] h-[7px] rounded-full shrink-0"
                       style={{ background: dotColor }}
                     />
-                    {status.name.replace(/_/g, " ")}
+                    {getLocalizedText(status.name, (status as any).translations, "name", language).replace(/_/g, " ")}
                   </div>
                   <span className="bg-white border border-black/[0.08] rounded-full text-[11px] font-bold text-[#8B8B92] px-2 py-0.5 shrink-0">
                     {formatNumber(cards.length)}

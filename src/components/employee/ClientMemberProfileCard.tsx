@@ -4,6 +4,7 @@ import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -38,6 +39,8 @@ export interface ClientMemberProfileCardProps {
   adminPwError?: string;
   settingPassword?: boolean;
   handleUpdatePassword?: () => Promise<void>;
+  fullNameTranslated?: string;
+  setFullNameTranslated?: (v: string) => void;
 }
 
 export function ClientMemberProfileCard({
@@ -56,6 +59,8 @@ export function ClientMemberProfileCard({
   adminPwError = "",
   settingPassword = false,
   handleUpdatePassword,
+  fullNameTranslated = "",
+  setFullNameTranslated,
 }: ClientMemberProfileCardProps) {
   const { t } = useTranslation(["employees", "common"]);
   const watchJoin = clientEditForm.watch("join_date");
@@ -117,7 +122,19 @@ export function ClientMemberProfileCard({
                     <FormItem className="min-w-0 space-y-0">
                       <FieldLabel>{t("employees:detail.profileTab.fullName")}</FieldLabel>
                       <FormControl>
-                        <Input {...field} disabled={!canEdit} placeholder={t("employees:create.fullNamePlaceholderClient")} className={inputClass} />
+                        {setFullNameTranslated ? (
+                          <LocalizedInput
+                            value={field.value}
+                            onChange={field.onChange}
+                            translatedValue={fullNameTranslated}
+                            onTranslatedChange={setFullNameTranslated}
+                            disabled={!canEdit}
+                            placeholder={t("employees:create.fullNamePlaceholderClient")}
+                            className={inputClass}
+                          />
+                        ) : (
+                          <Input {...field} disabled={!canEdit} placeholder={t("employees:create.fullNamePlaceholderClient")} className={inputClass} />
+                        )}
                       </FormControl>
                       <FormMessage />
                     </FormItem>

@@ -1,8 +1,18 @@
-import React from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { AlertCircle } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { useLogSubmitData } from "@/hooks/useLogSubmitData";
+import { stripHtml } from "@/lib/utils";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 import { LogProgressHeader } from "@/components/log-submit/LogProgressHeader";
 import { LogSubmissionFormCard } from "@/components/log-submit/LogSubmissionFormCard";
 import { PendingDraftLogsList } from "@/components/log-submit/PendingDraftLogsList";
@@ -17,8 +27,80 @@ import { EmployeeSubmittedDateLogsCard } from "@/components/employee/logs/Employ
 export default function LogSubmitPage() {
   const { t } = useTranslation("logs");
   const { profile } = useAuth();
+  const { language } = useLanguage();
+  const queryClient = useQueryClient();
   const data = useLogSubmitData();
   const isEmployeePortal = profile?.role === "employee";
+  const [descTranslated, setDescTranslated] = useState("");
+
+  const handleStartEdit = (log: any) => {
+    setDescTranslated(getFieldTranslation(log.translations, "description", language));
+    data.startEdit(log);
+  };
+
+  const handleCancelEdit = () => {
+    setDescTranslated("");
+    data.cancelEdit();
+  };
+
+  const handleAddLog = async (formData: any) => {
+    if (language !== "en") {
+      const check = validateLocalizedField(
+        stripHtml(formData.description || ""),
+        stripHtml(descTranslated || ""),
+        language,
+        { required: true, minLength: 20 }
+      );
+      if (!check.valid) {
+        toast.error(check.error);
+        return;
+      }
+    }
+
+    const currentEditId = data.editId;
+    const existingDraft = currentEditId
+      ? data.pendingLogs.find((l: any) => l.id === currentEditId)
+      : null;
+    const prevDraftIds = new Set(data.pendingLogs.map((l: any) => l.id));
+
+    await data.onAddLog(formData);
+
+    // data.onAddLog resets description to "" on success
+    if (data.form.getValues("description") === "") {
+      if (language !== "en") {
+        const translationsPayload = buildTranslationsPayload(
+          existingDraft?.translations,
+          language,
+          { description: descTranslated }
+        );
+        if (currentEditId) {
+          await supabase
+            .from("daily_logs")
+            .update({ translations: translationsPayload } as any)
+            .eq("id", currentEditId)
+            .eq("status", "draft");
+        } else if (profile?.id) {
+          const { data: latestDrafts } = await supabase
+            .from("daily_logs")
+            .select("id")
+            .eq("user_id", profile.id)
+            .eq("status", "draft")
+            .order("created_at", { ascending: false })
+            .limit(5);
+          const newest = (latestDrafts || []).find((d: any) => !prevDraftIds.has(d.id));
+          if (newest) {
+            await supabase
+              .from("daily_logs")
+              .update({ translations: translationsPayload } as any)
+              .eq("id", newest.id)
+              .eq("status", "draft");
+          }
+        }
+        queryClient.invalidateQueries({ queryKey: ["my-draft-logs"] });
+      }
+      setDescTranslated("");
+    }
+  };
 
   if (isEmployeePortal) {
     return (
@@ -151,10 +233,12 @@ export default function LogSubmitPage() {
         setSelectedOutcomeStatusId={data.setSelectedOutcomeStatusId}
         dependencyWarning={data.dependencyWarning}
         descValue={data.descValue}
+        descTranslated={descTranslated}
+        setDescTranslated={setDescTranslated}
         selectedDate={data.selectedDate}
         totalHoursForSelectedDate={data.totalHoursForSelectedDate}
-        onAddLog={data.onAddLog}
-        cancelEdit={data.cancelEdit}
+        onAddLog={handleAddLog}
+        cancelEdit={handleCancelEdit}
         navigate={data.navigate}
       />
 
@@ -166,7 +250,7 @@ export default function LogSubmitPage() {
         setBulkDeleteDraftOpen={data.setBulkDeleteDraftOpen}
         setShowSubmitConfirm={data.setShowSubmitConfirm}
         submitting={data.submitting}
-        startEdit={data.startEdit}
+        startEdit={handleStartEdit}
         setDeleteConfirmId={data.setDeleteConfirmId}
       />
 

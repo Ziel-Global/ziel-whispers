@@ -5,6 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
@@ -39,6 +41,7 @@ export default function EmployeesPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const features = useTenantFeatures();
+  const { language } = useLanguage();
   const { t } = useTranslation(["employees", "common"]);
   const initialTab = features.clients && searchParams.get("tab") === "client-members" ? "client-members" : "list";
   const localizeRole = (r?: string | null) =>
@@ -278,7 +281,15 @@ export default function EmployeesPage() {
   const filtered = useMemo(() => {
     return staffUsers.filter((e) => {
       const q = search.toLowerCase();
-      const matchSearch = !q || e.full_name.toLowerCase().includes(q) || e.email.toLowerCase().includes(q) || e.designation.toLowerCase().includes(q);
+      const locName = getLocalizedText(e.full_name, (e as any).translations, "full_name", language);
+      const locDesig = getLocalizedText(e.designation, (e as any).translations, "designation", language);
+      const matchSearch =
+        !q ||
+        e.full_name.toLowerCase().includes(q) ||
+        locName.toLowerCase().includes(q) ||
+        e.email.toLowerCase().includes(q) ||
+        e.designation.toLowerCase().includes(q) ||
+        locDesig.toLowerCase().includes(q);
       const matchDept = deptFilter === "all" || e.department === deptFilter;
       const matchStatus = statusFilter === "all" || e.status === statusFilter;
       const matchType = typeFilter === "all" || e.employment_type === typeFilter;
@@ -290,9 +301,11 @@ export default function EmployeesPage() {
   const filteredClientMembers = useMemo(() => {
     return clientMembers.filter((cm) => {
       const q = clientSearch.toLowerCase();
+      const locName = getLocalizedText(cm.full_name, (cm as any).translations, "full_name", language);
       const matchSearch =
         !q ||
         cm.full_name?.toLowerCase().includes(q) ||
+        locName.toLowerCase().includes(q) ||
         cm.email?.toLowerCase().includes(q) ||
         (clientProjectsMap[cm.id] || []).some((pName) => pName.toLowerCase().includes(q));
       const matchStatus = clientStatusFilter === "all" || cm.status === clientStatusFilter;
@@ -507,7 +520,7 @@ export default function EmployeesPage() {
                             <AvatarFallback className="font-bold text-[11.5px] border-0" style={{ backgroundColor: avatarStyle.bg, color: avatarStyle.color }}>{initials}</AvatarFallback>
                           </Avatar>
                           <div className="min-w-0">
-                            <RowPrimary className="font-bold text-[13.5px] text-[#17171A] truncate">{emp.full_name}</RowPrimary>
+                            <RowPrimary className="font-bold text-[13.5px] text-[#17171A] truncate">{getLocalizedText(emp.full_name, (emp as any).translations, "full_name", language)}</RowPrimary>
                             <RowSecondary className="text-[12px] text-[#8B8B92] truncate">{localizeRole(emp.role)}{emp.department ? ` · ${emp.department}` : ""}</RowSecondary>
                           </div>
                         </div>
@@ -662,7 +675,7 @@ export default function EmployeesPage() {
                               </AvatarFallback>
                             </Avatar>
                             <div className="min-w-0">
-                              <RowPrimary className="font-bold text-[13.5px] text-[#17171A] truncate">{cm.full_name}</RowPrimary>
+                              <RowPrimary className="font-bold text-[13.5px] text-[#17171A] truncate">{getLocalizedText(cm.full_name, (cm as any).translations, "full_name", language)}</RowPrimary>
                               <RowSecondary className="text-[12px] text-[#8B8B92] truncate">
                                 {localizeRole(cm.role || "client member")}
                               </RowSecondary>

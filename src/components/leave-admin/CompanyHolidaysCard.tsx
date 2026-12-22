@@ -5,17 +5,26 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Calendar, Plus, Trash2 } from "lucide-react";
 import { formatDate, formatNumber } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  buildTranslationsPayload,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 
 export function CompanyHolidaysCard() {
   const { t } = useTranslation("leave");
+  const { language } = useLanguage();
   const queryClient = useQueryClient();
   const [holidayDate, setHolidayDate] = useState("");
   const [holidayName, setHolidayName] = useState("");
+  const [holidayNameTranslated, setHolidayNameTranslated] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { data: holidays = [], isLoading } = useQuery({
@@ -23,31 +32,44 @@ export function CompanyHolidaysCard() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("holidays")
-        .select("id, date, name, region")
+        .select("id, date, name, region, translations" as any)
         .order("date", { ascending: true });
       if (error) throw error;
-      return data || [];
+      return (data || []) as any[];
     },
   });
 
   const handleAddHoliday = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!holidayDate || !holidayName.trim()) {
+    if (!holidayDate) {
       toast.error(t("admin.settings.holidayValidation"));
+      return;
+    }
+    const nameValidation = validateLocalizedField(holidayName, holidayNameTranslated, language, {
+      required: true,
+      fieldLabel: t("admin.settings.holidayNameLabel"),
+    });
+    if (!nameValidation.valid) {
+      toast.error(nameValidation.error || t("admin.settings.holidayValidation"));
       return;
     }
 
     setIsSubmitting(true);
     try {
+      const translations = buildTranslationsPayload(null, language, {
+        name: holidayNameTranslated,
+      });
       const { error } = await supabase.from("holidays").insert({
         date: holidayDate,
         name: holidayName.trim(),
-      });
+        translations,
+      } as any);
       if (error) throw error;
 
       toast.success(t("admin.settings.holidayAdded"));
       setHolidayDate("");
       setHolidayName("");
+      setHolidayNameTranslated("");
       queryClient.invalidateQueries({ queryKey: ["company-holidays-admin"] });
     } catch (err: any) {
       toast.error(err?.message ? translateError(err) : t("admin.settings.holidayAddFailed"));
@@ -82,7 +104,7 @@ export function CompanyHolidaysCard() {
       </div>
 
       {/* Add Holiday Form */}
-      <form onSubmit={handleAddHoliday} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+      <form onSubmit={handleAddHoliday} className="grid grid-cols-1 sm:grid-cols-[160px_1fr_auto] gap-3 items-end">
         <div className="space-y-1">
           <label className="text-xs font-medium text-foreground">{t("admin.settings.holidayDateLabel")}</label>
           <Input
@@ -95,11 +117,14 @@ export function CompanyHolidaysCard() {
 
         <div className="space-y-1">
           <label className="text-xs font-medium text-foreground">{t("admin.settings.holidayNameLabel")}</label>
-          <Input
+          <LocalizedInput
             placeholder={t("admin.settings.holidayNamePlaceholder")}
             value={holidayName}
-            onChange={(e) => setHolidayName(e.target.value)}
+            onChange={setHolidayName}
+            translatedValue={holidayNameTranslated}
+            onTranslatedChange={setHolidayNameTranslated}
             className="h-8 text-xs"
+            inline
           />
         </div>
 
@@ -123,28 +148,31 @@ export function CompanyHolidaysCard() {
             {t("admin.settings.noHolidays")}
           </p>
         ) : (
-          holidays.map((h) => (
-            <div key={h.id} className="py-2.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2.5">
-                <Calendar className="h-4 w-4 text-primary shrink-0" />
-                <div>
-                  <span className="font-semibold text-foreground">{h.name}</span>
-                  <span className="text-[11px] text-muted-foreground block font-mono">
-                    {formatDate(new Date(h.date + "T00:00:00"), "EEEE, MMMM d, yyyy")}
-                  </span>
+          holidays.map((h) => {
+            const localizedName = getLocalizedText(h.name, h.translations, "name", language);
+            return (
+              <div key={h.id} className="py-2.5 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2.5">
+                  <Calendar className="h-4 w-4 text-primary shrink-0" />
+                  <div>
+                    <span className="font-semibold text-foreground">{localizedName}</span>
+                    <span className="text-[11px] text-muted-foreground block font-mono">
+                      {formatDate(new Date(h.date + "T00:00:00"), "EEEE, MMMM d, yyyy")}
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                onClick={() => handleDeleteHoliday(h.id, h.name)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          ))
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                  onClick={() => handleDeleteHoliday(h.id, localizedName)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            );
+          })
         )}
       </div>
     </Card>

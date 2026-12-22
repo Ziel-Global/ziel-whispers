@@ -7,7 +7,15 @@ import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { toSlug } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { toSlug, hasRichContent, stripHtml } from "@/lib/utils";
+import {
+  buildTranslationsPayload,
+  getLanguageMeta,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { translateError } from "@/lib/errorTranslator";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -35,9 +43,13 @@ type FormValues = {
 
 export default function ProjectNewPage() {
   const { t } = useTranslation(["projects", "common"]);
+  const { language } = useLanguage();
+  const activeMeta = getLanguageMeta(language);
   const navigate = useNavigate();
   const { profile } = useAuth();
   const [saving, setSaving] = useState(false);
+  const [nameLoc, setNameLoc] = useState("");
+  const [descriptionLoc, setDescriptionLoc] = useState("");
 
   const schema = useMemo(
     () =>
@@ -60,7 +72,7 @@ export default function ProjectNewPage() {
   const { data: clients = [] } = useQuery({
     queryKey: ["clients-active"],
     queryFn: async () => {
-      const { data } = await supabase.from("clients").select("id, name").eq("status", "active").order("name");
+      const { data } = await supabase.from("clients").select("id, name, translations").eq("status", "active").order("name");
       return data || [];
     },
   });
@@ -68,7 +80,7 @@ export default function ProjectNewPage() {
   const { data: templates = [] } = useQuery({
     queryKey: ["workflow-templates-list"],
     queryFn: async () => {
-      const { data } = await supabase.from("workflow_templates").select("id, name").order("name");
+      const { data } = await supabase.from("workflow_templates").select("id, name, translations").order("name");
       return data || [];
     },
   });
@@ -91,15 +103,38 @@ export default function ProjectNewPage() {
   });
 
   const onSubmit = async (data: FormValues) => {
+    const nameCheck = validateLocalizedField(data.name, nameLoc, language, {
+      required: true,
+      fieldLabel: t("projects:create.name"),
+    });
+    if (!nameCheck.valid) {
+      toast.error(nameCheck.error);
+      return;
+    }
+    const descEn = hasRichContent(data.description || "") ? stripHtml(data.description || "") || "[media]" : "";
+    const descLoc = hasRichContent(descriptionLoc) ? stripHtml(descriptionLoc) || "[media]" : "";
+    const descCheck = validateLocalizedField(descEn, descLoc, language, {
+      required: false,
+      fieldLabel: t("projects:create.description"),
+    });
+    if (!descCheck.valid) {
+      toast.error(descCheck.error);
+      return;
+    }
+
     setSaving(true);
     try {
       const budgetVal = data.budget_hours ? Number(data.budget_hours) : null;
+      const translations = buildTranslationsPayload(null, language, {
+        name: nameLoc,
+        description: hasRichContent(descriptionLoc) ? descriptionLoc : "",
+      });
 
       const { data: project, error } = await supabase
         .from("projects")
         .insert({
-          name: data.name,
-          description: data.description || null,
+          name: data.name.trim(),
+          description: hasRichContent(data.description || "") ? data.description : null,
           client_id: data.client_id,
           start_date: data.start_date,
           end_date: data.end_date || null,
@@ -110,7 +145,8 @@ export default function ProjectNewPage() {
           document_link: data.document_link || null,
           workflow_template_id: data.workflow_template_id,
           created_by: profile?.id,
-        })
+          translations,
+        } as any)
         .select("id")
         .single();
 
@@ -171,7 +207,13 @@ export default function ProjectNewPage() {
                     <FormItem className="md:col-span-2">
                       <FormLabel className="text-xs font-semibold">{t("projects:create.name")}</FormLabel>
                       <FormControl>
-                        <Input placeholder={t("projects:create.namePlaceholder")} {...field} />
+                        <LocalizedInput
+                          value={field.value}
+                          onChange={field.onChange}
+                          translatedValue={nameLoc}
+                          onTranslatedChange={setNameLoc}
+                          placeholder={t("projects:create.namePlaceholder")}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -193,7 +235,7 @@ export default function ProjectNewPage() {
                         <SelectContent>
                           {clients.map((c) => (
                             <SelectItem key={c.id} value={c.id}>
-                              {c.name}
+                              {getLocalizedText(c.name, (c as any).translations, "name", language)}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -218,7 +260,7 @@ export default function ProjectNewPage() {
                         <SelectContent>
                           {templates.map((tmpl) => (
                             <SelectItem key={tmpl.id} value={tmpl.id}>
-                              {tmpl.name}
+                              {getLocalizedText(tmpl.name, (tmpl as any).translations, "name", language)}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -235,13 +277,44 @@ export default function ProjectNewPage() {
                     <FormItem className="md:col-span-2">
                       <FormLabel className="text-xs font-semibold">{t("projects:create.description")}</FormLabel>
                       <FormControl>
-                        <ClassicEditor
-                          value={field.value || ""}
-                          onChange={field.onChange}
-                          placeholder={t("projects:create.descriptionPlaceholder")}
-                          variant="full"
-                          rows={3}
-                        />
+                        {language === "en" ? (
+                          <ClassicEditor
+                            value={field.value || ""}
+                            onChange={field.onChange}
+                            placeholder={t("projects:create.descriptionPlaceholder")}
+                            variant="full"
+                            rows={3}
+                          />
+                        ) : (
+                          <div className="space-y-2.5">
+                            <div className="space-y-1" dir="ltr">
+                              <div className="flex items-center gap-1.5">
+                                <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                                <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+                              </div>
+                              <ClassicEditor
+                                value={field.value || ""}
+                                onChange={field.onChange}
+                                placeholder={t("projects:create.descriptionPlaceholder")}
+                                variant="full"
+                                rows={3}
+                              />
+                            </div>
+                            <div className="space-y-1" dir={activeMeta.dir}>
+                              <div className="flex items-center gap-1.5">
+                                <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                                <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+                              </div>
+                              <ClassicEditor
+                                value={descriptionLoc}
+                                onChange={setDescriptionLoc}
+                                placeholder={t("projects:create.descriptionPlaceholder")}
+                                variant="full"
+                                rows={3}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </FormControl>
                       <FormMessage />
                     </FormItem>

@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Calendar, Pencil, Plus, Trash2 } from "lucide-react";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { formatDate, formatNumber } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 export interface ProjectSprintsTabProps {
   tasks: any[];
@@ -46,6 +48,7 @@ function SprintCard({
   showActions: boolean;
 }) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const st = statusStyle(sprint.status);
   const pct = Math.round(progress || 0);
   const dateLabel =
@@ -60,7 +63,11 @@ function SprintCard({
       className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] text-start min-w-0 hover:border-[#EB5A1E]/35 transition-colors"
     >
       <div className="flex items-center justify-between gap-2 mb-2.5">
-        <TruncatedTitle as="div" text={sprint.name} className="text-[15px] font-bold text-[#17171A] truncate min-w-0" />
+        <TruncatedTitle
+          as="div"
+          text={getLocalizedText(sprint.name, (sprint as any).translations, "name", language)}
+          className="text-[15px] font-bold text-[#17171A] truncate min-w-0"
+        />
         <span
           className="text-[11px] font-bold px-[9px] py-[3px] rounded-full whitespace-nowrap shrink-0 capitalize"
           style={{ background: st.bg, color: st.color }}
@@ -139,6 +146,7 @@ export function ProjectSprintsTab({
   openSprintTasks,
 }: ProjectSprintsTabProps) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const phaseGroups = (phases || []).filter((p: any) =>
     sprints.some((s: any) => s.phase_id === p.id)
   );
@@ -169,7 +177,9 @@ export function ProjectSprintsTab({
             return (
               <div key={phase.id}>
                 <div className="flex items-center gap-2.5 mb-3.5">
-                  <div className="text-[14.5px] font-bold text-[#17171A]">{phase.title}</div>
+                  <div className="text-[14.5px] font-bold text-[#17171A]">
+                    {getLocalizedText(phase.title, (phase as any).translations, "title", language)}
+                  </div>
                   <span className="bg-[#F6F5F3] text-[#4B4B52] text-[11px] font-bold px-[9px] py-[3px] rounded-full">
                     {t("common.sprintCount", { count: phaseSprints.length }).replace(String(phaseSprints.length), formatNumber(phaseSprints.length))}
                   </span>

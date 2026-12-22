@@ -6,10 +6,12 @@ import { Download } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { Label } from "@/components/ui/label";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { validateLocalizedField } from "@/lib/localizedContent";
 import { getCurrentLeaveYear, getLeaveYearOptions } from "@/lib/utils";
 import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
@@ -24,6 +26,7 @@ const GRID = "1.6fr 1fr 0.9fr 0.9fr 0.8fr 0.8fr 0.8fr";
 export function LateDeductionsTab() {
   const { t } = useTranslation(["leave", "common"]);
   const { user, profile } = useAuth();
+  const { language } = useLanguage();
   const isAdmin = profile?.role === "admin";
   const queryClient = useQueryClient();
   const [year, setYear] = useState(getCurrentLeaveYear().startYear);
@@ -32,6 +35,7 @@ export function LateDeductionsTab() {
   const [selected, setSelected] = useState<LateReportRow | null>(null);
   const [reverseRow, setReverseRow] = useState<LateDeductionRow | null>(null);
   const [reason, setReason] = useState("");
+  const [reasonTranslated, setReasonTranslated] = useState("");
   const [saving, setSaving] = useState(false);
 
   const { data: rows = [], isLoading, error } = useQuery({
@@ -60,13 +64,19 @@ export function LateDeductionsTab() {
   };
 
   const doReverse = async () => {
-    if (!reverseRow || !reason.trim()) return;
+    if (!reverseRow) return;
+    const check = validateLocalizedField(reason, reasonTranslated, language, { required: true });
+    if (!check.valid) {
+      toast.error(check.error);
+      return;
+    }
     setSaving(true);
     try {
       await reverseLateDeduction(reverseRow.id, reason);
       toast.success(t("leave:admin.late.reversedToast"));
       setReverseRow(null);
       setReason("");
+      setReasonTranslated("");
       queryClient.invalidateQueries({ queryKey: ["late-deduction-report"] });
       queryClient.invalidateQueries({ queryKey: ["late-deduction-summary"] });
       queryClient.invalidateQueries({ queryKey: ["admin-employee-usage"] });
@@ -171,7 +181,7 @@ export function LateDeductionsTab() {
                     </p>
                   </div>
                   {d.status === "active" && canReverse(selected) && (
-                    <Button size="sm" variant="outline" onClick={() => { setReason(""); setReverseRow(d); }}>
+                    <Button size="sm" variant="outline" onClick={() => { setReason(""); setReasonTranslated(""); setReverseRow(d); }}>
                       {t("leave:admin.late.reverse")}
                     </Button>
                   )}
@@ -193,11 +203,20 @@ export function LateDeductionsTab() {
           </DialogHeader>
           <div className="space-y-1">
             <Label>{t("leave:admin.late.reasonRequired")}</Label>
-            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
+            <LocalizedTextarea
+              value={reason}
+              onChange={setReason}
+              translatedValue={reasonTranslated}
+              onTranslatedChange={setReasonTranslated}
+              maxLength={500}
+            />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setReverseRow(null)} disabled={saving}>{t("common:cancel")}</Button>
-            <Button onClick={doReverse} disabled={!reason.trim() || saving}>
+            <Button
+              onClick={doReverse}
+              disabled={!reason.trim() || (language !== "en" && !reasonTranslated.trim()) || saving}
+            >
               {saving ? t("common:saving") : t("leave:admin.late.reverse")}
             </Button>
           </DialogFooter>

@@ -21,17 +21,20 @@ export interface TenantFeatures {
   attendanceReportsOnly: boolean;
   /** When true, tenant portals expose the English / Arabic (RTL) switcher */
   arabicEnabled: boolean;
+  /** When true, tenant portals expose the French language option */
+  frenchEnabled: boolean;
 }
 
 export type TenantFeatureKey = Exclude<
   keyof TenantFeatures,
-  "featureMode" | "isAttendanceOnly" | "attendanceReportsOnly" | "arabicEnabled"
+  "featureMode" | "isAttendanceOnly" | "attendanceReportsOnly" | "arabicEnabled" | "frenchEnabled"
 >;
 
 export function getTenantFeatures(
   featureMode: TenantFeatureMode | string | null | undefined,
   isSSA = false,
-  arabicEnabled = false
+  arabicEnabled = false,
+  frenchEnabled = false
 ): TenantFeatures {
   const normalizedMode: TenantFeatureMode =
     !isSSA && featureMode === "attendance_only" ? "attendance_only" : "all";
@@ -52,6 +55,7 @@ export function getTenantFeatures(
     audit: full,
     attendanceReportsOnly: isAttendanceOnly,
     arabicEnabled: !isSSA && Boolean(arabicEnabled),
+    frenchEnabled: !isSSA && Boolean(frenchEnabled),
   };
 }
 
@@ -59,9 +63,10 @@ export function useTenantFeatures(): TenantFeatures {
   const { tenant, isSSA } = useAuth();
   const featureMode = tenant?.feature_mode ?? "all";
   const arabicEnabled = Boolean(tenant?.arabic_enabled);
+  const frenchEnabled = Boolean(tenant?.french_enabled);
 
   return useMemo(
-    () => getTenantFeatures(featureMode, isSSA, arabicEnabled),
-    [featureMode, isSSA, arabicEnabled]
+    () => getTenantFeatures(featureMode, isSSA, arabicEnabled, frenchEnabled),
+    [featureMode, isSSA, arabicEnabled, frenchEnabled]
   );
 }

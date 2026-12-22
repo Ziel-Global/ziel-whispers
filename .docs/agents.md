@@ -16,7 +16,8 @@ Ziel Log System is an enterprise engineering intelligence, workforce analytics, 
 3. **Generalized Project Engine**: Projects act as the universal execution container. Structural layers (Phases, Sprints, Milestones) are completely modular and toggled via configuration, with no hardcoded methodology enums.
 4. **Timezone Standardization**: All shifts, lateness math, missed log calculations, leave year transitions, and cron schedules strictly align to **Pakistan Standard Time (PKT, Asia/Karachi, UTC+5)**.
 5. **Multi-Role Collaboration & Governance**: Tailored experiences for Administrators, HR / Operational Managers (`hr_manager`), Project Managers (`project_manager`), Internal Engineers (`employee`), External Client Members (`client`, `client member`), and Platform Super Super Admins (`Master_SSA`, `Provisioning_SSA`, `Support_SSA`) with strict Row Level Security (RLS) isolation.
-6. **Multi-Tenant Architecture**: Strict workspace-level isolation using `tenant_id` foreign keys and `AS RESTRICTIVE` PostgreSQL RLS policies evaluated via `current_tenant_id()`.
+6. **Multi-Tenant Architecture**: Strict workspace-level isolation using `tenant_id` foreign keys and `AS RESTRICTIVE` PostgreSQL RLS policies evaluated via `current_tenant_id()`, with Platform SSA-controlled feature modes (`all` vs. `attendance_only`) and language toggles (`arabic_enabled`, `french_enabled`).
+7. **Multi-Language & Multilingual User Content**: Full UI localization (English, Arabic RTL, French) powered by `i18next` across 17 namespaces, plus a future-proof `JSONB` `translations` architecture with dual-language `<LocalizedInput>` / `<LocalizedTextarea>` inputs for all user-entered database content.
 
 ---
 
@@ -27,7 +28,8 @@ Ziel Log System is an enterprise engineering intelligence, workforce analytics, 
 | **Framework & Core** | React 18 (`react`, `react-dom`), TypeScript 5.8+, Vite 5.4+ (SWC compiler) |
 | **Styling & Design System** | Tailwind CSS 3.4+, PostCSS, `tailwindcss-animate`, `class-variance-authority`, `tailwind-merge`, `clsx` |
 | **Component Primitives** | Radix UI primitives (`@radix-ui/*`), Shadcn UI structure, Lucide React icons (`lucide-react`) |
-| **Data Fetching & State** | TanStack React Query v5 (`@tanstack/react-query`), React Context (`AuthContext`) |
+| **Data Fetching & State** | TanStack React Query v5 (`@tanstack/react-query`), React Context (`AuthContext`, `LanguageContext`) |
+| **Internationalization (i18n)** | `i18next` v27+, `react-i18next` v18+, `@radix-ui/react-direction` (RTL/LTR), `date-fns/locale` (`ar`, `fr`) |
 | **Backend & Database** | Supabase (`@supabase/supabase-js` v2.103+), PostgreSQL 14+, `pg_cron`, Row Level Security |
 | **Form Handling & Validation** | React Hook Form (`react-hook-form` v7.61+), Zod (`zod` v3.25+), `@hookform/resolvers` |
 | **Date & Time Utilities** | Date-fns (`date-fns` v3.6+), `@vvo/tzdb` |
@@ -87,8 +89,23 @@ When writing or modifying code in this codebase, any future AI Agent **MUST** ad
 - **Rule**: When an employee has `restrict_logs = true` (default), they are strictly prohibited from submitting logs against non-assigned or "Other" tasks.
 - **Implementation**: The "Other" task selector is hidden/disabled in `LogSubmit.tsx` unless `restrict_logs = false`. For users allowed to log "Other", the backend RPC `create_task_for_other_log` automatically generates an in-progress task under the selected project.
 
-### 12. Late Arrival Tracking
+### 12. Late Arrival Tracking & Automated Leave Deductions
 - **Rule**: Clock-ins exceeding effective shift start + grace period are flagged with `is_late = true` and `minutes_late` equal to total minutes from effective shift start to clock-in (grace period included).
+- **Late Deductions**: Optional per-tenant switch (`late_deduction_periods`). When enabled, cumulative counted late minutes (excluding waived rows in `late_waivers`) reaching a full working day (`get_tenant_working_day_minutes`) automatically record a `late_deductions` row. Recounting is strictly idempotent; waivers and corrections auto-restore days, while manual reversals keep minutes consumed.
+
+### 13. Platform-Managed Multi-Language Support (Arabic RTL & French)
+- **Rule**: Only Platform Super Super Admins (`platform_role()`) can toggle `tenants.arabic_enabled` and `tenants.french_enabled` via `TenantDetailPage.tsx` (`set_tenant_arabic_enabled` / `set_tenant_french_enabled` RPCs). Tenants cannot toggle language availability themselves.
+- **Rule**: Both toggles are independent (default `false`), and the TopBar dropdown language switcher (`TopBar.tsx`, `EmployeePortalTopBar.tsx`) is hidden on `/login` and `/super-admin/*`. Arabic sets `dir="rtl"` with Eastern Arabic numerals; French and English keep `dir="ltr"`.
+
+### 14. Future-Proof Multilingual User-Generated Content
+- **Rule**: Never hardcode frontend translation maps for user-entered database values (e.g., departments, projects, tasks, announcements, holidays, custom statuses). Static UI labels, system notifications (`notificationTranslator.ts`), and system errors (`errorTranslator.ts`) remain translated by the system.
+- **Implementation**: Use `<LocalizedInput>` / `<LocalizedTextarea>` (`src/components/ui/localized-field.tsx`) and `src/lib/localizedContent.ts` (`validateLocalizedField`, `buildTranslationsPayload`, `getLocalizedText`). Under Option A, English UI shows English-only inputs; any active non-English language shows English + active-language inputs and requires both to be filled (or both left empty for optional fields). Translations are stored in `translations JSONB` (`{"<field>": {"ar": "...", "fr": "..."}}`), automatically scaling to any future language added to `LANGUAGE_REGISTRY`.
+
+### 15. Tenant Feature Modes (`all` vs. `attendance_only`)
+- **Rule**: Platform SSAs control tenant module visibility via `tenants.feature_mode` (`set_tenant_feature_mode` RPC). All navigation, routes, and reports must check `useTenantFeatures()` (`src/lib/tenantFeatures.ts`) rather than assuming full-suite access.
+
+### 16. Dynamic Tenant Departments
+- **Rule**: Do not hardcode static department lists in forms or settings. Tenant departments are stored dynamically in `public.departments` and consumed via `useDepartments()` / `useFilterDepartments()` (`src/hooks/useDepartments.ts`), with localized display via `getDepartmentLabel()`.
 
 ---
 
@@ -119,8 +136,8 @@ All future development in this codebase **MUST** be strictly component-based and
    - Place domain-specific reusable components in `src/components/<domain>/` (e.g. `src/components/employees/`, `src/components/projects/`, `src/components/executive/`).
 
 4. **Canonical Constants & Utilities**:
-   - Never define static business lists (e.g., `DEPARTMENTS`, `ROLES`, `EMP_TYPES`, shift defaults) locally within a page or component.
-   - Always export and import them from a single canonical constants source (`src/lib/constants.ts` or `src/types/`).
+   - Never define static business lists (e.g., `ROLES`, `EMP_TYPES`, shift defaults) locally within a page or component.
+   - Always export and import them from a single canonical constants source (`src/lib/constants.ts` or `src/types/`). Note: **Departments** are dynamic per-tenant records in `public.departments` consumed via `useDepartments()`.
 
 ### 4.2 Monolith Prevention & Directory Separation
 - Place page tabs in `src/components/<feature>/tabs/`.
@@ -149,13 +166,14 @@ All future development in this codebase **MUST** be strictly component-based and
 - Use `sonner` (`toast.success`, `toast.error`, `toast.warning`, `toast.info`).
 - Do not mix legacy alert methods or create conflicting modal stacks.
 
-### 4.6 Continuous Documentation Maintenance Rule
-As an AI agent working on this codebase, you must keep the `.docs` folder perfectly synchronized with the actual codebase.
+### 4.6 Continuous Documentation Maintenance Rule (MANDATORY AFTER EVERY TASK)
+As an AI agent working on this codebase, you **MUST** keep all `.md` documentation files (`.docs/agents.md`, `.docs/features-logic.md`, `.docs/database-schema.md`, and `README.md` when applicable) 100% synchronized with the actual codebase after **every** completed task.
 
-Whenever you implement a new feature, alter business logic, change a database schema, or modify access roles:
-1. You MUST proactively update the relevant sections in [`.docs/features-logic.md`](file:///d:/Ziel/Ziel%20Log%20System/ziel-whispers/.docs/features-logic.md) and [`.docs/database-schema.md`](file:///d:/Ziel/Ziel%20Log%20System/ziel-whispers/.docs/database-schema.md) in the same response/commit as your code changes.
-2. Do not wait for the user to explicitly ask you to update the documentation.
-3. Only update the documentation for structural, logical, or database changes. Do not update documentation for pure UI styling tweaks, typo fixes, or minor refactors that do not change system behavior.
+1. **New Features (Additions)**: Whenever a new feature, module, role rule, invariant, table, column, trigger, or RPC is implemented and completed, you **MUST** immediately add it to all relevant `.md` files in the same response/commit.
+2. **Modifications**: Whenever an existing feature, business rule, architecture pattern, directory structure, or database schema is changed, you **MUST** update all affected sections across every relevant `.md` file to match the new behavior.
+3. **Reverts & Removals**: Whenever a feature, setting, route, file, table, column, trigger, or RPC is **reverted or removed**, you **MUST** immediately revert or remove its corresponding entries from all `.md` files so that no stale, deprecated, or deleted behavior remains documented.
+4. **Completion Gate**: Do not wait for the user to ask you to update documentation. A task is **not complete** until all affected `.md` files accurately reflect the final state of the codebase.
+5. **Scope**: Apply this rule to all functional, structural, behavioral, architectural, or database changes (purely cosmetic styling tweaks, typo fixes, or behavior-preserving internal refactors do not require documentation changes unless file paths or component structure change).
 
 ### 4.7 Zero-Emoji Design Invariant (STRICT)
 - **Mandatory Rule**: Do NOT use emojis anywhere in the system UI (headings, titles, dropdowns, buttons, toasts, tables, badges, cards, or sidebar menus).
@@ -171,7 +189,7 @@ ziel-whispers/
 ├── .docs/                               # Complete System Documentation
 │   ├── agents.md                        # Master AI Context & Engineering Rules (this file)
 │   ├── features-logic.md                # Exhaustive business rules & data flows
-│   └── database-schema.md               # 53 tables, columns, relations & RPC functions
+│   └── database-schema.md               # 57 tables, columns, relations & RPC functions
 ├── src/
 │   ├── components/                      # Modular UI Components
 │   │   ├── admin/                       # Administrative dialogs & tables
@@ -185,22 +203,28 @@ ziel-whispers/
 │   │   ├── leave-admin/                 # Leave approval tabs & calendar views
 │   │   ├── log-submit/                  # Daily log entry forms & draft history
 │   │   ├── logs-admin/                  # Org-wide daily log oversight tables
-│   │   ├── platform-admin/              # Multi-tenant SSA console & tenant cards
+│   │   ├── platform-admin/              # Multi-tenant SSA console, tenant cards & feature toggles
+│   │   ├── portal/                      # Dedicated Employee Portal top bar, profile & views
 │   │   ├── project/                     # Project execution tabs, panels & kanban
 │   │   ├── projects/                    # Project directory cards & filters
 │   │   ├── reports/                     # CSV & PDF export report builders
-│   │   ├── settings/                    # Tenant branding & system settings tabs
+│   │   ├── settings/                    # Tenant branding, departments & system settings tabs
 │   │   ├── skills/                      # Skill badges, matrices & evaluation modals
 │   │   ├── team-lead/                   # Squad leadership metrics & allocations
-│   │   ├── ui/                          # Radix / Shadcn reusable primitives
+│   │   ├── ui/                          # Radix / Shadcn primitives & LocalizedInput/Textarea
 │   │   └── workflow/                    # Graph previews & status badges
 │   ├── contexts/
-│   │   └── AuthContext.tsx              # Auth state, tenant resolver & session heartbeat
+│   │   ├── AuthContext.tsx              # Auth state, tenant resolver & session heartbeat
+│   │   └── LanguageContext.tsx          # Active language, availableLanguages & RTL/LTR provider
+│   ├── i18n/                            # i18next config & 17 namespaces × (en, ar, fr)
+│   │   ├── index.ts                     # SupportedLanguage ("en" | "ar" | "fr") & resources
+│   │   └── locales/{en,ar,fr}/*.json    # Localized UI strings (17 namespaces per language)
 │   ├── hooks/                           # Custom React Query & business logic hooks
 │   │   ├── useAlertsEngine.ts           # Early warning anomaly detection
 │   │   ├── useAnalyticsFilters.ts       # Shared date range & department filters
 │   │   ├── useComplianceAndClientData.ts# Client health & policy compliance metrics
 │   │   ├── useDepartmentAnalyticsData.ts# Departmental utilization & attrition data
+│   │   ├── useDepartments.ts            # Dynamic per-tenant departments & localized labels
 │   │   ├── useEmployeeDashboardData.ts  # Employee self-service metrics hub
 │   │   ├── useEmployeeProfileData.ts    # Employee profile state aggregator
 │   │   ├── useExecutiveAnalyticsData.ts # Executive KPI & delivery trend queries
@@ -227,12 +251,17 @@ ziel-whispers/
 │   │   ├── clientTaskBuckets.ts         # Simplified client status buckets
 │   │   ├── constants.ts                 # Single source of truth constants (ROLES, DEPARTMENTS)
 │   │   ├── dependencies.ts              # Finish-to-start task dependency validator
+│   │   ├── errorTranslator.ts           # Automatic toast.error translation (AR / FR)
 │   │   ├── exportEngine.ts              # CSV export engine with PKT formatting
 │   │   ├── exportWorkflowPdf.ts         # Workflow template PDF generation
 │   │   ├── financialEngine.ts           # Project revenue, cost & burn rate calculators
+│   │   ├── formatters.ts                # Locale-aware numbers, percentages, hours & dates
 │   │   ├── kpiTargetConfig.ts           # Enterprise KPI benchmarks & target definitions
+│   │   ├── lateDeductions.ts            # Late-arrival leave deduction & waiver helpers
+│   │   ├── localizedContent.ts          # JSONB translations reader, merger & dual validator
 │   │   ├── metrics.ts                   # Core engineering metrics & lead time algorithms
 │   │   ├── notification-helpers.ts      # In-app notification dispatcher
+│   │   ├── notificationTranslator.ts    # System notification title/message translator (AR / FR)
 │   │   ├── projectActivityFeed.ts       # Audit and status change feed serializer
 │   │   ├── projectBurndown.ts           # Sprint velocity & burndown calculators
 │   │   ├── projectRolesService.ts       # Project-defined roles API
@@ -240,9 +269,11 @@ ziel-whispers/
 │   │   ├── spofEngine.ts                # Single Point of Failure talent risk analyzer
 │   │   ├── taskComments.ts              # Task discussion thread service
 │   │   ├── taskTypesService.ts          # Dynamic task classifications API
+│   │   ├── tenantFeatures.ts            # Tenant feature mode & language capability resolver
 │   │   ├── tenantTheme.ts               # Dynamic CSS token injector for tenant branding
 │   │   ├── utils.ts                     # Leave year, slugs, avatars, formatters
-│   │   └── workflow.ts                  # Workflow transitions & permission resolver
+│   │   ├── workflow.ts                  # Workflow transitions & permission resolver
+│   │   └── workingDays.ts               # Custom working_days_of_week schedule helpers
 │   ├── pages/                           # Top-level route views (38 Views)
 │   │   ├── AlertsCenter.tsx             # Enterprise early warning and anomaly alerts
 │   │   ├── AnalyticsWorkbench.tsx       # Interactive workforce analytics explorer
@@ -281,6 +312,7 @@ ziel-whispers/
 │   │   ├── SkillsStaffingDashboard.tsx  # Skill matrix, gap analysis & staffing planner
 │   │   ├── SuperAdminLogin.tsx          # Isolated 2FA login for Super Super Admins
 │   │   ├── TeamLeadDashboard.tsx        # Squad lead delivery & allocation dashboard
+│   │   ├── TenantDetailPage.tsx         # SSA tenant inspection, feature/language toggles & audit logs
 │   │   ├── TenantsPage.tsx              # Tenant provisioning & workspace lifecycle
 │   │   └── WorkflowTemplates.tsx        # Workflow builder & transition state editor
 │   ├── types/                           # Supplemental TypeScript interfaces
@@ -302,7 +334,7 @@ When you need deep architectural or schema specifications, refer directly to:
 
 2. **Database Schema & Relational Specifications**:
    👉 See [`.docs/database-schema.md`](file:///d:/Ziel/Ziel%20Log%20System/ziel-whispers/.docs/database-schema.md)
-   *Covers all 53 database tables across 12 functional domains, columns, data types, check constraints, foreign keys, triggers, and RPC functions.*
+   *Covers all 57 database tables across 12 functional domains, columns, data types, check constraints, foreign keys, triggers, and RPC functions.*
 
 3. **Codebase Maintainability & Component Audit**:
    👉 See [`CODEBASE_MAINTAINABILITY_AUDIT.md`](file:///d:/Ziel/Ziel%20Log%20System/ziel-whispers/CODEBASE_MAINTAINABILITY_AUDIT.md)

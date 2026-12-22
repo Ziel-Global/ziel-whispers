@@ -3,7 +3,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "sonner";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
 import { Button } from "@/components/ui/button";
@@ -17,7 +24,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { DataRow, RowPrimary, RowSecondary, RowDataGrid, RowDataItem, RowBadgeItem, RowActions, TableHeader, editButtonClass } from "@/components/ui/data-row";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { Download, Pencil, AlertTriangle, Search } from "lucide-react";
 import { format } from "date-fns";
 import { formatLateness, getPKTDateString, formatPKTTime } from "@/hooks/useWorkSettings";
@@ -28,6 +35,7 @@ import { waiveReasonLabel, fetchLateDeductionPeriods, isDateInLateDeductionPerio
 
 export default function AttendanceAdminPage() {
   const { user, profile } = useAuth();
+  const { language } = useLanguage();
   const { t } = useTranslation(["attendance", "common"]);
   const isAdmin = profile?.role === "admin";
   const isPrivileged = profile?.role === "admin" || profile?.role === "hr_manager";
@@ -45,6 +53,7 @@ export default function AttendanceAdminPage() {
   const [editClockIn, setEditClockIn] = useState("");
   const [editClockOut, setEditClockOut] = useState("");
   const [editNotes, setEditNotes] = useState("");
+  const [editNotesTranslated, setEditNotesTranslated] = useState("");
   const [editWorkMode, setEditWorkMode] = useState("");
   const [saving, setSaving] = useState(false);
   const [waiveTarget, setWaiveTarget] = useState<LateWaiveTarget | null>(null);
@@ -201,10 +210,18 @@ export default function AttendanceAdminPage() {
     setEditClockOut(pktHM(rec.clock_out));
     setEditWorkMode(rec.work_mode || "onsite");
     setEditNotes(rec.notes || "");
+    setEditNotesTranslated(getFieldTranslation(rec.translations, "notes", language));
   };
 
   const handleSaveEdit = async () => {
     if (!editRecord) return;
+    const notesCheck = validateLocalizedField(editNotes, editNotesTranslated, language, {
+      required: false,
+    });
+    if (!notesCheck.valid) {
+      toast.error(notesCheck.error);
+      return;
+    }
     setSaving(true);
     try {
       const dateStr = editRecord.date;
@@ -229,14 +246,19 @@ export default function AttendanceAdminPage() {
         clockOut = out.toISOString();
       }
 
+      const translationsPayload = buildTranslationsPayload(editRecord.translations, language, {
+        notes: editNotesTranslated,
+      });
+
       // Database triggers are the single source of truth for is_late, minutes_late, and hours_late.
       const { error } = await supabase.from("attendance").update({
         clock_in: clockIn,
         clock_out: clockOut,
         work_mode: editWorkMode,
         notes: editNotes || null,
+        translations: translationsPayload,
         edited_by: user!.id,
-      }).eq("id", editRecord.id);
+      } as any).eq("id", editRecord.id);
       if (error) throw error;
 
       await supabase.from("audit_logs").insert({
@@ -270,7 +292,8 @@ export default function AttendanceAdminPage() {
       const ci = r.clock_in ? formatPKTTime(r.clock_in) : "";
       const co = r.clock_out ? formatPKTTime(r.clock_out) : "";
       const dur = r.clock_in ? formatDuration(r.clock_in, r.clock_out) : "";
-      return `"${name}","${dept}","${ci}","${co}","${dur}","${r.work_mode || ""}","${r.is_late ? "Yes" : "No"}","${r.minutes_late ?? 0}","${waivers[r.id] ? "Yes" : "No"}","${r.notes || ""}"`;
+      const localizedNotes = getLocalizedText(r.notes, r.translations, "notes", language);
+      return `"${name}","${dept}","${ci}","${co}","${dur}","${r.work_mode || ""}","${r.is_late ? "Yes" : "No"}","${r.minutes_late ?? 0}","${waivers[r.id] ? "Yes" : "No"}","${localizedNotes}"`;
     }).join("\n");
     const blob = new Blob([header + rows], { type: "text/csv" });
     const a = document.createElement("a");
@@ -389,6 +412,14 @@ export default function AttendanceAdminPage() {
                 <div className="min-w-0">
                   <RowPrimary className="font-bold text-[13.5px] text-[#17171A] truncate">{r.users?.full_name || t("attendance:admin.unknown")}</RowPrimary>
                   <RowSecondary className="text-[12px] text-[#8B8B92] truncate">{r.users?.department || ""}</RowSecondary>
+                  {r.notes && (
+                    <p
+                      className="text-[11.5px] text-[#6B6B73] truncate mt-0.5 italic"
+                      title={getLocalizedText(r.notes, r.translations, "notes", language)}
+                    >
+                      {getLocalizedText(r.notes, r.translations, "notes", language)}
+                    </p>
+                  )}
                 </div>
                 <RowDataItem label={t("attendance:admin.columns.clockIn")} className="text-[13px] text-[#4B4B52]">{r.clock_in ? toArabicDigits(formatPKTTime(r.clock_in)) : "—"}</RowDataItem>
                 <RowDataItem label={t("attendance:admin.columns.clockOut")} className="text-[13px] text-[#4B4B52]">{r.clock_out ? toArabicDigits(formatPKTTime(r.clock_out)) : "—"}</RowDataItem>
@@ -487,7 +518,13 @@ export default function AttendanceAdminPage() {
             </div>
             <div className="space-y-1">
               <Label>{t("attendance:admin.editDialog.notes")}</Label>
-              <Textarea value={editNotes} onChange={(e) => setEditNotes(e.target.value)} placeholder={t("attendance:admin.editDialog.notesPlaceholder")} />
+              <LocalizedTextarea
+                value={editNotes}
+                onChange={setEditNotes}
+                translatedValue={editNotesTranslated}
+                onTranslatedChange={setEditNotesTranslated}
+                placeholder={t("attendance:admin.editDialog.notesPlaceholder")}
+              />
             </div>
           </div>
           <DialogFooter>

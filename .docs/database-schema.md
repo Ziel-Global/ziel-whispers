@@ -5,10 +5,10 @@ The database layer is hosted on PostgreSQL (Supabase 14+), featuring **Multi-Ten
 
 All platform tables are strictly scoped to a tenant via `tenant_id UUID NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE` (with the exception of global platform governance registries `tenants` and `platform_roles`). Cross-tenant data access is mathematically blocked at the database engine level via `AS RESTRICTIVE` RLS policies evaluated using `public.current_tenant_id()`.
 
-The schema comprises **53 relational tables** grouped into 12 functional domains:
+The schema comprises **57 relational tables** grouped into 12 functional domains:
 0. **Multi-Tenancy & Platform Governance**: `tenants`, `tenant_branding`, `platform_roles`
-1. **User Identity & Access**: `users`, `login_attempts`, `system_settings`, `audit_logs`
-2. **Attendance & Time Tracking**: `attendance`, `auto_clockout_acks`, `remote_work_requests`, `holidays`
+1. **User Identity & Access**: `users`, `departments`, `login_attempts`, `system_settings`, `audit_logs`
+2. **Attendance & Time Tracking**: `attendance`, `auto_clockout_acks`, `remote_work_requests`, `holidays`, `late_deduction_periods`, `late_waivers`, `late_deductions`
 3. **Daily Work Logs & Standups**: `daily_logs`, `daily_standups`, `missed_logs`
 4. **Leave Management**: `leave_requests`, `leave_balances`, `leave_types`
 5. **Project Engine**: `projects`, `project_settings`, `project_settings_kv`, `project_roles`, `project_members`, `project_phases`, `sprints`, `sprint_snapshots`, `project_health_snapshots`, `project_status_updates`
@@ -29,6 +29,9 @@ Master tenant workspace directory.
 - `name` (text, NOT NULL): Organization display name.
 - `slug` (text, NOT NULL, UNIQUE): URL-friendly workspace identifier.
 - `status` (`tenant_status`, NOT NULL, DEFAULT `'active'`): Status: `'active'`, `'suspended'`, `'trial'`, `'archived'`.
+- `feature_mode` (text, NOT NULL, DEFAULT `'all'`): Allowed values: `'all'`, `'attendance_only'`. Controlled exclusively by Platform SSAs.
+- `arabic_enabled` (boolean, NOT NULL, DEFAULT `false`): Enables Arabic (RTL) UI language for this workspace. Controlled exclusively by Platform SSAs.
+- `french_enabled` (boolean, NOT NULL, DEFAULT `false`): Enables French UI language for this workspace. Controlled exclusively by Platform SSAs.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 - `updated_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 
@@ -71,6 +74,8 @@ Master employee, manager, administrator, and client account directory.
 - `status` (text, NOT NULL, DEFAULT `'active'`): Status flag (`'active'`, `'inactive'`).
 - `must_change_password` (boolean, NOT NULL, DEFAULT `false`): Flag forcing password update on next login.
 - `working_days` (numeric, NOT NULL, DEFAULT `5`): Work week schedule: `5` (Mon–Fri) or `6` (Mon–Sat).
+- `working_days_of_week` (integer[], NOT NULL, DEFAULT `'{1,2,3,4,5}'`): Explicit ISO/JS weekday schedule (`0` = Sun .. `6` = Sat) normalized by `trg_05_normalize_user_working_days`.
+- `translations` (jsonb, NOT NULL, DEFAULT `'{}'::jsonb`): Multilingual field translations (`full_name`, `designation`).
 - `join_date` (date, nullable): Formal employment commencement date.
 - `left_at` (date, nullable): Formal departure date for employee attrition analytics.
 - `exit_reason` (text, nullable): Reason for termination or resignation.
@@ -94,6 +99,18 @@ Master employee, manager, administrator, and client account directory.
 
 ---
 
+### `departments`
+Per-tenant dynamic department catalog managed by Admins in Settings → Global Settings.
+- `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, DEFAULT `current_tenant_id()`, FK -> `tenants.id` ON DELETE CASCADE).
+- `name` (text, NOT NULL, CHECK 1–100 chars): Department name (case-insensitive unique per tenant).
+- `translations` (jsonb, NOT NULL, DEFAULT `'{}'::jsonb`): Localized department names (`{"name": {"ar": "...", "fr": "..."}}`).
+- `created_by` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL).
+- `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- `updated_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+
+---
+
 ### `attendance`
 Clock-in, clock-out, geofence audit, and shift completion records.
 - `id` (uuid, PK, DEFAULT `gen_random_uuid()`): Unique attendance session record.
@@ -112,7 +129,55 @@ Clock-in, clock-out, geofence audit, and shift completion records.
 - `edited_by` (uuid, nullable, FK -> `users.id`): Last administrative editor ID.
 - `log_reminder_time` (timestamptz, nullable): Calculated reminder time (15 mins prior to shift end).
 - `log_reminder_sent` (boolean, NOT NULL, DEFAULT `false`): Delivery indicator for shift-end reminder.
+- `translations` (jsonb, NOT NULL, DEFAULT `'{}'::jsonb`): Localized attendance `notes`.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`): Creation timestamp.
+
+---
+
+### `late_deduction_periods`
+Per-tenant on/off history for automated late-arrival leave deductions (an open row with `disabled_on IS NULL` means the feature is currently active).
+- `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
+- `enabled_on` (date, NOT NULL): PKT start date from which late minutes count.
+- `enabled_by` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL).
+- `disabled_on` (date, nullable): PKT date when turned off (`NULL` while active).
+- `disabled_by` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL).
+- `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+
+---
+
+### `late_waivers`
+Audit history of waived and unwaived late arrivals (at most one active waiver where `unwaived_at IS NULL` per attendance row).
+- `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
+- `attendance_id` (uuid, NOT NULL, FK -> `attendance.id` ON DELETE CASCADE).
+- `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
+- `attendance_date` (date, NOT NULL).
+- `minutes_waived` (integer, NOT NULL).
+- `reason` (text, NOT NULL): Allowed values: `'rain'`, `'traffic'`, `'other'`.
+- `note` (text, nullable): Supporting note.
+- `waived_by` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL).
+- `waived_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- `unwaived_by` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL).
+- `unwaived_at` (timestamptz, nullable).
+- `unwaive_reason` (text, nullable).
+
+---
+
+### `late_deductions`
+Individual leave-day deductions triggered by cumulative late arrival minutes within a leave year.
+- `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, FK -> `tenants.id` ON DELETE CASCADE).
+- `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
+- `leave_year` (integer, NOT NULL): Leave year start (e.g., `2026` = June 1, 2026 – May 31, 2027).
+- `day_length_minutes` (integer, NOT NULL, CHECK `> 0`): Frozen working-day length at deduction time.
+- `is_uncovered` (boolean, NOT NULL, DEFAULT `false`): True when balance was `0` (flagged for HR instead of negative balance).
+- `status` (text, NOT NULL, DEFAULT `'active'`): Allowed values: `'active'`, `'reversed'`.
+- `reversal_kind` (text, nullable): Allowed values: `'auto'`, `'manual'`.
+- `reversal_reason` (text, nullable).
+- `reversed_by` (uuid, nullable, FK -> `users.id` ON DELETE SET NULL).
+- `reversed_at` (timestamptz, nullable).
+- `deducted_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 
 ---
 
@@ -721,6 +786,13 @@ Predecessor planning structures superseded by `project_phases`, `sprints`, and `
 
 ---
 
+### Multilingual Content Support (`translations` JSONB)
+Added by `20271219000000_multilingual_content_translations.sql`, the following **25 tables** include `translations JSONB NOT NULL DEFAULT '{}'::jsonb` storing per-field language maps (`{"<field>": {"ar": "...", "fr": "..."}}`) while existing text columns hold the English default:
+- **Master Content (Group A)**: `announcements`, `projects`, `project_phases`, `sprints`, `tasks`, `client_action_items`, `workflow_templates`, `workflow_statuses`, `departments`, `holidays`, `leave_types`, `clients`, `skills`, `task_types`.
+- **Operational & Profile (Group B)**: `daily_logs`, `leave_requests`, `remote_work_requests`, `attendance`, `late_attendance_waivers` (if present), `task_comments`, `project_status_updates`, `task_blockers`, `client_action_item_messages`, `client_portal_messages`, `users`.
+
+---
+
 ## 2. Stored Procedures & Database RPC Functions
 
 | Function Name | Return Type | Key Parameters | Purpose |
@@ -753,10 +825,23 @@ Predecessor planning structures superseded by `project_phases`, `sprints`, and `
 | `is_ssa` | `boolean` | *None* | Boolean flag indicating whether caller is a Super Super Admin. |
 | `bootstrap_first_master_ssa` | `boolean` | `p_user_id` | One-time bootstrap function allowing root platform owner to claim Master SSA. |
 | `provision_tenant_workspace` | `uuid` | `p_tenant_name`, `p_tenant_slug`, `p_admin_user_id`, `p_admin_email`, `p_admin_full_name`, `p_primary_color`, `p_secondary_color`, `p_logo_url` | Atomic RPC provisioning tenant, branding, admin account, system settings, and default leave types. |
-| `set_tenant_status` | `boolean` | `p_tenant_id`, `p_status` | Master SSA procedure to switch tenant status (`active`, `suspended`, `trial`, `archived`). |
+| `set_tenant_status` | `boolean` | `p_tenant_id`, `p_status` | Master SSA procedure to switch tenant status (`active`, `suspended`, `trial`, `archived`) with audit log. |
+| `set_tenant_feature_mode` | `boolean` | `p_tenant_id`, `p_feature_mode` | Verified Platform SSA RPC toggling tenant feature mode (`all` vs. `attendance_only`) with audit log. |
+| `set_tenant_arabic_enabled` | `boolean` | `p_tenant_id`, `p_enabled` | Verified Platform SSA RPC toggling `tenants.arabic_enabled` with audit log. |
+| `set_tenant_french_enabled` | `boolean` | `p_tenant_id`, `p_enabled` | Verified Platform SSA RPC toggling `tenants.french_enabled` with audit log. |
 | `assign_platform_role` | `boolean` | `p_user_id`, `p_role` | Master SSA procedure to delegate platform roles. |
 | `revoke_platform_role` | `boolean` | `p_user_id` | Master SSA procedure to revoke platform roles. |
-| `get_tenants_overview` | `TABLE(...)` | *None* | Telemetry procedure returning all tenants, seat statistics, and admin contacts. |
+| `get_tenants_overview` | `TABLE(...)` | *None* | Telemetry procedure returning all tenants, `feature_mode`, `arabic_enabled`, `french_enabled`, seat statistics, and admin contacts. |
+| `review_leave_request` | `jsonb` | `p_request_id`, `p_decision`, `p_admin_comment` | Shared atomic RPC for HR/Admin leave approval/rejection, balance update, and audit logging. |
+| `delete_leave_request` | `boolean` | `p_request_id` | Safely removes eligible leave requests with tenant & permission validation. |
+| `is_user_working_day` | `boolean` | `p_user_id`, `p_date` | Evaluates whether a date is a scheduled working day for a user per `working_days_of_week`. |
+| `get_tenant_working_day_minutes` | `integer` | `p_tenant_id`, `p_user_id` | Resolves gross working-day length in minutes from effective shift rules. |
+| `recalculate_attendance_lateness` | `void` | `p_user_id`, `p_from_date` | Recomputes `is_late` / `minutes_late` after shift or working-day schedule changes. |
+| `set_late_deduction_enabled` | `boolean` | `p_enabled` | Admin RPC opening or closing the tenant's `late_deduction_periods` window. |
+| `waive_late_attendance` | `uuid` | `p_attendance_id`, `p_reason`, `p_note` | Records a late arrival waiver and triggers idempotent late-deduction recount. |
+| `unwaive_late_attendance` | `boolean` | `p_attendance_id`, `p_reason` | Revokes an active late arrival waiver and triggers idempotent late-deduction recount. |
+| `reverse_late_deduction` | `boolean` | `p_deduction_id`, `p_reason` | Manually reverses an active late deduction while preserving its consumed minutes. |
+| `rename_department` | `void` | `p_department_id`, `p_new_name` | Atomically renames a tenant department and updates referencing `users.department` values. |
 
 ---
 
@@ -790,3 +875,11 @@ Predecessor planning structures superseded by `project_phases`, `sprints`, and `
     - Fires declarative automation rules whenever a task transitions workflow statuses.
 13. `trg_prevent_ssa_project_membership`:
     - Enforces platform boundary isolation by preventing Super Super Admin platform accounts from being assigned as tenant project members.
+14. `trg_05_normalize_user_working_days`:
+    - Validates and normalizes `users.working_days_of_week` and synchronizes `users.working_days` count on insert/update.
+15. `trg_prevent_daily_log_on_non_working_day`:
+    - Blocks daily work log submissions on dates that are not scheduled working days for the employee.
+16. `trg_recalculate_lateness_on_user_shift_change`:
+    - Recalculates attendance lateness whenever a user's shift times or `working_days_of_week` are updated.
+17. `trg_zz_late_recount_on_user_shift` & `trg_zz_late_recount_on_default_shift`:
+    - Trigger idempotent `_late_recount` recalculation for active late-arrival deduction periods when user or global default shift settings change.

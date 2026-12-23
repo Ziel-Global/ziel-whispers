@@ -445,6 +445,8 @@
       "markOnLeaveDesc": "Exclude this employee from attendance and log expectations for the configured period.",
       "requireAssignedTasks": "Require Assigned Tasks",
       "requireAssignedTasksDesc": "When enabled, the user must log against an assigned task and cannot choose \"Other\". When disabled, they can log against \"Other\" if no task is assigned.",
+      "taskTimer": "Task Timer",
+      "taskTimerDesc": "Allow this user to run live timers on assigned tasks and pre-fill daily logs from tracked time.",
       "overtimeLogging": "Overtime Logging",
       "overtimeLoggingDesc": "Permit weekend logs and hours above the normal working-day threshold. Edit on Profile → Work Schedule.",
       "allowed": "Allowed",

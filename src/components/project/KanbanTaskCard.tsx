@@ -4,6 +4,7 @@ import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { formatDate, formatHours, formatPercent } from "@/lib/formatters";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
+import { TaskTimerControl } from "@/components/task-timer/TaskTimerControl";
 
 const PRIORITY_PILL: Record<string, { bg: string; color: string }> = {
   high: { bg: "#FDECEC", color: "#E5484D" },
@@ -15,10 +16,11 @@ type Props = {
   task: any;
   sprints: any[];
   showProgressBar: boolean;
+  isDoneStatus?: boolean;
   onClick: () => void;
 };
 
-export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: Props) {
+export function KanbanTaskCard({ task: t, sprints, showProgressBar, isDoneStatus = false, onClick }: Props) {
   const { t: tr } = useTranslation(["projectDetail", "common"]);
   const { language } = useLanguage();
   const assignee = t.users?.full_name as string | undefined;
@@ -31,10 +33,17 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: P
   const sprintName = sprint ? getLocalizedText(sprint.name, (sprint as any).translations, "name", language) : null;
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onClick}
-      className="bg-white border border-black/[0.07] rounded-[11px] p-3.5 text-start min-w-0 w-full hover:border-[#EB5A1E]/40 transition-colors"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      className="bg-white border border-black/[0.07] rounded-[11px] p-3.5 text-start min-w-0 w-full hover:border-[#EB5A1E]/40 transition-colors cursor-pointer"
     >
       <div className="flex items-start justify-between gap-2 mb-2">
         <TruncatedTitle
@@ -96,6 +105,15 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, onClick }: P
           })}
         </span>
       </div>
-    </button>
+      <TaskTimerControl
+        taskId={t.id}
+        taskTitle={taskTitle}
+        assignedTo={t.assigned_to}
+        isDoneStatus={isDoneStatus || Boolean(t.completed_at)}
+        mode="modal-trigger"
+        triggerVariant="card"
+        className="mt-2 pt-2 border-t border-black/[0.06]"
+      />
+    </div>
   );
 }

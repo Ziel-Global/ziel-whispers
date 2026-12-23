@@ -445,6 +445,8 @@
       "markOnLeaveDesc": "Exclure cet employé des obligations de présence et de saisie de journaux pour la période configurée.",
       "requireAssignedTasks": "Exiger des tâches assignées",
       "requireAssignedTasksDesc": "Lorsque cette option est activée, l'utilisateur doit saisir son temps sur une tâche assignée et ne peut pas choisir « Autre ». Lorsqu'elle est désactivée, il peut choisir « Autre » si aucune tâche ne lui est assignée.",
+      "taskTimer": "Chronomètre de tâche",
+      "taskTimerDesc": "Autoriser cet utilisateur à lancer des chronomètres en direct sur ses tâches assignées et à pré-remplir les journaux quotidiens à partir du temps suivi.",
       "overtimeLogging": "Saisie des heures supplémentaires",
       "overtimeLoggingDesc": "Autoriser les journaux le week-end et les heures dépassant le seuil d'une journée normale. Modifiable dans Profil → Horaires de travail.",
       "allowed": "Autorisé",

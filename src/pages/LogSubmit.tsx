@@ -23,6 +23,7 @@ import { EmployeeLogEntryCard } from "@/components/employee/logs/EmployeeLogEntr
 import { EmployeeLogSidebar } from "@/components/employee/logs/EmployeeLogSidebar";
 import { EmployeeDraftLogsCard } from "@/components/employee/logs/EmployeeDraftLogsCard";
 import { EmployeeSubmittedDateLogsCard } from "@/components/employee/logs/EmployeeSubmittedDateLogsCard";
+import { TimerPrefillBanner } from "@/components/task-timer/TimerPrefillBanner";
 
 export default function LogSubmitPage() {
   const { t } = useTranslation("logs");
@@ -106,6 +107,11 @@ export default function LogSubmitPage() {
     return (
       <div className="space-y-5">
         <EmployeeLogHeader onOpenHistory={() => data.navigate("/logs/my")} />
+
+        <TimerPrefillBanner
+          session={data.activeTimerSession}
+          onClear={data.clearTimerPrefill}
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.75fr)] gap-4 items-start">
           <EmployeeLogEntryCard
@@ -204,6 +210,10 @@ export default function LogSubmitPage() {
       />
 
       {/* Main Form Card */}
+      <TimerPrefillBanner
+        session={data.activeTimerSession}
+        onClear={data.clearTimerPrefill}
+      />
       <LogSubmissionFormCard
         form={data.form}
         projects={data.projects}

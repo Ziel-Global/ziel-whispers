@@ -107,6 +107,11 @@ When writing or modifying code in this codebase, any future AI Agent **MUST** ad
 ### 16. Dynamic Tenant Departments
 - **Rule**: Do not hardcode static department lists in forms or settings. Tenant departments are stored dynamically in `public.departments` and consumed via `useDepartments()` / `useFilterDepartments()` (`src/hooks/useDepartments.ts`), with localized display via `getDepartmentLabel()`.
 
+### 17. Task Timer & Parallel Log Tracking (`users.task_timer_enabled`)
+- **Rule**: Live task timers (`task_timer_sessions`) are strictly restricted to `employee`, `project_manager`, and `hr_manager` roles — `admin`, `client`, `client member`, and Platform SSAs are excluded at both UI and PostgreSQL RLS/RPC levels.
+- **Per-User Access Control**: Admins toggle `users.task_timer_enabled` (default `true`) individually in **Employee / Manager Detail → Access Controls**. Disabling it mid-session auto-pauses running timers.
+- **Server-Anchored Accuracy & Governance**: Timers require an open clock-in session, support parallel tasks, auto-pause on `attendance.clock_out` and on task completion (`done` category), and never directly mutate `tasks.status_id` (clicking **Submit Log** pre-fills `/logs/submit` with nearest `0.25h` rounded hours — min `0.25h` — and pre-checks `declareOutcome` when coming from a `completed` timer).
+
 ---
 
 ## 4. Strict Code Quality & Component Standards
@@ -210,6 +215,7 @@ ziel-whispers/
 │   │   ├── reports/                     # CSV & PDF export report builders
 │   │   ├── settings/                    # Tenant branding, departments & system settings tabs
 │   │   ├── skills/                      # Skill badges, matrices & evaluation modals
+│   │   ├── task-timer/                  # TaskTimerControl, ActiveTimersPopover & TimerPrefillBanner
 │   │   ├── team-lead/                   # Squad leadership metrics & allocations
 │   │   ├── ui/                          # Radix / Shadcn primitives & LocalizedInput/Textarea
 │   │   └── workflow/                    # Graph previews & status badges
@@ -234,6 +240,7 @@ ziel-whispers/
 │   │   ├── useProjectDetailData.ts      # Project detail state & query hub
 │   │   ├── useSkillMetricsData.ts       # Skill matrix & gap analysis queries
 │   │   ├── useTaskCollaborators.ts      # Multi-contributor task attachment hook
+│   │   ├── useTaskTimers.ts             # Server-anchored parallel task timer hook & RPC mutations
 │   │   ├── useTaskVersionCheck.ts       # Optimistic concurrency version check
 │   │   ├── useTeamLeadData.ts           # Team lead dashboard data orchestrator
 │   │   └── useWorkSettings.ts           # Shift times, PKT timezone & lateness math
@@ -268,6 +275,7 @@ ziel-whispers/
 │   │   ├── projectSettingsService.ts    # Project settings KV access layer
 │   │   ├── spofEngine.ts                # Single Point of Failure talent risk analyzer
 │   │   ├── taskComments.ts              # Task discussion thread service
+│   │   ├── taskTimer.ts                 # Task timer eligibility, rounding (0.25h) & duration helpers
 │   │   ├── taskTypesService.ts          # Dynamic task classifications API
 │   │   ├── tenantFeatures.ts            # Tenant feature mode & language capability resolver
 │   │   ├── tenantTheme.ts               # Dynamic CSS token injector for tenant branding

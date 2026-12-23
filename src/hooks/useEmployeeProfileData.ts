@@ -94,6 +94,7 @@ export function useEmployeeProfileData(id: string | undefined) {
   // Feature 2 — Access Controls
   const [employeeRemoteAccess, setEmployeeRemoteAccess] = useState(false);
   const [employeeRestrictLogs, setEmployeeRestrictLogs] = useState(true);
+  const [employeeTaskTimerEnabled, setEmployeeTaskTimerEnabled] = useState(true);
   const [employeeRemoteAccessFrom, setEmployeeRemoteAccessFrom] = useState("");
   const [employeeRemoteAccessTo, setEmployeeRemoteAccessTo] = useState("");
   const [employeeIsOnLeave, setEmployeeIsOnLeave] = useState(false);
@@ -485,6 +486,7 @@ export function useEmployeeProfileData(id: string | undefined) {
       setLogEditDays(employee.log_edit_days?.toString() ?? "");
       setEmployeeRemoteAccess(employee.remote_access ?? false);
       setEmployeeRestrictLogs((employee as any).restrict_logs ?? true);
+      setEmployeeTaskTimerEnabled((employee as any).task_timer_enabled ?? true);
       setEmployeeRemoteAccessFrom(getPKTDateString());
       setEmployeeRemoteAccessTo(getPKTDateString());
       setEmployeeIsOnLeave(employee.is_on_leave ?? isOnLeaveToday);
@@ -865,9 +867,12 @@ export function useEmployeeProfileData(id: string | undefined) {
 
     setSavingAccessControls(true);
     try {
+      const isTimerEligible = ["employee", "project_manager", "hr_manager"].includes(employee.role);
+      const prevTaskTimerEnabled = (employee as any).task_timer_enabled ?? true;
       const { error } = await supabase.from("users").update({
         remote_access: employeeRemoteAccess,
         ...(["employee", "project_manager", "hr_manager", "manager"].includes(employee.role) ? { restrict_logs: employeeRestrictLogs } : {}),
+        ...(isTimerEligible ? { task_timer_enabled: employeeTaskTimerEnabled } : {}),
         remote_access_from: employeeRemoteAccess ? employeeRemoteAccessFrom : null,
         remote_access_to: employeeRemoteAccess ? employeeRemoteAccessTo : null,
         remote_access_bulk: null,
@@ -876,6 +881,19 @@ export function useEmployeeProfileData(id: string | undefined) {
         is_on_leave_to: employeeIsOnLeave ? employeeIsOnLeaveTo : null,
       } as any).eq("id", employee.id);
       if (error) throw error;
+
+      if (isTimerEligible && prevTaskTimerEnabled !== employeeTaskTimerEnabled && myProfile?.id) {
+        await supabase.from("audit_logs").insert({
+          actor_id: myProfile.id,
+          action: "user.task_timer_enabled_changed",
+          target_entity: "users",
+          target_id: employee.id,
+          metadata: {
+            previous_task_timer_enabled: prevTaskTimerEnabled,
+            new_task_timer_enabled: employeeTaskTimerEnabled,
+          },
+        } as any);
+      }
 
       if (employeeIsOnLeave && employeeIsOnLeaveFrom && employeeIsOnLeaveTo) {
         const empDaysOfWeek = normalizeWorkingDaysOfWeek(
@@ -1034,6 +1052,8 @@ export function useEmployeeProfileData(id: string | undefined) {
     setEmployeeRemoteAccess,
     employeeRestrictLogs,
     setEmployeeRestrictLogs,
+    employeeTaskTimerEnabled,
+    setEmployeeTaskTimerEnabled,
     employeeRemoteAccessFrom,
     setEmployeeRemoteAccessFrom,
     employeeRemoteAccessTo,

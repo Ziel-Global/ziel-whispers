@@ -172,6 +172,7 @@ export function AdminKanbanPanel({
                         task={t}
                         sprints={sprints}
                         showProgressBar={status.category === "in_progress"}
+                        isDoneStatus={status.category === "done"}
                         onClick={() => setViewTaskData(t)}
                       />
                     ))

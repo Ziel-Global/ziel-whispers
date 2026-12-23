@@ -5,11 +5,11 @@ The database layer is hosted on PostgreSQL (Supabase 14+), featuring **Multi-Ten
 
 All platform tables are strictly scoped to a tenant via `tenant_id UUID NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE` (with the exception of global platform governance registries `tenants` and `platform_roles`). Cross-tenant data access is mathematically blocked at the database engine level via `AS RESTRICTIVE` RLS policies evaluated using `public.current_tenant_id()`.
 
-The schema comprises **57 relational tables** grouped into 12 functional domains:
+The schema comprises **58 relational tables** grouped into 12 functional domains:
 0. **Multi-Tenancy & Platform Governance**: `tenants`, `tenant_branding`, `platform_roles`
 1. **User Identity & Access**: `users`, `departments`, `login_attempts`, `system_settings`, `audit_logs`
 2. **Attendance & Time Tracking**: `attendance`, `auto_clockout_acks`, `remote_work_requests`, `holidays`, `late_deduction_periods`, `late_waivers`, `late_deductions`
-3. **Daily Work Logs & Standups**: `daily_logs`, `daily_standups`, `missed_logs`
+3. **Daily Work Logs & Standups**: `daily_logs`, `daily_standups`, `missed_logs`, `task_timer_sessions`
 4. **Leave Management**: `leave_requests`, `leave_balances`, `leave_types`
 5. **Project Engine**: `projects`, `project_settings`, `project_settings_kv`, `project_roles`, `project_members`, `project_phases`, `sprints`, `sprint_snapshots`, `project_health_snapshots`, `project_status_updates`
 6. **Task Execution & Workflow Engine**: `workflow_templates`, `workflow_statuses`, `workflow_transitions`, `task_types`, `tasks`, `task_collaborators`, `task_dependencies`, `task_comments`, `task_blockers`, `task_status_history`, `task_schedule_snapshots`
@@ -80,6 +80,7 @@ Master employee, manager, administrator, and client account directory.
 - `left_at` (date, nullable): Formal departure date for employee attrition analytics.
 - `exit_reason` (text, nullable): Reason for termination or resignation.
 - `restrict_logs` (boolean, NOT NULL, DEFAULT `true`): When `true`, user must log against an assigned task ("Other" task option is disabled). When `false`, user may select "Other" task.
+- `task_timer_enabled` (boolean, NOT NULL, DEFAULT `true`): Per-user Admin toggle enabling live task timers for eligible roles (`employee`, `project_manager`, `hr_manager`).
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`): Record creation timestamp.
 - `created_by` (uuid, nullable, FK -> `users.id`): Creator user ID.
 - `avatar_url` (text, nullable): Storage path or external URL for user avatar.
@@ -249,6 +250,29 @@ System-generated alerts for employees with missing work logs.
 - `date` (date, NOT NULL): Date of missing log.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 - `resolved_at` (timestamptz, nullable): When the user resolved the missed log.
+
+---
+
+### `task_timer_sessions`
+Server-anchored live task time-tracking sessions for employees and managers (`employee`, `project_manager`, `hr_manager` only; excludes `admin`, `client`, `client member`, and Platform SSAs).
+- `id` (uuid, PK, DEFAULT `gen_random_uuid()`).
+- `tenant_id` (uuid, NOT NULL, DEFAULT `current_tenant_id()`, FK -> `tenants.id` ON DELETE CASCADE).
+- `user_id` (uuid, NOT NULL, FK -> `users.id` ON DELETE CASCADE).
+- `project_id` (uuid, NOT NULL, FK -> `projects.id` ON DELETE CASCADE).
+- `task_id` (uuid, NOT NULL, FK -> `tasks.id` ON DELETE CASCADE).
+- `work_date` (date, NOT NULL): PKT calendar date when session started.
+- `status` (text, NOT NULL, CHECK `IN ('running', 'paused', 'completed', 'logged')`).
+- `started_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- `last_resumed_at` (timestamptz, nullable): Anchor timestamp while `status = 'running'`.
+- `ended_at` (timestamptz, nullable): Finalization timestamp when completed/logged.
+- `accumulated_seconds` (integer, NOT NULL, DEFAULT `0`, CHECK `>= 0`).
+- `daily_log_id` (uuid, nullable, FK -> `daily_logs.id` ON DELETE SET NULL): Linked draft/submitted daily log.
+- `logged_hours` (numeric(4,2), nullable): Hours recorded when marked logged.
+- `logged_at` (timestamptz, nullable).
+- `pause_reason` (text, nullable, CHECK `IN ('manual', 'clock_out', 'auto_clock_out', 'feature_disabled', 'task_completed')`).
+- `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- `updated_at` (timestamptz, NOT NULL, DEFAULT `now()`).
+- *Unique Partial Index*: `(user_id, task_id) WHERE status IN ('running', 'paused', 'completed')` (allows parallel timers across different tasks).
 
 ---
 
@@ -842,6 +866,11 @@ Added by `20271219000000_multilingual_content_translations.sql`, the following *
 | `unwaive_late_attendance` | `boolean` | `p_attendance_id`, `p_reason` | Revokes an active late arrival waiver and triggers idempotent late-deduction recount. |
 | `reverse_late_deduction` | `boolean` | `p_deduction_id`, `p_reason` | Manually reverses an active late deduction while preserving its consumed minutes. |
 | `rename_department` | `void` | `p_department_id`, `p_new_name` | Atomically renames a tenant department and updates referencing `users.department` values. |
+| `start_task_timer` | `task_timer_sessions` | `p_task_id` | Starts a server-anchored timer session after verifying eligible role, `task_timer_enabled`, open clock-in, assignment/collaborator, and non-`done` task. |
+| `pause_task_timer` | `task_timer_sessions` | `p_session_id` | Pauses a running timer session and accumulates server-calculated elapsed seconds. |
+| `resume_task_timer` | `task_timer_sessions` | `p_session_id` | Resumes a paused timer session after re-verifying clock-in, eligibility, and non-`done` task status. |
+| `complete_task_timer` | `task_timer_sessions` | `p_session_id` | Finalizes a running/paused timer session as `completed` without mutating `tasks.status_id`. |
+| `mark_task_timer_session_logged` | `task_timer_sessions` | `p_session_id`, `p_daily_log_id`, `p_logged_hours` | Links a paused/completed timer session to a saved `daily_logs` row and archives it as `logged`. |
 
 ---
 
@@ -883,3 +912,9 @@ Added by `20271219000000_multilingual_content_translations.sql`, the following *
     - Recalculates attendance lateness whenever a user's shift times or `working_days_of_week` are updated.
 17. `trg_zz_late_recount_on_user_shift` & `trg_zz_late_recount_on_default_shift`:
     - Trigger idempotent `_late_recount` recalculation for active late-arrival deduction periods when user or global default shift settings change.
+18. `trg_auto_pause_task_timers_on_clock_out`:
+    - Automatically pauses all `running` `task_timer_sessions` for a user when `attendance.clock_out` transitions from `NULL` to a timestamp (covers manual, log-submit, and midnight auto clock-out).
+19. `trg_auto_pause_task_timers_on_disable`:
+    - Automatically pauses all `running` `task_timer_sessions` for a user when an Admin switches `users.task_timer_enabled` from `true` to `false`.
+20. `trg_auto_pause_task_timers_on_task_done`:
+    - Automatically pauses any `running` `task_timer_sessions` on a task when `tasks.status_id` moves into a `done` workflow category.

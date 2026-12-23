@@ -101,5 +101,29 @@
     "bothRequiredOptionalNamed": "If provided, please fill in {{field}} in both English and {{language}}.",
     "minLengthSingle": "Must be at least {{count}} characters.",
     "minLengthBoth": "Both English and {{language}} must be at least {{count}} characters."
+  },
+  "taskTimer": {
+    "modalTitle": "Task Timer",
+    "openTimer": "Task Timer",
+    "timerLabel": "Timer",
+    "start": "Start",
+    "startTimer": "Start Timer",
+    "pause": "Pause",
+    "resume": "Resume",
+    "complete": "Complete",
+    "submitLog": "Submit Log",
+    "statusIdle": "Ready to track",
+    "statusRunning": "Running",
+    "statusPaused": "Paused",
+    "statusCompleted": "Completed",
+    "activeTimersTitle": "Task Timers",
+    "runningBadge": "{{count}} Running",
+    "unloggedBadge": "{{count}} Pending Log",
+    "sessionsCount": "{{count}} active",
+    "roundedPreview": "Will pre-fill as {{hours}} on Submit Log",
+    "clockInRequired": "Please clock in before starting or resuming a task timer.",
+    "prefillBannerTitle": "Pre-filled from Task Timer ({{status}})",
+    "prefillBannerDesc": "Tracked: {{tracked}} → Pre-filled as {{hours}} (editable). Saving this draft will reset the task timer counter.",
+    "dismissPrefill": "Unlink timer"
   }
 }

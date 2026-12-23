@@ -1,5 +1,6 @@
 import { TaskCollaboratorsSection } from "@/components/TaskCollaboratorsSection";
 import { StageOutcomeSelector } from "@/components/StageOutcomeSelector";
+import { TaskTimerControl } from "@/components/task-timer/TaskTimerControl";
 import {
   getStatusDisplay,
   getStatusColor,
@@ -1517,6 +1518,21 @@ export function TaskModals(props: TaskModalsProps) {
                 {viewTaskData?.due_date && <span className="text-xs text-muted-foreground">{t("task.details.dueDateShort", { date: formatDate(new Date(viewTaskData.due_date + "T00:00:00"), "MMM d") })}</span>}
                 {viewTaskData?.sprint_id && (() => { const s = sprints.find((sp: any) => sp.id === viewTaskData.sprint_id); return s ? <Badge className="bg-blue-100 text-blue-800 text-[10px]">{getLocalizedText(s.name, s.translations, "name", language)}</Badge> : null; })()}
               </div>
+
+              {viewTaskData?.id && !isClient && (
+                <TaskTimerControl
+                  taskId={viewTaskData.id}
+                  taskTitle={getLocalizedText(viewTaskData.title, viewTaskData.translations, "title", language)}
+                  assignedTo={viewTaskData.assigned_to}
+                  isDoneStatus={
+                    doneStatusIds instanceof Set
+                      ? doneStatusIds.has(viewTaskData.status_id)
+                      : Boolean(viewTaskData.completed_at)
+                  }
+                  mode="inline"
+                  className="mt-2"
+                />
+              )}
 
               {(viewTaskData?.assigned_to === profile?.id || isAdmin || viewTaskData?.created_by === profile?.id) && viewTaskData?.status_id && workflowStatuses && !isClient && (
                 <div className="mt-3 rounded-lg border bg-muted/20 p-3 space-y-2.5">

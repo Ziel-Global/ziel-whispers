@@ -34,6 +34,7 @@ export type UserProfile = {
   remote_access_from: string | null;
   remote_access_to: string | null;
   restrict_logs?: boolean;
+  task_timer_enabled?: boolean;
 };
 
 type AuthContextType = {
@@ -191,12 +192,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPlatformRole(null);
     }
 
-    // 2. Fetch User Profile
-    const { data, error } = await supabase
+    // 2. Fetch User Profile (with fallback if task_timer_enabled migration hasn't been applied yet)
+    let { data, error } = await (supabase as any)
       .from("users")
-      .select("id, tenant_id, full_name, email, role, department, designation, avatar_url, status, must_change_password, join_date, created_at, working_days, working_days_of_week, overtime_enabled, remote_access, remote_access_from, remote_access_to, restrict_logs")
+      .select("id, tenant_id, full_name, email, role, department, designation, avatar_url, status, must_change_password, join_date, created_at, working_days, working_days_of_week, overtime_enabled, remote_access, remote_access_from, remote_access_to, restrict_logs, task_timer_enabled")
       .eq("id", userId)
       .maybeSingle();
+
+    if (error && /task_timer_enabled/i.test(error.message || "")) {
+      const fallback = await supabase
+        .from("users")
+        .select("id, tenant_id, full_name, email, role, department, designation, avatar_url, status, must_change_password, join_date, created_at, working_days, working_days_of_week, overtime_enabled, remote_access, remote_access_from, remote_access_to, restrict_logs")
+        .eq("id", userId)
+        .maybeSingle();
+      data = fallback.data;
+      error = fallback.error;
+    }
 
     if (error) {
       console.error("Failed to fetch user profile", error);

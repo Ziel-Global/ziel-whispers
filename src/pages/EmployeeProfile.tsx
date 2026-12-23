@@ -308,6 +308,8 @@ export default function EmployeeProfilePage() {
                 setEmployeeRemoteAccess={data.setEmployeeRemoteAccess}
                 employeeRestrictLogs={data.employeeRestrictLogs}
                 setEmployeeRestrictLogs={data.setEmployeeRestrictLogs}
+                employeeTaskTimerEnabled={data.employeeTaskTimerEnabled}
+                setEmployeeTaskTimerEnabled={data.setEmployeeTaskTimerEnabled}
                 employeeRemoteAccessFrom={data.employeeRemoteAccessFrom}
                 setEmployeeRemoteAccessFrom={data.setEmployeeRemoteAccessFrom}
                 employeeRemoteAccessTo={data.employeeRemoteAccessTo}

@@ -23,6 +23,8 @@ export interface EmployeeAccessControlsTabProps {
   setEmployeeRemoteAccess: (v: boolean) => void;
   employeeRestrictLogs?: boolean;
   setEmployeeRestrictLogs?: (v: boolean) => void;
+  employeeTaskTimerEnabled?: boolean;
+  setEmployeeTaskTimerEnabled?: (v: boolean) => void;
   employeeRemoteAccessFrom: string;
   setEmployeeRemoteAccessFrom: (v: string) => void;
   employeeRemoteAccessTo: string;
@@ -100,6 +102,8 @@ export function EmployeeAccessControlsTab({
   setEmployeeRemoteAccess,
   employeeRestrictLogs = true,
   setEmployeeRestrictLogs,
+  employeeTaskTimerEnabled = true,
+  setEmployeeTaskTimerEnabled,
   employeeRemoteAccessFrom,
   setEmployeeRemoteAccessFrom,
   employeeRemoteAccessTo,
@@ -260,6 +264,28 @@ export function EmployeeAccessControlsTab({
                   on={employeeRestrictLogs}
                   aria-label={t("employees:detail.accessControlsTab.requireAssignedTasks")}
                   onClick={() => setEmployeeRestrictLogs(!employeeRestrictLogs)}
+                />
+              </div>
+            )}
+
+            {/* Task Timer — employees, project managers & HR managers only (excludes admin & clients) */}
+            {["employee", "project_manager", "hr_manager"].includes(employee?.role ?? "") && setEmployeeTaskTimerEnabled && (
+              <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white flex items-center justify-between gap-3.5">
+                <div className="min-w-0">
+                  <div className="text-[12px] font-semibold text-[#252529]">
+                    {t("employees:detail.accessControlsTab.taskTimer", { defaultValue: "Task Timer" })}
+                  </div>
+                  <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
+                    {t("employees:detail.accessControlsTab.taskTimerDesc", {
+                      defaultValue:
+                        "Allow this user to run live timers on assigned tasks and pre-fill daily logs from tracked time.",
+                    })}
+                  </div>
+                </div>
+                <UdToggle
+                  on={employeeTaskTimerEnabled}
+                  aria-label={t("employees:detail.accessControlsTab.taskTimer", { defaultValue: "Task Timer" })}
+                  onClick={() => setEmployeeTaskTimerEnabled(!employeeTaskTimerEnabled)}
                 />
               </div>
             )}

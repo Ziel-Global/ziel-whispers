@@ -101,5 +101,29 @@
     "bothRequiredOptionalNamed": "Si renseigné, veuillez remplir {{field}} en anglais et en {{language}}.",
     "minLengthSingle": "Doit contenir au moins {{count}} caractères.",
     "minLengthBoth": "Les textes en anglais et en {{language}} doivent contenir au moins {{count}} caractères."
+  },
+  "taskTimer": {
+    "modalTitle": "Chronomètre de tâche",
+    "openTimer": "Chronomètre de tâche",
+    "timerLabel": "Chrono",
+    "start": "Démarrer",
+    "startTimer": "Démarrer le chronomètre",
+    "pause": "Pause",
+    "resume": "Reprendre",
+    "complete": "Terminer",
+    "submitLog": "Soumettre le journal",
+    "statusIdle": "Prêt à suivre",
+    "statusRunning": "En cours",
+    "statusPaused": "En pause",
+    "statusCompleted": "Terminé",
+    "activeTimersTitle": "Chronomètres de tâches",
+    "runningBadge": "{{count}} en cours",
+    "unloggedBadge": "{{count}} à enregistrer",
+    "sessionsCount": "{{count}} actif(s)",
+    "roundedPreview": "Pré-rempli à {{hours}} dans Soumettre le journal",
+    "clockInRequired": "Veuillez pointer votre arrivée avant de démarrer ou reprendre un chronomètre.",
+    "prefillBannerTitle": "Pré-rempli depuis le chronomètre ({{status}})",
+    "prefillBannerDesc": "Temps suivi : {{tracked}} → Pré-rempli à {{hours}} (modifiable). L'enregistrement de ce brouillon réinitialisera le compteur.",
+    "dismissPrefill": "Dissocier le chronomètre"
   }
 }

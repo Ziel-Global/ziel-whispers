@@ -199,6 +199,8 @@ ziel-whispers/
 │   ├── components/                      # Modular UI Components
 │   │   ├── admin/                       # Administrative dialogs & tables
 │   │   ├── alerts/                      # Alerts center & early warning widgets
+│   │   ├── announcements/               # Announcement detail & rich-text form drawers
+│   │   ├── audit/                       # Audit event detail slide-over drawer
 │   │   ├── analytics/                   # Workforce intelligence charts & workbench
 │   │   ├── dashboard/                   # Summary metric cards & team widgets
 │   │   ├── department/                  # Departmental performance & staffing tabs
@@ -214,8 +216,10 @@ ziel-whispers/
 │   │   ├── projects/                    # Project directory cards & filters
 │   │   ├── reports/                     # CSV & PDF export report builders
 │   │   ├── settings/                    # Tenant branding, departments & system settings tabs
+│   │   ├── shared/                      # Reusable Ziel One charts, data table & allocation heatmap
 │   │   ├── skills/                      # Skill badges, matrices & evaluation modals
 │   │   ├── task-timer/                  # TaskTimerControl, ActiveTimersPopover & TimerPrefillBanner
+│   │   ├── team-activity/               # Team Activity workspace, tabs, drawers & dedicated CSS
 │   │   ├── team-lead/                   # Squad leadership metrics & allocations
 │   │   ├── ui/                          # Radix / Shadcn primitives & LocalizedInput/Textarea
 │   │   └── workflow/                    # Graph previews & status badges
@@ -242,6 +246,7 @@ ziel-whispers/
 │   │   ├── useTaskCollaborators.ts      # Multi-contributor task attachment hook
 │   │   ├── useTaskTimers.ts             # Server-anchored parallel task timer hook & RPC mutations
 │   │   ├── useTaskVersionCheck.ts       # Optimistic concurrency version check
+│   │   ├── useTeamActivityData.ts       # Team Activity data aggregator (timers + submitted logs)
 │   │   ├── useTeamLeadData.ts           # Team lead dashboard data orchestrator
 │   │   └── useWorkSettings.ts           # Shift times, PKT timezone & lateness math
 │   ├── integrations/
@@ -283,6 +288,8 @@ ziel-whispers/
 │   │   ├── workflow.ts                  # Workflow transitions & permission resolver
 │   │   └── workingDays.ts               # Custom working_days_of_week schedule helpers
 │   ├── pages/                           # Top-level route views (38 Views)
+│   ├── styles/
+│   │   └── zielRedesign.css             # Shared scoped Ziel One redesign tokens & components (.zr-page)
 │   │   ├── AlertsCenter.tsx             # Enterprise early warning and anomaly alerts
 │   │   ├── AnalyticsWorkbench.tsx       # Interactive workforce analytics explorer
 │   │   ├── Announcements.tsx            # Company-wide announcements broadcast
@@ -319,6 +326,7 @@ ziel-whispers/
 │   │   ├── Settings.tsx                 # Tenant branding & global system settings
 │   │   ├── SkillsStaffingDashboard.tsx  # Skill matrix, gap analysis & staffing planner
 │   │   ├── SuperAdminLogin.tsx          # Isolated 2FA login for Super Super Admins
+│   │   ├── TeamActivity.tsx             # Admin/PM task-linked Team Activity monitoring workspace
 │   │   ├── TeamLeadDashboard.tsx        # Squad lead delivery & allocation dashboard
 │   │   ├── TenantDetailPage.tsx         # SSA tenant inspection, feature/language toggles & audit logs
 │   │   ├── TenantsPage.tsx              # Tenant provisioning & workspace lifecycle

@@ -1,54 +1,62 @@
-import { useState, useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatNumber, formatPercent, formatRelativeTime } from "@/lib/formatters";
-import { translateError } from "@/lib/errorTranslator";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { format } from "date-fns";
+import {
+  Calendar,
+  Eye,
+  Megaphone,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmployeeAnnouncementsView } from "@/components/employee/announcements/EmployeeAnnouncementsView";
+import {
+  AnnouncementDetailDrawer,
+  type AnnouncementDrawerRecord,
+} from "@/components/announcements/AnnouncementDetailDrawer";
+import {
+  AnnouncementFormDrawer,
+  type AnnouncementFormState,
+} from "@/components/announcements/AnnouncementFormDrawer";
+import {
+  ZrDataTable,
+  type ZrDataTableColumn,
+  type ZrDataTableFilter,
+} from "@/components/shared/ZrDataTable";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { LocalizedInput } from "@/components/ui/localized-field";
-import { ClassicEditor } from "@/components/ui/classic-editor";
-import { RichTextDisplay } from "@/components/ui/rich-text-display";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Plus, Trash2, Pencil } from "lucide-react";
-import { format } from "date-fns";
-import { cn, getPlainTextLength, stripHtml, hasRichContent } from "@/lib/utils";
-import { PageHeader } from "@/components/ui/page-header";
-import { MetricCard } from "@/components/ui/metric-card";
-import { useDepartments, mergeDepartmentOptions } from "@/hooks/useDepartments";
-import { EmployeeAnnouncementsView } from "@/components/employee/announcements/EmployeeAnnouncementsView";
+import { mergeDepartmentOptions, useDepartments } from "@/hooks/useDepartments";
+import { supabase } from "@/integrations/supabase/client";
+import { translateError } from "@/lib/errorTranslator";
+import { formatDate, formatNumber, formatPercent } from "@/lib/formatters";
 import {
   buildTranslationsPayload,
   getFieldTranslation,
-  getLanguageMeta,
   getLocalizedText,
   validateLocalizedField,
   type TranslationsMap,
 } from "@/lib/localizedContent";
+import { hasRichContent, stripHtml } from "@/lib/utils";
+import "@/styles/zielRedesign.css";
 
-const PILL_FILTERS = [
-  { value: "all", labelKey: "communication:announcements.filters.all" },
-  { value: "urgent", labelKey: "communication:announcements.filters.urgent" },
-  { value: "hr", labelKey: "communication:announcements.filters.hr" },
-] as const;
+type AnnouncementTab = "All" | "Published" | "Scheduled" | "Urgent" | "HR";
 
-interface AnnouncementForm {
-  title: string;
-  titleTranslated: string;
-  body: string;
-  bodyTranslated: string;
-  priority: string;
-  audience: string;
-  publish_at: string;
-}
+const TABS: AnnouncementTab[] = ["All", "Published", "Scheduled", "Urgent", "HR"];
 
-const emptyForm: AnnouncementForm = {
+const emptyForm: AnnouncementFormState = {
   title: "",
   titleTranslated: "",
   body: "",
@@ -58,42 +66,52 @@ const emptyForm: AnnouncementForm = {
   publish_at: "",
 };
 
+interface AnnouncementTableRow {
+  id: string;
+  title: string;
+  excerpt: string;
+  priorityRaw: string;
+  priorityLabel: string;
+  audienceRaw: string;
+  audienceLabel: string;
+  publishDateIso: string;
+  publishDateLabel: string;
+  status: "Published" | "Scheduled";
+  readsCount: number;
+  audienceTotal: number;
+  readPct: number;
+  raw: any;
+}
+
 export default function AnnouncementsPage() {
   const { t } = useTranslation(["communication", "common"]);
   const { profile, user } = useAuth();
   const { language } = useLanguage();
-  const activeMeta = getLanguageMeta(language);
   const queryClient = useQueryClient();
+
   const isAdmin = profile?.role === "admin" || profile?.role === "hr_manager";
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<AnnouncementTab>("All");
+  const [detailRecord, setDetailRecord] = useState<AnnouncementDrawerRecord | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [editTranslations, setEditTranslations] = useState<TranslationsMap | null>(null);
-  const [form, setForm] = useState<AnnouncementForm>(emptyForm);
+  const [form, setForm] = useState<AnnouncementFormState>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [selectedAnnouncementIds, setSelectedAnnouncementIds] = useState<Set<string>>(new Set());
-  const [bulkDeleteAnnouncementOpen, setBulkDeleteAnnouncementOpen] = useState(false);
-  const [page, setPage] = useState(0);
-  const [pillFilter, setPillFilter] = useState<(typeof PILL_FILTERS)[number]["value"]>("all");
-  const [audienceFilter, setAudienceFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const PAGE_SIZE = 20;
 
-  const { data: announcements, isLoading } = useQuery({
-    queryKey: ["announcements", page],
+  const { data: announcements = [], isLoading } = useQuery({
+    queryKey: ["announcements"],
     queryFn: async () => {
-      const q = supabase
+      const { data, error } = await supabase
         .from("announcements")
         .select("*, announcement_reads(read_at, dismissed, user_id)")
-        .order("created_at", { ascending: false })
-        .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
-      const { data, error } = await q;
+        .order("created_at", { ascending: false });
       if (error) throw error;
       return data || [];
     },
   });
 
-  const { data: activeUsers } = useQuery({
+  const { data: activeUsers = [] } = useQuery({
     queryKey: ["announcements-active-users"],
     queryFn: async () => {
       const { data } = await supabase
@@ -107,89 +125,122 @@ export default function AnnouncementsPage() {
   });
 
   const { departmentNames, getDepartmentLabel } = useDepartments();
-  const audienceLabel = (audience: string) =>
-    audience === "all" ? t("communication:announcements.companyWide") : getDepartmentLabel(audience, language);
   const filterDepartments = useMemo(
     () =>
       mergeDepartmentOptions(
         departmentNames,
-        activeUsers?.map((u) => u.department)
+        activeUsers.map((u) => u.department)
       ),
     [departmentNames, activeUsers]
   );
 
+  // Mark visible announcements read for the current user
   useEffect(() => {
-    if (!announcements || !user?.id) return;
-    const markAllRead = async () => {
-      const unread = announcements.filter((a) => {
+    if (!announcements.length || !user?.id) return;
+    const markUnread = async () => {
+      const unread = announcements.filter((a: any) => {
         const reads = a.announcement_reads as any[];
         return !reads?.some((r: any) => r.user_id === user.id);
       });
-      if (unread.length === 0) return;
-      const inserts = unread.map((a) => ({ announcement_id: a.id, user_id: user.id }));
-      await supabase.from("announcement_reads").insert(inserts);
+      if (!unread.length) return;
+      await supabase
+        .from("announcement_reads")
+        .insert(unread.map((a: any) => ({ announcement_id: a.id, user_id: user.id })));
       queryClient.invalidateQueries({ queryKey: ["unread-announcements"] });
     };
-    markAllRead();
+    markUnread();
   }, [announcements, user?.id, queryClient]);
 
-  const now = useMemo(() => new Date(), [announcements]);
+  // Preserve Employee Portal view untouched for employee role
+  if (profile?.role === "employee") {
+    return (
+      <EmployeeAnnouncementsView
+        announcements={announcements}
+        isLoading={isLoading}
+        userId={user?.id}
+      />
+    );
+  }
+
+  const nowMs = Date.now();
 
   const audienceSizeFor = (audience: string) => {
-    if (!activeUsers?.length) return 0;
+    if (!activeUsers.length) return 0;
     if (audience === "all") return activeUsers.length;
     return activeUsers.filter((u) => (u.department || "Other") === audience).length;
   };
 
-  const readPctFor = (a: any) => {
-    const size = audienceSizeFor(a.audience);
-    if (size === 0) return 0;
-    const readers = new Set((a.announcement_reads as any[] | undefined)?.map((r) => r.user_id).filter(Boolean));
-    return Math.round((readers.size / size) * 100);
-  };
+  const audienceLabelFor = (audience: string) =>
+    audience === "all" ? "All employees" : getDepartmentLabel(audience, language);
 
-  const roleVisible = useMemo(() => {
-    if (!announcements) return [];
-    return announcements.filter((a) => {
-      if (isAdmin) return true;
-      if (new Date(a.publish_at) > now) return false;
-      if (a.audience !== "all" && a.audience !== profile?.department) return false;
+  const normalizedRows = useMemo<AnnouncementTableRow[]>(() => {
+    return announcements
+      .filter((a: any) => {
+        if (isAdmin) return true;
+        if (new Date(a.publish_at).getTime() > nowMs) return false;
+        if (a.audience !== "all" && a.audience !== profile?.department) return false;
+        return true;
+      })
+      .map((a: any) => {
+        const title = getLocalizedText(a.title, a.translations, "title", language);
+        const body = getLocalizedText(a.body, a.translations, "body", language);
+        const excerpt = stripHtml(body).slice(0, 95);
+        const isPublished = new Date(a.publish_at).getTime() <= nowMs;
+        const audienceTotal = audienceSizeFor(a.audience);
+        const readsCount = new Set(
+          ((a.announcement_reads as any[]) || []).map((r) => r.user_id).filter(Boolean)
+        ).size;
+        const readPct =
+          audienceTotal > 0 ? Math.min(100, Math.round((readsCount / audienceTotal) * 100)) : 0;
+        const priorityRaw = String(a.priority || "normal").toLowerCase();
+        const priorityLabel =
+          priorityRaw === "urgent" ? "Urgent" : priorityRaw === "high" ? "High" : "Normal";
+
+        return {
+          id: a.id,
+          title,
+          excerpt,
+          priorityRaw,
+          priorityLabel,
+          audienceRaw: a.audience,
+          audienceLabel: audienceLabelFor(a.audience),
+          publishDateIso: a.publish_at || a.created_at,
+          publishDateLabel: formatDate(a.publish_at || a.created_at, "d MMM yyyy"),
+          status: isPublished ? "Published" : "Scheduled",
+          readsCount,
+          audienceTotal,
+          readPct,
+          raw: a,
+        };
+      });
+  }, [announcements, isAdmin, nowMs, profile?.department, language, activeUsers]);
+
+  const tabFilteredRows = useMemo(() => {
+    return normalizedRows.filter((r) => {
+      if (activeTab === "Published") return r.status === "Published";
+      if (activeTab === "Scheduled") return r.status === "Scheduled";
+      if (activeTab === "Urgent") return r.priorityRaw === "urgent";
+      if (activeTab === "HR") return r.audienceRaw.toLowerCase() === "hr";
       return true;
     });
-  }, [announcements, isAdmin, now, profile?.department]);
+  }, [normalizedRows, activeTab]);
 
-  const filteredAnnouncements = useMemo(() => {
-    return roleVisible.filter((a) => {
-      if (pillFilter === "urgent" && a.priority !== "urgent") return false;
-      if (pillFilter === "hr" && a.audience !== "HR") return false;
-      if (audienceFilter !== "all" && a.audience !== audienceFilter) return false;
-      const published = new Date(a.publish_at) <= now;
-      if (statusFilter === "published" && !published) return false;
-      if (statusFilter === "scheduled" && published) return false;
-      return true;
-    });
-  }, [roleVisible, pillFilter, audienceFilter, statusFilter, now]);
+  const publishedRows = normalizedRows.filter((r) => r.status === "Published");
+  const scheduledCount = normalizedRows.filter((r) => r.status === "Scheduled").length;
+  const overallReadRate = useMemo(() => {
+    const totalExpected = publishedRows.reduce((s, r) => s + r.audienceTotal, 0);
+    if (totalExpected <= 0) return null;
+    const totalReads = publishedRows.reduce((s, r) => s + r.readsCount, 0);
+    return Math.min(100, Math.round((totalReads / totalExpected) * 100));
+  }, [publishedRows]);
 
-  const kpis = useMemo(() => {
-    const list = announcements || [];
-    const published = list.filter((a) => new Date(a.publish_at) <= now).length;
-    const urgent = list.filter((a) => a.priority === "urgent").length;
-    const audienceCount = activeUsers?.length || 0;
-    const publishedList = list.filter((a) => new Date(a.publish_at) <= now);
-    let readRate = 0;
-    if (publishedList.length > 0 && audienceCount > 0) {
-      const rates = publishedList.map((a) => readPctFor(a));
-      readRate = Math.round(rates.reduce((s, r) => s + r, 0) / rates.length);
-    }
-    return { published, urgent, audienceCount, readRate };
-  }, [announcements, activeUsers, now]);
-
-  const openAdd = () => {
+  const openCreate = () => {
     setEditId(null);
     setEditTranslations(null);
     setForm(emptyForm);
-    setDialogOpen(true);
+    setFormOpen(true);
   };
+
   const openEdit = (a: any) => {
     const existingTranslations = (a.translations ?? null) as TranslationsMap | null;
     setEditId(a.id);
@@ -199,11 +250,29 @@ export default function AnnouncementsPage() {
       titleTranslated: getFieldTranslation(existingTranslations, "title", language),
       body: a.body,
       bodyTranslated: getFieldTranslation(existingTranslations, "body", language),
-      priority: a.priority,
-      audience: a.audience,
+      priority: a.priority || "normal",
+      audience: a.audience || "all",
       publish_at: a.publish_at ? format(new Date(a.publish_at), "yyyy-MM-dd'T'HH:mm") : "",
     });
-    setDialogOpen(true);
+    setFormOpen(true);
+  };
+
+  const openDetail = (row: AnnouncementTableRow) => {
+    const body = getLocalizedText(row.raw.body, row.raw.translations, "body", language);
+    setDetailRecord({
+      id: row.id,
+      title: row.title,
+      body,
+      priorityLabel: row.priorityLabel,
+      priorityRaw: row.priorityRaw,
+      audienceLabel: row.audienceLabel,
+      publishDateLabel: row.publishDateLabel,
+      status: row.status,
+      readsCount: row.readsCount,
+      audienceTotal: row.audienceTotal,
+      readPct: row.readPct,
+      raw: row.raw,
+    });
   };
 
   const handleSave = async () => {
@@ -229,6 +298,7 @@ export default function AnnouncementsPage() {
       toast.error(bodyValidation.error || t("communication:announcements.toasts.bodyMinLength"));
       return;
     }
+
     setSaving(true);
     try {
       const translations = buildTranslationsPayload(editTranslations, language, {
@@ -243,8 +313,12 @@ export default function AnnouncementsPage() {
         publish_at: form.publish_at || new Date().toISOString(),
         translations,
       };
+
       if (editId) {
-        const { error } = await supabase.from("announcements").update(payload as any).eq("id", editId);
+        const { error } = await supabase
+          .from("announcements")
+          .update(payload as any)
+          .eq("id", editId);
         if (error) throw error;
         await supabase.from("audit_logs").insert({
           actor_id: profile?.id,
@@ -268,9 +342,10 @@ export default function AnnouncementsPage() {
         });
         toast.success(t("communication:announcements.toasts.published"));
       }
+
       queryClient.invalidateQueries({ queryKey: ["announcements"] });
       queryClient.invalidateQueries({ queryKey: ["unread-announcements"] });
-      setDialogOpen(false);
+      setFormOpen(false);
     } catch (err: any) {
       toast.error(translateError(err));
     } finally {
@@ -296,449 +371,312 @@ export default function AnnouncementsPage() {
     queryClient.invalidateQueries({ queryKey: ["announcements"] });
   };
 
-  const handleBulkDeleteAnnouncements = async () => {
-    const ids = Array.from(selectedAnnouncementIds);
-    if (!ids.length) return;
-    const { error } = await supabase.from("announcements").delete().in("id", ids);
-    if (error) {
-      toast.error(translateError(error));
-      return;
-    }
-    for (const id of ids) {
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "announcement.deleted",
-        target_entity: "announcements",
-        target_id: id,
-      });
-    }
-    toast.success(
-      ids.length > 1
-        ? t("communication:announcements.toasts.bulkDeletedPlural", { count: formatNumber(ids.length) })
-        : t("communication:announcements.toasts.bulkDeleted", { count: formatNumber(ids.length) })
-    );
-    setSelectedAnnouncementIds(new Set());
-    setBulkDeleteAnnouncementOpen(false);
-    queryClient.invalidateQueries({ queryKey: ["announcements"] });
-  };
+  const columns = useMemo<ZrDataTableColumn<AnnouncementTableRow>[]>(
+    () => [
+      {
+        key: "title",
+        label: "Announcement",
+        sortable: true,
+        sortValue: (r) => r.title,
+        exportValue: (r) => r.title,
+        render: (r) => (
+          <div className="flex items-center gap-2.5 min-w-[220px] max-w-[360px]">
+            <span className="zr-ico-box orange">
+              <Megaphone className="h-3.5 w-3.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="font-medium text-[#222225] truncate" title={r.title}>
+                {r.title}
+              </div>
+              <div className="text-[10.8px] text-[#737579] truncate">{r.excerpt}</div>
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "priorityLabel",
+        label: "Priority",
+        sortable: true,
+        sortValue: (r) => r.priorityLabel,
+        exportValue: (r) => r.priorityLabel,
+        render: (r) => (
+          <span
+            className={`zr-pill ${
+              r.priorityRaw === "urgent"
+                ? "red"
+                : r.priorityRaw === "high"
+                ? "amber"
+                : ""
+            }`}
+          >
+            {r.priorityLabel}
+          </span>
+        ),
+      },
+      {
+        key: "audienceLabel",
+        label: "Audience",
+        sortable: true,
+        sortValue: (r) => r.audienceLabel,
+        exportValue: (r) => r.audienceLabel,
+        render: (r) => r.audienceLabel,
+      },
+      {
+        key: "publishDateIso",
+        label: "Publish date",
+        sortable: true,
+        sortValue: (r) => r.publishDateIso,
+        exportValue: (r) => r.publishDateLabel,
+        render: (r) => <span className="tabular-nums">{r.publishDateLabel}</span>,
+      },
+      {
+        key: "status",
+        label: "Status",
+        sortable: true,
+        sortValue: (r) => r.status,
+        exportValue: (r) => r.status,
+        render: (r) => (
+          <span className={`zr-pill ${r.status === "Published" ? "green" : "amber"}`}>
+            {r.status}
+          </span>
+        ),
+      },
+      {
+        key: "readPct",
+        label: "Read rate",
+        sortable: true,
+        sortValue: (r) => r.readPct,
+        exportValue: (r) => (r.status === "Published" ? `${r.readPct}%` : "—"),
+        render: (r) =>
+          r.status === "Published" && r.audienceTotal > 0 ? (
+            <div style={{ minWidth: 88 }}>
+              <span className="text-[11.5px] font-medium tabular-nums">
+                {r.readPct}%
+              </span>
+              <div className="zr-progress green mt-1">
+                <span style={{ width: `${r.readPct}%` }} />
+              </div>
+            </div>
+          ) : (
+            "—"
+          ),
+      },
+      {
+        key: "actions",
+        label: "",
+        sortable: false,
+        render: (r) => (
+          <div
+            className="flex items-center justify-end"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="zr-icon-btn border-transparent hover:border-[#dedee1]"
+                  title="Announcement actions"
+                  aria-label="Announcement actions"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40">
+                <DropdownMenuItem
+                  className="text-xs gap-2 cursor-pointer"
+                  onClick={() => openDetail(r)}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  Preview
+                </DropdownMenuItem>
+                {isAdmin && (
+                  <>
+                    <DropdownMenuItem
+                      className="text-xs gap-2 cursor-pointer"
+                      onClick={() => openEdit(r.raw)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="text-xs gap-2 cursor-pointer text-[#b0443e] focus:text-[#b0443e]"
+                      onClick={() => setDeleteId(r.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ),
+      },
+    ],
+    [isAdmin]
+  );
 
-  const toggleSelect = (id: string, checked: boolean) => {
-    const next = new Set(selectedAnnouncementIds);
-    if (checked) next.add(id);
-    else next.delete(id);
-    setSelectedAnnouncementIds(next);
-  };
-
-  const isEmployeePortal = profile?.role === "employee";
-
-  if (isEmployeePortal) {
-    const localizedAnnouncements = filteredAnnouncements.map((a) => ({
-      ...a,
-      title: getLocalizedText(a.title, (a as any).translations, "title", language),
-      body: getLocalizedText(a.body, (a as any).translations, "body", language),
-    }));
-    return (
-      <EmployeeAnnouncementsView
-        announcements={localizedAnnouncements}
-        isLoading={isLoading}
-      />
-    );
-  }
+  const tableFilters = useMemo<ZrDataTableFilter<AnnouncementTableRow>[]>(
+    () => [
+      {
+        key: "audience",
+        label: "Audiences",
+        allLabel: "All audiences",
+        options: [
+          "All employees",
+          ...filterDepartments.map((d) => getDepartmentLabel(d, language)),
+        ],
+        getValue: (r) => r.audienceLabel,
+      },
+    ],
+    [filterDepartments, getDepartmentLabel, language]
+  );
 
   return (
-    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-3.5 overflow-hidden">
-      {/* Header */}
-      <PageHeader
-        title={t("communication:announcements.title")}
-        subtitle={
-          isAdmin
-            ? t("communication:announcements.subtitleAdmin")
-            : t("communication:announcements.subtitleUser")
-        }
-        actions={
-          isAdmin && (
-            <Button
-              onClick={openAdd}
-              className="h-9 rounded-[10px] bg-[#EB5A1E] hover:bg-[#C64715] text-white hover:text-white text-[12px] font-semibold shadow-sm [&_svg]:!text-white [&_svg]:!stroke-white"
-            >
-              <Plus className="h-4 w-4 me-1.5 text-white" stroke="currentColor" />
-              {t("communication:announcements.newAnnouncement")}
-            </Button>
-          )
-        }
-      />
-
-      {/* KPIs — admin */}
-      {isAdmin && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
-          {[
-            { label: t("communication:announcements.kpis.published"), value: formatNumber(kpis.published), sub: t("communication:announcements.kpis.publishedSub") },
-            { label: t("communication:announcements.kpis.urgent"), value: formatNumber(kpis.urgent), sub: t("communication:announcements.kpis.urgentSub") },
-            { label: t("communication:announcements.kpis.audience"), value: formatNumber(kpis.audienceCount), sub: t("communication:announcements.kpis.audienceSub") },
-            { label: t("communication:announcements.kpis.readRate"), value: formatPercent(kpis.readRate), sub: t("communication:announcements.kpis.readRateSub") },
-          ].map((k) => (
-            <MetricCard key={k.label} label={k.label} value={k.value} sub={k.sub} />
-          ))}
+    <div className="zr-page pb-8">
+      {/* 1. Header — Exact HTML announcementsPage() */}
+      <div className="zr-page-head">
+        <div>
+          <h1>Announcements</h1>
+          <p>Create and manage company-wide communications.</p>
         </div>
-      )}
 
-      {/* Toolbar — admin */}
-      {isAdmin && (
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex h-auto gap-1 bg-[#F6F5F3] border border-black/[0.06] rounded-[11px] p-[5px]">
-            {PILL_FILTERS.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                onClick={() => setPillFilter(f.value)}
-                className={cn(
-                  "h-[34px] px-3.5 rounded-lg text-[11.5px] font-medium whitespace-nowrap shrink-0 shadow-none transition-colors",
-                  pillFilter === f.value
-                    ? "bg-[#17171A] text-white font-bold"
-                    : "bg-transparent text-[#7D7D84] hover:text-[#3F3F45]"
-                )}
-              >
-                {t(f.labelKey)}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-end gap-2.5">
-            <div>
-              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.filters.audience")}</div>
-              <Select value={audienceFilter} onValueChange={setAudienceFilter}>
-                <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                  <SelectValue placeholder={t("communication:announcements.filters.allEmployees")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t("communication:announcements.filters.allEmployees")}</SelectItem>
-                  {filterDepartments.map((d) => (
-                    <SelectItem key={d} value={d}>
-                      {getDepartmentLabel(d, language)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.filters.status")}</div>
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="h-9 w-[160px] min-w-[160px] text-[12px]">
-                  <SelectValue placeholder={t("communication:announcements.filters.allStatuses")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t("communication:announcements.filters.allStatuses")}</SelectItem>
-                  <SelectItem value="published">{t("communication:announcements.filters.published")}</SelectItem>
-                  <SelectItem value="scheduled">{t("communication:announcements.filters.scheduled")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {selectedAnnouncementIds.size > 0 && (
-        <div className="flex items-center justify-between px-4 py-2 bg-[#EAF3FF] border border-[#C5DBF5] rounded-[11px]">
-          <span className="text-[12px] text-[#1C6FC9] font-medium">
-            {selectedAnnouncementIds.size > 1
-              ? t("communication:announcements.selectedCountPlural", { count: formatNumber(selectedAnnouncementIds.size) })
-              : t("communication:announcements.selectedCount", { count: formatNumber(selectedAnnouncementIds.size) })}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedAnnouncementIds(new Set())}
-              className="h-8 px-3 text-[11px] text-[#55555C] border border-black/[0.08] rounded-lg bg-white hover:bg-[#F6F5F3]"
-            >
-              {t("communication:announcements.clearSelection")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setBulkDeleteAnnouncementOpen(true)}
-              className="h-8 px-3 text-[11px] bg-[#C23A3A] text-white rounded-lg hover:bg-[#A83030] flex items-center gap-1 font-semibold"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {t("communication:announcements.deleteSelected")}
+        {isAdmin && (
+          <div className="zr-head-actions">
+            <button type="button" className="zr-btn primary" onClick={openCreate}>
+              <Plus className="h-3.5 w-3.5" />
+              New announcement
             </button>
           </div>
-        </div>
-      )}
-
-      {/* Scrolling list — padding/negative margin keeps the selected-card ring from being clipped */}
-      <div className="flex-1 min-h-0 overflow-y-auto -m-[3px] p-[3px] space-y-3.5">
-      {isLoading && <p className="text-[12px] text-[#8B8B92] py-6 text-center">{t("common:loading")}</p>}
-
-      {/* Cards */}
-      <div className="space-y-2.5">
-        {filteredAnnouncements.map((a) => {
-          const pct = isAdmin ? readPctFor(a) : null;
-          const isScheduled = new Date(a.publish_at) > now;
-          return (
-            <div
-              key={a.id}
-              className={cn(
-                "bg-white border border-black/[0.075] rounded-[13px] p-[15px] grid gap-3 items-start",
-                isAdmin ? "grid-cols-[auto_minmax(0,1fr)_auto]" : "grid-cols-1",
-                selectedAnnouncementIds.has(a.id) && "ring-2 ring-[#4C8DF5]/40"
-              )}
-            >
-              {isAdmin && (
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 mt-[3px] rounded border-[#CFCFD5] shrink-0"
-                  checked={selectedAnnouncementIds.has(a.id)}
-                  onChange={(e) => toggleSelect(a.id, e.target.checked)}
-                  onClick={(e) => e.stopPropagation()}
-                />
-              )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-[7px] flex-wrap">
-                  <div className="text-[12.5px] font-bold text-[#2C2C31]">
-                    {getLocalizedText(a.title, (a as any).translations, "title", language)}
-                  </div>
-                  <span
-                    className={cn(
-                      "inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold whitespace-nowrap",
-                      a.priority === "urgent"
-                        ? "bg-[#FDECEC] text-[#C23A3A]"
-                        : "bg-[#F1F1F3] text-[#66666D]"
-                    )}
-                  >
-                    {a.priority === "urgent" ? t("communication:announcements.priority.urgent") : t("communication:announcements.priority.normal")}
-                  </span>
-                  <span className="inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold whitespace-nowrap bg-[#EAF3FF] text-[#1C6FC9]">
-                    {audienceLabel(a.audience)}
-                  </span>
-                  {isScheduled && isAdmin && (
-                    <span className="inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold whitespace-nowrap bg-[#FDF3E3] text-[#A9720B]">
-                      {t("communication:announcements.badges.scheduled")}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1">
-                  <RichTextDisplay
-                    content={getLocalizedText(a.body, (a as any).translations, "body", language)}
-                    collapsible
-                    collapseWords={30}
-                    className="text-[11px] text-[#55555C] leading-normal"
-                  />
-                </div>
-                <div className="flex items-center gap-[9px] mt-[7px] text-[8.5px] text-[#9A9AA0] flex-wrap">
-                  <span>{formatRelativeTime(a.publish_at)}</span>
-                  <span>•</span>
-                  <span>{audienceLabel(a.audience)}</span>
-                  {pct !== null && (
-                    <>
-                      <span>•</span>
-                      <span>{t("communication:announcements.readPct", { pct: formatPercent(pct) })}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-              {isAdmin && (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(a)}
-                    className="w-[31px] h-[31px] border border-black/[0.08] bg-white rounded-lg flex items-center justify-center text-[#66666D] hover:bg-[#F6F5F3]"
-                    title={t("common:edit")}
-                  >
-                    <Pencil className="h-[13px] w-[13px]" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteId(a.id)}
-                    className="w-[31px] h-[31px] border border-black/[0.08] bg-white rounded-lg flex items-center justify-center text-[#C23A3A] hover:bg-[#FDECEC]"
-                    title={t("common:delete")}
-                  >
-                    <Trash2 className="h-[13px] w-[13px]" />
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {!isLoading && filteredAnnouncements.length === 0 && (
-          <p className="text-center text-[12px] text-[#8B8B92] py-10">{t("communication:announcements.empty")}</p>
         )}
       </div>
 
-      {announcements && announcements.length === PAGE_SIZE && (
-        <div className="flex justify-center gap-2">
-          {page > 0 && (
-            <Button variant="outline" size="sm" className="h-9 text-[12px]" onClick={() => setPage(page - 1)}>
-              {t("communication:announcements.previous")}
-            </Button>
-          )}
-          <Button variant="outline" size="sm" className="h-9 text-[12px]" onClick={() => setPage(page + 1)}>
-            {t("communication:announcements.loadMore")}
-          </Button>
+      {/* 2. 4-Column KPI Strip */}
+      <div className="zr-grid4">
+        <div className="zr-stat orange">
+          <div className="zr-stat-top">
+            <span className="zr-stat-label">Published</span>
+            <span className="zr-stat-icon orange">
+              <Megaphone className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="zr-stat-value">{formatNumber(publishedRows.length)}</div>
+          <div className="zr-stat-bottom">
+            <span>Currently visible</span>
+          </div>
         </div>
-      )}
+
+        <div className="zr-stat">
+          <div className="zr-stat-top">
+            <span className="zr-stat-label">Scheduled</span>
+            <span className="zr-stat-icon blue">
+              <Calendar className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="zr-stat-value">{formatNumber(scheduledCount)}</div>
+          <div className="zr-stat-bottom">
+            <span>Upcoming publish</span>
+          </div>
+        </div>
+
+        <div className="zr-stat">
+          <div className="zr-stat-top">
+            <span className="zr-stat-label">Read rate</span>
+            <span className="zr-stat-icon green">
+              <Eye className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="zr-stat-value">
+            {overallReadRate !== null ? formatPercent(overallReadRate) : "—"}
+          </div>
+          <div className="zr-stat-bottom">
+            <span>Published announcements</span>
+          </div>
+        </div>
+
+        <div className="zr-stat">
+          <div className="zr-stat-top">
+            <span className="zr-stat-label">Audience</span>
+            <span className="zr-stat-icon purple">
+              <Users className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="zr-stat-value">{formatNumber(activeUsers.length)}</div>
+          <div className="zr-stat-bottom">
+            <span>Active employees</span>
+          </div>
+        </div>
       </div>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="flex flex-col sm:max-w-[520px] max-h-[85vh] rounded-[13px] border-black/[0.075] p-0 gap-0 overflow-hidden">
-          <DialogHeader className="px-5 py-4 border-b border-black/[0.06] shrink-0">
-            <DialogTitle className="text-[15px] font-bold text-[#17171A]">
-              {editId ? t("communication:announcements.dialog.editTitle") : t("communication:announcements.dialog.newTitle")}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="px-5 py-4 space-y-3.5 flex-1 min-h-0 overflow-y-auto">
-            <div>
-              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
-                {t("communication:announcements.dialog.titleLabel")} <span className="normal-case text-[#C8C8CE]">({formatNumber(form.title.length)}/{formatNumber(120)})</span>
-              </div>
-              <LocalizedInput
-                value={form.title}
-                onChange={(v) => setForm({ ...form, title: v.slice(0, 120) })}
-                translatedValue={form.titleTranslated}
-                onTranslatedChange={(v) => setForm({ ...form, titleTranslated: v.slice(0, 120) })}
-                placeholder={t("communication:announcements.dialog.titlePlaceholder")}
-                className="h-9 text-[12px]"
-              />
-            </div>
-            <div>
-              <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.dialog.messageLabel")}</div>
-              {language === "en" ? (
-                <>
-                  <ClassicEditor
-                    value={form.body}
-                    onChange={(v) => setForm({ ...form, body: v })}
-                    placeholder={t("communication:announcements.dialog.messagePlaceholder")}
-                    variant="full"
-                    rows={4}
-                  />
-                  <p className="text-[9px] text-[#A0A0A7] mt-1">{t("communication:announcements.dialog.charsMin", { count: formatNumber(getPlainTextLength(form.body)), min: formatNumber(10) })}</p>
-                </>
-              ) : (
-                <div className="space-y-3">
-                  <div className="space-y-1" dir="ltr">
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        EN
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {t("common:localizedField.english")}
-                      </span>
-                    </div>
-                    <ClassicEditor
-                      value={form.body}
-                      onChange={(v) => setForm({ ...form, body: v })}
-                      placeholder={t("communication:announcements.dialog.messagePlaceholder")}
-                      variant="full"
-                      rows={3}
-                    />
-                    <p className="text-[9px] text-[#A0A0A7]">{t("communication:announcements.dialog.charsMin", { count: formatNumber(getPlainTextLength(form.body)), min: formatNumber(10) })}</p>
-                  </div>
-                  <div className="space-y-1" dir={activeMeta.dir}>
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                        {activeMeta.shortCode}
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {activeMeta.nativeName}
-                      </span>
-                    </div>
-                    <ClassicEditor
-                      value={form.bodyTranslated}
-                      onChange={(v) => setForm({ ...form, bodyTranslated: v })}
-                      placeholder={t("communication:announcements.dialog.messagePlaceholder")}
-                      variant="full"
-                      rows={3}
-                    />
-                    <p className="text-[9px] text-[#A0A0A7]">{t("communication:announcements.dialog.charsMin", { count: formatNumber(getPlainTextLength(form.bodyTranslated)), min: formatNumber(10) })}</p>
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.dialog.priorityLabel")}</div>
-                <Select value={form.priority} onValueChange={(v) => setForm({ ...form, priority: v })}>
-                  <SelectTrigger className="h-9 text-[12px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="normal">{t("communication:announcements.priority.normal")}</SelectItem>
-                    <SelectItem value="urgent">{t("communication:announcements.priority.urgent")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.dialog.audienceLabel")}</div>
-                <Select value={form.audience} onValueChange={(v) => setForm({ ...form, audience: v })}>
-                  <SelectTrigger className="h-9 text-[12px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">{t("communication:announcements.filters.allEmployees")}</SelectItem>
-                    {departmentNames.map((d) => (
-                      <SelectItem key={d} value={d}>
-                        {getDepartmentLabel(d, language)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
-                  {t("communication:announcements.dialog.publishDateLabel")}
-                </div>
-                <Input
-                  type="datetime-local"
-                  value={form.publish_at}
-                  onChange={(e) => setForm({ ...form, publish_at: e.target.value })}
-                  className="h-9 text-[12px]"
-                />
-                <p className="text-[9px] text-[#A0A0A7] mt-1">{t("communication:announcements.dialog.publishDateHint")}</p>
-              </div>
-            </div>
-          </div>
-          <DialogFooter className="px-5 py-3.5 border-t border-black/[0.06] gap-2 shrink-0">
-            <Button
-              variant="outline"
-              onClick={() => setDialogOpen(false)}
-              className="h-9 text-[12px]"
+      {/* 3. Charcoal Tab Rail + Table */}
+      <div className="zr-section-gap space-y-3">
+        <div className="zr-tabs" role="tablist" aria-label="Announcement filters">
+          {TABS.map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab}
+              className={`zr-tab ${activeTab === tab ? "active" : ""}`}
+              onClick={() => setActiveTab(tab)}
             >
-              {t("common:cancel")}
-            </Button>
-            <Button
-              onClick={handleSave}
-              disabled={saving}
-              className="h-9 text-[12px] rounded-[10px] bg-[#EB5A1E] hover:bg-[#C64715] text-white"
-            >
-              {saving ? t("common:saving") : editId ? t("communication:announcements.dialog.update") : t("communication:announcements.dialog.publish")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <span>{tab}</span>
+            </button>
+          ))}
+        </div>
 
-      <ConfirmDialog
-        open={!!deleteId}
-        onOpenChange={(o) => !o && setDeleteId(null)}
-        title={t("communication:announcements.deleteDialog.title")}
-        description={t("communication:announcements.deleteDialog.description")}
-        confirmLabel={t("common:delete")}
-        onConfirm={handleDelete}
+        {isLoading ? (
+          <Skeleton className="h-[320px] rounded-xl" />
+        ) : (
+          <ZrDataTable
+            rows={tabFilteredRows}
+            columns={columns}
+            filters={tableFilters}
+            searchPlaceholder="Search announcements..."
+            searchPredicate={(r, q) =>
+              r.title.toLowerCase().includes(q) ||
+              r.excerpt.toLowerCase().includes(q) ||
+              r.audienceLabel.toLowerCase().includes(q)
+            }
+            exportFilename="Ziel_One_Announcements.csv"
+            onRowClick={openDetail}
+          />
+        )}
+      </div>
+
+      {/* Detail Slide-over Drawer */}
+      <AnnouncementDetailDrawer
+        record={detailRecord}
+        canManage={isAdmin}
+        onClose={() => setDetailRecord(null)}
+        onEdit={openEdit}
+        onDelete={(id) => setDeleteId(id)}
       />
 
+      {/* Create / Edit Slide-over Drawer */}
+      <AnnouncementFormDrawer
+        open={formOpen}
+        isEditing={!!editId}
+        form={form}
+        language={language}
+        departments={filterDepartments}
+        getDepartmentLabel={getDepartmentLabel}
+        saving={saving}
+        onChange={setForm}
+        onClose={() => setFormOpen(false)}
+        onSave={handleSave}
+      />
+
+      {/* Delete Confirmation */}
       <ConfirmDialog
-        open={bulkDeleteAnnouncementOpen}
-        onOpenChange={setBulkDeleteAnnouncementOpen}
-        title={
-          selectedAnnouncementIds.size > 1
-            ? t("communication:announcements.deleteDialog.bulkTitlePlural", { count: formatNumber(selectedAnnouncementIds.size) })
-            : t("communication:announcements.deleteDialog.bulkTitle", { count: formatNumber(selectedAnnouncementIds.size) })
-        }
-        description={
-          selectedAnnouncementIds.size > 1
-            ? t("communication:announcements.deleteDialog.bulkDescriptionPlural", { count: formatNumber(selectedAnnouncementIds.size) })
-            : t("communication:announcements.deleteDialog.bulkDescription", { count: formatNumber(selectedAnnouncementIds.size) })
-        }
-        confirmLabel={t("communication:announcements.deleteDialog.deleteAll")}
-        onConfirm={handleBulkDeleteAnnouncements}
+        open={!!deleteId}
+        onOpenChange={(open) => !open && setDeleteId(null)}
+        title="Delete announcement"
+        description="This announcement will be permanently removed for all users."
+        confirmLabel="Delete"
+        variant="destructive"
+        onConfirm={handleDelete}
       />
     </div>
   );

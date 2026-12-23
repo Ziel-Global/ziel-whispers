@@ -233,7 +233,15 @@
       "reviewedByAt": "Reviewed {{date}} by {{name}}"
     },
     "calendar": {
-      "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      "weekdays": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+      ],
       "more": "+{{count}} more",
       "employeesOn": "Employees on {{date}}",
       "noEmployeesOnLeave": "No employees on leave",

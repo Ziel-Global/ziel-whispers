@@ -46,38 +46,38 @@ export function ExecutiveExceptionsPanel({ items }: ExecutiveExceptionsPanelProp
   };
 
   return (
-    <Card className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl flex flex-col justify-between">
+    <Card className="zr-card p-4 flex flex-col justify-between">
       <div>
         {/* Panel Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-black/[0.06] dark:border-white/[0.06]">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400">
+        <div className="flex items-center justify-between pb-3 border-b border-[#efeeec]">
+          <div className="flex items-center gap-2.5">
+            <div className="zr-ico-box red">
               <ShieldAlert className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-foreground tracking-tight">
+              <h3 className="text-[14px] font-semibold text-[#212225] tracking-tight">
                 {t("executive:overview.exceptions.title")}
               </h3>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[11.5px] text-[#74767a]">
                 {t("executive:overview.exceptions.subtitle")}
               </p>
             </div>
           </div>
 
-          <Badge variant="secondary" className="text-xs font-semibold">
+          <span className={`zr-pill ${items.length > 0 ? "orange" : "green"}`}>
             {t("executive:overview.exceptions.flaggedCount", { count: formatNumber(items.length) })}
-          </Badge>
+          </span>
         </div>
 
         {/* Item List */}
-        <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04] mt-1">
+        <div className="mt-1">
           {items.length === 0 ? (
             <div className="py-8 flex flex-col items-center justify-center text-center">
-              <CheckCircle2 className="h-8 w-8 text-emerald-500 mb-2 opacity-90" />
-              <p className="text-xs font-semibold text-foreground">
+              <CheckCircle2 className="h-8 w-8 text-[#16a34a] mb-2 opacity-90" />
+              <p className="text-xs font-semibold text-[#222225]">
                 {t("executive:overview.exceptions.allHealthy")}
               </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
+              <p className="text-[11px] text-[#737579] mt-0.5">
                 {t("executive:overview.exceptions.allHealthyDesc")}
               </p>
             </div>
@@ -86,38 +86,28 @@ export function ExecutiveExceptionsPanel({ items }: ExecutiveExceptionsPanelProp
               const isDanger = item.severity === "danger";
 
               return (
-                <div
-                  key={item.id}
-                  className="py-2.5 flex items-center justify-between gap-3 hover:bg-black/[0.015] dark:hover:bg-white/[0.015] px-1 rounded-md transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                <div key={item.id} className="zr-list-row">
+                  <div className={`zr-ico-box ${isDanger ? "red" : "orange"}`}>
                     {isDanger ? (
-                      <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+                      <AlertCircle className="h-3.5 w-3.5" />
                     ) : (
-                      <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+                      <AlertTriangle className="h-3.5 w-3.5" />
                     )}
+                  </div>
 
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-foreground truncate">
-                        {item.title}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground truncate">
-                        {localizeSubtitle(item.subtitle)}
-                      </p>
-                    </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-[#222225] truncate">
+                      {item.title}
+                    </p>
+                    <p className="text-[11px] text-[#737579] truncate">
+                      {localizeSubtitle(item.subtitle)}
+                    </p>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <Badge
-                      variant="outline"
-                      className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 ${
-                        isDanger
-                          ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800"
-                          : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
-                      }`}
-                    >
+                    <span className={`zr-pill ${isDanger ? "red" : "amber"}`}>
                       {localizeMetric(item.metric)}
-                    </Badge>
+                    </span>
 
                     {item.linkUrl && (
                       <Button

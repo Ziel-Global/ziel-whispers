@@ -1,13 +1,61 @@
-import React, { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatNumber } from "@/lib/formatters";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { BLUEPRINT_REPORTS_REGISTRY, ReportDefinition } from "@/lib/reports/reportDefinitions";
+import {
+  ArrowRight,
+  BarChart3,
+  Briefcase,
+  Building2,
+  Calendar,
+  Clock,
+  DollarSign,
+  FileText,
+  History,
+  Layers,
+  Search,
+  Shield,
+  Star,
+  Target,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { BLUEPRINT_REPORTS_REGISTRY } from "@/lib/reports/reportDefinitions";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
-import { FileText, Download, Search, Play, FileSpreadsheet, FileCode } from "lucide-react";
+import {
+  loadReportHistory,
+  type GeneratedReportHistoryItem,
+} from "@/components/reports/ReportGeneratorModal";
+
+const FAV_STORAGE_KEY = "ziel_favorite_reports_v1";
+
+function loadFavorites(): Set<string> {
+  try {
+    const raw = localStorage.getItem(FAV_STORAGE_KEY);
+    return raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function getReportIcon(id: string, category: string) {
+  if (id.includes("ATTENDANCE")) return Clock;
+  if (id.includes("LEAVE")) return Calendar;
+  if (id.includes("PROFIT") || id.includes("FINANC")) return DollarSign;
+  if (id.includes("SKILL")) return Users;
+  if (id.includes("CLIENT")) return Building2;
+  if (id.includes("HEATMAP") || id.includes("ALLOC")) return Layers;
+  if (category === "executive") return BarChart3;
+  if (category === "compliance") return Shield;
+  if (category === "delivery") return Target;
+  if (category === "project") return Briefcase;
+  return FileText;
+}
 
 interface CatalogReportTabProps {
   onSelectReport: (reportId: string) => void;
@@ -18,15 +66,52 @@ export function CatalogReportTab({ onSelectReport }: CatalogReportTabProps) {
   const features = useTenantFeatures();
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [favorites, setFavorites] = useState<Set<string>>(loadFavorites);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyItems, setHistoryItems] = useState<GeneratedReportHistoryItem[]>(
+    loadReportHistory
+  );
+
+  useEffect(() => {
+    const syncHistory = () => setHistoryItems(loadReportHistory());
+    window.addEventListener("ziel-report-history-updated", syncHistory);
+    return () =>
+      window.removeEventListener("ziel-report-history-updated", syncHistory);
+  }, []);
 
   const availableReports = features.attendanceReportsOnly
     ? BLUEPRINT_REPORTS_REGISTRY.filter((r) => r.id === "REPORT_08_ATTENDANCE")
     : BLUEPRINT_REPORTS_REGISTRY;
 
+  const toggleFavorite = (id: string, title: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      const added = !next.has(id);
+      if (added) next.add(id);
+      else next.delete(id);
+      try {
+        localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(Array.from(next)));
+      } catch {
+        // ignore storage errors
+      }
+      toast.success(added ? `Added "${title}" to favourites` : `Removed "${title}" from favourites`);
+      return next;
+    });
+  };
+
   const filteredReports = availableReports.filter((r) => {
-    if (!features.attendanceReportsOnly && categoryFilter !== "all" && r.category !== categoryFilter) return false;
-    if (searchTerm) {
-      const q = searchTerm.toLowerCase();
+    if (!features.attendanceReportsOnly) {
+      if (categoryFilter === "favourites" && !favorites.has(r.id)) return false;
+      if (
+        categoryFilter !== "all" &&
+        categoryFilter !== "favourites" &&
+        r.category !== categoryFilter
+      ) {
+        return false;
+      }
+    }
+    if (searchTerm.trim()) {
+      const q = searchTerm.trim().toLowerCase();
       const locTitle = t(`reports:blueprints.${r.id}.title`, { defaultValue: r.title }).toLowerCase();
       const locDesc = t(`reports:blueprints.${r.id}.description`, { defaultValue: r.description }).toLowerCase();
       return (
@@ -40,116 +125,188 @@ export function CatalogReportTab({ onSelectReport }: CatalogReportTabProps) {
     return true;
   });
 
-  const categories = [
-    { value: "all", label: t("reports:categories.all", { count: formatNumber(13) }) },
-    { value: "executive", label: t("reports:categories.executiveCount", { count: formatNumber(2) }) },
-    { value: "workforce", label: t("reports:categories.workforceCount", { count: formatNumber(3) }) },
-    { value: "project", label: t("reports:categories.projectCount", { count: formatNumber(3) }) },
-    { value: "compliance", label: t("reports:categories.complianceCount", { count: formatNumber(3) }) },
-    { value: "delivery", label: t("reports:categories.deliveryCount", { count: formatNumber(2) }) },
-  ];
-
   return (
-    <div className="space-y-4">
-      {/* Category Buttons & Search Toolbar */}
+    <div className="space-y-3.5">
+      {/* Toolbar — Exact HTML reportPage() Report library bar */}
       {!features.attendanceReportsOnly && (
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-black/[0.06] dark:border-white/[0.06]">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {categories.map((c) => (
-            <Button
-              key={c.value}
-              variant={categoryFilter === c.value ? "default" : "outline"}
-              size="sm"
-              onClick={() => setCategoryFilter(c.value)}
-              className="text-xs h-7 px-2.5 rounded-lg"
-            >
-              {c.label}
-            </Button>
-          ))}
-        </div>
+        <div className="zr-card zr-table-toolbar">
+          <div className="zr-searchbox">
+            <Search className="h-3.5 w-3.5" />
+            <input
+              type="search"
+              placeholder="Search reports..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
 
-        <div className="relative w-56">
-          <Search className="absolute start-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            type="text"
-            placeholder={t("reports:catalog.searchPlaceholder")}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="h-8 ps-8 text-xs"
-          />
+          <select
+            aria-label="Category"
+            className="zr-select"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+          >
+            <option value="all">All categories</option>
+            <option value="executive">Executive</option>
+            <option value="workforce">People &amp; Workforce</option>
+            <option value="project">Projects</option>
+            <option value="delivery">Delivery</option>
+            <option value="compliance">Compliance</option>
+            <option value="favourites">Favourites ({favorites.size})</option>
+          </select>
+
+          <span className="zr-spacer" />
+
+          <button
+            type="button"
+            className="zr-btn sm"
+            onClick={() => {
+              setHistoryItems(loadReportHistory());
+              setHistoryOpen(true);
+            }}
+          >
+            <History className="h-3.5 w-3.5" />
+            Report history
+          </button>
         </div>
-      </div>
       )}
 
-      {/* Grid of Report Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-        {filteredReports.map((report) => (
-          <Card
-            key={report.id}
-            className="p-4 bg-card border border-black/[0.08] dark:border-white/[0.08] rounded-xl shadow-sm flex flex-col justify-between hover:border-primary/40 hover:shadow-md transition-all"
-          >
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <Badge variant="outline" className="font-mono text-[10px] font-bold">
-                  {report.code}
-                </Badge>
-                <div className="flex items-center gap-1.5">
-                  <Badge variant="secondary" className="text-[10px] uppercase font-semibold">
-                    {t(`reports:categories.${report.category}`, { defaultValue: report.category })}
-                  </Badge>
-                  <Badge variant="default" className="text-[10px] uppercase font-bold">
-                    {report.defaultFormat}
-                  </Badge>
-                </div>
-              </div>
+      {/* 3-Column Report Library Cards */}
+      <div className="zr-report-grid">
+        {filteredReports.length > 0 ? (
+          filteredReports.map((report) => {
+            const Icon = getReportIcon(report.id, report.category);
+            const title = t(`reports:blueprints.${report.id}.title`, {
+              defaultValue: report.title,
+            });
+            const desc = t(`reports:blueprints.${report.id}.description`, {
+              defaultValue: report.description,
+            });
+            const catLabel = t(`reports:categories.${report.category}`, {
+              defaultValue: report.category,
+            });
+            const isFav = favorites.has(report.id);
 
-              <div>
-                <h4 className="text-sm font-bold text-foreground leading-tight">
-                  {t(`reports:blueprints.${report.id}.title`, { defaultValue: report.title })}
-                </h4>
-                <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                  {t(`reports:blueprints.${report.id}.description`, { defaultValue: report.description })}
-                </p>
-              </div>
-
-              <div className="pt-2 border-t border-black/[0.04] dark:border-white/[0.04] text-[11px] text-muted-foreground space-y-0.5">
-                <p>
-                  {t("reports:catalog.cadenceLabel")}{" "}
-                  <strong className="text-foreground">
-                    {t(`reports:cadences.${report.cadence}`, { defaultValue: report.cadence.toUpperCase() })}
-                  </strong>
-                </p>
-                <p>
-                  {t("reports:catalog.columnsLabel")}{" "}
-                  <strong className="text-foreground">
-                    {t("reports:catalog.metricFields", { count: formatNumber(report.columns.length) })}
-                  </strong>
-                </p>
-              </div>
-            </div>
-
-            <div className="pt-3 mt-3 border-t border-black/[0.05] dark:border-white/[0.05] flex items-center justify-between gap-2">
-              <span className="text-[10px] text-muted-foreground">
-                {t("reports:catalog.forLabel", {
-                  roles: report.audienceRoles
-                    .slice(0, 2)
-                    .map((role) => t(`reports:roles.${role}`, { defaultValue: role }))
-                    .join(", "),
-                })}
-              </span>
-
-              <Button
-                size="sm"
-                onClick={() => onSelectReport(report.id)}
-                className="h-7 text-xs px-2.5 gap-1.5 font-semibold"
+            return (
+              <article
+                key={report.id}
+                className={`zr-report-card cat-${report.category}`}
               >
-                <Play className="h-3 w-3 rtl-flip" /> {t("reports:catalog.generate")}
-              </Button>
-            </div>
-          </Card>
-        ))}
+                <div className="zr-report-card-top">
+                  <div className="zr-report-icon">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <div className="zr-report-heading">
+                    <span className="zr-report-category">
+                      <i />
+                      {catLabel}
+                    </span>
+                    <h3>{title}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    className={`zr-report-fav ${isFav ? "is-favourite" : ""}`}
+                    aria-label={isFav ? "Remove favourite" : "Add favourite"}
+                    aria-pressed={isFav}
+                    title={isFav ? "Remove favourite" : "Add favourite"}
+                    onClick={() => toggleFavorite(report.id, title)}
+                  >
+                    <Star className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <p className="zr-report-desc">{desc}</p>
+
+                <div className="zr-report-footer">
+                  <span className="zr-report-format">
+                    <FileText className="h-3.5 w-3.5" />
+                    {report.defaultFormat.toUpperCase()} · {report.columns.length} fields
+                  </span>
+                  <button
+                    type="button"
+                    className="zr-report-generate"
+                    onClick={() => onSelectReport(report.id)}
+                  >
+                    Generate
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </article>
+            );
+          })
+        ) : (
+          <div className="zr-card col-span-full py-12 text-center">
+            <FileText className="h-6 w-6 text-[#9a9ca2] mx-auto mb-2" />
+            <p className="text-[13px] font-semibold text-[#222225]">
+              No matching reports
+            </p>
+            <p className="text-[11.5px] text-[#737579] mt-1">
+              Try a different search term or category.
+            </p>
+          </div>
+        )}
       </div>
+
+      {/* Report History Modal — Exact HTML reportHistory() */}
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent
+          overlayClassName="zr-dialog-overlay"
+          className="zr-page max-w-[520px] w-[92vw] p-0 overflow-hidden bg-white border border-[#ebe7e4]"
+        >
+          <DialogHeader className="px-6 py-4 border-b border-[#f0ece9] text-left">
+            <DialogTitle className="text-[16px] font-semibold text-[#222225]">
+              Report history
+            </DialogTitle>
+            <DialogDescription className="text-[12px] text-[#737579]">
+              Recently generated and exported reports
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="px-6 py-4 max-h-[360px] overflow-y-auto">
+            {historyItems.length > 0 ? (
+              <div className="divide-y divide-[#f2f0ee]">
+                {historyItems.map((item) => (
+                  <div key={item.id} className="zr-list-row">
+                    <span className="zr-ico-box orange">
+                      <FileText className="h-3.5 w-3.5" />
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="truncate">{item.name}</h4>
+                      <small className="block truncate">
+                        {item.date} · {item.range} · {item.department}
+                      </small>
+                    </div>
+                    <span className="zr-pill green">
+                      <span className="zr-pill-dot" />
+                      {item.format}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="py-10 text-center">
+                <FileText className="h-6 w-6 mx-auto text-[#9a9ca2] mb-2" />
+                <p className="text-[13px] font-semibold text-[#222225]">
+                  No reports generated
+                </p>
+                <p className="text-[12px] text-[#737579] mt-0.5">
+                  Generated reports will appear here.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="px-6 py-3.5 border-t border-[#f0ece9] flex justify-end bg-[#fbfaf8]">
+            <button
+              type="button"
+              className="zr-btn"
+              onClick={() => setHistoryOpen(false)}
+            >
+              Close
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
-

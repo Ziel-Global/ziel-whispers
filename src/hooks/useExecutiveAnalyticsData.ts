@@ -19,7 +19,15 @@ import {
   classifyUtilization,
   getUtilizationRAGColor,
 } from "@/lib/metrics";
-import { parseISO, differenceInDays } from "date-fns";
+import {
+  parseISO,
+  differenceInDays,
+  eachWeekOfInterval,
+  eachMonthOfInterval,
+  endOfWeek,
+  endOfMonth,
+  format,
+} from "date-fns";
 import { toSlug } from "@/lib/utils";
 import { useKpiTargets } from "@/lib/kpiTargetConfig";
 
@@ -850,22 +858,87 @@ export function useExecutiveAnalyticsData() {
       }
     }
 
+    const todayModeByUser = new Map<string, string>();
+    for (const a of todayAttendanceDetail) {
+      if ((a as any).userId) {
+        todayModeByUser.set(
+          (a as any).userId,
+          a.workMode === "remote" || a.workMode === "wfh" ? "Remote" : "Onsite"
+        );
+      }
+    }
+
     return activeEmployees.map((u) => {
       const logged = userLogMap.get(u.id) || 0;
       const personalNetCap = userCapacityMap.get(u.id)?.net || 0;
       const rate = Math.round(calculateUtilizationPercentage(logged, personalNetCap));
+      const mode =
+        todayModeByUser.get(u.id) ||
+        ((u as any).remote_access ? "Remote" : "Onsite");
       return {
         id: u.id,
         name: u.full_name || "Employee",
+        designation: (u as any).designation || "Team member",
         department: u.department || "General",
         avatarUrl: u.avatar_url,
+        workMode: mode,
         loggedHours: Math.round(logged),
         netCapacity: Math.round(personalNetCap),
         utilizationRate: rate,
         band: classifyUtilization(rate),
       };
     }).sort((a, b) => b.utilizationRate - a.utilizationRate);
-  }, [activeEmployees, scopedLogs, userCapacityMap]);
+  }, [activeEmployees, scopedLogs, userCapacityMap, todayAttendanceDetail]);
+
+  // Real Utilisation Trend across selected period (monthly if > 62 days, else weekly)
+  const utilizationTrend = useMemo(() => {
+    const startObj = parseISO(startDate);
+    const endObj = parseISO(endDate);
+    const spanDays = Math.max(1, differenceInDays(endObj, startObj) + 1);
+    const useMonthly = spanDays > 62;
+    const intervals = useMonthly
+      ? eachMonthOfInterval({ start: startObj, end: endObj })
+      : eachWeekOfInterval({ start: startObj, end: endObj }, { weekStartsOn: 1 });
+
+    const targetVal = kpiTargets.companyUtilizationMin || 80;
+    const empCount = Math.max(1, activeEmployees.length);
+
+    return intervals.slice(-8).map((bucketStart) => {
+      const rawEnd = useMonthly
+        ? endOfMonth(bucketStart)
+        : endOfWeek(bucketStart, { weekStartsOn: 1 });
+      const bStartStr = format(bucketStart < startObj ? startObj : bucketStart, "yyyy-MM-dd");
+      const bEndStr = format(rawEnd > endObj ? endObj : rawEnd, "yyyy-MM-dd");
+
+      const bucketLogged = scopedLogs
+        .filter((l: any) => l.log_date >= bStartStr && l.log_date <= bEndStr)
+        .reduce((sum: number, l: any) => sum + (Number(l.hours) || 0), 0);
+
+      const workDays = calculateWorkingDaysInPeriod(
+        { start: bStartStr, end: bEndStr },
+        { workingDaysPerWeek: orgWorkingDays || 5 }
+      );
+      const bucketCap = empCount * calculateGrossCapacity(workDays, defaultShiftHours);
+      const actual =
+        bucketCap > 0
+          ? Math.min(100, Math.round(calculateUtilizationPercentage(bucketLogged, bucketCap)))
+          : 0;
+
+      return {
+        label: useMonthly ? format(bucketStart, "MMM") : format(bucketStart, "MMM d"),
+        actual,
+        target: targetVal,
+      };
+    });
+  }, [
+    startDate,
+    endDate,
+    scopedLogs,
+    activeEmployees.length,
+    orgWorkingDays,
+    defaultShiftHours,
+    kpiTargets.companyUtilizationMin,
+  ]);
 
   const overUtilizedList = useMemo(() => {
     return individualUtilization.filter((u) => u.utilizationRate > kpiTargets.companyUtilizationMax).slice(0, 10);
@@ -914,6 +987,7 @@ export function useExecutiveAnalyticsData() {
     underUtilizedList,
     benchReportList,
     utilizationHistogram,
+    utilizationTrend,
     drilldownData: {
       activeProjects: scopedProjects
         .filter((p) => p.status === "active")

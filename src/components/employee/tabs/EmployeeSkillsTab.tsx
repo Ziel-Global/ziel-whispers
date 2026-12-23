@@ -23,6 +23,8 @@ import { useSkillMetricsData } from "@/hooks/useSkillMetricsData";
 import { ProficiencyLevel, PROFICIENCY_MAP, SkillCategory } from "@/types/skills";
 import { Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAdminUi } from "@/components/admin/kit";
+import { SkillsView } from "@/components/admin/SkillsView";
 import { formatDate, formatNumber, formatPercent, formatRelativeTime, toArabicDigits } from "@/lib/formatters";
 
 export interface EmployeeSkillsTabProps {
@@ -84,6 +86,7 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
   const [selectedLevel, setSelectedLevel] = useState<ProficiencyLevel>(3);
   const [evalComment, setEvalComment] = useState("");
 
+  const adminUi = useAdminUi();
   const canManage = isAdmin || isOwnProfile;
 
   const enriched = useMemo(() => {
@@ -129,6 +132,26 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
     setSelectedLevel(3);
     setEvalComment("");
   };
+
+  if (adminUi) {
+    return (
+      <SkillsView
+        skills={enriched.map(({ es, skillObj, isVerified, category }) => ({ id: es.skill_id, name: skillObj?.name || t("skills.skillFallback"), category, level: es.proficiency_level, verified: isVerified, updated: formatUpdated(es.updated_at) }))}
+        loading={loadingEmployeeSkills}
+        canVerify={isAdmin}
+        dictionary={allSkills}
+        kpis={kpis}
+        evaluations={skillEvaluations}
+        categoryLabel={categoryLabel}
+        levelLabel={levelLabel}
+        onSave={async (skillId, level, evaluate, note) => {
+          const savedId = await updateEmployeeSkill(userId, skillId, level);
+          if (savedId && evaluate) await submitEvaluation(userId, savedId, level, note);
+        }}
+        onRemove={(skillId) => removeEmployeeSkill(userId, skillId)}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4 w-full min-w-0">

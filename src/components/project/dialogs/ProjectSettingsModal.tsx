@@ -61,7 +61,7 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
 
   return (
     <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="z1-drawer max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-base font-bold">{t("settings.title")}</DialogTitle>
         </DialogHeader>

@@ -260,7 +260,8 @@ function MultiProjectSelector({
 }
 
 // ─── Main Create User Page ────────────────────────────────────────────────────
-export default function EmployeeNewPage() {
+/** With `onClose` the form sits in the admin slider instead of being a page. */
+export default function EmployeeNewPage({ onClose }: { onClose?: () => void }) {
   const navigate = useNavigate();
   const { profile } = useAuth();
   const { language } = useLanguage();
@@ -420,6 +421,7 @@ export default function EmployeeNewPage() {
       : activeRoleOption.label;
 
   const handleCancel = () => {
+    if (onClose) return onClose();
     if (window.history.length > 1) {
       navigate(-1);
     } else {
@@ -521,7 +523,8 @@ export default function EmployeeNewPage() {
         }
 
         toast.success(t("create.toasts.clientCreated"));
-        navigate("/employees?tab=client-members");
+        if (onClose) onClose();
+        else navigate("/employees?tab=client-members");
       } catch (err: any) {
         toast.error(translateError(err));
       } finally {
@@ -596,7 +599,8 @@ export default function EmployeeNewPage() {
           .eq("id", res.user_id);
       }
       toast.success(t("create.toasts.userCreated", { role: previewRoleLabel }));
-      navigate("/employees");
+      if (onClose) onClose();
+      else navigate("/employees");
     } catch (err: any) {
       toast.error(translateError(err));
     } finally {
@@ -616,7 +620,7 @@ export default function EmployeeNewPage() {
       >
         <div className="w-full max-w-5xl mx-auto flex-1 space-y-5 pb-8">
           {/* Breadcrumb & Heading */}
-          <div className="space-y-2">
+          <div className={onClose ? "hidden" : "space-y-2"}>
             <nav
               aria-label="Breadcrumb"
               className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -682,7 +686,7 @@ export default function EmployeeNewPage() {
               <div
                 className={cn(
                   "grid grid-cols-1 sm:grid-cols-2 gap-2.5",
-                  availableRoles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"
+                  !onClose && (availableRoles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")
                 )}
               >
                 {availableRoles.map((option) => {
@@ -778,7 +782,7 @@ export default function EmployeeNewPage() {
           </Card>
 
           {/* Main 2-Column Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
+          <div className={cn("grid grid-cols-1 gap-4 items-start", !onClose && "lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]")}>
             {/* Primary Column: Details Cards */}
             <div className="space-y-4 min-w-0">
               {/* Personal Details */}

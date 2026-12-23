@@ -32,6 +32,8 @@ import { healthPill } from "@/lib/adminProjectNav";
 import { computeBurndownData } from "@/lib/projectBurndown";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
+import { ProjectOverviewView } from "@/components/admin/ProjectViews";
+import { useAdminUi } from "@/components/admin/kit";
 
 type Props = {
   project: any;
@@ -114,6 +116,7 @@ export function AdminProjectOverview({
 }: Props) {
   const { t } = useTranslation(["projectDetail", "common"]);
   const { language } = useLanguage();
+  const adminUi = useAdminUi();
   const list = tasks || [];
   const today = startOfDay(new Date());
   const doneIds = new Set(
@@ -302,6 +305,9 @@ export function AdminProjectOverview({
 
   return (
     <div className="space-y-5">
+      {adminUi ? (
+        <ProjectOverviewView project={project} tasks={list} statuses={workflowStatuses} sprints={sprints || []} logs={logs || []} team={resourceMembers || []} onTab={onNavigateTab} phasePct={progressPct} />
+      ) : (<>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">
           <div className="text-[12px] text-[#8B8B92] font-semibold whitespace-nowrap">{t("overview.progress")}</div>
@@ -342,6 +348,7 @@ export function AdminProjectOverview({
           <div className="text-[11.5px] text-[#C7860F] mt-2.5 whitespace-nowrap">{t("overview.needsAttention")}</div>
         </button>
       </div>
+      </>)}
 
       <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px]">
         <div className="text-[15px] font-bold text-[#17171A] mb-1">{t("overview.attentionRequired")}</div>
@@ -410,7 +417,7 @@ export function AdminProjectOverview({
           )}
         </div>
 
-        <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] min-w-0">
+        {!adminUi && (<div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] min-w-0">
           <div className="flex items-center justify-between mb-3.5">
             <div className="text-[15px] font-bold text-[#17171A]">{t("overview.currentSprint")}</div>
             {activeSprint && (
@@ -456,11 +463,11 @@ export function AdminProjectOverview({
               </button>
             </div>
           )}
-        </div>
+        </div>)}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-[18px]">
-        <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] min-w-0">
+        {!adminUi && (<div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] min-w-0">
           <div className="text-[15px] font-bold text-[#17171A] mb-3.5">{t("overview.upcomingDeadlines")}</div>
           {upcoming.length === 0 ? (
             <div className="text-[13px] text-[#8B8B92]">{t("overview.noUpcomingDeadlines")}</div>
@@ -487,7 +494,7 @@ export function AdminProjectOverview({
               ))}
             </div>
           )}
-        </div>
+        </div>)}
 
         <div className="bg-white border border-black/[0.08] rounded-[14px] p-[22px] min-w-0">
           <div className="text-[15px] font-bold text-[#17171A] mb-3.5">{t("overview.recentlyCompleted")}</div>

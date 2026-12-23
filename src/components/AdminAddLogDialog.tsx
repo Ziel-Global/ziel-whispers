@@ -22,6 +22,7 @@ import { CATEGORIES } from "@/utils/logDateUtils";
 import { isWorkingDay } from "@/lib/workingDays";
 import { useEmployeeProjectTasks } from "@/hooks/useEmployeeProjectTasks";
 import { TaskOutcomeSelector } from "@/components/log-submit/TaskOutcomeSelector";
+import { tx } from "@/components/admin/kit";
 
 type AddLogValues = {
   user_id: string;
@@ -33,11 +34,16 @@ type AddLogValues = {
   log_date: string;
 };
 
-export function AdminAddLogDialog({ employees }: { employees: any[] }) {
+/** With `preset` the form opens at once, already filled, and has no button of its own. */
+export function AdminAddLogDialog({ employees, preset }: { employees: any[]; preset?: { user: string; date: string; onClose: () => void } }) {
   const { t } = useTranslation(["logs", "common"]);
   const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(!!preset);
+  const setOpen = (value: boolean) => {
+    setOpenState(value);
+    if (!value) preset?.onClose();
+  };
   const [submitting, setSubmitting] = useState(false);
   const [declareOutcome, setDeclareOutcome] = useState(false);
   const [selectedOutcomeStatusId, setSelectedOutcomeStatusId] = useState("");
@@ -62,13 +68,13 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
   const form = useForm<AddLogValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      user_id: "",
+      user_id: preset?.user || "",
       project_id: "",
       task_id: null,
       category: "",
       hours: 1,
       description: "",
-      log_date: getPKTDateString(),
+      log_date: preset?.date || getPKTDateString(),
     },
   });
 
@@ -256,18 +262,20 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
         if (!val) resetDialogState();
       }}
     >
-      <DialogTrigger asChild>
-        <Button>
-          <Plus className="w-4 h-4 me-2" /> {t("logs:admin.addModal.button")}
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden sm:max-w-lg">
+      {!preset && (
+        <DialogTrigger asChild>
+          <Button>
+            <Plus className="w-4 h-4 me-2" /> {t("logs:admin.addModal.button")}
+          </Button>
+        </DialogTrigger>
+      )}
+      <DialogContent className="z1-drawer max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden sm:max-w-lg">
         <DialogHeader className="px-6 pt-6 pb-4 shrink-0 border-b">
-          <DialogTitle>{t("logs:admin.addModal.title")}</DialogTitle>
+          <DialogTitle>{preset ? tx("Add work log") : t("logs:admin.addModal.title")}</DialogTitle>
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col flex-1 min-h-0">
-            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+            <div className="z1-grid flex-1 overflow-y-auto px-6 py-4 space-y-4">
               <FormField
                 control={form.control}
                 name="user_id"
@@ -384,7 +392,7 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
               </div>
 
               {selectedUserId && selectedProjectId && selectedProjectId !== MISC_PROJECT_ID && (
-                <TaskOutcomeSelector
+                <div className="z1-full"><TaskOutcomeSelector
                   tasks={tasksWithRemaining}
                   loadingTasks={loadingTasks}
                   selectedTaskId={selectedTaskId}
@@ -398,7 +406,7 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                   onOutcomeStatusChange={setSelectedOutcomeStatusId}
                   required={false}
                   checkboxId="admin-declare-outcome"
-                />
+                /></div>
               )}
 
               <FormField
@@ -426,7 +434,7 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                 control={form.control}
                 name="description"
                 render={({ field }) => (
-                  <FormItem>
+                  <FormItem className="z1-full">
                     <FormLabel>{t("logs:admin.addModal.descriptionOptional")}</FormLabel>
                     <FormControl>
                       <ClassicEditor
@@ -448,7 +456,7 @@ export function AdminAddLogDialog({ employees }: { employees: any[] }) {
                 {t("common:cancel")}
               </Button>
               <Button type="submit" disabled={submitting}>
-                {submitting ? t("common:saving") : t("logs:admin.addModal.saveLog")}
+                {submitting ? t("common:saving") : preset ? tx("Add log") : t("logs:admin.addModal.saveLog")}
               </Button>
             </DialogFooter>
           </form>

@@ -5,8 +5,13 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { format } from "date-fns";
 import { getLeaveTypeName, getInitials } from "@/lib/utils";
 import { formatDate, formatNumber } from "@/lib/formatters";
+import { LeaveCalendarView } from "@/components/admin/LeaveViews";
+import { useAdminUi } from "@/components/admin/kit";
 
 export interface LeaveCalendarTabProps {
+  /** All leave and remote requests, for the admin calendar. */
+  requests: any[];
+  remote: any[];
   calMonth: Date;
   setCalMonth: (date: Date) => void;
   subMonths: (date: Date, amount: number) => Date;
@@ -18,6 +23,8 @@ export interface LeaveCalendarTabProps {
 }
 
 export function LeaveCalendarTab({
+  requests,
+  remote,
   calMonth,
   setCalMonth,
   subMonths,
@@ -28,6 +35,7 @@ export function LeaveCalendarTab({
   setNamesModal,
 }: LeaveCalendarTabProps) {
   const { t } = useTranslation("leave");
+  const adminUi = useAdminUi();
   const weekdays = t("admin.calendar.weekdays", { returnObjects: true }) as string[];
   const tLeaveType = (name: string) => t(`categories.${name}`, { defaultValue: name });
 
@@ -46,6 +54,9 @@ export function LeaveCalendarTab({
 
   return (
     <div className="space-y-4 font-sans">
+      {adminUi ? (
+        <LeaveCalendarView month={calMonth} setMonth={setCalMonth} requests={requests} remote={remote} onDay={(date, leaves) => setNamesModal({ date, leaves })} />
+      ) : (<>
       <div className="bg-white border border-black/[0.08] rounded-[14px] overflow-hidden shadow-sm">
         {/* Header Navigation */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-black/[0.07]">
@@ -131,6 +142,7 @@ export function LeaveCalendarTab({
           })}
         </div>
       </div>
+      </>)}
 
       {/* Employees Dialog */}
       <Dialog open={!!namesModal} onOpenChange={() => setNamesModal(null)}>

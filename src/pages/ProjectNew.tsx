@@ -19,6 +19,7 @@ import { LocalizedInput } from "@/components/ui/localized-field";
 import { translateError } from "@/lib/errorTranslator";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { tx } from "@/components/admin/kit";
 import { Input } from "@/components/ui/input";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Card } from "@/components/ui/card";
@@ -41,7 +42,8 @@ type FormValues = {
   document_link?: string;
 };
 
-export default function ProjectNewPage() {
+/** With `onClose` the form sits in the admin slider instead of being a page. */
+export default function ProjectNewPage({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation(["projects", "common"]);
   const { language } = useLanguage();
   const activeMeta = getLanguageMeta(language);
@@ -168,10 +170,13 @@ export default function ProjectNewPage() {
     }
   };
 
+  // the slider has no numbered steps
+  const sectionTitle = (text: string) => (onClose ? text.replace(/^[\d٠-٩]+[.\s]+/, "") : text);
+
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-12">
       {/* Header */}
-      <div className="flex items-center gap-3">
+      <div className={onClose ? "hidden" : "flex items-center gap-3"}>
         <Button
           variant="ghost"
           size="icon"
@@ -196,7 +201,7 @@ export default function ProjectNewPage() {
             {/* 1. General Project Details */}
             <div className="space-y-4">
               <div className="pb-2 border-b">
-                <h2 className="text-sm font-semibold text-foreground">{t("projects:create.section1")}</h2>
+                <h2 className="text-sm font-semibold text-foreground">{onClose ? tx("Project information") : t("projects:create.section1")}</h2>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -204,7 +209,7 @@ export default function ProjectNewPage() {
                   control={form.control}
                   name="name"
                   render={({ field }) => (
-                    <FormItem className="md:col-span-2">
+                    <FormItem className={onClose ? "" : "md:col-span-2"}>
                       <FormLabel className="text-xs font-semibold">{t("projects:create.name")}</FormLabel>
                       <FormControl>
                         <LocalizedInput
@@ -326,10 +331,10 @@ export default function ProjectNewPage() {
             {/* 2. Timeline & Schedule Baseline */}
             <div className="space-y-4">
               <div className="pb-2 border-b">
-                <h2 className="text-sm font-semibold text-foreground">{t("projects:create.section2")}</h2>
+                <h2 className="text-sm font-semibold text-foreground">{sectionTitle(t("projects:create.section2"))}</h2>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className={onClose ? "grid grid-cols-1 md:grid-cols-2 gap-4" : "grid grid-cols-1 md:grid-cols-3 gap-4"}>
                 <FormField
                   control={form.control}
                   name="start_date"
@@ -393,7 +398,7 @@ export default function ProjectNewPage() {
             {/* 3. Budget & Commercial Model */}
             <div className="space-y-4">
               <div className="pb-2 border-b">
-                <h2 className="text-sm font-semibold text-foreground">{t("projects:create.section3")}</h2>
+                <h2 className="text-sm font-semibold text-foreground">{sectionTitle(t("projects:create.section3"))}</h2>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -496,7 +501,7 @@ export default function ProjectNewPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => navigate("/projects")}
+                onClick={onClose || (() => navigate("/projects"))}
                 disabled={saving}
               >
                 {t("common:cancel")}

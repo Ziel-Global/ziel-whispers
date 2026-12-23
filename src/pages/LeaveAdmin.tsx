@@ -16,12 +16,16 @@ import { LeaveAdminModals } from "@/components/leave-admin/dialogs/LeaveAdminMod
 import { PageHeader } from "@/components/ui/page-header";
 import { formatNumber } from "@/lib/formatters";
 import { Wallet } from "lucide-react";
+import { LeaveView } from "@/components/admin/LeaveViews";
+import { useAdminUi } from "@/components/admin/kit";
 
 export default function LeaveAdminPage() {
   const { t } = useTranslation("leave");
   const { language } = useLanguage();
   const queryClient = useQueryClient();
   const data = useLeaveAdminData();
+  const adminUi = useAdminUi();
+  const [adminTab, setAdminTab] = useState("requests");
   const [adminCommentTranslated, setAdminCommentTranslated] = useState("");
 
   useEffect(() => {
@@ -60,8 +64,46 @@ export default function LeaveAdminPage() {
   const pendingLeaveCount = data.requests.filter((r: any) => r.status === "pending").length;
   const pendingWfhCount = data.wfhRequests.filter((r: any) => r.status === "pending").length;
 
+  const calendarTab = (
+    <LeaveCalendarTab
+      requests={data.requests}
+      remote={data.wfhRequests}
+      calMonth={data.calMonth}
+      setCalMonth={data.setCalMonth}
+      subMonths={data.subMonths}
+      addMonths={data.addMonths}
+      calDays={data.calDays}
+      getLeavesForDay={data.getLeavesForDay}
+      namesModal={data.namesModal}
+      setNamesModal={data.setNamesModal}
+    />
+  );
+  const settingsTab = (
+    <LeaveSettingsTab
+      annualEntitlement={data.annualEntitlement}
+      setAnnualEntitlement={data.setAnnualEntitlement}
+      savingEntitlement={data.savingEntitlement}
+      handleSaveEntitlement={data.handleSaveEntitlement}
+      bulkRemoteFrom={data.bulkRemoteFrom}
+      setBulkRemoteFrom={data.setBulkRemoteFrom}
+      bulkRemoteTo={data.bulkRemoteTo}
+      setBulkRemoteTo={data.setBulkRemoteTo}
+      bulkRemoteSubmitting={data.bulkRemoteSubmitting}
+      setShowBulkEnableConfirm={data.setShowBulkEnableConfirm}
+      setShowBulkDisableConfirm={data.setShowBulkDisableConfirm}
+    />
+  );
+
   return (
-    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header={adminUi ? undefined : true} className={adminUi ? "flex flex-col font-sans" : "flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden"}>
+      {adminUi ? (
+        <>
+          <LeaveView d={data} tab={adminTab} setTab={setAdminTab} />
+          {adminTab === "calendar" && calendarTab}
+          {adminTab === "late" && <LateDeductionsTab />}
+          {adminTab === "settings" && settingsTab}
+        </>
+      ) : (<>
       <PageHeader
         title={t("admin.title")}
         actions={
@@ -167,16 +209,7 @@ export default function LeaveAdminPage() {
 
         {/* Tab 3: Leave Calendar */}
         <TabsContent value="calendar" className="mt-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden">
-          <LeaveCalendarTab
-            calMonth={data.calMonth}
-            setCalMonth={data.setCalMonth}
-            subMonths={data.subMonths}
-            addMonths={data.addMonths}
-            calDays={data.calDays}
-            getLeavesForDay={data.getLeavesForDay}
-            namesModal={data.namesModal}
-            setNamesModal={data.setNamesModal}
-          />
+          {calendarTab}
         </TabsContent>
 
         {/* Late arrival deductions */}
@@ -186,21 +219,10 @@ export default function LeaveAdminPage() {
 
         {/* Tab 4: Leave Settings */}
         <TabsContent value="settings" className="mt-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden">
-          <LeaveSettingsTab
-            annualEntitlement={data.annualEntitlement}
-            setAnnualEntitlement={data.setAnnualEntitlement}
-            savingEntitlement={data.savingEntitlement}
-            handleSaveEntitlement={data.handleSaveEntitlement}
-            bulkRemoteFrom={data.bulkRemoteFrom}
-            setBulkRemoteFrom={data.setBulkRemoteFrom}
-            bulkRemoteTo={data.bulkRemoteTo}
-            setBulkRemoteTo={data.setBulkRemoteTo}
-            bulkRemoteSubmitting={data.bulkRemoteSubmitting}
-            setShowBulkEnableConfirm={data.setShowBulkEnableConfirm}
-            setShowBulkDisableConfirm={data.setShowBulkDisableConfirm}
-          />
+          {settingsTab}
         </TabsContent>
       </Tabs>
+      </>)}
 
       {/* Modal Dialogs */}
       <LeaveAdminModals

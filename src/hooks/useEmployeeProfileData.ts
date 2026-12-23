@@ -60,7 +60,7 @@ export const clientEditSchema = z.object({
   project_ids: z.array(z.string()).optional(),
 });
 
-export function useEmployeeProfileData(id: string | undefined) {
+export function useEmployeeProfileData(id: string | undefined, onSaved?: () => void) {
   const { profile: myProfile } = useAuth();
   const { language } = useLanguage();
   const [fullNameTranslated, setFullNameTranslated] = useState("");
@@ -562,6 +562,7 @@ export function useEmployeeProfileData(id: string | undefined) {
       });
 
       toast.success("Profile updated");
+      onSaved?.();
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       queryClient.invalidateQueries({ queryKey: ["all-employees"] });
@@ -693,6 +694,7 @@ export function useEmployeeProfileData(id: string | undefined) {
       });
 
       toast.success("Client Member profile updated");
+      onSaved?.();
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       queryClient.invalidateQueries({ queryKey: ["all-employees"] });

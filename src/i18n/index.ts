@@ -50,8 +50,11 @@ import enAnalytics from "./locales/en/analytics.json";
 import arAnalytics from "./locales/ar/analytics.json";
 import frAnalytics from "./locales/fr/analytics.json";
 import enExecutive from "./locales/en/executive.json";
+import enAdmin from "./locales/en/admin.json";
 import arExecutive from "./locales/ar/executive.json";
+import arAdmin from "./locales/ar/admin.json";
 import frExecutive from "./locales/fr/executive.json";
+import frAdmin from "./locales/fr/admin.json";
 
 export type SupportedLanguage = "en" | "ar" | "fr";
 
@@ -74,6 +77,7 @@ export const resources = {
     reports: enReports,
     analytics: enAnalytics,
     executive: enExecutive,
+    admin: enAdmin,
   },
   ar: {
     common: arCommon,
@@ -93,6 +97,7 @@ export const resources = {
     reports: arReports,
     analytics: arAnalytics,
     executive: arExecutive,
+    admin: arAdmin,
   },
   fr: {
     common: frCommon,
@@ -112,6 +117,7 @@ export const resources = {
     reports: frReports,
     analytics: frAnalytics,
     executive: frExecutive,
+    admin: frAdmin,
   },
 } as const;
 
@@ -138,6 +144,7 @@ i18n.use(initReactI18next).init({
     "reports",
     "analytics",
     "executive",
+    "admin",
   ],
   interpolation: {
     escapeValue: false,

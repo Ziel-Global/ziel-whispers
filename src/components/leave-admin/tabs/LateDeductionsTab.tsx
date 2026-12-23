@@ -19,6 +19,8 @@ import {
   getLateDeductionReport, getLateDeductionSummary, reverseLateDeduction, fmtMinutes,
   LateReportRow, LateDeductionRow,
 } from "@/lib/lateDeductions";
+import { LateDeductionsView, YearSelect } from "@/components/admin/LeaveViews";
+import { useAdminUi } from "@/components/admin/kit";
 
 const ctl = "bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] h-[38px] shadow-sm focus:outline-none";
 const GRID = "1.6fr 1fr 0.9fr 0.9fr 0.8fr 0.8fr 0.8fr";
@@ -26,6 +28,7 @@ const GRID = "1.6fr 1fr 0.9fr 0.9fr 0.8fr 0.8fr 0.8fr";
 export function LateDeductionsTab() {
   const { t } = useTranslation(["leave", "common"]);
   const { user, profile } = useAuth();
+  const adminUi = useAdminUi();
   const { language } = useLanguage();
   const isAdmin = profile?.role === "admin";
   const queryClient = useQueryClient();
@@ -93,6 +96,25 @@ export function LateDeductionsTab() {
 
   return (
     <div className="flex flex-col gap-4 h-full min-h-0">
+      {adminUi ? (
+        <LateDeductionsView
+          rows={rows}
+          loading={isLoading}
+          year={year}
+          from={from}
+          to={to}
+          fmt={(m) => toArabicDigits(fmtMinutes(m))}
+          onExport={exportCSV}
+          onRow={setSelected}
+          tools={
+            <>
+              <YearSelect value={year} on={setYear} />
+              <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} title={t("leave:admin.requests.columns.from")} aria-label={t("leave:admin.requests.columns.from")} />
+              <input type="date" value={to} onChange={(e) => setTo(e.target.value)} title={t("leave:admin.requests.columns.to")} aria-label={t("leave:admin.requests.columns.to")} />
+            </>
+          }
+        />
+      ) : (<>
       <div className="flex gap-2.5 items-center flex-wrap shrink-0">
         <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
           <SelectTrigger className={`w-[210px] ${ctl}`}><SelectValue /></SelectTrigger>
@@ -145,6 +167,7 @@ export function LateDeductionsTab() {
           </div>
         )}
       </div>
+      </>)}
 
       {/* Employee deductions */}
       <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>

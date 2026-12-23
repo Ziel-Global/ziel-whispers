@@ -9,6 +9,7 @@
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useAdminUi } from "@/components/admin/kit";
 import type { TFunction } from "i18next";
 import {
   COMPACT_WIDTH, GROUP_ROW, TASK_ROW, ZOOM,
@@ -274,6 +275,9 @@ function TimelineChart({ rows, allTasks, model, sprintById, selection, select, c
   emptyProject: boolean; onScroll: () => void; taskCount: number; dayHours: number;
 }) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const adminUi = useAdminUi();
+  const taskRow = adminUi ? 54 : TASK_ROW;
+  const groupRow = adminUi ? 34 : GROUP_ROW;
   const start = anchor - zoom.lead;
   const end = start + zoom.days;
   const width = zoom.days * zoom.cell;
@@ -284,7 +288,7 @@ function TimelineChart({ rows, allTasks, model, sprintById, selection, select, c
   let bodyHeight = 0;
 
   const chartRows = rows.map((row) => {
-    const rowHeight = "item" in row ? TASK_ROW : GROUP_ROW;
+    const rowHeight = "item" in row ? taskRow : groupRow;
     const rowCentre = bodyHeight + rowHeight / 2;
     bodyHeight += rowHeight;
     if (!("item" in row)) {
@@ -409,7 +413,7 @@ function TimelineChart({ rows, allTasks, model, sprintById, selection, select, c
     <div className="tl-chart-area">
       {rows.length ? (
         <div className="tl-scroller" ref={scroller} onScroll={onScroll} role="region" aria-label={t("timeline.scrollableSchedule")} tabIndex={0}>
-          <div className="tl-chart" style={{ "--tl-plot-width": width + "px", "--tl-task-height": TASK_ROW + "px", "--tl-group-height": GROUP_ROW + "px" } as React.CSSProperties}>
+          <div className="tl-chart" style={{ "--tl-plot-width": width + "px", "--tl-task-height": taskRow + "px", "--tl-group-height": groupRow + "px", "--tl-day": zoom.cell + "px" } as React.CSSProperties}>
             <div className="tl-chart-head">
               <div className="tl-chart-title tl-row-label">
                 <div><strong>{t("timeline.tasks")}</strong><span className="tl-chart-count">{formatNumber(taskCount)}</span></div>
@@ -746,7 +750,7 @@ function ProjectTimeline({ tasks, history, statusNames, dayHours, phases, sprint
           <div className="tl-legend">
             <span><i className="tl-legend-bar" />{t("timeline.track.legendTracked")}</span>
             <span><i className="tl-legend-planned" />{t("timeline.track.legendPlanned")}</span>
-            <span><Icon name="calendar" />{t("timeline.track.legendDueNotStarted")}</span>
+            <span className="tl-legend-due"><Icon name="calendar" />{t("timeline.track.legendDueNotStarted")}</span>
             <span className="tl-legend-over"><Icon name="clock" />{t("timeline.track.overEstimate")}</span>
             <span className="tl-legend-dependency" title={t("timeline.legendDependencyTitle")}><Icon name="dependency" />{t("timeline.legendDependency")}</span>
             <span className="tl-legend-risk" title={t("timeline.legendConflictTitle")}><Icon name="warning" />{t("timeline.dependencyConflict")}</span>

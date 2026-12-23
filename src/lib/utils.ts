@@ -51,11 +51,15 @@ export function getProjectName(log: any): string {
 }
 
 export function formatHours(h: number) {
-  const hrs = Math.floor(h);
-  const mins = Math.round((h - hrs) * 60);
-  if (hrs === 0) return `${mins}m`;
-  if (mins === 0) return `${hrs}h`;
-  return `${hrs}h ${mins}m`;
+  const raw = Number(h || 0);
+  if (!Number.isFinite(raw) || raw === 0) return "0h";
+  const sign = raw < 0 ? "-" : "";
+  const totalMinutes = Math.round(Math.abs(raw) * 60);
+  const hrs = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hrs === 0) return `${sign}${mins}m`;
+  if (mins === 0) return `${sign}${hrs}h`;
+  return `${sign}${hrs}h ${mins}m`;
 }
 
 // Whole numbers stay whole (25); decimals are cut (not rounded) to exactly 2 digits (25.3999 -> 25.39)

@@ -68,12 +68,38 @@ export function formatPercent(
 
 export function formatHours(
   hours: number | null | undefined,
-  decimals = 1,
+  _decimals = 1,
   lang?: string
 ): string {
   const active = getActiveLanguage(lang);
-  const num = formatNumber(hours ?? 0, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }, active);
-  return active === "ar" ? `${num} س` : `${num}h`;
+  const raw = Number(hours ?? 0);
+  if (!Number.isFinite(raw) || raw === 0) {
+    if (active === "ar") return "٠ س";
+    if (active === "fr") return "0 h";
+    return "0h";
+  }
+
+  const sign = raw < 0 ? "-" : "";
+  const totalMinutes = Math.round(Math.abs(raw) * 60);
+  const hrs = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+
+  const hStr = formatNumber(hrs, { maximumFractionDigits: 0 }, active);
+  const mStr = formatNumber(mins, { maximumFractionDigits: 0 }, active);
+
+  if (hrs === 0) {
+    if (active === "ar") return `${sign}${mStr} د`;
+    if (active === "fr") return `${sign}${mStr} min`;
+    return `${sign}${mStr}m`;
+  }
+  if (mins === 0) {
+    if (active === "ar") return `${sign}${hStr} س`;
+    if (active === "fr") return `${sign}${hStr} h`;
+    return `${sign}${hStr}h`;
+  }
+  if (active === "ar") return `${sign}${hStr} س ${mStr} د`;
+  if (active === "fr") return `${sign}${hStr} h ${mStr} min`;
+  return `${sign}${hStr}h ${mStr}m`;
 }
 
 export function formatDate(

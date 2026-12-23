@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { format } from "date-fns";
 import i18n from "@/i18n";
-import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { formatDate, formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { parseDurationToDecimalHours } from "@/lib/taskTimer";
 import { translateError } from "@/lib/errorTranslator";
 import { CheckCircle2, Download, Eye, EyeOff, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -55,7 +56,7 @@ type Props = {
 };
 
 const CSV_SAMPLE =
-  "title,description,priority,estimated_hours,due_date,client_visible,assigned_to\nDesign login page,Create mockups for the login screen,high,8,2025-09-01,true,\nAPI integration,Integrate REST API endpoints,medium,,2025-09-15,false,John Doe\nBug fix,Fix sidebar rendering issue,low,2,2025-08-20,true,";
+  "title,description,priority,estimated_hours,due_date,client_visible,assigned_to\nDesign login page,Create mockups for the login screen,high,8h,2025-09-01,true,\nAPI integration,Integrate REST API endpoints,medium,1h 20m,2025-09-15,false,John Doe\nBug fix,Fix sidebar rendering issue,low,45m,2025-08-20,true,";
 
 function parseDateFlexible(dateStr: string): string | null {
   const trimmed = dateStr.trim();
@@ -68,7 +69,7 @@ function parseDateFlexible(dateStr: string): string | null {
 export function sumSubtaskEstimatedHours(rows: SubtaskCsvRow[]): number {
   return rows
     .filter((r) => r.errors.length === 0)
-    .reduce((sum, r) => sum + (r.estimated_hours ? Number(r.estimated_hours) || 0 : 0), 0);
+    .reduce((sum, r) => sum + (r.estimated_hours ? parseDurationToDecimalHours(r.estimated_hours) || 0 : 0), 0);
 }
 
 export function parseSubtaskCsvText(
@@ -116,7 +117,7 @@ export function parseSubtaskCsvText(
       errors.push(i18n.t("projectModals:parentTask.csvErrors.invalidPriority"));
       priority = "medium";
     }
-    if (estimated_hours && isNaN(Number(estimated_hours))) errors.push(i18n.t("projectModals:parentTask.csvErrors.invalidEstimatedHours"));
+    if (estimated_hours && parseDurationToDecimalHours(estimated_hours) === null) errors.push(i18n.t("projectModals:parentTask.csvErrors.invalidEstimatedHours"));
 
     const parsedDueDate = parseDateFlexible(due_date);
     const resolvedId = assigned_to ? employeeNameToId[assigned_to.trim().toLowerCase()] || null : null;
@@ -300,7 +301,7 @@ export function ParentTaskModal({
         title: r.title,
         description: r.description || null,
         priority: r.priority,
-        estimated_hours: r.estimated_hours ? parseFloat(r.estimated_hours) : null,
+        estimated_hours: r.estimated_hours ? parseDurationToDecimalHours(r.estimated_hours) : null,
         due_date: r.due_date || null,
         client_visible: resolveClientVisible(r.client_visible, parentClientVisible),
         assigned_to: r.resolvedId || null,
@@ -472,7 +473,13 @@ export function ParentTaskModal({
                     <tr key={r.rowNum} className="border-t">
                       <td className="p-2">{formatNumber(r.rowNum)}</td>
                       <td className="p-2">{r.title || "—"}</td>
-                      <td className="p-2">{r.estimated_hours ? toArabicDigits(r.estimated_hours) : "—"}</td>
+                      <td className="p-2">
+                        {(() => {
+                          if (!r.estimated_hours) return "—";
+                          const parsed = parseDurationToDecimalHours(r.estimated_hours);
+                          return parsed !== null ? formatHours(parsed) : toArabicDigits(r.estimated_hours);
+                        })()}
+                      </td>
                       <td className="p-2">{t(`common:priorities.${r.priority}`, { defaultValue: r.priority })}</td>
                       <td className="p-2">
                         {resolveClientVisible(r.client_visible, true) ? (

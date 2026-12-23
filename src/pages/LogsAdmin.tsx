@@ -3,6 +3,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +34,7 @@ import { formatTime12h, getPKTDateString, isLogSubmissionLate } from "@/hooks/us
 import { getApprovedLeaveHoursInShift, getHourlyLeaveAdjustedLogDeadlineMs, isFullDayLeave } from "@/lib/hourlyLeave";
 import { AdminAddLogDialog } from "@/components/AdminAddLogDialog";
 import { isWorkingDay } from "@/lib/workingDays";
-import { formatHours, MISC_PROJECT_ID, getInitials } from "@/lib/utils";
+import { formatHours, MISC_PROJECT_ID, getInitials, stripHtml } from "@/lib/utils";
 import { formatHours as formatLocalizedHours, formatNumber } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
 import { isClientRole } from "@/lib/workflow";
@@ -49,6 +56,7 @@ function getShiftHours(shiftStart: string, shiftEnd: string): number {
 export default function LogsAdminPage() {
   const { t } = useTranslation(["logs", "common"]);
   const { user: _user, profile } = useAuth();
+  const { language } = useLanguage();
   const isAdmin = profile?.role === "admin" || profile?.role === "hr_manager" || profile?.role === "project_manager";
   const isSuperAdmin = profile?.role === "admin";
   const queryClient = useQueryClient();
@@ -58,6 +66,7 @@ export default function LogsAdminPage() {
   const [searchQ, setSearchQ] = useState("");
   const [expandedEmployeeId, setExpandedEmployeeId] = useState<string | null>(null);
   const [comment, setComment] = useState("");
+  const [commentTranslated, setCommentTranslated] = useState("");
   const [modalType, setModalType] = useState<"missed" | "added" | "late" | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -67,7 +76,7 @@ export default function LogsAdminPage() {
   const { data: allProjects = [] } = useQuery({
     queryKey: ["all-projects-for-edit"],
     queryFn: async () => {
-      const { data } = await supabase.from("projects").select("id, name").order("name");
+      const { data } = await supabase.from("projects").select("id, name, translations").order("name");
       return data || [];
     },
     enabled: isAdmin,
@@ -78,10 +87,35 @@ export default function LogsAdminPage() {
   const [editProjectId, setEditProjectId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editDescriptionTranslated, setEditDescriptionTranslated] = useState("");
 
   const CATEGORIES = ["development", "meeting", "bug_fix", "code_review", "deployment", "documentation", "testing", "marketing", "seo", "research", "posting", "designing", "outbound_calls", "other"];
 
   const handleEditLog = async (logId: string) => {
+    const descCheck = validateLocalizedField(
+      stripHtml(editDescription || ""),
+      stripHtml(editDescriptionTranslated || ""),
+      language,
+      { required: true, minLength: 20 }
+    );
+    if (!descCheck.valid) {
+      toast.error(descCheck.error);
+      return;
+    }
+    const commentCheck = validateLocalizedField(comment, commentTranslated, language, {
+      required: false,
+    });
+    if (!commentCheck.valid) {
+      toast.error(commentCheck.error);
+      return;
+    }
+
+    const existingLog = (logs || []).find((l: any) => l.id === logId);
+    const translationsPayload = buildTranslationsPayload(existingLog?.translations, language, {
+      description: editDescriptionTranslated,
+      admin_comment: commentTranslated,
+    });
+
     const { error } = await supabase
       .from("daily_logs")
       .update({
@@ -89,7 +123,8 @@ export default function LogsAdminPage() {
         category: editCategory,
         description: editDescription,
         admin_comment: comment || null,
-      })
+        translations: translationsPayload,
+      } as any)
       .eq("id", logId);
 
     if (error) {
@@ -170,7 +205,7 @@ export default function LogsAdminPage() {
     queryFn: async () => {
       const { data } = await supabase
         .from("daily_logs")
-        .select("*, users!daily_logs_user_id_fkey(full_name, email, shift_start, shift_end, has_custom_shift, overtime_enabled), projects(name)")
+        .select("*, users!daily_logs_user_id_fkey(full_name, email, shift_start, shift_end, has_custom_shift, overtime_enabled), projects(name, translations)")
         .eq("log_date", selectedDate)
         .eq("status", "submitted")
         .order("submitted_at", { ascending: false });
@@ -336,7 +371,10 @@ export default function LogsAdminPage() {
         (statusFilter === "added" && (r.logStatus === "added" || r.logStatus === "partial_day")) ||
         (statusFilter === "late" && r.logStatus === "late");
       if ((r.logStatus === "none" || r.logStatus === "on_leave" || r.logStatus === "half_day_leave") && statusFilter !== "all") return false;
-      const matchSearch = !searchQ || r.name.toLowerCase().includes(searchQ.toLowerCase()) || r.logs.some((l: any) => l.description?.toLowerCase().includes(searchQ.toLowerCase()));
+      const matchSearch = !searchQ || r.name.toLowerCase().includes(searchQ.toLowerCase()) || r.logs.some((l: any) =>
+        l.description?.toLowerCase().includes(searchQ.toLowerCase()) ||
+        getLocalizedText(l.description, l.translations, "description", language).toLowerCase().includes(searchQ.toLowerCase())
+      );
       return matchEmp && matchStatus && matchSearch;
     }).sort((a, b) => a.name.localeCompare(b.name));
   }, [logs, employees, attendanceRecords, standupRecords, dayLeaves, employeeFilter, statusFilter, searchQ, globalShiftStart, globalShiftEnd]);
@@ -586,7 +624,9 @@ export default function LogsAdminPage() {
                 setEditProjectId(log.project_id);
                 setEditCategory(log.category);
                 setEditDescription(log.description || "");
+                setEditDescriptionTranslated(getFieldTranslation(log.translations, "description", language));
                 setComment(log.admin_comment || "");
+                setCommentTranslated(getFieldTranslation(log.translations, "admin_comment", language));
                 setEditLogOpen(true);
               }}
               toggleFlag={toggleFlag}
@@ -632,8 +672,12 @@ export default function LogsAdminPage() {
         setEditCategory={setEditCategory}
         editDescription={editDescription}
         setEditDescription={setEditDescription}
+        editDescriptionTranslated={editDescriptionTranslated}
+        setEditDescriptionTranslated={setEditDescriptionTranslated}
         comment={comment}
         setComment={setComment}
+        commentTranslated={commentTranslated}
+        setCommentTranslated={setCommentTranslated}
         onSave={(logId) => handleEditLog(logId)}
       />
 

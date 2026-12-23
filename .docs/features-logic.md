@@ -100,6 +100,23 @@ The system enforces six system-level user roles:
    - On subsequent login, employees with unacknowledged auto clock-outs are presented with a blocking dialog.
    - Submitting an acknowledgment records a row in `auto_clockout_acks`.
 
+### 2.6 Custom Working Days Schedule & Approved-Leave Blockers
+1. **Custom Working Days (`users.working_days_of_week`)**:
+   - Each employee can have a custom weekly schedule (`integer[]`, e.g., `[1,2,3,4,5]` for Mon–Fri or custom days) validated and normalized by `trg_05_normalize_user_working_days`.
+   - Evaluated consistently across lateness, daily log validation, leave day counting, and missing-log checks via `is_user_working_day()` and `src/lib/workingDays.ts`.
+   - Updating an employee's shift or working days triggers `trg_recalculate_lateness_on_user_shift_change` to recalculate affected attendance lateness.
+2. **Approved Full-Day Leave Blocker**:
+   - `trg_prevent_clock_in_on_approved_leave` blocks clock-ins (error `P0001`) on dates where the user has an approved full-day leave (`hours IS NULL` and `days_count > 0`). Hourly/partial leaves remain eligible to clock in for the remaining shift window.
+
+### 2.7 Late-Arrival Leave Deductions & Waivers
+- **Core Files**: `src/lib/lateDeductions.ts`, `src/components/leave-admin/LateDeductionSettingsCard.tsx`, `src/components/leave-admin/tabs/LateDeductionsTab.tsx`, `src/components/LateWaiveDialog.tsx`
+- **Database Tables**: `late_deduction_periods`, `late_waivers`, `late_deductions`
+- **Rules**:
+  1. **Tenant Toggle (`set_late_deduction_enabled`)**: Off by default. Turning it on opens a period in `late_deduction_periods` (`disabled_on IS NULL`); only attendance dates inside an enabled period count (never retroactive).
+  2. **Threshold Calculation**: Counted lateness is `attendance.minutes_late` on the day's first session (excluding holidays and actively waived rows in `late_waivers`). Each time cumulative counted minutes in the current leave year (June 1–May 31) reach a full working day (`get_tenant_working_day_minutes`), an active row is recorded in `late_deductions` with the day length frozen on the row.
+  3. **Zero-Balance Guard**: Leave balances never go negative; if remaining balance is `0`, the deduction row is flagged `is_uncovered = true` for HR follow-up.
+  4. **Idempotent Recount & Waivers**: Waiving (`waive_late_attendance`), unwaiving (`unwaive_late_attendance`), editing attendance, or approving hourly leave triggers an idempotent recount (`_late_recount`) that auto-restores days when totals drop. Manual HR/Admin reversals (`reverse_late_deduction`, with mandatory reason) mark the row `reversed` (`reversal_kind = 'manual'`) while keeping its minutes consumed so it is not re-deducted.
+
 ---
 
 ## 3. Daily Work Logging & Hour-Attributed Progression
@@ -136,11 +153,29 @@ The system enforces strict architectural separation between **historical effort 
 - **Blocker Lockout**: If a task has an active blocker (`tasks.is_flagged = true`), stage outcome declaration is prevented with: *"Cannot declare stage outcome for [Task] — it is blocked by an active blocker."*
 - **Dependency Guard**: Warns user if attempting to advance a task whose finish-to-start predecessor tasks are not yet in `done` category.
 - **Parent/Subtask Gate**: Completing a parent task is blocked if any of its child subtasks remain uncompleted while `require_subtasks_done` is true.
+- **Approved Leave & Non-Working Day Guards**: `trg_prevent_daily_log_on_approved_leave` blocks logging on approved full-day leave dates, and `trg_prevent_daily_log_on_non_working_day` prevents logging on non-working days per `working_days_of_week`.
+- **Task Log Restriction (`users.restrict_logs`)**: When `restrict_logs = true` (default), employees can only log against assigned tasks. When `false`, they can select "Other", which invokes `create_task_for_other_log` to atomically create an in-progress task under the chosen project.
+- **Automated Completion Timestamps**: `trg_sync_task_completed_at` automatically manages `tasks.completed_at` when entering or leaving a `done` workflow status.
 
 ### 3.5 Proactive Missing Log Alert (`MissingLogAlert.tsx`)
 - Evaluates the previous working day (skips Sunday, skips Saturday for 5-day workers).
 - If total submitted hours for that target working day are less than `expected_daily_hours` (default 8 hours), a modal alert appears upon logging in.
 - Selecting "Go to Logs" automatically sets the log form date to the missed day.
+
+### 3.6 Task Timer & Parallel Log Tracking
+- **Core Files**: `src/lib/taskTimer.ts`, `src/hooks/useTaskTimers.ts`, `src/components/task-timer/TaskTimerControl.tsx`, `src/components/task-timer/ActiveTimersPopover.tsx`, `src/components/task-timer/TimerPrefillBanner.tsx`, `src/components/employee/tabs/EmployeeAccessControlsTab.tsx`, `src/hooks/useLogSubmitData.ts`
+- **Database Table, Column & RPCs**: `users.task_timer_enabled` (default `true`), `task_timer_sessions`, `start_task_timer`, `pause_task_timer`, `resume_task_timer`, `complete_task_timer`, `mark_task_timer_session_logged`
+- **Role & Access Control**:
+  - Strictly available to `employee`, `project_manager`, and `hr_manager` when `users.task_timer_enabled = true` and workspace is not in `attendance_only` mode.
+  - Strictly excluded for `admin`, `client`, `client member`, and Platform SSAs (`Master_SSA`, `Provisioning_SSA`, `Support_SSA`) in both UI and database RLS/RPCs.
+  - Admins manage `users.task_timer_enabled` per employee/manager in **Access Controls** (logged to `audit_logs` as `user.task_timer_enabled_changed`). Turning it OFF auto-pauses running timers via trigger.
+- **State Machine & Parallel Tracking**:
+  - Users must be clocked in (open `attendance` session, not on approved full-day leave) and assigned/collaborator on a non-`done` task to start or resume a timer.
+  - Multiple tasks can run in **parallel**; a compact timer icon/pill on Dashboard cards, Project Tasks rows, and Kanban cards opens a clean **Task Timer Modal**, and an **Active Timers** popover in both `EmployeePortalTopBar.tsx` and `TopBar.tsx` manages all parallel timers from any page.
+  - States: `Idle` → `running` (**Pause**, **Complete**) → `paused` (**Resume**, **Submit Log**) / `completed` (**Submit Log**) → `logged` (counter resets to idle; historical tracked seconds remain archived).
+- **Auto-Pause & Submit Log Integration**:
+  - Database triggers auto-pause running timers on `attendance.clock_out` (manual, log-submit, or midnight auto clock-out), on Admin disabling `task_timer_enabled`, and on a task entering a `done` workflow status.
+  - Clicking **Submit Log** navigates to `/logs/submit?timerSessionId=<id>`, pre-filling today (PKT), Project, Task, and Hours rounded to the nearest `0.25h` increment (`0.25h` minimum floor, editable). For `completed` timers, **Declare stage outcome** is pre-checked without mutating `tasks.status_id` directly. Saving the **Draft Log** marks the session `logged`, links `daily_log_id`, and resets the task counter.
 
 ---
 
@@ -170,14 +205,11 @@ The system enforces strict architectural separation between **historical effort 
 ### 5.3 Leave Categories & Rules
 1. **Full-Day Leaves** (`Sick Leave`, `Casual Leave`, `Others`):
    - Deducts integer days (`days_count`) from employee entitlement.
-2. **Hourly Leaves**:
-   - Employees request specific time durations in hours.
-   - Conversion rule: Every **8 cumulative hours** of approved hourly leave automatically counts as 1 full day deducted against annual quota.
-3. **Approval Data Flow**:
-   - Admin/Manager reviews pending requests.
-   - Actions: `approve` or `reject` with mandatory/optional administrative notes.
-   - Emits in-app notifications and updates `leave_requests.status`.
-   - Writes audit log entries: `leave.approved` or `leave.rejected`.
+2. **Hourly Leaves & Time Windows (`src/lib/hourlyLeave.ts`)**:
+   - Employees request specific time windows (`start_time` / `end_time`) within their assigned shift hours, validated against shift bounds, past-date limits, and daily work-hours cap (`get_tenant_working_day_minutes`).
+   - Conversion rule: Cumulative approved hourly leave converts against the tenant's working-day duration toward annual quota.
+3. **Shared Leave Review & Deletion RPCs**:
+   - Admin/HR reviews pending requests atomically via `review_leave_request` (approving/rejecting with notes, updating balances, emitting notifications, and writing `audit_logs`), and deletes eligible requests via `delete_leave_request`.
 
 ### 5.4 Bulk Remote Work Control
 - In addition to individual employee WFH requests, administrators can enable organization-wide bulk remote access (e.g., severe weather, holidays, facility maintenance).
@@ -330,3 +362,46 @@ The system enforces strict architectural separation between **historical effort 
   - `onsite_latitude`, `onsite_longitude`, `onsite_radius_meters`, `geofence_enabled`: Location bounds.
   - `annual_leave_entitlement`: Standard yearly leave days.
   - `default_shift_start`, `default_shift_end`, `late_grace_minutes`: Default shift rules.
+
+---
+
+## 13. Multi-Tenancy, Platform Admin Controls & Dynamic Departments
+
+### 13.1 Platform SSA Console & Tenant Feature Modes
+- **Core Files**: `src/pages/TenantDetailPage.tsx`, `src/components/platform-admin/tenant-detail/TenantFeatureTogglesCard.tsx`, `src/components/platform-admin/tenant-detail/TenantAuditLogsCard.tsx`, `src/lib/tenantFeatures.ts`
+- **Database Columns & RPCs**: `tenants.feature_mode`, `set_tenant_feature_mode`, `get_tenants_overview`
+- **Feature Modes** (Platform SSA only; tenants cannot self-manage):
+  1. **`all` (Default)**: Full suite access across all modules.
+  2. **`attendance_only`**: Restricts the workspace across all roles to Dashboard, My Attendance (clock-in & manual clock-out), Attendance Admin, Attendance Reports, Active Users, Settings, and Profile.
+- **SSA Security**: Platform SSA login requires secondary verification codes (`ssa_login_codes` / `sessionStorage` verification) and strict isolation from tenant user tables.
+
+### 13.2 Dynamic Tenant Departments
+- **Core Files**: `src/hooks/useDepartments.ts`, `src/components/settings/GlobalSettingsTab.tsx`
+- **Database Table & RPC**: `public.departments`, `rename_department`
+- Each tenant manages its own department catalog in **Settings → Global Settings** (case-insensitive unique per tenant). Existing legacy department values on older user records remain searchable in read-only filters via `useFilterDepartments()`, while new internal user onboarding requires selecting a configured department.
+
+---
+
+## 14. Multi-Language UI (Arabic RTL & French) & Multilingual User Content
+
+### 14.1 Platform-Managed UI Localization
+- **Core Files**: `src/i18n/index.ts`, `src/i18n/locales/{en,ar,fr}/*.json` (17 namespaces), `src/contexts/LanguageContext.tsx`, `src/components/TopBar.tsx`, `src/components/portal/EmployeePortalTopBar.tsx`, `src/lib/formatters.ts`, `src/lib/errorTranslator.ts`, `src/lib/notificationTranslator.ts`
+- **Platform Admin Controls**:
+  - `tenants.arabic_enabled` (`set_tenant_arabic_enabled` RPC) and `tenants.french_enabled` (`set_tenant_french_enabled` RPC) are independent booleans (default `false`), managed exclusively by Platform SSAs in `TenantDetailPage.tsx` with `audit_logs` tracking.
+  - Tenants can have English only, English + Arabic, English + French, or English + Arabic + French.
+- **Switcher & Routing Rules**:
+  - TopBar renders a language dropdown listing only the languages enabled for the signed-in tenant; hidden on `/login` and `/super-admin/*`.
+  - **Arabic (`ar`)**: Sets `document.documentElement.dir = "rtl"`, Radix `DirectionProvider`, Eastern Arabic numerals (`٠-٩`), and Arabic `date-fns` locale.
+  - **French (`fr`)**: Keeps `dir = "ltr"`, standard `fr-FR` formal (*"vous"*) translations, French `date-fns` locale, and French number/percent formatting.
+  - System errors (`installToastErrorInterceptor`) and system-generated notifications (`translateNotificationTitle` / `translateNotificationMessage`) automatically localize into Arabic or French when active.
+
+### 14.2 Multilingual User-Generated Content (`translations` JSONB)
+- **Core Files**: `src/lib/localizedContent.ts`, `src/components/ui/localized-field.tsx` (`LocalizedInput`, `LocalizedTextarea`)
+- **Database Storage**: `translations JSONB NOT NULL DEFAULT '{}'::jsonb` across 25 user-content tables (`20271219000000_multilingual_content_translations.sql`), storing per-field maps such as `{"title": {"ar": "...", "fr": "..."}, "description": {"ar": "...", "fr": "..."}}` while existing text columns remain the English/default values.
+- **Option A Dual-Input Behavior & Validation**:
+  - When UI language is **English (`en`)**: forms show a single English input.
+  - When UI language is **non-English (`ar`, `fr`, or any future language registered in `LANGUAGE_REGISTRY`)**: each translatable field renders paired **English (LTR)** + **Active Language (RTL/LTR)** inputs.
+  - **Required fields**: both English and active-language values must be provided before saving.
+  - **Optional fields**: either both left empty or both filled.
+  - Merging preserves translations in all other languages (`buildTranslationsPayload`).
+- **Localized Display**: All views read database text via `getLocalizedText(baseValue, row.translations, field, language)`, falling back cleanly to English if a translation is absent. Covers both Group A master content (Announcements, Projects, Phases, Sprints, Tasks, Action Items, Workflow Templates & Statuses, Departments, Holidays, Clients, Employee Full Name & Designation) and Group B operational entries (Daily Logs, Leave & WFH Requests/Review Notes, Attendance Notes, Late Waivers, Task Comments, Blockers, Project Updates).

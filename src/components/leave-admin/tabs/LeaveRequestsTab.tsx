@@ -10,6 +10,8 @@ import { Check, X, Trash2, CalendarCheck, CalendarDays, AlertTriangle, ChevronRi
 import { getLeaveTypeName, getLeaveYearRange, getLeaveYearOptions, getInitials } from "@/lib/utils";
 import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
 import { LEAVE_CATEGORIES } from "@/hooks/useLeaveAdminData";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 export interface LeaveRequestsTabProps {
   statusFilter: string;
@@ -57,6 +59,7 @@ export function LeaveRequestsTab({
   setActionModal,
 }: LeaveRequestsTabProps) {
   const { t } = useTranslation(["leave", "common"]);
+  const { language } = useLanguage();
   const [searchQ, setSearchQ] = useState("");
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
   const tLeaveType = (name: string) => t(`leave:categories.${name}`, { defaultValue: name });
@@ -332,13 +335,13 @@ export function LeaveRequestsTab({
                       {r.reason && (
                         <p className="break-words">
                           <span className="font-semibold text-[#4B4B52]">{t("leave:admin.requests.reasonLabel")}</span>
-                          {r.reason}
+                          {getLocalizedText(r.reason, r.translations, "reason", language)}
                         </p>
                       )}
                       {(r.status === "approved" || r.status === "rejected") && r.admin_comment && (
                         <p className="text-[#1C6FC9] italic break-words">
                           <span className="font-semibold not-italic">{t("leave:admin.requests.adminLabel")}</span>
-                          {r.admin_comment}
+                          {getLocalizedText(r.admin_comment, r.translations, "admin_comment", language)}
                         </p>
                       )}
                     </div>
@@ -462,13 +465,13 @@ export function LeaveRequestsTab({
                       {r.reason && (
                         <p>
                           <span className="font-semibold text-[#4B4B52]">{t("leave:admin.requests.reasonLabel")}</span>
-                          {r.reason}
+                          {getLocalizedText(r.reason, r.translations, "reason", language)}
                         </p>
                       )}
                       {(r.status === "approved" || r.status === "rejected") && r.admin_comment && (
                         <p className="text-[#1C6FC9] italic">
                           <span className="font-semibold not-italic">{t("leave:admin.requests.adminLabel")}</span>
-                          {r.admin_comment}
+                          {getLocalizedText(r.admin_comment, r.translations, "admin_comment", language)}
                         </p>
                       )}
                     </div>
@@ -572,7 +575,9 @@ export function LeaveRequestsTab({
                               </div>
                               <p className="text-[11.5px] text-[#8B8B92]">
                                 <span className="font-semibold text-[#4B4B52]">{t("leave:admin.requests.reasonLabel")}</span>
-                                {hist.reason || t("leave:admin.requests.noReason")}
+                                {hist.reason
+                                  ? getLocalizedText(hist.reason, hist.translations, "reason", language)
+                                  : t("leave:admin.requests.noReason")}
                               </p>
                             </div>
                           ))}

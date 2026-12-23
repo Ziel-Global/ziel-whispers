@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -25,6 +25,8 @@ export interface LeaveAdminModalsProps {
   setActionModal: (modal: { type: "approve" | "reject"; request: any } | null) => void;
   adminComment: string;
   setAdminComment: (comment: string) => void;
+  adminCommentTranslated?: string;
+  setAdminCommentTranslated?: (comment: string) => void;
   handleAction: () => Promise<void>;
   processing: boolean;
   deleteId: string | null;
@@ -62,6 +64,8 @@ export function LeaveAdminModals({
   setActionModal,
   adminComment,
   setAdminComment,
+  adminCommentTranslated = "",
+  setAdminCommentTranslated,
   handleAction,
   processing,
   deleteId,
@@ -179,7 +183,13 @@ export function LeaveAdminModals({
                   ? t("leave:admin.modals.rejectionReason")
                   : t("leave:admin.modals.commentOptional")}
               </Label>
-              <Textarea value={adminComment} onChange={(e) => setAdminComment(e.target.value)} rows={2} />
+              <LocalizedTextarea
+                value={adminComment}
+                onChange={setAdminComment}
+                translatedValue={adminCommentTranslated}
+                onTranslatedChange={(v) => setAdminCommentTranslated?.(v)}
+                rows={2}
+              />
             </div>
           </div>
           <DialogFooter>

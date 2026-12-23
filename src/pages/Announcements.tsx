@@ -5,9 +5,11 @@ import { translateError } from "@/lib/errorTranslator";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { Label } from "@/components/ui/label";
@@ -16,11 +18,19 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Plus, Trash2, Pencil } from "lucide-react";
 import { format } from "date-fns";
-import { cn, getPlainTextLength } from "@/lib/utils";
+import { cn, getPlainTextLength, stripHtml, hasRichContent } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { MetricCard } from "@/components/ui/metric-card";
 import { useDepartments, mergeDepartmentOptions } from "@/hooks/useDepartments";
 import { EmployeeAnnouncementsView } from "@/components/employee/announcements/EmployeeAnnouncementsView";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  getLanguageMeta,
+  getLocalizedText,
+  validateLocalizedField,
+  type TranslationsMap,
+} from "@/lib/localizedContent";
 
 const PILL_FILTERS = [
   { value: "all", labelKey: "communication:announcements.filters.all" },
@@ -30,23 +40,34 @@ const PILL_FILTERS = [
 
 interface AnnouncementForm {
   title: string;
+  titleTranslated: string;
   body: string;
+  bodyTranslated: string;
   priority: string;
   audience: string;
   publish_at: string;
 }
 
-const emptyForm: AnnouncementForm = { title: "", body: "", priority: "normal", audience: "all", publish_at: "" };
+const emptyForm: AnnouncementForm = {
+  title: "",
+  titleTranslated: "",
+  body: "",
+  bodyTranslated: "",
+  priority: "normal",
+  audience: "all",
+  publish_at: "",
+};
 
 export default function AnnouncementsPage() {
   const { t } = useTranslation(["communication", "common"]);
   const { profile, user } = useAuth();
-  const audienceLabel = (audience: string) =>
-    audience === "all" ? t("communication:announcements.companyWide") : audience;
+  const { language } = useLanguage();
+  const activeMeta = getLanguageMeta(language);
   const queryClient = useQueryClient();
   const isAdmin = profile?.role === "admin" || profile?.role === "hr_manager";
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [editTranslations, setEditTranslations] = useState<TranslationsMap | null>(null);
   const [form, setForm] = useState<AnnouncementForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -85,7 +106,9 @@ export default function AnnouncementsPage() {
     enabled: isAdmin,
   });
 
-  const { departmentNames } = useDepartments();
+  const { departmentNames, getDepartmentLabel } = useDepartments();
+  const audienceLabel = (audience: string) =>
+    audience === "all" ? t("communication:announcements.companyWide") : getDepartmentLabel(audience, language);
   const filterDepartments = useMemo(
     () =>
       mergeDepartmentOptions(
@@ -163,14 +186,19 @@ export default function AnnouncementsPage() {
 
   const openAdd = () => {
     setEditId(null);
+    setEditTranslations(null);
     setForm(emptyForm);
     setDialogOpen(true);
   };
   const openEdit = (a: any) => {
+    const existingTranslations = (a.translations ?? null) as TranslationsMap | null;
     setEditId(a.id);
+    setEditTranslations(existingTranslations);
     setForm({
       title: a.title,
+      titleTranslated: getFieldTranslation(existingTranslations, "title", language),
       body: a.body,
+      bodyTranslated: getFieldTranslation(existingTranslations, "body", language),
       priority: a.priority,
       audience: a.audience,
       publish_at: a.publish_at ? format(new Date(a.publish_at), "yyyy-MM-dd'T'HH:mm") : "",
@@ -179,25 +207,44 @@ export default function AnnouncementsPage() {
   };
 
   const handleSave = async () => {
-    if (!form.title.trim()) {
-      toast.error(t("communication:announcements.toasts.titleRequired"));
+    const titleValidation = validateLocalizedField(form.title, form.titleTranslated, language, {
+      required: true,
+      fieldLabel: t("communication:announcements.dialog.titleLabel"),
+    });
+    if (!titleValidation.valid) {
+      toast.error(titleValidation.error || t("communication:announcements.toasts.titleRequired"));
       return;
     }
-    if (getPlainTextLength(form.body) < 10) {
-      toast.error(t("communication:announcements.toasts.bodyMinLength"));
+    const bodyValidation = validateLocalizedField(
+      stripHtml(form.body),
+      stripHtml(form.bodyTranslated),
+      language,
+      {
+        required: true,
+        minLength: 10,
+        fieldLabel: t("communication:announcements.dialog.messageLabel"),
+      }
+    );
+    if (!bodyValidation.valid) {
+      toast.error(bodyValidation.error || t("communication:announcements.toasts.bodyMinLength"));
       return;
     }
     setSaving(true);
     try {
+      const translations = buildTranslationsPayload(editTranslations, language, {
+        title: form.titleTranslated,
+        body: hasRichContent(form.bodyTranslated) ? form.bodyTranslated : "",
+      });
       const payload = {
         title: form.title.trim(),
         body: form.body,
         priority: form.priority,
         audience: form.audience,
         publish_at: form.publish_at || new Date().toISOString(),
+        translations,
       };
       if (editId) {
-        const { error } = await supabase.from("announcements").update(payload).eq("id", editId);
+        const { error } = await supabase.from("announcements").update(payload as any).eq("id", editId);
         if (error) throw error;
         await supabase.from("audit_logs").insert({
           actor_id: profile?.id,
@@ -209,7 +256,7 @@ export default function AnnouncementsPage() {
       } else {
         const { data: inserted, error } = await supabase
           .from("announcements")
-          .insert({ ...payload, created_by: user!.id })
+          .insert({ ...payload, created_by: user!.id } as any)
           .select("id")
           .single();
         if (error) throw error;
@@ -285,9 +332,14 @@ export default function AnnouncementsPage() {
   const isEmployeePortal = profile?.role === "employee";
 
   if (isEmployeePortal) {
+    const localizedAnnouncements = filteredAnnouncements.map((a) => ({
+      ...a,
+      title: getLocalizedText(a.title, (a as any).translations, "title", language),
+      body: getLocalizedText(a.body, (a as any).translations, "body", language),
+    }));
     return (
       <EmployeeAnnouncementsView
-        announcements={filteredAnnouncements}
+        announcements={localizedAnnouncements}
         isLoading={isLoading}
       />
     );
@@ -361,7 +413,7 @@ export default function AnnouncementsPage() {
                   <SelectItem value="all">{t("communication:announcements.filters.allEmployees")}</SelectItem>
                   {filterDepartments.map((d) => (
                     <SelectItem key={d} value={d}>
-                      {d}
+                      {getDepartmentLabel(d, language)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -440,7 +492,9 @@ export default function AnnouncementsPage() {
               )}
               <div className="min-w-0">
                 <div className="flex items-center gap-[7px] flex-wrap">
-                  <div className="text-[12.5px] font-bold text-[#2C2C31]">{a.title}</div>
+                  <div className="text-[12.5px] font-bold text-[#2C2C31]">
+                    {getLocalizedText(a.title, (a as any).translations, "title", language)}
+                  </div>
                   <span
                     className={cn(
                       "inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold whitespace-nowrap",
@@ -462,7 +516,7 @@ export default function AnnouncementsPage() {
                 </div>
                 <div className="mt-1">
                   <RichTextDisplay
-                    content={a.body}
+                    content={getLocalizedText(a.body, (a as any).translations, "body", language)}
                     collapsible
                     collapseWords={30}
                     className="text-[11px] text-[#55555C] leading-normal"
@@ -534,23 +588,68 @@ export default function AnnouncementsPage() {
               <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">
                 {t("communication:announcements.dialog.titleLabel")} <span className="normal-case text-[#C8C8CE]">({formatNumber(form.title.length)}/{formatNumber(120)})</span>
               </div>
-              <Input
+              <LocalizedInput
                 value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value.slice(0, 120) })}
+                onChange={(v) => setForm({ ...form, title: v.slice(0, 120) })}
+                translatedValue={form.titleTranslated}
+                onTranslatedChange={(v) => setForm({ ...form, titleTranslated: v.slice(0, 120) })}
                 placeholder={t("communication:announcements.dialog.titlePlaceholder")}
                 className="h-9 text-[12px]"
               />
             </div>
             <div>
               <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("communication:announcements.dialog.messageLabel")}</div>
-              <ClassicEditor
-                value={form.body}
-                onChange={(v) => setForm({ ...form, body: v })}
-                placeholder={t("communication:announcements.dialog.messagePlaceholder")}
-                variant="full"
-                rows={4}
-              />
-              <p className="text-[9px] text-[#A0A0A7] mt-1">{t("communication:announcements.dialog.charsMin", { count: formatNumber(getPlainTextLength(form.body)), min: formatNumber(10) })}</p>
+              {language === "en" ? (
+                <>
+                  <ClassicEditor
+                    value={form.body}
+                    onChange={(v) => setForm({ ...form, body: v })}
+                    placeholder={t("communication:announcements.dialog.messagePlaceholder")}
+                    variant="full"
+                    rows={4}
+                  />
+                  <p className="text-[9px] text-[#A0A0A7] mt-1">{t("communication:announcements.dialog.charsMin", { count: formatNumber(getPlainTextLength(form.body)), min: formatNumber(10) })}</p>
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <div className="space-y-1" dir="ltr">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        EN
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {t("common:localizedField.english")}
+                      </span>
+                    </div>
+                    <ClassicEditor
+                      value={form.body}
+                      onChange={(v) => setForm({ ...form, body: v })}
+                      placeholder={t("communication:announcements.dialog.messagePlaceholder")}
+                      variant="full"
+                      rows={3}
+                    />
+                    <p className="text-[9px] text-[#A0A0A7]">{t("communication:announcements.dialog.charsMin", { count: formatNumber(getPlainTextLength(form.body)), min: formatNumber(10) })}</p>
+                  </div>
+                  <div className="space-y-1" dir={activeMeta.dir}>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                        {activeMeta.shortCode}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {activeMeta.nativeName}
+                      </span>
+                    </div>
+                    <ClassicEditor
+                      value={form.bodyTranslated}
+                      onChange={(v) => setForm({ ...form, bodyTranslated: v })}
+                      placeholder={t("communication:announcements.dialog.messagePlaceholder")}
+                      variant="full"
+                      rows={3}
+                    />
+                    <p className="text-[9px] text-[#A0A0A7]">{t("communication:announcements.dialog.charsMin", { count: formatNumber(getPlainTextLength(form.bodyTranslated)), min: formatNumber(10) })}</p>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -575,7 +674,7 @@ export default function AnnouncementsPage() {
                     <SelectItem value="all">{t("communication:announcements.filters.allEmployees")}</SelectItem>
                     {departmentNames.map((d) => (
                       <SelectItem key={d} value={d}>
-                        {d}
+                        {getDepartmentLabel(d, language)}
                       </SelectItem>
                     ))}
                   </SelectContent>

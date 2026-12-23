@@ -7,7 +7,14 @@ import { translateError } from "@/lib/errorTranslator";
 import { CheckCircle2, Download, Eye, EyeOff, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { parseCSVLine, cn } from "@/lib/utils";
+import { parseCSVLine, cn, hasRichContent, stripHtml } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  buildTranslationsPayload,
+  getLanguageMeta,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FileInput } from "@/components/ui/file-input";
@@ -161,10 +168,14 @@ export function ParentTaskModal({
   onSuccess,
 }: Props) {
   const { t } = useTranslation(["projectModals", "common"]);
+  const { language } = useLanguage();
+  const activeMeta = getLanguageMeta(language);
   const addOnly = !!existingParentId;
 
   const [title, setTitle] = useState("");
+  const [titleLoc, setTitleLoc] = useState("");
   const [description, setDescription] = useState("");
+  const [descriptionLoc, setDescriptionLoc] = useState("");
   const [priority, setPriority] = useState("medium");
   const [dueDate, setDueDate] = useState("");
   const [dateOpen, setDateOpen] = useState(false);
@@ -178,7 +189,9 @@ export function ParentTaskModal({
 
   const resetForm = () => {
     setTitle("");
+    setTitleLoc("");
     setDescription("");
+    setDescriptionLoc("");
     setPriority("medium");
     setDueDate("");
     setClientVisible(true);
@@ -219,9 +232,25 @@ export function ParentTaskModal({
 
   const handleSubmit = async () => {
     if (!projectId) return;
-    if (!addOnly && !title.trim()) {
-      toast.error(t("parentTask.toasts.parentTitleRequired"));
-      return;
+    if (!addOnly) {
+      const titleCheck = validateLocalizedField(title, titleLoc, language, {
+        required: true,
+        fieldLabel: t("parentTask.parentTitle"),
+      });
+      if (!titleCheck.valid) {
+        toast.error(titleCheck.error);
+        return;
+      }
+      const descEn = hasRichContent(description) ? stripHtml(description) || "[media]" : "";
+      const descLoc = hasRichContent(descriptionLoc) ? stripHtml(descriptionLoc) || "[media]" : "";
+      const descCheck = validateLocalizedField(descEn, descLoc, language, {
+        required: false,
+        fieldLabel: t("common:description"),
+      });
+      if (!descCheck.valid) {
+        toast.error(descCheck.error);
+        return;
+      }
     }
     const validRows = csvRows.filter((r) => r.errors.length === 0);
     if (validRows.length === 0) {
@@ -236,12 +265,16 @@ export function ParentTaskModal({
       const csvSum = sumSubtaskEstimatedHours(validRows);
 
       if (!addOnly) {
+        const translations = buildTranslationsPayload(null, language, {
+          title: titleLoc,
+          description: hasRichContent(descriptionLoc) ? descriptionLoc : "",
+        });
         const { data: parent, error: parentError } = await supabase
           .from("tasks")
           .insert({
             project_id: projectId,
             title: title.trim(),
-            description: description.trim() || null,
+            description: hasRichContent(description) ? description.trim() : null,
             priority,
             estimated_hours: csvSum > 0 ? csvSum : null,
             due_date: dueDate || null,
@@ -252,7 +285,8 @@ export function ParentTaskModal({
             created_by: profileId || null,
             parent_id: null,
             require_subtasks_done: requireSubtasksDone,
-          })
+            translations,
+          } as any)
           .select("id, client_visible")
           .single();
         if (parentError) throw parentError;
@@ -323,11 +357,36 @@ export function ParentTaskModal({
             <>
               <div className="space-y-2">
                 <label className="text-sm font-medium">{t("parentTask.parentTitle")}</label>
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("parentTask.parentTitlePlaceholder")} />
+                <LocalizedInput
+                  value={title}
+                  onChange={setTitle}
+                  translatedValue={titleLoc}
+                  onTranslatedChange={setTitleLoc}
+                  placeholder={t("parentTask.parentTitlePlaceholder")}
+                />
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">{t("common:description")}</label>
-                <ClassicEditor value={description} onChange={setDescription} rows={3} placeholder={t("parentTask.descriptionPlaceholder")} variant="full" />
+                {language === "en" ? (
+                  <ClassicEditor value={description} onChange={setDescription} rows={3} placeholder={t("parentTask.descriptionPlaceholder")} variant="full" />
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="space-y-1" dir="ltr">
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                        <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+                      </div>
+                      <ClassicEditor value={description} onChange={setDescription} rows={3} placeholder={t("parentTask.descriptionPlaceholder")} variant="full" />
+                    </div>
+                    <div className="space-y-1" dir={activeMeta.dir}>
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                        <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+                      </div>
+                      <ClassicEditor value={descriptionLoc} onChange={setDescriptionLoc} rows={3} placeholder={t("parentTask.descriptionPlaceholder")} variant="full" />
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">{t("task.fields.priority")}</label>

@@ -1,12 +1,21 @@
 import { format as dateFnsFormat, formatDistanceToNow as dateFnsDistance } from "date-fns";
-import { ar } from "date-fns/locale";
+import { ar, fr } from "date-fns/locale";
 import i18n, { SupportedLanguage } from "@/i18n";
 
 const EASTERN_ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
 
-export function isArabicActive(lang?: string): boolean {
+export function getActiveLanguage(lang?: string): SupportedLanguage {
   const active = (lang || i18n.language || "en") as SupportedLanguage;
-  return active === "ar";
+  if (active === "ar" || active === "fr") return active;
+  return "en";
+}
+
+export function isArabicActive(lang?: string): boolean {
+  return getActiveLanguage(lang) === "ar";
+}
+
+export function isFrenchActive(lang?: string): boolean {
+  return getActiveLanguage(lang) === "fr";
 }
 
 /**
@@ -31,10 +40,13 @@ export function formatNumber(
   options?: Intl.NumberFormatOptions,
   lang?: string
 ): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return isArabicActive(lang) ? "٠" : "0";
-  const arabic = isArabicActive(lang);
-  const formatted = new Intl.NumberFormat(arabic ? "ar-EG" : "en-US", options).format(value);
-  return arabic ? toArabicDigits(formatted, "ar") : formatted;
+  const active = getActiveLanguage(lang);
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return active === "ar" ? "٠" : "0";
+  }
+  const locale = active === "ar" ? "ar-EG" : active === "fr" ? "fr-FR" : "en-US";
+  const formatted = new Intl.NumberFormat(locale, options).format(value);
+  return active === "ar" ? toArabicDigits(formatted, "ar") : formatted;
 }
 
 export function formatPercent(
@@ -42,11 +54,16 @@ export function formatPercent(
   decimals = 0,
   lang?: string
 ): string {
+  const active = getActiveLanguage(lang);
   if (value === null || value === undefined || Number.isNaN(value)) {
-    return isArabicActive(lang) ? "٠٪" : "0%";
+    if (active === "ar") return "٠٪";
+    if (active === "fr") return "0 %";
+    return "0%";
   }
-  const num = formatNumber(value, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }, lang);
-  return isArabicActive(lang) ? `${num}٪` : `${num}%`;
+  const num = formatNumber(value, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }, active);
+  if (active === "ar") return `${num}٪`;
+  if (active === "fr") return `${num} %`;
+  return `${num}%`;
 }
 
 export function formatHours(
@@ -54,8 +71,9 @@ export function formatHours(
   decimals = 1,
   lang?: string
 ): string {
-  const num = formatNumber(hours ?? 0, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }, lang);
-  return isArabicActive(lang) ? `${num} س` : `${num}h`;
+  const active = getActiveLanguage(lang);
+  const num = formatNumber(hours ?? 0, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }, active);
+  return active === "ar" ? `${num} س` : `${num}h`;
 }
 
 export function formatDate(
@@ -66,9 +84,10 @@ export function formatDate(
   if (!date) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
-  const arabic = isArabicActive(lang);
-  const formatted = dateFnsFormat(d, pattern, arabic ? { locale: ar } : undefined);
-  return arabic ? toArabicDigits(formatted, "ar") : formatted;
+  const active = getActiveLanguage(lang);
+  const dateLocale = active === "ar" ? ar : active === "fr" ? fr : undefined;
+  const formatted = dateFnsFormat(d, pattern, dateLocale ? { locale: dateLocale } : undefined);
+  return active === "ar" ? toArabicDigits(formatted, "ar") : formatted;
 }
 
 export function formatRelativeTime(
@@ -78,7 +97,8 @@ export function formatRelativeTime(
   if (!date) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
-  const arabic = isArabicActive(lang);
-  const formatted = dateFnsDistance(d, { addSuffix: true, locale: arabic ? ar : undefined });
-  return arabic ? toArabicDigits(formatted, "ar") : formatted;
+  const active = getActiveLanguage(lang);
+  const dateLocale = active === "ar" ? ar : active === "fr" ? fr : undefined;
+  const formatted = dateFnsDistance(d, { addSuffix: true, locale: dateLocale });
+  return active === "ar" ? toArabicDigits(formatted, "ar") : formatted;
 }

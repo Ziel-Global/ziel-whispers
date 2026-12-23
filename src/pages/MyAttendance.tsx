@@ -23,7 +23,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
+import { LocalizedTextarea } from "@/components/ui/localized-field";
+import {
+  buildTranslationsPayload,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -36,7 +41,7 @@ import { AttendanceCalendarCard } from "@/components/employee/attendance/Attenda
 
 export default function MyAttendancePage() {
   const { user, profile } = useAuth();
-  const { isArabic } = useLanguage();
+  const { language, isArabic, isFrench } = useLanguage();
   const { t } = useTranslation("attendance");
   const features = useTenantFeatures();
   const localizeMode = (mode?: string | null) => {
@@ -49,6 +54,7 @@ export default function MyAttendancePage() {
   const verifiedIpRef = useRef<string | null>(null);
   const [workMode, setWorkMode] = useState("");
   const [notes, setNotes] = useState("");
+  const [notesTranslated, setNotesTranslated] = useState("");
   const [loading, setLoading] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [calMonth, setCalMonth] = useState(new Date());
@@ -462,15 +468,21 @@ export default function MyAttendancePage() {
         }
       }
 
+      const notesTranslations = buildTranslationsPayload(null, language, {
+        notes: notesTranslated,
+      });
       const { error } = await supabase.from("attendance").insert({
         user_id: user!.id,
         date: today,
         clock_in: getPKTISOString(),
         work_mode: workMode,
         notes: notes || null,
+        translations: notesTranslations,
         log_reminder_time: reminderTime,
-      });
+      } as any);
       if (error) throw error;
+      setNotes("");
+      setNotesTranslated("");
       await supabase.from("audit_logs").insert({
         actor_id: user!.id,
         action: "attendance.clocked_in",
@@ -501,6 +513,10 @@ export default function MyAttendancePage() {
       return;
     }
     if (!workMode) { toast.error(t("my.errors.selectWorkMode")); return; }
+    const notesCheck = validateLocalizedField(notes, notesTranslated, language, {
+      required: false,
+    });
+    if (!notesCheck.valid) { toast.error(notesCheck.error); return; }
 
     verifiedIpRef.current = null;
     if (workMode === "onsite") {
@@ -724,7 +740,7 @@ export default function MyAttendancePage() {
 
   const calendarWeekdays = t("my.calendar.weekdays", { returnObjects: true }) as string[];
   const todayFormatted = toArabicDigits(
-    new Intl.DateTimeFormat(isArabic ? "ar-EG" : "en-US", {
+    new Intl.DateTimeFormat(isArabic ? "ar-EG" : isFrench ? "fr-FR" : "en-US", {
       timeZone: "Asia/Karachi",
       weekday: "long",
       month: "long",
@@ -951,7 +967,14 @@ export default function MyAttendancePage() {
                     </div>
                     <div className="space-y-1">
                       <Label>{t("my.notesLabel")}</Label>
-                      <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("my.notesPlaceholder")} rows={2} />
+                      <LocalizedTextarea
+                        value={notes}
+                        onChange={setNotes}
+                        translatedValue={notesTranslated}
+                        onTranslatedChange={setNotesTranslated}
+                        placeholder={t("my.notesPlaceholder")}
+                        rows={2}
+                      />
                     </div>
                     <Button onClick={handleClockIn} disabled={loading} size="lg" className="w-full rounded-button">
                       <LogIn className="h-5 w-5 me-2" />
@@ -1029,7 +1052,7 @@ export default function MyAttendancePage() {
                     <p className="text-xs text-purple-600">{t("my.calendar.fullDayLeave")}</p>
                   )}
                   {leave.reason && (
-                    <p className="text-xs text-purple-700 italic">" {leave.reason} "</p>
+                    <p className="text-xs text-purple-700 italic">" {getLocalizedText(leave.reason, leave.translations, "reason", language)} "</p>
                   )}
                 </div>
               )}
@@ -1043,7 +1066,7 @@ export default function MyAttendancePage() {
                     </Badge>
                   </div>
                   {wfh.reason && (
-                    <p className="text-xs text-indigo-650 italic mt-1">" {wfh.reason} "</p>
+                    <p className="text-xs text-indigo-650 italic mt-1">" {getLocalizedText(wfh.reason, wfh.translations, "reason", language)} "</p>
                   )}
                 </div>
               )}
@@ -1075,7 +1098,12 @@ export default function MyAttendancePage() {
                           <AlertTriangle className="w-3.5 h-3.5" /> {t("my.calendar.lateBy", { lateness: toArabicDigits(formatLateness(rec.minutes_late ?? 0)) })}
                         </p>
                       )}
-                      {rec.notes && <p><strong>{t("my.calendar.notesLabel")}</strong> {rec.notes}</p>}
+                      {rec.notes && (
+                        <p>
+                          <strong>{t("my.calendar.notesLabel")}</strong>{" "}
+                          {getLocalizedText(rec.notes, (rec as any).translations, "notes", language)}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>

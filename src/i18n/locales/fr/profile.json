@@ -1,0 +1,106 @@
+{
+  "title": "Mon profil",
+  "tabs": {
+    "profile": "Informations du profil",
+    "skills": "Compétences"
+  },
+  "fields": {
+    "fullName": "Nom complet",
+    "email": "Adresse e-mail",
+    "role": "Rôle",
+    "department": "Département",
+    "designation": "Intitulé de poste",
+    "employmentType": "Type de contrat",
+    "joinDate": "Date d'arrivée",
+    "shiftStart": "Début de poste",
+    "shiftEnd": "Fin de poste",
+    "contactAdminNote": "Contactez votre administrateur pour modifier votre nom, votre adresse e-mail, votre département, vos horaires de poste ou d'autres informations."
+  },
+  "editable": {
+    "heading": "Champs modifiables",
+    "phone": "Numéro de téléphone",
+    "phonePlaceholder": "Numéro de téléphone",
+    "invalidPhone": "Veuillez saisir un numéro de téléphone valide (03XXXXXXXXX)",
+    "saveChanges": "Enregistrer les modifications",
+    "saving": "Enregistrement…",
+    "profileUpdated": "Profil mis à jour"
+  },
+  "password": {
+    "heading": "Changer le mot de passe",
+    "currentPassword": "Mot de passe actuel",
+    "currentPasswordPlaceholder": "Saisissez le mot de passe actuel",
+    "newPassword": "Nouveau mot de passe",
+    "newPasswordPlaceholder": "Saisissez le nouveau mot de passe",
+    "confirmPassword": "Confirmer le mot de passe",
+    "confirmPasswordPlaceholder": "Confirmez le nouveau mot de passe",
+    "submit": "Changer le mot de passe",
+    "changing": "Modification…",
+    "currentRequired": "Le mot de passe actuel est requis",
+    "minChars": "8 caractères minimum",
+    "needNumber": "Doit contenir un chiffre",
+    "needSpecial": "Doit contenir un caractère spécial",
+    "mismatch": "Les mots de passe ne correspondent pas",
+    "currentIncorrect": "Le mot de passe actuel est incorrect",
+    "changedSuccess": "Mot de passe modifié avec succès"
+  },
+  "avatar": {
+    "uploadPhoto": "Importer une photo",
+    "hint": "2 Mo max., JPG ou PNG",
+    "tooLarge": "L'image doit faire moins de 2 Mo",
+    "invalidType": "Veuillez sélectionner un fichier image"
+  },
+  "skills": {
+    "title": "Matrice de compétences et niveaux de maîtrise",
+    "subtitle": "Compétences techniques, métier et comportementales vérifiées sur une échelle de 1 à 5.",
+    "addSkill": "Ajouter une compétence",
+    "loading": "Chargement des compétences…",
+    "emptyTitle": "Aucune compétence enregistrée pour le moment",
+    "emptySubtitleManage": "Cliquez sur « Ajouter une compétence » pour attribuer des compétences à ce profil.",
+    "emptySubtitleReadOnly": "Aucune compétence sur ce profil pour le moment.",
+    "skillFallback": "Compétence",
+    "verified": "Vérifiée",
+    "selfAssessed": "Auto-évaluée",
+    "removeSkill": "Supprimer la compétence",
+    "proficiency": "Maîtrise {{level}}/{{max}}",
+    "adjustLevel": "Ajuster le niveau",
+    "categories": {
+      "Technical": "Technique",
+      "Domain": "Domaine",
+      "Soft Skill": "Compétences comportementales",
+      "Tools": "Outils"
+    },
+    "levels": {
+      "1": "Débutant",
+      "2": "Notions",
+      "3": "Intermédiaire",
+      "4": "Avancé",
+      "5": "Expert"
+    },
+    "kpis": {
+      "technical": "Compétences techniques",
+      "noTechnical": "Aucune compétence technique pour le moment",
+      "averageLevel": "Niveau moyen {{avg}}",
+      "domain": "Compétences métier",
+      "soft": "Compétences comportementales",
+      "verified": "Vérifiées",
+      "verificationCoverage": "{{pct}} de couverture de vérification"
+    },
+    "evaluations": {
+      "title": "Évaluations de compétences vérifiées",
+      "subtitle": "Notes de vérification soumises par l'administrateur pour cet employé.",
+      "by": "par {{name}}",
+      "admin": "Administrateur"
+    },
+    "modal": {
+      "title": "Ajouter ou mettre à jour une compétence",
+      "selectSkill": "Sélectionner une compétence",
+      "chooseSkill": "Choisir une compétence…",
+      "proficiencyLevel": "Niveau de maîtrise",
+      "levelOption": "Niveau {{level}} — {{label}}",
+      "adminNote": "Note d'évaluation de l'administrateur (facultatif)",
+      "adminNotePlaceholder": "ex. : Vérifiée lors d'un livrable de projet récent",
+      "cancel": "Annuler",
+      "saveSkill": "Enregistrer la compétence"
+    }
+  }
+}

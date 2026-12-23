@@ -11,6 +11,9 @@ interface TenantFeatureTogglesCardProps {
   arabicEnabled: boolean;
   isSavingArabic: boolean;
   onToggleArabic: (enabled: boolean) => void;
+  frenchEnabled: boolean;
+  isSavingFrench: boolean;
+  onToggleFrench: (enabled: boolean) => void;
 }
 
 export function TenantFeatureTogglesCard({
@@ -20,10 +23,13 @@ export function TenantFeatureTogglesCard({
   arabicEnabled,
   isSavingArabic,
   onToggleArabic,
+  frenchEnabled,
+  isSavingFrench,
+  onToggleFrench,
 }: TenantFeatureTogglesCardProps) {
   const isAllActive = featureMode === "all";
   const isAttendanceActive = featureMode === "attendance_only";
-  const anySaving = isSaving || isSavingArabic;
+  const anySaving = isSaving || isSavingArabic || isSavingFrench;
 
   const handleToggleAll = (checked: boolean) => {
     if (isSaving) return;
@@ -67,7 +73,7 @@ export function TenantFeatureTogglesCard({
         </div>
       </CardHeader>
 
-      <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+      <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         {/* Toggle 1: All (Full System) */}
         <div
           className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-all ${
@@ -198,6 +204,51 @@ export function TenantFeatureTogglesCard({
                 if (!isSavingArabic) onToggleArabic(checked);
               }}
               aria-label="Enable Arabic Language (RTL)"
+            />
+          </div>
+        </div>
+
+        {/* Toggle 4: French Language (Independent, Default Off) */}
+        <div
+          className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-all ${
+            frenchEnabled
+              ? "border-indigo-500/50 bg-indigo-500/[0.04] shadow-xs"
+              : "border-border bg-card hover:border-border/80"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div
+                className={`p-2 rounded-lg shrink-0 ${
+                  frenchEnabled
+                    ? "bg-indigo-500/15 text-indigo-600"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                <Languages className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="text-sm font-bold text-foreground">French Language</h4>
+                  {frenchEnabled && (
+                    <Badge className="bg-indigo-500/15 text-indigo-700 hover:bg-indigo-500/15 border border-indigo-500/25 text-[10px] gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Active
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  Enables Français in the portal language selector with localized dates, numbers, notifications, and error messages across this workspace. Off by default.
+                </p>
+              </div>
+            </div>
+
+            <Switch
+              checked={frenchEnabled}
+              disabled={isSavingFrench}
+              onCheckedChange={(checked) => {
+                if (!isSavingFrench) onToggleFrench(checked);
+              }}
+              aria-label="Enable French Language"
             />
           </div>
         </div>

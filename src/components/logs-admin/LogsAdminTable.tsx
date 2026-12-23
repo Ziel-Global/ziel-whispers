@@ -6,6 +6,8 @@ import { getInitials } from "@/lib/utils";
 import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 import { Flag, Trash2, Pencil, Lock, ChevronDown, ChevronRight } from "lucide-react";
 
 export interface LogsAdminTableProps {
@@ -42,6 +44,7 @@ export function LogsAdminTable({
   onDeleteLog,
 }: LogsAdminTableProps) {
   const { t } = useTranslation("logs");
+  const { language } = useLanguage();
   const tCategory = (c?: string | null) =>
     c ? t(`categories.${c}`, { defaultValue: c.replace(/_/g, " ") }) : "—";
 
@@ -93,8 +96,11 @@ export function LogsAdminTable({
           const someSelected = row.logs.some((l: any) => selectedLogIds.has(l.id));
           const hasFlagged = row.hasFlaggedLog;
           const firstLog = row.logs[0];
+          const firstProjectName = firstLog?.projects
+            ? getLocalizedText(firstLog.projects.name, firstLog.projects.translations, "name", language)
+            : "—";
           const projectMeta = firstLog
-            ? `${firstLog.projects?.name || "—"} · ${tCategory(firstLog.category)}${
+            ? `${firstProjectName} · ${tCategory(firstLog.category)}${
                 row.logs.length > 1
                   ? ` ${t("admin.table.moreLogs", { count: formatNumber(row.logs.length - 1) })}`
                   : ""
@@ -191,7 +197,9 @@ export function LogsAdminTable({
                               <div className="min-w-0 flex-1 space-y-1.5">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <Badge variant="outline" className="text-xs font-semibold capitalize border-black/10 text-[#4B4B52]">
-                                    {(log.projects?.name || "—")}
+                                    {log.projects
+                                      ? getLocalizedText(log.projects.name, log.projects.translations, "name", language)
+                                      : "—"}
                                   </Badge>
                                   <Badge variant="secondary" className="text-xs font-semibold capitalize bg-[#F6F5F3] text-[#4B4B52]">
                                     {tCategory(log.category)}
@@ -221,11 +229,15 @@ export function LogsAdminTable({
                                   )}
                                 </div>
                                 {log.description && (
-                                  <RichTextDisplay content={log.description} className="text-[13px] text-[#4B4B52]" />
+                                  <RichTextDisplay
+                                    content={getLocalizedText(log.description, log.translations, "description", language)}
+                                    className="text-[13px] text-[#4B4B52]"
+                                  />
                                 )}
                                 {log.admin_comment && (
                                   <p className="text-xs text-[#1C6FC9] italic font-medium">
-                                    {t("admin.table.adminCommentPrefix")} {log.admin_comment}
+                                    {t("admin.table.adminCommentPrefix")}{" "}
+                                    {getLocalizedText(log.admin_comment, log.translations, "admin_comment", language)}
                                   </p>
                                 )}
                               </div>

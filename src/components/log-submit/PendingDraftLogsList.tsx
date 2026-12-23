@@ -7,6 +7,8 @@ import { DataRow, RowPrimary, RowSecondary, RowDataItem, RowActions, TableHeader
 import { parseISO } from "date-fns";
 import { stripHtml } from "@/lib/utils";
 import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 export interface PendingDraftLogsListProps {
   pendingLogs: any[];
@@ -30,6 +32,7 @@ export function PendingDraftLogsList({
   setDeleteConfirmId,
 }: PendingDraftLogsListProps) {
   const { t } = useTranslation("logs");
+  const { language } = useLanguage();
   if (pendingLogs.length === 0) return null;
 
   const tCategory = (c: string) =>
@@ -118,10 +121,12 @@ export function PendingDraftLogsList({
               />
             </div>
             <div className="min-w-0">
-              <RowPrimary>{log.projects?.name || "—"}</RowPrimary>
+              <RowPrimary>
+                {log.projects ? getLocalizedText(log.projects.name, log.projects.translations, "name", language) : "—"}
+              </RowPrimary>
               <RowSecondary>
                 {tCategory(log.category)} ·{" "}
-                {log.tasks?.title ||
+                {(log.tasks ? getLocalizedText(log.tasks.title, log.tasks.translations, "title", language) : null) ||
                   (!log.task_id && log.project_id && (log.declared_outcome_status_id || log.declared_transition_to)
                     ? t("submit.form.otherTask")
                     : "—")}
@@ -135,7 +140,7 @@ export function PendingDraftLogsList({
             </RowDataItem>
             <RowDataItem label={t("submit.pending.columns.hours")}>{formatHours(log.hours)}</RowDataItem>
             <RowDataItem label={t("submit.pending.columns.description")} className="truncate">
-              {stripHtml(log.description)}
+              {stripHtml(getLocalizedText(log.description, log.translations, "description", language))}
             </RowDataItem>
             <RowActions className="justify-self-end">
               <button onClick={() => startEdit(log)} className={editButtonClass} title={t("submit.pending.editTitle")}>

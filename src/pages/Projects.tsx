@@ -4,7 +4,17 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { toSlug } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { toSlug, hasRichContent, stripHtml } from "@/lib/utils";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  getLanguageMeta,
+  getLocalizedText,
+  validateLocalizedField,
+  type TranslationsMap,
+} from "@/lib/localizedContent";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -24,6 +34,7 @@ import { EmployeeProjectsTableView } from "@/components/employee/projects/Employ
 
 export default function ProjectsPage() {
   const { t } = useTranslation(["projects", "common"]);
+  const { language } = useLanguage();
   const { profile, user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -35,12 +46,16 @@ export default function ProjectsPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [editProjectId, setEditProjectId] = useState<string | null>(null);
+  const [editTranslations, setEditTranslations] = useState<TranslationsMap | null>(null);
+  const [editNameLoc, setEditNameLoc] = useState("");
+  const [editDescriptionLoc, setEditDescriptionLoc] = useState("");
   const [editForm, setEditForm] = useState({ name: "", description: "", client_id: "", start_date: "", end_date: "", document_link: "", workflow_template_id: "", status: "" });
+  const activeMeta = getLanguageMeta(language);
 
   const { data: projects, isLoading } = useQuery({
     queryKey: ["projects"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("projects").select("*, clients(name)").order("name", { ascending: true });
+      const { data, error } = await supabase.from("projects").select("*, clients(name, translations)").order("name", { ascending: true });
       if (error) throw error;
       return data;
     },
@@ -49,7 +64,7 @@ export default function ProjectsPage() {
   const { data: clients } = useQuery({
     queryKey: ["clients-list"],
     queryFn: async () => {
-      const { data } = await supabase.from("clients").select("id, name").eq("status", "active").order("name");
+      const { data } = await supabase.from("clients").select("id, name, translations").eq("status", "active").order("name");
       return data || [];
     },
     enabled: isAdmin,
@@ -58,7 +73,7 @@ export default function ProjectsPage() {
   const { data: templates } = useQuery({
     queryKey: ["workflow-templates-list"],
     queryFn: async () => {
-      const { data } = await supabase.from("workflow_templates").select("id, name").order("name");
+      const { data } = await supabase.from("workflow_templates").select("id, name, translations").order("name");
       return data || [];
     },
     enabled: isAdmin,
@@ -166,9 +181,15 @@ export default function ProjectsPage() {
       list = list.filter(isProjectVisibleToClientPortal); // archived = admin only
     }
     if (isAdmin && statusFilter !== "all") list = list.filter((p) => p.status === statusFilter);
-    if (search) list = list.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()));
+    if (search) {
+      const q = search.toLowerCase();
+      list = list.filter((p) => {
+        const locName = getLocalizedText(p.name, (p as any).translations, "name", language);
+        return p.name.toLowerCase().includes(q) || locName.toLowerCase().includes(q);
+      });
+    }
     return list;
-  }, [projects, search, statusFilter, isAdmin, isClient, myMemberships, profile]);
+  }, [projects, search, statusFilter, isAdmin, isClient, myMemberships, profile, language]);
 
   const getMemberRole = (projectId: string) => {
     const m = myMemberships?.find((m) => m.project_id === projectId);
@@ -197,6 +218,9 @@ export default function ProjectsPage() {
 
   const openEdit = (p: any) => {
     setEditProjectId(p.id);
+    setEditTranslations(p.translations || null);
+    setEditNameLoc(getFieldTranslation(p.translations, "name", language));
+    setEditDescriptionLoc(getFieldTranslation(p.translations, "description", language));
     setEditForm({
       name: p.name || "",
       description: p.description || "",
@@ -210,20 +234,44 @@ export default function ProjectsPage() {
   };
 
   const handleEditSave = async () => {
-    if (!editProjectId || !editForm.name.trim() || !editForm.client_id || !editForm.start_date || !editForm.workflow_template_id) {
+    if (!editProjectId) return;
+    const nameCheck = validateLocalizedField(editForm.name, editNameLoc, language, {
+      required: true,
+      fieldLabel: t("projects:list.editDialog.name"),
+    });
+    if (!nameCheck.valid) {
+      toast.error(nameCheck.error);
+      return;
+    }
+    const descEn = hasRichContent(editForm.description) ? stripHtml(editForm.description) || "[media]" : "";
+    const descLoc = hasRichContent(editDescriptionLoc) ? stripHtml(editDescriptionLoc) || "[media]" : "";
+    const descCheck = validateLocalizedField(descEn, descLoc, language, {
+      required: false,
+      fieldLabel: t("projects:list.editDialog.description"),
+    });
+    if (!descCheck.valid) {
+      toast.error(descCheck.error);
+      return;
+    }
+    if (!editForm.client_id || !editForm.start_date || !editForm.workflow_template_id) {
       toast.error(t("projects:list.toasts.fillRequired"));
       return;
     }
+    const translations = buildTranslationsPayload(editTranslations, language, {
+      name: editNameLoc,
+      description: hasRichContent(editDescriptionLoc) ? editDescriptionLoc : "",
+    });
     const { error } = await supabase.from("projects").update({
       name: editForm.name.trim(),
-      description: editForm.description || null,
+      description: hasRichContent(editForm.description) ? editForm.description : null,
       client_id: editForm.client_id,
       start_date: editForm.start_date,
       end_date: editForm.end_date || null,
       document_link: editForm.document_link || null,
       workflow_template_id: editForm.workflow_template_id,
       status: editForm.status,
-    }).eq("id", editProjectId);
+      translations,
+    } as any).eq("id", editProjectId);
     if (error) { toast.error(translateError(error)); return; }
     await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "project.updated", target_entity: "projects", target_id: editProjectId });
     toast.success(t("projects:list.toasts.updated"));
@@ -326,12 +374,12 @@ export default function ProjectsPage() {
               </span>
               <TruncatedTitle
                 as="div"
-                text={p.name}
+                text={getLocalizedText(p.name, (p as any).translations, "name", language)}
                 className="project-name text-[14px] font-bold tracking-tight text-[#17171A] max-w-[78%] truncate"
               />
               <TruncatedTitle
                 as="p"
-                text={(p.clients as any)?.name || t("projects:list.noClient")}
+                text={(p.clients as any)?.name ? getLocalizedText((p.clients as any).name, (p.clients as any).translations, "name", language) : t("projects:list.noClient")}
                 className="text-[10px] text-[#8B8B92] mt-[3px] truncate"
               />
               <span className="absolute start-5 bottom-[18px] bg-[#F3F3F5] text-[#5D5D64] text-[8.5px] font-semibold px-2.5 py-0.5 rounded-full">
@@ -428,12 +476,12 @@ export default function ProjectsPage() {
                 <div className="min-w-0">
                   <TruncatedTitle
                     as="div"
-                    text={p.name}
+                    text={getLocalizedText(p.name, (p as any).translations, "name", language)}
                     className="text-[13.5px] font-bold text-[#17171A] truncate whitespace-nowrap"
                   />
                   <TruncatedTitle
                     as="div"
-                    text={(p.clients as any)?.name || "—"}
+                    text={(p.clients as any)?.name ? getLocalizedText((p.clients as any).name, (p.clients as any).translations, "name", language) : "—"}
                     className="text-[12px] text-[#8B8B92] truncate whitespace-nowrap"
                   />
                 </div>
@@ -506,9 +554,11 @@ export default function ProjectsPage() {
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
               <label className="block text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:list.editDialog.name")}</label>
-              <Input
+              <LocalizedInput
                 value={editForm.name}
-                onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                onChange={(v) => setEditForm((f) => ({ ...f, name: v }))}
+                translatedValue={editNameLoc}
+                onTranslatedChange={setEditNameLoc}
                 required
                 className="bg-white border border-black/10 rounded-[10px] px-3.5 py-2.5 text-[13.5px] text-[#17171A] focus:outline-none"
               />
@@ -516,13 +566,44 @@ export default function ProjectsPage() {
 
             <div className="space-y-1.5">
               <label className="block text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:list.editDialog.description")}</label>
-              <ClassicEditor
-                value={editForm.description}
-                onChange={(v) => setEditForm((f) => ({ ...f, description: v }))}
-                rows={3}
-                variant="full"
-                placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
-              />
+              {language === "en" ? (
+                <ClassicEditor
+                  value={editForm.description}
+                  onChange={(v) => setEditForm((f) => ({ ...f, description: v }))}
+                  rows={3}
+                  variant="full"
+                  placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
+                />
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="space-y-1" dir="ltr">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                      <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+                    </div>
+                    <ClassicEditor
+                      value={editForm.description}
+                      onChange={(v) => setEditForm((f) => ({ ...f, description: v }))}
+                      rows={3}
+                      variant="full"
+                      placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
+                    />
+                  </div>
+                  <div className="space-y-1" dir={activeMeta.dir}>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                      <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+                    </div>
+                    <ClassicEditor
+                      value={editDescriptionLoc}
+                      onChange={setEditDescriptionLoc}
+                      rows={3}
+                      variant="full"
+                      placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -535,7 +616,7 @@ export default function ProjectsPage() {
                   <SelectContent>
                     {clients?.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
-                        {c.name}
+                        {getLocalizedText(c.name, (c as any).translations, "name", language)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -551,7 +632,7 @@ export default function ProjectsPage() {
                   <SelectContent>
                     {templates?.map((tmpl) => (
                       <SelectItem key={tmpl.id} value={tmpl.id}>
-                        {tmpl.name}
+                        {getLocalizedText(tmpl.name, (tmpl as any).translations, "name", language)}
                       </SelectItem>
                     ))}
                   </SelectContent>

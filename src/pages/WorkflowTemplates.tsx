@@ -5,10 +5,18 @@ import { translateError } from "@/lib/errorTranslator";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { LocalizedInput, LocalizedTextarea } from "@/components/ui/localized-field";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  getLocalizedText,
+  validateLocalizedField,
+  type TranslationsMap,
+} from "@/lib/localizedContent";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
@@ -35,6 +43,7 @@ type Template = {
   name: string;
   description: string | null;
   created_at: string;
+  translations?: TranslationsMap | null;
 };
 
 type WorkflowStatus = {
@@ -47,6 +56,7 @@ type WorkflowStatus = {
   is_initial: boolean;
   /** B2-A */
   retired: boolean;
+  translations?: TranslationsMap | null;
 };
 
 type WorkflowTransition = {
@@ -115,6 +125,7 @@ function normalizeStatusColor(color: string) {
 export default function WorkflowTemplatesPage() {
   const { t } = useTranslation(["projects", "common"]);
   const { profile } = useAuth();
+  const { language } = useLanguage();
   const queryClient = useQueryClient();
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -129,8 +140,11 @@ export default function WorkflowTemplatesPage() {
 
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [editTemplateId, setEditTemplateId] = useState<string | null>(null);
+  const [editTemplateTranslations, setEditTemplateTranslations] = useState<TranslationsMap | null>(null);
   const [templateName, setTemplateName] = useState("");
+  const [templateNameTranslated, setTemplateNameTranslated] = useState("");
   const [templateDesc, setTemplateDesc] = useState("");
+  const [templateDescTranslated, setTemplateDescTranslated] = useState("");
 
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
@@ -138,7 +152,9 @@ export default function WorkflowTemplatesPage() {
   const [savingChanges, setSavingChanges] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [editStatusId, setEditStatusId] = useState<string | null>(null);
+  const [editStatusTranslations, setEditStatusTranslations] = useState<TranslationsMap | null>(null);
   const [statusName, setStatusName] = useState("");
+  const [statusNameTranslated, setStatusNameTranslated] = useState("");
   const [statusCategory, setStatusCategory] = useState("todo");
   const [statusColor, setStatusColor] = useState("bg-gray-100 text-gray-800");
   const [statusInitial, setStatusInitial] = useState(false);
@@ -224,26 +240,56 @@ export default function WorkflowTemplatesPage() {
 
   function openNewTemplate() {
     setEditTemplateId(null);
+    setEditTemplateTranslations(null);
     setTemplateName("");
+    setTemplateNameTranslated("");
     setTemplateDesc("");
+    setTemplateDescTranslated("");
     setTemplateDialogOpen(true);
   }
 
-  function openEditTemplate(t: Template) {
-    setEditTemplateId(t.id);
-    setTemplateName(t.name);
-    setTemplateDesc(t.description || "");
+  function openEditTemplate(tpl: Template) {
+    const existingTranslations = tpl.translations ?? null;
+    setEditTemplateId(tpl.id);
+    setEditTemplateTranslations(existingTranslations);
+    setTemplateName(tpl.name);
+    setTemplateNameTranslated(getFieldTranslation(existingTranslations, "name", language));
+    setTemplateDesc(tpl.description || "");
+    setTemplateDescTranslated(getFieldTranslation(existingTranslations, "description", language));
     setTemplateDialogOpen(true);
   }
 
   async function saveTemplate() {
-    if (!templateName.trim()) { toast.error(t("projects:workflow.toasts.nameRequired")); return; }
+    const nameValidation = validateLocalizedField(templateName, templateNameTranslated, language, {
+      required: true,
+      fieldLabel: t("projects:workflow.templateDialog.name"),
+    });
+    if (!nameValidation.valid) {
+      toast.error(nameValidation.error || t("projects:workflow.toasts.nameRequired"));
+      return;
+    }
+    const descValidation = validateLocalizedField(templateDesc, templateDescTranslated, language, {
+      required: false,
+      fieldLabel: t("projects:workflow.templateDialog.description"),
+    });
+    if (!descValidation.valid) {
+      toast.error(descValidation.error);
+      return;
+    }
     setSavingTemplate(true);
     try {
+      const translations = buildTranslationsPayload(editTemplateTranslations, language, {
+        name: templateNameTranslated,
+        description: templateDescTranslated,
+      });
       if (editTemplateId) {
         const { error } = await supabase
           .from("workflow_templates")
-          .update({ name: templateName.trim(), description: templateDesc.trim() || null })
+          .update({
+            name: templateName.trim(),
+            description: templateDesc.trim() || null,
+            translations,
+          } as any)
           .eq("id", editTemplateId);
         if (error) {
           toast.error(translateError(error));
@@ -252,7 +298,12 @@ export default function WorkflowTemplatesPage() {
       } else {
         const { data: newT, error } = await supabase
           .from("workflow_templates")
-          .insert({ name: templateName.trim(), description: templateDesc.trim() || null, created_by: profile?.id })
+          .insert({
+            name: templateName.trim(),
+            description: templateDesc.trim() || null,
+            created_by: profile?.id,
+            translations,
+          } as any)
           .select("id")
           .single();
         if (error) {
@@ -310,7 +361,9 @@ export default function WorkflowTemplatesPage() {
 
   function openNewStatus() {
     setEditStatusId(null);
+    setEditStatusTranslations(null);
     setStatusName("");
+    setStatusNameTranslated("");
     setStatusCategory("todo");
     setStatusColor("bg-gray-100 text-gray-800");
     setStatusInitial(false);
@@ -320,8 +373,11 @@ export default function WorkflowTemplatesPage() {
   }
 
   function openEditStatus(s: WorkflowStatus) {
+    const existingTranslations = s.translations ?? null;
     setEditStatusId(s.id);
+    setEditStatusTranslations(existingTranslations);
     setStatusName(s.name);
+    setStatusNameTranslated(getFieldTranslation(existingTranslations, "name", language));
     setStatusCategory(s.category);
     setStatusColor(normalizeStatusColor(s.color));
     setStatusInitial(s.is_initial);
@@ -332,12 +388,23 @@ export default function WorkflowTemplatesPage() {
   }
 
   async function saveStatus() {
-    if (!statusName.trim() || !expandedId) { toast.error(t("projects:workflow.toasts.nameRequired")); return; }
+    if (!expandedId) return;
+    const nameValidation = validateLocalizedField(statusName, statusNameTranslated, language, {
+      required: true,
+      fieldLabel: t("projects:workflow.statusDialog.name"),
+    });
+    if (!nameValidation.valid) {
+      toast.error(nameValidation.error || t("projects:workflow.toasts.nameRequired"));
+      return;
+    }
     const parsed = parseInt(statusSortOrder, 10);
     if (isNaN(parsed)) { toast.error(t("projects:workflow.toasts.orderNumber")); return; }
 
     setSavingStatus(true);
     try {
+      const translations = buildTranslationsPayload(editStatusTranslations, language, {
+        name: statusNameTranslated,
+      });
       if (editStatusId) {
         const n = displayStatuses.length;
         const position = Math.min(n, Math.max(1, parsed));
@@ -347,6 +414,7 @@ export default function WorkflowTemplatesPage() {
           color: statusColor,
           is_initial: statusInitial,
           retired: statusRetired,
+          translations,
         } as any).eq("id", editStatusId);
         if (updateError) {
           toast.error(translateError(updateError));
@@ -367,6 +435,7 @@ export default function WorkflowTemplatesPage() {
           sort_order: maxOrder + 100,
           is_initial: statusInitial,
           retired: false,
+          translations,
         } as any).select("id").single();
         if (insertError || !created?.id) {
           toast.error(translateError(insertError));
@@ -554,15 +623,25 @@ export default function WorkflowTemplatesPage() {
 
   const gridCols = "40px 1fr 192px 80px";
   const selectedTemplate = templates?.find(t => t.id === expandedId);
+  const localizedDisplayStatuses = useMemo(
+    () =>
+      displayStatuses.map((s) => ({
+        ...s,
+        name: getLocalizedText(s.name, s.translations, "name", language),
+      })),
+    [displayStatuses, language]
+  );
 
   async function downloadWorkflowPdf() {
     if (!selectedTemplate || exportingPdf) return;
     setExportingPdf(true);
     try {
       await exportWorkflowPdf({
-        name: selectedTemplate.name,
-        description: selectedTemplate.description,
-        statuses: displayStatuses,
+        name: getLocalizedText(selectedTemplate.name, selectedTemplate.translations, "name", language),
+        description: selectedTemplate.description
+          ? getLocalizedText(selectedTemplate.description, selectedTemplate.translations, "description", language)
+          : null,
+        statuses: localizedDisplayStatuses,
         transitions: expandedTransitions,
         svg: pathSvgRef.current,
       });
@@ -625,14 +704,19 @@ export default function WorkflowTemplatesPage() {
                         <SelectItem key={tpl.id} value={tpl.id}>
                           <div className="flex min-w-0 max-w-[220px] items-center gap-2">
                             <div className="h-2 w-2 shrink-0 rounded-full bg-orange-500" />
-                            <TruncatedTitle text={tpl.name} className="truncate" />
+                            <TruncatedTitle
+                              text={getLocalizedText(tpl.name, tpl.translations, "name", language)}
+                              className="truncate"
+                            />
                           </div>
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                   <TooltipContent side="bottom" align="start" className="max-w-sm">
-                    {selectedTemplate?.name || t("projects:workflow.choosePlaceholder")}
+                    {selectedTemplate
+                      ? getLocalizedText(selectedTemplate.name, selectedTemplate.translations, "name", language)
+                      : t("projects:workflow.choosePlaceholder")}
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
@@ -661,7 +745,14 @@ export default function WorkflowTemplatesPage() {
           {/* Header */}
           <div className="p-5 border-b border-gray-100 flex items-start justify-between">
             <div>
-              <h2 className="text-xl font-bold text-gray-900">{selectedTemplate.name}</h2>
+              <h2 className="text-xl font-bold text-gray-900">
+                {getLocalizedText(selectedTemplate.name, selectedTemplate.translations, "name", language)}
+              </h2>
+              {selectedTemplate.description && (
+                <p className="text-xs text-gray-600 mt-1">
+                  {getLocalizedText(selectedTemplate.description, selectedTemplate.translations, "description", language)}
+                </p>
+              )}
               <div className="text-xs text-gray-500 mt-1 flex items-center gap-2">
                 <span>{t("projects:workflow.templateLabel")}</span>
                 <span>•</span>
@@ -712,7 +803,7 @@ export default function WorkflowTemplatesPage() {
             )}
 
             <WorkflowPathPreview
-              statuses={displayStatuses}
+              statuses={localizedDisplayStatuses}
               transitions={expandedTransitions}
               svgRef={pathSvgRef}
             />
@@ -799,7 +890,10 @@ export default function WorkflowTemplatesPage() {
                         className="h-[9px] w-[9px] shrink-0 rounded-full"
                         style={{ backgroundColor: statusDotHex(s.color) }}
                       />
-                      <TruncatedTitle text={s.name} className={`text-[13px] font-bold text-gray-900 truncate ${s.retired ? "line-through opacity-50" : ""}`} />
+                      <TruncatedTitle
+                        text={getLocalizedText(s.name, s.translations, "name", language)}
+                        className={`text-[13px] font-bold text-gray-900 truncate ${s.retired ? "line-through opacity-50" : ""}`}
+                      />
                     </div>
                     <div>
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold ${s.category === "done" ? "bg-green-50 text-green-700" :
@@ -854,7 +948,7 @@ export default function WorkflowTemplatesPage() {
                             key={s.id}
                             className={`sticky top-0 z-[2] min-w-24 border-b border-[#e7e9ee] bg-[#fafbfc] px-[11px] py-2.5 font-medium text-[#697180] ${i === displayStatuses.length - 1 ? "border-e-0" : "border-e"}`}
                           >
-                            {s.name}
+                            {getLocalizedText(s.name, s.translations, "name", language)}
                           </th>
                         ))}
                       </tr>
@@ -862,7 +956,9 @@ export default function WorkflowTemplatesPage() {
                     <tbody>
                       {displayStatuses.map((from) => (
                         <tr key={from.id}>
-                          <td className="sticky start-0 z-[1] min-w-[170px] border-b border-e border-[#e7e9ee] bg-white px-[11px] py-2.5 text-start font-semibold text-[#181b22]">{from.name}</td>
+                          <td className="sticky start-0 z-[1] min-w-[170px] border-b border-e border-[#e7e9ee] bg-white px-[11px] py-2.5 text-start font-semibold text-[#181b22]">
+                            {getLocalizedText(from.name, from.translations, "name", language)}
+                          </td>
                           {displayStatuses.map((to, i) => {
                             const isSame = from.id === to.id;
                             const hasTransition = !!expandedTransitions.find((tr) => tr.from_status_id === from.id && tr.to_status_id === to.id);
@@ -917,13 +1013,25 @@ export default function WorkflowTemplatesPage() {
         <DialogContent>
           <DialogHeader><DialogTitle>{editTemplateId ? t("projects:workflow.templateDialog.editTitle") : t("projects:workflow.templateDialog.newTitle")}</DialogTitle></DialogHeader>
           <div className="space-y-4">
-            <div>
+            <div className="space-y-1.5">
               <Label>{t("projects:workflow.templateDialog.name")}</Label>
-              <Input value={templateName} onChange={(e) => setTemplateName(e.target.value)} placeholder={t("projects:workflow.templateDialog.namePlaceholder")} />
+              <LocalizedInput
+                value={templateName}
+                onChange={setTemplateName}
+                translatedValue={templateNameTranslated}
+                onTranslatedChange={setTemplateNameTranslated}
+                placeholder={t("projects:workflow.templateDialog.namePlaceholder")}
+              />
             </div>
-            <div>
+            <div className="space-y-1.5">
               <Label>{t("projects:workflow.templateDialog.description")}</Label>
-              <Textarea value={templateDesc} onChange={(e) => setTemplateDesc(e.target.value)} placeholder={t("projects:workflow.templateDialog.descriptionPlaceholder")} />
+              <LocalizedTextarea
+                value={templateDesc}
+                onChange={setTemplateDesc}
+                translatedValue={templateDescTranslated}
+                onTranslatedChange={setTemplateDescTranslated}
+                placeholder={t("projects:workflow.templateDialog.descriptionPlaceholder")}
+              />
             </div>
           </div>
           <DialogFooter>
@@ -941,9 +1049,15 @@ export default function WorkflowTemplatesPage() {
         <DialogContent>
           <DialogHeader><DialogTitle>{editStatusId ? t("projects:workflow.statusDialog.editTitle") : t("projects:workflow.statusDialog.newTitle")}</DialogTitle></DialogHeader>
           <div className="space-y-4">
-            <div>
+            <div className="space-y-1.5">
               <Label>{t("projects:workflow.statusDialog.name")}</Label>
-              <Input value={statusName} onChange={(e) => setStatusName(e.target.value)} placeholder={t("projects:workflow.statusDialog.namePlaceholder")} />
+              <LocalizedInput
+                value={statusName}
+                onChange={setStatusName}
+                translatedValue={statusNameTranslated}
+                onTranslatedChange={setStatusNameTranslated}
+                placeholder={t("projects:workflow.statusDialog.namePlaceholder")}
+              />
             </div>
             <div>
               <Label>{t("projects:workflow.statusDialog.systemState")}</Label>

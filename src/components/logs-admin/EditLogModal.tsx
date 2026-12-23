@@ -1,12 +1,14 @@
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MISC_PROJECT_ID } from "@/lib/utils";
 import { formatDate, formatHours } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLanguageMeta, getLocalizedText } from "@/lib/localizedContent";
 
 export interface EditLogModalProps {
   open: boolean;
@@ -21,8 +23,12 @@ export interface EditLogModalProps {
   setEditCategory: (cat: string) => void;
   editDescription: string;
   setEditDescription: (desc: string) => void;
+  editDescriptionTranslated?: string;
+  setEditDescriptionTranslated?: (desc: string) => void;
   comment: string;
   setComment: (comm: string) => void;
+  commentTranslated?: string;
+  setCommentTranslated?: (comm: string) => void;
   onSave: (logId: string) => void;
 }
 
@@ -39,11 +45,17 @@ export function EditLogModal({
   setEditCategory,
   editDescription,
   setEditDescription,
+  editDescriptionTranslated = "",
+  setEditDescriptionTranslated,
   comment,
   setComment,
+  commentTranslated = "",
+  setCommentTranslated,
   onSave,
 }: EditLogModalProps) {
   const { t } = useTranslation(["logs", "common"]);
+  const { language } = useLanguage();
+  const activeMeta = getLanguageMeta(language);
   if (!editLog) return null;
 
   const tCategory = (c: string) =>
@@ -86,13 +98,56 @@ export function EditLogModal({
           </div>
           <div className="space-y-2">
             <Label className="text-sm font-medium">{t("logs:admin.editModal.description")}</Label>
-            <ClassicEditor
-              rows={3}
-              variant="full"
-              placeholder={t("logs:admin.editModal.descriptionPlaceholder")}
-              value={editDescription}
-              onChange={setEditDescription}
-            />
+            {language === "en" || !setEditDescriptionTranslated ? (
+              <ClassicEditor
+                rows={3}
+                variant="full"
+                placeholder={t("logs:admin.editModal.descriptionPlaceholder")}
+                value={editDescription}
+                onChange={setEditDescription}
+              />
+            ) : (
+              <div className="space-y-2.5">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      EN
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {t("common:localizedField.english")}
+                    </span>
+                  </div>
+                  <div dir="ltr">
+                    <ClassicEditor
+                      rows={3}
+                      variant="full"
+                      placeholder={t("logs:admin.editModal.descriptionPlaceholder")}
+                      value={editDescription}
+                      onChange={setEditDescription}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                      {activeMeta.shortCode}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {activeMeta.nativeName}
+                    </span>
+                  </div>
+                  <div dir={activeMeta.dir}>
+                    <ClassicEditor
+                      rows={3}
+                      variant="full"
+                      placeholder={t("logs:admin.editModal.descriptionPlaceholder")}
+                      value={editDescriptionTranslated}
+                      onChange={setEditDescriptionTranslated}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
           <div className="space-y-2">
             <Label className="text-sm font-medium">{t("logs:admin.editModal.project")}</Label>
@@ -100,7 +155,9 @@ export function EditLogModal({
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {allProjects.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                  <SelectItem key={p.id} value={p.id}>
+                    {getLocalizedText(p.name, p.translations, "name", language)}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -118,11 +175,13 @@ export function EditLogModal({
           </div>
           <div className="space-y-2">
             <Label className="text-sm font-medium">{t("logs:admin.editModal.adminComment")}</Label>
-            <Textarea
+            <LocalizedTextarea
               rows={2}
               placeholder={t("logs:admin.editModal.adminCommentPlaceholder")}
               value={comment}
-              onChange={(e) => setComment(e.target.value)}
+              onChange={setComment}
+              translatedValue={commentTranslated}
+              onTranslatedChange={(v) => setCommentTranslated?.(v)}
             />
           </div>
           <DialogFooter className="pt-2">

@@ -8,6 +8,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArrowLeft, Shield, ShieldOff } from "lucide-react";
 
 import { useEmployeeProfileData } from "@/hooks/useEmployeeProfileData";
+import { useDepartments } from "@/hooks/useDepartments";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { translateError } from "@/lib/errorTranslator";
 import { ClientMemberProfileCard } from "@/components/employee/ClientMemberProfileCard";
@@ -24,11 +27,27 @@ export default function EmployeeProfilePage() {
   const navigate = useNavigate();
   const features = useTenantFeatures();
   const { t } = useTranslation(["employees", "common"]);
+  const { language } = useLanguage();
+  const { getDepartmentLabel } = useDepartments();
   const data = useEmployeeProfileData(id);
 
   if (data.isLoading) return <div className="flex flex-1 items-center justify-center py-12 text-muted-foreground">{t("common:loading")}</div>;
   if (data.employeeError) return <div className="flex flex-1 items-center justify-center text-center py-12 text-muted-foreground">{t("employees:detail.failedToLoad")} {translateError(data.employeeError)}</div>;
   if (!data.employee) return <div className="flex flex-1 items-center justify-center text-center py-12 text-muted-foreground">{t("employees:detail.notFound")}</div>;
+
+  const localizedFullName = getLocalizedText(
+    data.employee.full_name,
+    (data.employee as any).translations,
+    "full_name",
+    language
+  );
+  const localizedDesignation = getLocalizedText(
+    data.employee.designation,
+    (data.employee as any).translations,
+    "designation",
+    language
+  );
+  const localizedDepartment = getDepartmentLabel(data.employee.department, language);
 
   const tabBodyClass =
     "mt-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden focus-visible:outline-none";
@@ -42,10 +61,10 @@ export default function EmployeeProfilePage() {
             <ArrowLeft className="h-4 w-4 rtl-flip" />
           </Button>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">{data.employee.full_name}</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{localizedFullName}</h1>
             <div className="flex items-center gap-2 mt-1">
               <StatusBadge status={data.employee.status} />
-              <span className="text-muted-foreground text-sm">{data.employee.designation} · {data.employee.department}</span>
+              <span className="text-muted-foreground text-sm">{localizedDesignation} · {localizedDepartment}</span>
             </div>
           </div>
         </div>
@@ -132,6 +151,8 @@ export default function EmployeeProfilePage() {
             adminPwError={data.adminPwError}
             settingPassword={data.settingPassword}
             handleUpdatePassword={data.handleUpdatePassword}
+            fullNameTranslated={data.fullNameTranslated}
+            setFullNameTranslated={data.setFullNameTranslated}
           />
         </div>
       ) : (
@@ -214,6 +235,8 @@ export default function EmployeeProfilePage() {
               adminPwError={data.adminPwError}
               settingPassword={data.settingPassword}
               handleUpdatePassword={data.handleUpdatePassword}
+              fullNameTranslated={data.fullNameTranslated}
+              setFullNameTranslated={data.setFullNameTranslated}
             />
           </TabsContent>
 
@@ -285,6 +308,8 @@ export default function EmployeeProfilePage() {
                 setEmployeeRemoteAccess={data.setEmployeeRemoteAccess}
                 employeeRestrictLogs={data.employeeRestrictLogs}
                 setEmployeeRestrictLogs={data.setEmployeeRestrictLogs}
+                employeeTaskTimerEnabled={data.employeeTaskTimerEnabled}
+                setEmployeeTaskTimerEnabled={data.setEmployeeTaskTimerEnabled}
                 employeeRemoteAccessFrom={data.employeeRemoteAccessFrom}
                 setEmployeeRemoteAccessFrom={data.setEmployeeRemoteAccessFrom}
                 employeeRemoteAccessTo={data.employeeRemoteAccessTo}

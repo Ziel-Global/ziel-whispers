@@ -5,6 +5,7 @@ import { translateError } from "@/lib/errorTranslator";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import {
   useDepartments,
   DEPARTMENTS_QUERY_KEY,
@@ -12,7 +13,13 @@ import {
 } from "@/hooks/useDepartments";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { LocalizedInput } from "@/components/ui/localized-field";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -40,14 +47,17 @@ import {
 export function GlobalSettingsTab() {
   const { t } = useTranslation(["settings", "common"]);
   const { profile } = useAuth();
+  const { language } = useLanguage();
   const queryClient = useQueryClient();
   const { departments, isLoading } = useDepartments();
 
   const [newName, setNewName] = useState("");
+  const [newNameTranslated, setNewNameTranslated] = useState("");
   const [adding, setAdding] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
+  const [editingNameTranslated, setEditingNameTranslated] = useState("");
   const [renaming, setRenaming] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<DepartmentRecord | null>(null);
@@ -90,12 +100,16 @@ export function GlobalSettingsTab() {
 
   const handleAdd = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const trimmed = newName.trim();
-    if (!trimmed) {
-      toast.error(t("settings:departments.toasts.enterName"));
+    const validation = validateLocalizedField(newName, newNameTranslated, language, {
+      required: true,
+      fieldLabel: t("settings:departments.title"),
+    });
+    if (!validation.valid) {
+      toast.error(validation.error || t("settings:departments.toasts.enterName"));
       return;
     }
-    if (trimmed.length > 100) {
+    const trimmed = newName.trim();
+    if (trimmed.length > 100 || newNameTranslated.trim().length > 100) {
       toast.error(t("settings:departments.toasts.maxLength"));
       return;
     }
@@ -110,10 +124,14 @@ export function GlobalSettingsTab() {
 
     setAdding(true);
     try {
+      const translations = buildTranslationsPayload(null, language, {
+        name: newNameTranslated,
+      });
       const { error } = await supabase.from("departments").insert({
         name: trimmed,
         created_by: profile?.id ?? null,
-      });
+        translations,
+      } as any);
 
       if (error) {
         if (error.code === "23505") {
@@ -124,8 +142,10 @@ export function GlobalSettingsTab() {
         return;
       }
 
+      const displayName = getLocalizedText(trimmed, translations, "name", language);
       setNewName("");
-      toast.success(t("settings:departments.toasts.added", { name: trimmed }));
+      setNewNameTranslated("");
+      toast.success(t("settings:departments.toasts.added", { name: displayName }));
       await invalidateDepartmentCaches();
     } catch (err: unknown) {
       toast.error(translateError(err) || t("settings:departments.toasts.addFailed"));
@@ -137,28 +157,39 @@ export function GlobalSettingsTab() {
   const startEdit = (dept: DepartmentRecord) => {
     setEditingId(dept.id);
     setEditingName(dept.name);
+    setEditingNameTranslated(getFieldTranslation(dept.translations, "name", language));
   };
 
   const cancelEdit = () => {
     setEditingId(null);
     setEditingName("");
+    setEditingNameTranslated("");
   };
 
   const handleRename = async (dept: DepartmentRecord) => {
-    const trimmed = editingName.trim();
-    if (!trimmed) {
-      toast.error(t("settings:departments.toasts.cannotBeEmpty"));
+    const validation = validateLocalizedField(editingName, editingNameTranslated, language, {
+      required: true,
+      fieldLabel: t("settings:departments.title"),
+    });
+    if (!validation.valid) {
+      toast.error(validation.error || t("settings:departments.toasts.cannotBeEmpty"));
       return;
     }
-    if (trimmed.length > 100) {
+    const trimmed = editingName.trim();
+    if (trimmed.length > 100 || editingNameTranslated.trim().length > 100) {
       toast.error(t("settings:departments.toasts.maxLength"));
       return;
     }
-    if (trimmed === dept.name) {
+    const existingTranslated = getFieldTranslation(dept.translations, "name", language).trim();
+    const nameChanged = trimmed !== dept.name;
+    const translationChanged = language !== "en" && editingNameTranslated.trim() !== existingTranslated;
+
+    if (!nameChanged && !translationChanged) {
       cancelEdit();
       return;
     }
     if (
+      nameChanged &&
       departments.some(
         (d) =>
           d.id !== dept.id &&
@@ -171,23 +202,41 @@ export function GlobalSettingsTab() {
 
     setRenaming(true);
     try {
-      const { data, error } = await supabase.rpc("rename_department", {
-        p_department_id: dept.id,
-        p_new_name: trimmed,
-      });
+      let updatedCount = 0;
+      if (nameChanged) {
+        const { data, error } = await supabase.rpc("rename_department", {
+          p_department_id: dept.id,
+          p_new_name: trimmed,
+        });
 
-      if (error) {
-        toast.error(translateError(error) || t("settings:departments.toasts.renameFailed"));
-        return;
+        if (error) {
+          toast.error(translateError(error) || t("settings:departments.toasts.renameFailed"));
+          return;
+        }
+        updatedCount = data?.[0]?.updated_users_count ?? 0;
       }
 
-      const updatedCount = data?.[0]?.updated_users_count ?? 0;
+      const updatedTranslations = buildTranslationsPayload(dept.translations, language, {
+        name: editingNameTranslated,
+      });
+      if (language !== "en") {
+        const { error: transError } = await supabase
+          .from("departments")
+          .update({ translations: updatedTranslations } as any)
+          .eq("id", dept.id);
+        if (transError) {
+          toast.error(translateError(transError) || t("settings:departments.toasts.renameFailed"));
+          return;
+        }
+      }
+
+      const displayName = getLocalizedText(trimmed, updatedTranslations, "name", language);
       toast.success(
         updatedCount > 0
           ? updatedCount === 1
-            ? t("settings:departments.toasts.renamedWithUsers", { name: trimmed, count: formatNumber(updatedCount) })
-            : t("settings:departments.toasts.renamedWithUsersPlural", { name: trimmed, count: formatNumber(updatedCount) })
-          : t("settings:departments.toasts.renamed", { name: trimmed })
+            ? t("settings:departments.toasts.renamedWithUsers", { name: displayName, count: formatNumber(updatedCount) })
+            : t("settings:departments.toasts.renamedWithUsersPlural", { name: displayName, count: formatNumber(updatedCount) })
+          : t("settings:departments.toasts.renamed", { name: displayName })
       );
       cancelEdit();
       await invalidateDepartmentCaches();
@@ -200,11 +249,12 @@ export function GlobalSettingsTab() {
 
   const handleDeleteClick = (dept: DepartmentRecord) => {
     const count = userCountByDept[dept.name] ?? 0;
+    const displayName = getLocalizedText(dept.name, dept.translations, "name", language);
     if (count > 0) {
       toast.error(
         count === 1
-          ? t("settings:departments.toasts.cannotDeleteAssigned", { name: dept.name, count: formatNumber(count) })
-          : t("settings:departments.toasts.cannotDeleteAssignedPlural", { name: dept.name, count: formatNumber(count) })
+          ? t("settings:departments.toasts.cannotDeleteAssigned", { name: displayName, count: formatNumber(count) })
+          : t("settings:departments.toasts.cannotDeleteAssignedPlural", { name: displayName, count: formatNumber(count) })
       );
       return;
     }
@@ -224,7 +274,8 @@ export function GlobalSettingsTab() {
         return;
       }
 
-      toast.success(t("settings:departments.toasts.deleted", { name: deleteTarget.name }));
+      const displayName = getLocalizedText(deleteTarget.name, deleteTarget.translations, "name", language);
+      toast.success(t("settings:departments.toasts.deleted", { name: displayName }));
       setDeleteTarget(null);
       await invalidateDepartmentCaches();
     } catch (err: unknown) {
@@ -259,18 +310,22 @@ export function GlobalSettingsTab() {
         </div>
 
         {/* Add department form */}
-        <form onSubmit={handleAdd} className="flex flex-col sm:flex-row gap-2 mb-4">
-          <Input
+        <form onSubmit={handleAdd} className="flex flex-col sm:flex-row sm:items-end gap-2 mb-4">
+          <LocalizedInput
             value={newName}
-            onChange={(e) => setNewName(e.target.value)}
+            onChange={setNewName}
+            translatedValue={newNameTranslated}
+            onTranslatedChange={setNewNameTranslated}
             placeholder={t("settings:departments.inputPlaceholder")}
             maxLength={100}
-            className="h-9 text-[12px] flex-1"
+            className="h-9 text-[12px]"
+            containerClassName="flex-1"
+            inline
             disabled={adding}
           />
           <Button
             type="submit"
-            disabled={adding || !newName.trim()}
+            disabled={adding}
             className="h-9 rounded-[10px] bg-[#EB5A1E] hover:bg-[#C64715] text-white text-[12px] font-semibold shrink-0"
           >
             {adding ? (
@@ -311,10 +366,12 @@ export function GlobalSettingsTab() {
                   className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white hover:bg-[#FAFAFB] transition-colors"
                 >
                   {isEditing ? (
-                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                      <Input
+                    <div className="flex items-end gap-2 flex-1 min-w-0">
+                      <LocalizedInput
                         value={editingName}
-                        onChange={(e) => setEditingName(e.target.value)}
+                        onChange={setEditingName}
+                        translatedValue={editingNameTranslated}
+                        onTranslatedChange={setEditingNameTranslated}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
                             e.preventDefault();
@@ -324,7 +381,9 @@ export function GlobalSettingsTab() {
                           }
                         }}
                         maxLength={100}
-                        className="h-8 text-[12px] max-w-sm"
+                        className="h-8 text-[12px]"
+                        containerClassName="flex-1 max-w-lg"
+                        inline
                         autoFocus
                         disabled={renaming}
                       />
@@ -332,7 +391,7 @@ export function GlobalSettingsTab() {
                         type="button"
                         size="sm"
                         onClick={() => handleRename(dept)}
-                        disabled={renaming || !editingName.trim()}
+                        disabled={renaming}
                         className="h-8 px-2.5 bg-[#17171A] hover:bg-[#2C2C30] text-white text-[11px]"
                       >
                         {renaming ? (
@@ -357,7 +416,7 @@ export function GlobalSettingsTab() {
                     <>
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="text-[12.5px] font-semibold text-[#17171A] truncate">
-                          {dept.name}
+                          {getLocalizedText(dept.name, dept.translations, "name", language)}
                         </span>
                         <Badge
                           variant="outline"
@@ -423,7 +482,7 @@ export function GlobalSettingsTab() {
             <AlertDialogDescription>
               {t("settings:departments.deleteDialog.descriptionPrefix")}
               <span className="font-semibold text-foreground">
-                {deleteTarget?.name}
+                {deleteTarget ? getLocalizedText(deleteTarget.name, deleteTarget.translations, "name", language) : ""}
               </span>
               {t("settings:departments.deleteDialog.descriptionSuffix")}
             </AlertDialogDescription>

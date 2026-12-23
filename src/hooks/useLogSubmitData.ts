@@ -1,6 +1,8 @@
 import { useState, useMemo, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { TASK_TIMERS_QUERY_KEY } from "@/hooks/useTaskTimers";
+import { roundSecondsToLogHours, type TaskTimerSession } from "@/lib/taskTimer";
 import { useWorkSettings, getPKTDateString, getPKTISOString, isPastLogGrace } from "@/hooks/useWorkSettings";
 import { useServerClock } from "@/hooks/useServerClock";
 import {
@@ -25,10 +27,15 @@ import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 
 export function useLogSubmitData() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const timerSessionId = searchParams.get("timerSessionId");
   const { user, profile } = useAuth();
   const queryClient = useQueryClient();
   const { shiftStart, shiftEnd: resolvedShiftEnd, workingDays, workingDaysOfWeek, expectedDailyHours, breakMinutes } = useWorkSettings();
   const overtimeEnabled = profile?.overtime_enabled ?? false;
+
+  const prefilledTimerIdRef = useRef<string | null>(null);
+  const outcomePrefilledTimerIdRef = useRef<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -60,6 +67,35 @@ export function useLogSubmitData() {
   }, [submitting]);
 
   const today = getPKTDateString();
+
+  // 0. Optional Task Timer session pre-fill (?timerSessionId=...)
+  const { data: activeTimerSession = null } = useQuery<TaskTimerSession | null>({
+    queryKey: ["log-submit-timer-session", user?.id, timerSessionId],
+    queryFn: async () => {
+      if (!timerSessionId || !user?.id) return null;
+      const { data, error } = await (supabase as any)
+        .from("task_timer_sessions")
+        .select("*, tasks(id, title, translations), projects(id, name, translations)")
+        .eq("id", timerSessionId)
+        .eq("user_id", user.id)
+        .in("status", ["paused", "completed"])
+        .maybeSingle();
+      if (error || !data) return null;
+      return data as TaskTimerSession;
+    },
+    enabled: !!user?.id && !!timerSessionId,
+    staleTime: 10_000,
+  });
+
+  const clearTimerPrefill = () => {
+    prefilledTimerIdRef.current = null;
+    outcomePrefilledTimerIdRef.current = null;
+    if (searchParams.has("timerSessionId")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("timerSessionId");
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // 1. Fetch draft logs from database
   const { data: allPendingLogs = [] } = useQuery({
@@ -501,6 +537,36 @@ export function useLogSubmitData() {
     }
   }, [declareOutcome, allowedTransitions]);
 
+  // Apply Task Timer pre-fill once per timerSessionId
+  useEffect(() => {
+    if (!activeTimerSession || editId) return;
+    if (prefilledTimerIdRef.current === activeTimerSession.id) return;
+    prefilledTimerIdRef.current = activeTimerSession.id;
+
+    const roundedHours = roundSecondsToLogHours(activeTimerSession.accumulated_seconds);
+    form.setValue("log_date", today, { shouldValidate: true });
+    form.setValue("project_id", activeTimerSession.project_id, { shouldValidate: true });
+    form.setValue("task_id", activeTimerSession.task_id, { shouldValidate: true });
+    form.setValue("hours", roundedHours, { shouldValidate: true });
+  }, [activeTimerSession, editId, form, today]);
+
+  // When pre-filled from a Completed timer, pre-check Declare Stage Outcome with a suggested status
+  useEffect(() => {
+    if (!activeTimerSession || activeTimerSession.status !== "completed" || editId) return;
+    if (outcomePrefilledTimerIdRef.current === activeTimerSession.id) return;
+    if (!selectedTask || selectedTask.id !== activeTimerSession.task_id) return;
+    if (selectedTask.is_flagged || allowedTransitions.length === 0) return;
+
+    outcomePrefilledTimerIdRef.current = activeTimerSession.id;
+    setDeclareOutcome(true);
+    const doneTransition = allowedTransitions.find((st: any) => st.category === "done");
+    if (doneTransition) {
+      setSelectedOutcomeStatusId(doneTransition.id);
+    } else if (allowedTransitions.length === 1) {
+      setSelectedOutcomeStatusId(allowedTransitions[0].id);
+    }
+  }, [activeTimerSession, editId, selectedTask, allowedTransitions]);
+
   // When 'other' is selected, automatically ensure a default status is selected
   useEffect(() => {
     if (selectedTaskId === "other" && workflowStatuses && workflowStatuses.length > 0) {
@@ -634,22 +700,42 @@ export function useLogSubmitData() {
         toast.success("Log updated");
       } else {
         const hoursStatusId = isOther ? (declaredTarget || null) : (selectedTask?.status_id || null);
-        const { error } = await supabase.from("daily_logs").insert({
-          user_id: user!.id,
-          project_id: cleanProjectId,
-          category: data.category,
-          hours: data.hours,
-          description: data.description,
-          log_date: data.log_date,
-          status: "draft",
-          is_late: false,
-          is_overtime: markAsOvertime,
-          task_id: finalTaskId,
-          hours_status_id: hoursStatusId,
-          declared_transition_to: declaredTarget || null,
-          declared_outcome_status_id: declaredTarget || null,
-        });
+        const { data: insertedLog, error } = await supabase
+          .from("daily_logs")
+          .insert({
+            user_id: user!.id,
+            project_id: cleanProjectId,
+            category: data.category,
+            hours: data.hours,
+            description: data.description,
+            log_date: data.log_date,
+            status: "draft",
+            is_late: false,
+            is_overtime: markAsOvertime,
+            task_id: finalTaskId,
+            hours_status_id: hoursStatusId,
+            declared_transition_to: declaredTarget || null,
+            declared_outcome_status_id: declaredTarget || null,
+          })
+          .select("id")
+          .single();
         if (error) throw error;
+
+        // Link & archive active Task Timer session if this draft was pre-filled from a timer
+        if (activeTimerSession && insertedLog?.id) {
+          const { error: timerErr } = await (supabase.rpc as any)("mark_task_timer_session_logged", {
+            p_session_id: activeTimerSession.id,
+            p_daily_log_id: insertedLog.id,
+            p_logged_hours: Number(data.hours),
+          });
+          if (timerErr) {
+            console.error("Failed to mark timer session logged:", timerErr);
+          } else {
+            queryClient.invalidateQueries({ queryKey: [TASK_TIMERS_QUERY_KEY, user?.id] });
+            queryClient.invalidateQueries({ queryKey: ["log-submit-timer-session", user?.id] });
+            clearTimerPrefill();
+          }
+        }
         toast.success("Log added to list");
       }
       queryClient.invalidateQueries({ queryKey: ["my-draft-logs"] });
@@ -1027,6 +1113,8 @@ export function useLogSubmitData() {
     activeHourlyLeaveNow,
     selectedDateCap,
     onAddLog,
+    activeTimerSession,
+    clearTimerPrefill,
     startEdit,
     cancelEdit,
     removePendingLog,

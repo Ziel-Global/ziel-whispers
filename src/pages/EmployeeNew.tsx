@@ -8,10 +8,12 @@ import { useTranslation } from "react-i18next";
 import { TFunction } from "i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Card } from "@/components/ui/card";
@@ -25,6 +27,10 @@ import { AlertCircle, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatNumber, toArabicDigits, toWesternDigits } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
+import {
+  buildTranslationsPayload,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 
 type PrimaryRole = "employee" | "manager" | "admin" | "client member";
 type ManagerSubRole = "hr_manager" | "project_manager";
@@ -257,11 +263,14 @@ function MultiProjectSelector({
 export default function EmployeeNewPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
+  const { language } = useLanguage();
   const features = useTenantFeatures();
   const { t } = useTranslation("employees");
 
   const [primaryRole, setPrimaryRole] = useState<PrimaryRole>("employee");
   const [managerType, setManagerType] = useState<ManagerSubRole>("hr_manager");
+  const [fullNameTranslated, setFullNameTranslated] = useState("");
+  const [designationTranslated, setDesignationTranslated] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const schema = useMemo(() => buildCreateUserSchema(t), [t]);
@@ -296,6 +305,7 @@ export default function EmployeeNewPage() {
 
   const {
     departmentNames,
+    getDepartmentLabel,
     hasDepartments,
     isLoading: loadingDepartments,
   } = useDepartments();
@@ -418,9 +428,26 @@ export default function EmployeeNewPage() {
   };
 
   const onSubmit = async (data: CreateUserFormData) => {
+    const fullNameValidation = validateLocalizedField(
+      data.full_name,
+      fullNameTranslated,
+      language,
+      {
+        required: true,
+        fieldLabel: t("create.fullName"),
+      }
+    );
+    if (!fullNameValidation.valid) {
+      toast.error(fullNameValidation.error);
+      return;
+    }
+
     if (data.role === "client member") {
       setSubmitting(true);
       try {
+        const clientTranslations = buildTranslationsPayload(null, language, {
+          full_name: fullNameTranslated,
+        });
         const payload = {
           full_name: data.full_name,
           email: data.email,
@@ -430,6 +457,7 @@ export default function EmployeeNewPage() {
           department: "Other",
           employment_type: "contract",
           join_date: new Date().toISOString().split("T")[0],
+          translations: clientTranslations,
         };
 
         const { data: result, error } = await supabase.functions.invoke(
@@ -446,6 +474,12 @@ export default function EmployeeNewPage() {
         if (!res.ok) {
           toast.error(translateError(res.error) || t("create.toasts.failedCreateClient"));
           return;
+        }
+        if (res.user_id && Object.keys(clientTranslations).length > 0) {
+          await supabase
+            .from("users")
+            .update({ translations: clientTranslations } as any)
+            .eq("id", res.user_id);
         }
 
         const selectedProjectIds = data.project_ids || [];
@@ -497,6 +531,20 @@ export default function EmployeeNewPage() {
     }
 
     // Staff creation (Employee / HR Manager / Project Manager / Admin)
+    const designationValidation = validateLocalizedField(
+      data.designation,
+      designationTranslated,
+      language,
+      {
+        required: true,
+        fieldLabel: t("create.designation"),
+      }
+    );
+    if (!designationValidation.valid) {
+      toast.error(designationValidation.error || t("create.validation.designationRequired"));
+      return;
+    }
+
     if (!hasDepartments) {
       toast.error(
         isAdmin ? t("create.missingDeptsAdmin") : t("create.missingDeptsNonAdmin")
@@ -516,6 +564,10 @@ export default function EmployeeNewPage() {
 
     setSubmitting(true);
     try {
+      const translations = buildTranslationsPayload(null, language, {
+        full_name: fullNameTranslated,
+        designation: designationTranslated,
+      });
       const { project_ids: _unused, ...staffPayload } = data;
       const { data: result, error } = await supabase.functions.invoke(
         "invite-user",
@@ -523,6 +575,7 @@ export default function EmployeeNewPage() {
           body: {
             ...staffPayload,
             phone: staffPayload.phone ? toWesternDigits(staffPayload.phone) : staffPayload.phone,
+            translations,
             app_url: window.location.origin,
           },
         }
@@ -535,6 +588,12 @@ export default function EmployeeNewPage() {
       if (!res.ok) {
         toast.error(translateError(res.error) || t("create.toasts.failedCreateUser"));
         return;
+      }
+      if (res.user_id && Object.keys(translations).length > 0) {
+        await supabase
+          .from("users")
+          .update({ translations } as any)
+          .eq("id", res.user_id);
       }
       toast.success(t("create.toasts.userCreated", { role: previewRoleLabel }));
       navigate("/employees");
@@ -740,8 +799,11 @@ export default function EmployeeNewPage() {
                           {t("create.fullName")} <span className="text-destructive">*</span>
                         </FormLabel>
                         <FormControl>
-                          <Input
-                            {...field}
+                          <LocalizedInput
+                            value={field.value}
+                            onChange={field.onChange}
+                            translatedValue={fullNameTranslated}
+                            onTranslatedChange={setFullNameTranslated}
                             placeholder={
                               isClientMember ? t("create.fullNamePlaceholderClient") : t("create.fullNamePlaceholderStaff")
                             }
@@ -850,15 +912,19 @@ export default function EmployeeNewPage() {
                         control={form.control}
                         name="designation"
                         render={({ field }) => (
-                          <FormItem>
+                          <FormItem className={language !== "en" ? "sm:col-span-2" : undefined}>
                             <FormLabel>
                               {t("create.designation")}{" "}
                               <span className="text-destructive">*</span>
                             </FormLabel>
                             <FormControl>
-                              <Input
-                                {...field}
+                              <LocalizedInput
+                                value={field.value || ""}
+                                onChange={field.onChange}
+                                translatedValue={designationTranslated}
+                                onTranslatedChange={setDesignationTranslated}
                                 placeholder={t("create.designationPlaceholder")}
+                                inline
                               />
                             </FormControl>
                             <FormMessage />
@@ -895,7 +961,7 @@ export default function EmployeeNewPage() {
                               <SelectContent>
                                 {departmentNames.map((d) => (
                                   <SelectItem key={d} value={d}>
-                                    {d}
+                                    {getDepartmentLabel(d, language)}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
@@ -1118,9 +1184,15 @@ export default function EmployeeNewPage() {
                   <div className="min-w-0">
                     <p
                       className="text-sm font-semibold text-foreground truncate"
-                      title={watchedName?.trim() || t("create.newUser")}
+                      title={
+                        (language !== "en" && fullNameTranslated.trim()) ||
+                        watchedName?.trim() ||
+                        t("create.newUser")
+                      }
                     >
-                      {watchedName?.trim() || t("create.newUser")}
+                      {(language !== "en" && fullNameTranslated.trim()) ||
+                        watchedName?.trim() ||
+                        t("create.newUser")}
                     </p>
                     <p
                       className="text-xs text-muted-foreground truncate"
@@ -1147,7 +1219,9 @@ export default function EmployeeNewPage() {
                         ? watchedProjectIds.length > 0
                           ? t("create.selectedCount", { count: formatNumber(watchedProjectIds.length) as any })
                           : "—"
-                        : watchedDepartment || "—"}
+                        : watchedDepartment
+                          ? getDepartmentLabel(watchedDepartment, language)
+                          : "—"}
                     </dd>
                   </div>
                 </dl>

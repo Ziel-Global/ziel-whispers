@@ -16,6 +16,8 @@ import { formatDate, formatHours, formatNumber, toArabicDigits } from "@/lib/for
 import { CATEGORIES, isWithinLogEditWindow } from "@/utils/logDateUtils";
 import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLanguageMeta, getLocalizedText } from "@/lib/localizedContent";
 import { PRIORITY_COLORS, getStatusDisplay, getStatusColor } from "@/lib/workflow";
 
 export interface LogSubmissionFormCardProps {
@@ -47,6 +49,8 @@ export interface LogSubmissionFormCardProps {
   setSelectedOutcomeStatusId: (id: string) => void;
   dependencyWarning: string;
   descValue: string;
+  descTranslated?: string;
+  setDescTranslated?: (v: string) => void;
   selectedDate: string;
   totalHoursForSelectedDate: number;
   onAddLog: (data: any) => Promise<void>;
@@ -83,6 +87,8 @@ export function LogSubmissionFormCard({
   setSelectedOutcomeStatusId,
   dependencyWarning,
   descValue,
+  descTranslated = "",
+  setDescTranslated,
   selectedDate,
   totalHoursForSelectedDate,
   onAddLog,
@@ -91,6 +97,8 @@ export function LogSubmissionFormCard({
 }: LogSubmissionFormCardProps) {
   const { t } = useTranslation(["logs", "common"]);
   const { profile } = useAuth();
+  const { language } = useLanguage();
+  const activeMeta = getLanguageMeta(language);
   const restrictLogs = profile?.restrict_logs !== false;
   const resolvedWorkingDaysOfWeek = normalizeWorkingDaysOfWeek(workingDaysOfWeek, workingDays);
   const isFormDisabled = isLocked || isOnApprovedLeaveForSelectedDate || isSelectedDateNonWorkingDay;
@@ -189,7 +197,7 @@ export function LogSubmissionFormCard({
                     <SelectContent>
                       {projects.map((p: any) => (
                         <SelectItem key={p.id} value={p.id}>
-                          {p.name}
+                          {getLocalizedText(p.name, p.translations, "name", language)}
                         </SelectItem>
                       ))}
                       <SelectItem value={MISC_PROJECT_ID}>{t("logs:miscellaneous")}</SelectItem>
@@ -348,7 +356,9 @@ export function LogSubmissionFormCard({
                           {form.watch("task_id") === task.id && <div className="w-2 h-2 rounded-full bg-primary" />}
                         </div>
                         <span className="text-sm font-medium truncate">
-                          {task.parent?.title ? `${task.parent.title} / ${task.title}` : task.title}
+                          {task.parent?.title
+                            ? `${getLocalizedText(task.parent.title, task.parent.translations, "title", language)} / ${getLocalizedText(task.title, task.translations, "title", language)}`
+                            : getLocalizedText(task.title, task.translations, "title", language)}
                         </span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0 ms-2">
@@ -481,8 +491,8 @@ export function LogSubmissionFormCard({
                     <span className="text-muted-foreground">{t("logs:submit.form.willMovePrefix")}</span>{" "}
                     <span className="font-medium">
                       {selectedTask.parent?.title
-                        ? `${selectedTask.parent.title} / ${selectedTask.title}`
-                        : selectedTask.title}
+                        ? `${getLocalizedText(selectedTask.parent.title, selectedTask.parent.translations, "title", language)} / ${getLocalizedText(selectedTask.title, selectedTask.translations, "title", language)}`
+                        : getLocalizedText(selectedTask.title, selectedTask.translations, "title", language)}
                     </span>{" "}
                     <span className="text-muted-foreground">{t("logs:submit.form.willMoveSuffix")}</span>
                   </p>
@@ -533,26 +543,96 @@ export function LogSubmissionFormCard({
                       {t("logs:submit.form.description")}
                     </FormLabel>
                     <FormControl>
-                      <ClassicEditor
-                        value={field.value || ""}
-                        onChange={field.onChange}
-                        rows={3}
-                        variant="full"
-                        placeholder={t("logs:submit.form.descriptionPlaceholder")}
-                        disabled={isFormDisabled}
-                      />
+                      {language === "en" || !setDescTranslated ? (
+                        <ClassicEditor
+                          value={field.value || ""}
+                          onChange={field.onChange}
+                          rows={3}
+                          variant="full"
+                          placeholder={t("logs:submit.form.descriptionPlaceholder")}
+                          disabled={isFormDisabled}
+                        />
+                      ) : (
+                        <div className="space-y-2.5">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-1.5">
+                                <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                  EN
+                                </span>
+                                <span className="text-[11px] text-muted-foreground">
+                                  {t("common:localizedField.english")}
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 20 ? "text-destructive" : "text-muted-foreground"
+                                  }`}
+                              >
+                                {t("logs:submit.form.charsMin", {
+                                  count: formatNumber(getPlainTextLength(descValue)),
+                                  min: formatNumber(20),
+                                })}
+                              </span>
+                            </div>
+                            <div dir="ltr">
+                              <ClassicEditor
+                                value={field.value || ""}
+                                onChange={field.onChange}
+                                rows={3}
+                                variant="full"
+                                placeholder={t("logs:submit.form.descriptionPlaceholder")}
+                                disabled={isFormDisabled}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-1.5">
+                                <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                                  {activeMeta.shortCode}
+                                </span>
+                                <span className="text-[11px] text-muted-foreground">
+                                  {activeMeta.nativeName}
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[10px] font-mono ${getPlainTextLength(descTranslated) < 20 ? "text-destructive" : "text-muted-foreground"
+                                  }`}
+                              >
+                                {t("logs:submit.form.charsMin", {
+                                  count: formatNumber(getPlainTextLength(descTranslated)),
+                                  min: formatNumber(20),
+                                })}
+                              </span>
+                            </div>
+                            <div dir={activeMeta.dir}>
+                              <ClassicEditor
+                                value={descTranslated}
+                                onChange={setDescTranslated}
+                                rows={3}
+                                variant="full"
+                                placeholder={t("logs:submit.form.descriptionPlaceholder")}
+                                disabled={isFormDisabled}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </FormControl>
                     <div className="flex justify-between items-center px-1">
                       <FormMessage />
-                      <span
-                        className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 20 ? "text-destructive" : "text-muted-foreground"
-                          }`}
-                      >
-                        {t("logs:submit.form.charsMin", {
-                          count: formatNumber(getPlainTextLength(descValue)),
-                          min: formatNumber(20),
-                        })}
-                      </span>
+                      {(language === "en" || !setDescTranslated) && (
+                        <span
+                          className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 20 ? "text-destructive" : "text-muted-foreground"
+                            }`}
+                        >
+                          {t("logs:submit.form.charsMin", {
+                            count: formatNumber(getPlainTextLength(descValue)),
+                            min: formatNumber(20),
+                          })}
+                        </span>
+                      )}
                     </div>
                   </FormItem>
                 )}

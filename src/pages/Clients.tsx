@@ -3,9 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -21,14 +23,25 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { formatDate, formatNumber } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
+import { stripHtml, hasRichContent } from "@/lib/utils";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  getLanguageMeta,
+  getLocalizedText,
+  validateLocalizedField,
+  type TranslationsMap,
+} from "@/lib/localizedContent";
 
 interface ClientForm {
   name: string;
+  nameTranslated: string;
   industry: string;
   contact_name: string;
   contact_email: string;
   location: string;
   notes: string;
+  notesTranslated: string;
 }
 
 const INDUSTRIES = [
@@ -40,16 +53,28 @@ const INDUSTRIES = [
   "Government", "Automotive", "Food & Beverage", "Other"
 ];
 
-const emptyForm: ClientForm = { name: "", industry: "", contact_name: "", contact_email: "", location: "", notes: "" };
+const emptyForm: ClientForm = {
+  name: "",
+  nameTranslated: "",
+  industry: "",
+  contact_name: "",
+  contact_email: "",
+  location: "",
+  notes: "",
+  notesTranslated: "",
+};
 
 export default function ClientsPage() {
   const { t } = useTranslation(["projects", "common"]);
   const { profile } = useAuth();
+  const { language } = useLanguage();
+  const activeMeta = getLanguageMeta(language);
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("active");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [editTranslations, setEditTranslations] = useState<TranslationsMap | null>(null);
   const [form, setForm] = useState<ClientForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -80,47 +105,85 @@ export default function ClientsPage() {
 
   const filtered = useMemo(() => {
     if (!clients) return [];
+    const q = search.trim().toLowerCase();
     return clients.filter((c) => {
       if (statusFilter !== "all" && c.status !== statusFilter) return false;
-      if (search && !c.name.toLowerCase().includes(search.toLowerCase())) return false;
+      if (q) {
+        const localizedName = getLocalizedText(c.name, (c as any).translations, "name", language).toLowerCase();
+        if (!c.name.toLowerCase().includes(q) && !localizedName.includes(q)) return false;
+      }
       return true;
     });
-  }, [clients, search, statusFilter]);
+  }, [clients, search, statusFilter, language]);
 
-  const openAdd = () => { setEditId(null); setForm(emptyForm); setDialogOpen(true); };
+  const openAdd = () => {
+    setEditId(null);
+    setEditTranslations(null);
+    setForm(emptyForm);
+    setDialogOpen(true);
+  };
   const openEdit = (c: any) => {
+    const existingTranslations = (c.translations ?? null) as TranslationsMap | null;
     setEditId(c.id);
+    setEditTranslations(existingTranslations);
     setForm({
       name: c.name,
+      nameTranslated: getFieldTranslation(existingTranslations, "name", language),
       industry: c.industry || "",
       contact_name: c.contact_name || "",
       contact_email: c.contact_email || "",
       location: c.contact_phone || "", // Mapping contact_phone to location
-      notes: (c as any).notes || ""
+      notes: (c as any).notes || "",
+      notesTranslated: getFieldTranslation(existingTranslations, "notes", language),
     });
     setDialogOpen(true);
   };
 
   const handleSave = async () => {
-    if (!form.name.trim()) { toast.error(t("projects:clients.toasts.nameRequired")); return; }
+    const nameValidation = validateLocalizedField(form.name, form.nameTranslated, language, {
+      required: true,
+      fieldLabel: t("projects:clients.dialog.name"),
+    });
+    if (!nameValidation.valid) {
+      toast.error(nameValidation.error || t("projects:clients.toasts.nameRequired"));
+      return;
+    }
     if (!form.location.trim()) { toast.error(t("projects:clients.toasts.locationRequired")); return; }
     if (form.contact_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contact_email)) { toast.error(t("projects:clients.toasts.invalidEmail")); return; }
+    const notesValidation = validateLocalizedField(
+      stripHtml(form.notes),
+      stripHtml(form.notesTranslated),
+      language,
+      {
+        required: false,
+        fieldLabel: t("projects:clients.dialog.notes"),
+      }
+    );
+    if (!notesValidation.valid) {
+      toast.error(notesValidation.error);
+      return;
+    }
     setSaving(true);
     try {
+      const translations = buildTranslationsPayload(editTranslations, language, {
+        name: form.nameTranslated,
+        notes: hasRichContent(form.notesTranslated) ? form.notesTranslated : "",
+      });
       const payload = {
         name: form.name.trim(),
         industry: form.industry || null,
         contact_name: form.contact_name || null,
         contact_email: form.contact_email || null,
         contact_phone: form.location.trim() || null, // Storing location in contact_phone field
-        notes: form.notes || null,
+        notes: hasRichContent(form.notes) ? form.notes : null,
+        translations,
       };
       if (editId) {
-        const { error } = await supabase.from("clients").update(payload).eq("id", editId);
+        const { error } = await supabase.from("clients").update(payload as any).eq("id", editId);
         if (error) throw error;
         toast.success(t("projects:clients.toasts.updated"));
       } else {
-        const { error } = await supabase.from("clients").insert({ ...payload, created_by: profile?.id });
+        const { error } = await supabase.from("clients").insert({ ...payload, created_by: profile?.id } as any);
         if (error) throw error;
         await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "client.created", target_entity: "clients" });
         toast.success(t("projects:clients.toasts.created"));
@@ -325,16 +388,28 @@ export default function ClientsPage() {
                   <div className="min-w-0">
                     <TruncatedTitle
                       as="p"
-                      text={c.name}
+                      text={getLocalizedText(c.name, (c as any).translations, "name", language)}
                       className="text-[13.5px] font-bold text-[#17171A] truncate"
                     />
                     {(() => {
                       const details = [c.contact_email?.trim(), c.contact_phone?.trim()].filter(Boolean);
-                      return details.length > 0 ? (
-                        <p className="text-[12px] text-[#8B8B92] truncate">
-                          {details.join(" · ")}
-                        </p>
-                      ) : null;
+                      const localizedNotes = stripHtml(
+                        getLocalizedText((c as any).notes, (c as any).translations, "notes", language)
+                      );
+                      return (
+                        <>
+                          {details.length > 0 && (
+                            <p className="text-[12px] text-[#8B8B92] truncate">
+                              {details.join(" · ")}
+                            </p>
+                          )}
+                          {localizedNotes && (
+                            <p className="text-[11px] text-[#A0A0A7] truncate">
+                              {localizedNotes}
+                            </p>
+                          )}
+                        </>
+                      );
                     })()}
                   </div>
                 </div>
@@ -396,7 +471,7 @@ export default function ClientsPage() {
       )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="font-sans sm:max-w-md">
+        <DialogContent className="font-sans sm:max-w-md max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-[16px] font-bold text-[#17171A]">
               {editId ? t("projects:clients.dialog.editTitle") : t("projects:clients.dialog.addTitle")}
@@ -405,9 +480,11 @@ export default function ClientsPage() {
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
               <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.name")}</Label>
-              <Input
+              <LocalizedInput
                 value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                onChange={(v) => setForm({ ...form, name: v })}
+                translatedValue={form.nameTranslated}
+                onTranslatedChange={(v) => setForm({ ...form, nameTranslated: v })}
                 className="bg-white border border-black/10 rounded-[10px] px-3.5 py-2.5 text-[13.5px] text-[#17171A] focus:outline-none"
               />
             </div>
@@ -454,13 +531,52 @@ export default function ClientsPage() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.notes")}</Label>
-              <ClassicEditor
-                value={form.notes}
-                onChange={(v) => setForm({ ...form, notes: v })}
-                variant="compact"
-                rows={3}
-                placeholder={t("projects:clients.dialog.notesPlaceholder")}
-              />
+              {language === "en" ? (
+                <ClassicEditor
+                  value={form.notes}
+                  onChange={(v) => setForm({ ...form, notes: v })}
+                  variant="compact"
+                  rows={3}
+                  placeholder={t("projects:clients.dialog.notesPlaceholder")}
+                />
+              ) : (
+                <div className="space-y-3">
+                  <div className="space-y-1" dir="ltr">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        EN
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {t("common:localizedField.english")}
+                      </span>
+                    </div>
+                    <ClassicEditor
+                      value={form.notes}
+                      onChange={(v) => setForm({ ...form, notes: v })}
+                      variant="compact"
+                      rows={3}
+                      placeholder={t("projects:clients.dialog.notesPlaceholder")}
+                    />
+                  </div>
+                  <div className="space-y-1" dir={activeMeta.dir}>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                        {activeMeta.shortCode}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {activeMeta.nativeName}
+                      </span>
+                    </div>
+                    <ClassicEditor
+                      value={form.notesTranslated}
+                      onChange={(v) => setForm({ ...form, notesTranslated: v })}
+                      variant="compact"
+                      rows={3}
+                      placeholder={t("projects:clients.dialog.notesPlaceholder")}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
           <DialogFooter className="gap-2">

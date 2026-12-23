@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { MetricCard } from "@/components/ui/metric-card";
 import { Input } from "@/components/ui/input";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
@@ -111,6 +112,8 @@ export interface EmployeeProfileTabProps {
   adminPwError?: string;
   settingPassword?: boolean;
   handleUpdatePassword?: () => Promise<void>;
+  fullNameTranslated?: string;
+  setFullNameTranslated?: (v: string) => void;
 }
 
 export function EmployeeProfileTab({
@@ -132,6 +135,8 @@ export function EmployeeProfileTab({
   adminPwError = "",
   settingPassword = false,
   handleUpdatePassword,
+  fullNameTranslated = "",
+  setFullNameTranslated,
 }: EmployeeProfileTabProps) {
   const { t } = useTranslation(["employees", "common"]);
   const features = useTenantFeatures();
@@ -295,7 +300,18 @@ export function EmployeeProfileTab({
                     <FormItem className="min-w-0 space-y-0">
                       <FieldLabel>{t("employees:detail.profileTab.fullName")}</FieldLabel>
                       <FormControl>
-                        <Input {...field} disabled={!canEdit} className={inputClass} />
+                        {setFullNameTranslated ? (
+                          <LocalizedInput
+                            value={field.value}
+                            onChange={field.onChange}
+                            translatedValue={fullNameTranslated}
+                            onTranslatedChange={setFullNameTranslated}
+                            disabled={!canEdit}
+                            className={inputClass}
+                          />
+                        ) : (
+                          <Input {...field} disabled={!canEdit} className={inputClass} />
+                        )}
                       </FormControl>
                       <FormMessage />
                     </FormItem>

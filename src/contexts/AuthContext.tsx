@@ -34,6 +34,7 @@ export type UserProfile = {
   remote_access_from: string | null;
   remote_access_to: string | null;
   restrict_logs?: boolean;
+  task_timer_enabled?: boolean;
 };
 
 type AuthContextType = {
@@ -95,29 +96,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const fetchTenantData = useCallback(async (tenantId: string) => {
     try {
-      // 1. Fetch Tenant Status, Feature Mode & Language Flag
+      // 1. Fetch Tenant Status, Feature Mode & Language Flags
       let { data: tenantData, error: tenantErr } = await (supabase as any)
         .from("tenants")
-        .select("id, name, slug, status, feature_mode, arabic_enabled")
+        .select("id, name, slug, status, feature_mode, arabic_enabled, french_enabled")
         .eq("id", tenantId)
         .maybeSingle();
 
       // Fallback if newer columns haven't been migrated yet
       if (tenantErr) {
-        const fallback = await (supabase as any)
+        const fallbackWithArabic = await (supabase as any)
           .from("tenants")
-          .select("id, name, slug, status, feature_mode")
+          .select("id, name, slug, status, feature_mode, arabic_enabled")
           .eq("id", tenantId)
           .maybeSingle();
-        if (fallback.error) {
-          const minimal = await (supabase as any)
+        if (!fallbackWithArabic.error) {
+          tenantData = fallbackWithArabic.data;
+        } else {
+          const fallback = await (supabase as any)
             .from("tenants")
-            .select("id, name, slug, status")
+            .select("id, name, slug, status, feature_mode")
             .eq("id", tenantId)
             .maybeSingle();
-          tenantData = minimal.data;
-        } else {
-          tenantData = fallback.data;
+          if (fallback.error) {
+            const minimal = await (supabase as any)
+              .from("tenants")
+              .select("id, name, slug, status")
+              .eq("id", tenantId)
+              .maybeSingle();
+            tenantData = minimal.data;
+          } else {
+            tenantData = fallback.data;
+          }
         }
       }
 
@@ -126,6 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ...tenantData,
           feature_mode: tenantData.feature_mode || "all",
           arabic_enabled: Boolean(tenantData.arabic_enabled),
+          french_enabled: Boolean(tenantData.french_enabled),
         } as TenantInfo);
         if (tenantData.status === "suspended") {
           setIsSuspended(true);
@@ -181,12 +192,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPlatformRole(null);
     }
 
-    // 2. Fetch User Profile
-    const { data, error } = await supabase
+    // 2. Fetch User Profile (with fallback if task_timer_enabled migration hasn't been applied yet)
+    let { data, error } = await (supabase as any)
       .from("users")
-      .select("id, tenant_id, full_name, email, role, department, designation, avatar_url, status, must_change_password, join_date, created_at, working_days, working_days_of_week, overtime_enabled, remote_access, remote_access_from, remote_access_to, restrict_logs")
+      .select("id, tenant_id, full_name, email, role, department, designation, avatar_url, status, must_change_password, join_date, created_at, working_days, working_days_of_week, overtime_enabled, remote_access, remote_access_from, remote_access_to, restrict_logs, task_timer_enabled")
       .eq("id", userId)
       .maybeSingle();
+
+    if (error && /task_timer_enabled/i.test(error.message || "")) {
+      const fallback = await supabase
+        .from("users")
+        .select("id, tenant_id, full_name, email, role, department, designation, avatar_url, status, must_change_password, join_date, created_at, working_days, working_days_of_week, overtime_enabled, remote_access, remote_access_from, remote_access_to, restrict_logs")
+        .eq("id", userId)
+        .maybeSingle();
+      data = fallback.data;
+      error = fallback.error;
+    }
 
     if (error) {
       console.error("Failed to fetch user profile", error);

@@ -9,6 +9,8 @@ import { Check, X, Trash2, Laptop } from "lucide-react";
 import { format } from "date-fns";
 import { getInitials } from "@/lib/utils";
 import { formatDate, formatNumber } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 export interface WFHRequestsTabProps {
   wfhStatusFilter: string;
@@ -36,6 +38,7 @@ export function WFHRequestsTab({
   setWfhDeleteId,
 }: WFHRequestsTabProps) {
   const { t } = useTranslation(["leave", "common"]);
+  const { language } = useLanguage();
   const todayStr = format(new Date(), "yyyy-MM-dd");
 
   const remoteTodayCount = wfhFiltered.filter(
@@ -392,7 +395,9 @@ export function WFHRequestsTab({
                   <div>
                     <p className="text-[10.5px] uppercase tracking-wider text-[#8B8B92] font-bold">{t("leave:admin.wfh.reasonLabel")}</p>
                     <p className="text-[13px] text-[#4B4B52] mt-0.5 whitespace-pre-wrap">
-                      {r.reason || t("leave:admin.requests.noReason")}
+                      {r.reason
+                        ? getLocalizedText(r.reason, r.translations, "reason", language)
+                        : t("leave:admin.requests.noReason")}
                     </p>
                   </div>
                   {r.status !== "pending" && (

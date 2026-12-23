@@ -1,5 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { buildTranslationsPayload, validateLocalizedField } from "@/lib/localizedContent";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLeaveAdminData } from "@/hooks/useLeaveAdminData";
 import { LeaveRequestsTab } from "@/components/leave-admin/tabs/LeaveRequestsTab";
@@ -14,7 +19,43 @@ import { Wallet } from "lucide-react";
 
 export default function LeaveAdminPage() {
   const { t } = useTranslation("leave");
+  const { language } = useLanguage();
+  const queryClient = useQueryClient();
   const data = useLeaveAdminData();
+  const [adminCommentTranslated, setAdminCommentTranslated] = useState("");
+
+  useEffect(() => {
+    if (!data.actionModal) {
+      setAdminCommentTranslated("");
+    }
+  }, [data.actionModal]);
+
+  const handleLocalizedAction = async () => {
+    if (!data.actionModal) return;
+    const { type, request } = data.actionModal;
+    const check = validateLocalizedField(data.adminComment, adminCommentTranslated, language, {
+      required: type === "reject",
+    });
+    if (!check.valid) {
+      toast.error(check.error);
+      return;
+    }
+
+    const commentTrans = adminCommentTranslated;
+    await data.handleAction();
+
+    if (language !== "en" && commentTrans.trim()) {
+      const translationsPayload = buildTranslationsPayload(request?.translations, language, {
+        admin_comment: commentTrans,
+      });
+      await supabase
+        .from("leave_requests")
+        .update({ translations: translationsPayload } as any)
+        .eq("id", request.id);
+      await queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" });
+    }
+    setAdminCommentTranslated("");
+  };
 
   const pendingLeaveCount = data.requests.filter((r: any) => r.status === "pending").length;
   const pendingWfhCount = data.wfhRequests.filter((r: any) => r.status === "pending").length;
@@ -170,7 +211,9 @@ export default function LeaveAdminPage() {
         setActionModal={data.setActionModal}
         adminComment={data.adminComment}
         setAdminComment={data.setAdminComment}
-        handleAction={data.handleAction}
+        adminCommentTranslated={adminCommentTranslated}
+        setAdminCommentTranslated={setAdminCommentTranslated}
+        handleAction={handleLocalizedAction}
         processing={data.processing}
         deleteId={data.deleteId}
         setDeleteId={data.setDeleteId}

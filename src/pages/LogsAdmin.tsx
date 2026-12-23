@@ -30,7 +30,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Download, Flag, Search, Save, FileX, FileText, Clock, Trash2, Pencil, Lock, ChevronDown, ChevronRight } from "lucide-react";
 
 import { format } from "date-fns";
-import { formatTime12h, getPKTDateString, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { formatTime12h, getPKTDateString, isLogSubmissionLate, LOG_SUBMISSION_GRACE_MINUTES } from "@/hooks/useWorkSettings";
 import { getApprovedLeaveHoursInShift, getHourlyLeaveAdjustedLogDeadlineMs, isFullDayLeave } from "@/lib/hourlyLeave";
 import { AdminAddLogDialog } from "@/components/AdminAddLogDialog";
 import { isWorkingDay } from "@/lib/workingDays";
@@ -43,6 +43,8 @@ import { LogsFilterBar } from "@/components/logs-admin/LogsFilterBar";
 import { LogsAdminTable } from "@/components/logs-admin/LogsAdminTable";
 import { LogRulesTab } from "@/components/logs-admin/LogRulesTab";
 import { EditLogModal } from "@/components/logs-admin/EditLogModal";
+import { LogsView } from "@/components/admin/PeopleViews";
+import { useAdminUi } from "@/components/admin/kit";
 
 function getShiftHours(shiftStart: string, shiftEnd: string): number {
   if (!shiftStart || !shiftEnd) return 0;
@@ -60,6 +62,8 @@ export default function LogsAdminPage() {
   const isAdmin = profile?.role === "admin" || profile?.role === "hr_manager" || profile?.role === "project_manager";
   const isSuperAdmin = profile?.role === "admin";
   const queryClient = useQueryClient();
+  const adminUi = useAdminUi();
+  const [adminTab, setAdminTab] = useState("logs");
   const [selectedDate, setSelectedDate] = useState(getPKTDateString());
   const [employeeFilter, setEmployeeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -497,9 +501,9 @@ export default function LogsAdminPage() {
     setSelectedLogIds(next);
   };
 
-  const exportCSV = () => {
+  const exportCSV = (list: any[] = groupedRows) => {
     const header = "Employee,Logged Hours,Unlogged Hours,Log Status,Standup Status\n";
-    const rows = groupedRows.map((r) =>
+    const rows = list.map((r) =>
       `"${r.name}","${formatHours(r.loggedHours)}","${formatHours(r.unloggedHours)}","${r.logStatus}","${r.standupDone ? "Done" : "Missed"}"`
     ).join("\n");
     const blob = new Blob([header + rows], { type: "text/csv" });
@@ -518,15 +522,82 @@ export default function LogsAdminPage() {
         : t("logs:admin.kpis.late");
 
 
+  const summaryModal = (
+    <LogsSummaryModal
+      modalType={modalType}
+      onClose={() => setModalType(null)}
+      selectedDate={selectedDate}
+      modalTitle={modalTitle}
+      modalData={modalData}
+    />
+  );
+  const logRules = (
+    <LogRulesTab
+      logEditDays={logEditDays}
+      setLogEditDays={setLogEditDays}
+      autoClockoutTime={autoClockoutTime}
+      setAutoClockoutTime={setAutoClockoutTime}
+      expectedHours={expectedHours}
+      setExpectedHours={setExpectedHours}
+      utilLow={utilLow}
+      setUtilLow={setUtilLow}
+      utilHigh={utilHigh}
+      setUtilHigh={setUtilHigh}
+      savingSettings={savingSettings}
+      onSave={handleSaveSettings}
+    />
+  );
+  const startEditLog = (log: any) => {
+    setEditingLogId(log.id);
+    setEditProjectId(log.project_id);
+    setEditCategory(log.category);
+    setEditDescription(log.description || "");
+    setEditDescriptionTranslated(getFieldTranslation(log.translations, "description", language));
+    setComment(log.admin_comment || "");
+    setCommentTranslated(getFieldTranslation(log.translations, "admin_comment", language));
+    setEditLogOpen(true);
+  };
+  /** Admin screen: when the selected day's log is due for this person, in ms (same rule as isLogSubmissionLate). */
+  const logDeadline = (userId: string): number | null => {
+    const emp: any = employees.find((e: any) => e.id === userId);
+    const [start, end] = emp?.has_custom_shift ? [emp.shift_start, emp.shift_end] : [globalShiftStart, globalShiftEnd];
+    if (!end) return null;
+    const adjusted = getHourlyLeaveAdjustedLogDeadlineMs(selectedDate, start, end, dayLeaves.filter((l: any) => l.user_id === userId));
+    return adjusted ?? Date.parse(`${selectedDate}T${end.slice(0, 5)}:00+05:00`) + (LOG_SUBMISSION_GRACE_MINUTES + 1) * 60000;
+  };
+
   return (
-    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header={adminUi ? undefined : true} className={adminUi ? "flex flex-col font-sans" : "flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden"}>
+      {adminUi ? (
+        <>
+          <LogsView
+            rows={groupedRows}
+            loading={isLoading}
+            date={selectedDate}
+            setDate={setSelectedDate}
+            deadline={logDeadline}
+            isLate={(l) => !!l.submitted_at && (l.submitted_at.slice(0, 10) > l.log_date || new Date(l.submitted_at).getTime() >= (logDeadline(l.user_id) ?? Infinity))}
+            tab={adminTab}
+            setTab={setAdminTab}
+            onNames={setModalType}
+            onEdit={startEditLog}
+            onFlag={toggleFlag}
+            onLock={toggleLock}
+            onDelete={setDeleteId}
+            onExport={exportCSV}
+            sel={{ ids: selectedLogIds, set: setSelectedLogIds, del: () => setBulkDeleteLogOpen(true) }}
+          />
+          {summaryModal}
+          {adminTab === "rules" && logRules}
+        </>
+      ) : (<>
       <PageHeader
         title={t("logs:admin.title")}
         actions={
           <>
             <button
               type="button"
-              onClick={exportCSV}
+              onClick={() => exportCSV()}
               className="flex items-center gap-2 bg-white border border-black/[0.08] rounded-[10px] px-4 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] transition-colors shadow-sm"
             >
               <Download className="h-3.5 w-3.5 text-[#4B4B52]" />
@@ -583,13 +654,7 @@ export default function LogsAdminPage() {
             />
           </MetricGroup>
 
-          <LogsSummaryModal
-            modalType={modalType}
-            onClose={() => setModalType(null)}
-            selectedDate={selectedDate}
-            modalTitle={modalTitle}
-            modalData={modalData}
-          />
+          {summaryModal}
 
           <LogsFilterBar
             searchQ={searchQ}
@@ -619,16 +684,7 @@ export default function LogsAdminPage() {
               employees={employees}
               globalShiftEnd={globalShiftEnd}
               selectedDate={selectedDate}
-              onEditLog={(log) => {
-                setEditingLogId(log.id);
-                setEditProjectId(log.project_id);
-                setEditCategory(log.category);
-                setEditDescription(log.description || "");
-                setEditDescriptionTranslated(getFieldTranslation(log.translations, "description", language));
-                setComment(log.admin_comment || "");
-                setCommentTranslated(getFieldTranslation(log.translations, "admin_comment", language));
-                setEditLogOpen(true);
-              }}
+              onEditLog={startEditLog}
               toggleFlag={toggleFlag}
               toggleLock={toggleLock}
               onDeleteLog={(id) => setDeleteId(id)}
@@ -638,23 +694,11 @@ export default function LogsAdminPage() {
 
         {isAdmin && (
           <TabsContent value="rules" className="mt-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden">
-            <LogRulesTab
-              logEditDays={logEditDays}
-              setLogEditDays={setLogEditDays}
-              autoClockoutTime={autoClockoutTime}
-              setAutoClockoutTime={setAutoClockoutTime}
-              expectedHours={expectedHours}
-              setExpectedHours={setExpectedHours}
-              utilLow={utilLow}
-              setUtilLow={setUtilLow}
-              utilHigh={utilHigh}
-              setUtilHigh={setUtilHigh}
-              savingSettings={savingSettings}
-              onSave={handleSaveSettings}
-            />
+            {logRules}
           </TabsContent>
         )}
       </Tabs>
+      </>)}
 
       <EditLogModal
         open={editLogOpen}

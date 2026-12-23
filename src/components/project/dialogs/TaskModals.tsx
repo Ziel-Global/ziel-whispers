@@ -50,6 +50,7 @@ import {
   validateLocalizedField,
 } from "@/lib/localizedContent";
 import { LocalizedInput } from "@/components/ui/localized-field";
+import { tx, useAdminUi } from "@/components/admin/kit";
 
 export interface TaskModalsProps {
   addTaskOpen: boolean;
@@ -125,11 +126,18 @@ export interface TaskModalsProps {
     actionType?: "status" | "assignee" | "drag" | "log"
   ) => Promise<boolean>;
   onAddSubtasks?: (parentTask: any) => void;
+  /** Shown first in the add form when it is opened outside a project page. */
+  projectPicker?: React.ReactNode;
 }
+
+const FormSection = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <section><h3>{tx(title)}</h3><div className="z1-grid">{children}</div></section>
+);
 
 export function TaskModals(props: TaskModalsProps) {
   const { t } = useTranslation(["projectModals", "common"]);
   const { language } = useLanguage();
+  const adminUi = useAdminUi();
   const activeMeta = getLanguageMeta(language);
   const statusColor = (statusId: string | null) => {
     if (!statusId) return "";
@@ -577,118 +585,327 @@ export function TaskModals(props: TaskModalsProps) {
     return items;
   })();
 
+  // The fields of both task forms. The admin slider groups them in sections, the other portals list them.
+  const addField = {
+    title: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{adminUi ? `${tx("Task title")} *` : t("task.fields.title")}</label>
+        {setTaskTitleLoc ? (
+          <LocalizedInput
+            value={taskTitle}
+            onChange={setTaskTitle}
+            translatedValue={taskTitleLoc ?? ""}
+            onTranslatedChange={setTaskTitleLoc}
+            placeholder={t("task.fields.titlePlaceholder")}
+            required
+          />
+        ) : (
+          <Input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
+        )}
+      </div>
+    ),
+    description: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{t("task.fields.description")}</label>
+        {language === "en" || !setTaskDescriptionLoc ? (
+          <ClassicEditor value={taskDescription} onChange={setTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+        ) : (
+          <div className="space-y-2.5">
+            <div className="space-y-1" dir="ltr">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+              </div>
+              <ClassicEditor value={taskDescription} onChange={setTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+            </div>
+            <div className="space-y-1" dir={activeMeta.dir}>
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+              </div>
+              <ClassicEditor value={taskDescriptionLoc ?? ""} onChange={setTaskDescriptionLoc} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+            </div>
+          </div>
+        )}
+      </div>
+    ),
+    priority: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{adminUi ? tx("Priority") : t("task.fields.priority")}</label>
+        <Select value={taskPriority} onValueChange={setTaskPriority}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="high">{t("common:priorities.high")}</SelectItem>
+            <SelectItem value="medium">{t("common:priorities.medium")}</SelectItem>
+            <SelectItem value="low">{t("common:priorities.low")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+    ),
+    time: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{adminUi ? tx("Estimated time") : t("task.fields.estimatedTime")}</label>
+        <DurationInput
+          value={taskEstimatedHours ? Number(taskEstimatedHours) || 0 : 0}
+          onChange={(val) => setTaskEstimatedHours(val > 0 ? String(val) : "")}
+          maxHours={9999}
+        />
+      </div>
+    ),
+    due: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{adminUi ? tx("Due date") : t("task.fields.dueDate")}</label>
+        <Popover open={taskDateOpen} onOpenChange={setTaskDateOpen}>
+          <PopoverTrigger asChild>
+            <Button variant="outline" className={cn("w-full justify-start text-start font-normal", !taskDueDate && "text-muted-foreground")}>
+              {taskDueDate ? formatDate(new Date(taskDueDate + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-auto p-0" align="start">
+            <Calendar mode="single" selected={taskDueDate ? new Date(taskDueDate + "T00:00:00") : undefined} onSelect={(d) => { setTaskDueDate(d ? format(d, "yyyy-MM-dd") : ""); setTaskDateOpen(false); }} initialFocus />
+          </PopoverContent>
+        </Popover>
+        {taskDueDate && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setTaskDueDate("")}>{t("common.clear")}</button>}
+      </div>
+    ),
+    visible: (
+      <div className="flex items-center gap-2">
+        <Checkbox id="task-client-visible" checked={taskClientVisible} onCheckedChange={(v) => setTaskClientVisible(v === true)} />
+        <label htmlFor="task-client-visible" className="text-sm font-medium cursor-pointer">{adminUi ? tx("Share this task with client members") : t("task.fields.visibleToClient")}</label>
+      </div>
+    ),
+    assign: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{adminUi ? tx("Assignee") : t("task.fields.assignTo")}</label>
+        <Select value={taskAssignedTo} onValueChange={setTaskAssignedTo}>
+          <SelectTrigger><SelectValue placeholder={t("common.unassigned")} /></SelectTrigger>
+          <SelectContent>
+            {assignableMembers.map((m: any) => (
+              <SelectItem key={m.user_id} value={m.user_id}>
+                {(m as any).users?.full_name || t("common.unknown")}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    ),
+    sprint: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{t("task.fields.sprint")}</label>
+        <Select value={taskSprintId || "__backlog__"} onValueChange={(v) => setTaskSprintId(v === "__backlog__" ? "" : v)}>
+          <SelectTrigger><SelectValue placeholder={t("common.backlog")} /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__backlog__">{t("common.backlog")}</SelectItem>
+            {sprints.filter((s: any) => s.status !== "completed").map((s: any) => (
+              <SelectItem key={s.id} value={s.id}>
+                {getLocalizedText(s.name, s.translations, "name", language)} ({t(`sprint.statuses.${s.status}`, { defaultValue: s.status })})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    ),
+  };
+  const editField = {
+    title: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{adminUi ? `${tx("Task title")} *` : t("task.fields.title")}</label>
+        {setEditTaskTitleLoc ? (
+          <LocalizedInput
+            value={editTaskTitle}
+            onChange={setEditTaskTitle}
+            translatedValue={editTaskTitleLoc ?? ""}
+            onTranslatedChange={setEditTaskTitleLoc}
+            placeholder={t("task.fields.titlePlaceholder")}
+            required
+          />
+        ) : (
+          <Input value={editTaskTitle} onChange={(e) => setEditTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
+        )}
+      </div>
+    ),
+    description: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{t("task.fields.description")}</label>
+        {language === "en" || !setEditTaskDescriptionLoc ? (
+          <ClassicEditor value={editTaskDescription} onChange={setEditTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+        ) : (
+          <div className="space-y-2.5">
+            <div className="space-y-1" dir="ltr">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+              </div>
+              <ClassicEditor value={editTaskDescription} onChange={setEditTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+            </div>
+            <div className="space-y-1" dir={activeMeta.dir}>
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+              </div>
+              <ClassicEditor value={editTaskDescriptionLoc ?? ""} onChange={setEditTaskDescriptionLoc} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
+            </div>
+          </div>
+        )}
+      </div>
+    ),
+    priority: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{adminUi ? tx("Priority") : t("task.fields.priority")}</label>
+        <Select value={editTaskPriority} onValueChange={setEditTaskPriority}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="high">{t("common:priorities.high")}</SelectItem>
+            <SelectItem value="medium">{t("common:priorities.medium")}</SelectItem>
+            <SelectItem value="low">{t("common:priorities.low")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+    ),
+    status: (
+      !editTaskIsContainer && setEditTaskStatusId && (workflowStatuses || []).length > 0 && (() => {
+        const baseStatusId = props.editTaskOriginalStatusId || editTaskStatusId || null;
+        const allowedNext = getAllowedTransitions(
+          workflowStatuses || [],
+          props.workflowTransitions || [],
+          baseStatusId,
+          currentUserProjectRoleId ?? null,
+          isAdmin
+        );
+        const currentStatusObj = (workflowStatuses || []).find((s: any) => s.id === baseStatusId);
+        const selectableStatuses = [
+          ...(currentStatusObj ? [currentStatusObj] : []),
+          ...allowedNext.filter((s: any) => s.id !== baseStatusId),
+        ];
+        return (
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">{t("common:status")}</label>
+            <Select
+              value={editTaskStatusId || undefined}
+              onValueChange={setEditTaskStatusId}
+              disabled={allowedNext.length === 0}
+            >
+              <SelectTrigger><SelectValue placeholder={t("common:status")} /></SelectTrigger>
+              <SelectContent>
+                {selectableStatuses.map((s: any) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name.replace(/_/g, " ")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {allowedNext.length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                No outgoing workflow transitions are available from this stage.
+              </p>
+            )}
+          </div>
+        );
+      })()
+    ),
+    time: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{adminUi ? tx("Estimated time") : t("task.fields.estimatedTime")}</label>
+        {editTaskIsContainer ? (
+          <>
+            <Input
+              type="text"
+              value={editTaskEstimatedHours ? formatHours(Number(editTaskEstimatedHours) || 0) : "—"}
+              readOnly
+              disabled
+              className="bg-muted"
+            />
+            <p className="text-xs text-muted-foreground">{t("task.fields.subtaskEstimateNote")}</p>
+          </>
+        ) : (
+          <DurationInput
+            value={editTaskEstimatedHours ? Number(editTaskEstimatedHours) || 0 : 0}
+            onChange={(val) => setEditTaskEstimatedHours(val > 0 ? String(val) : "")}
+            maxHours={9999}
+          />
+        )}
+      </div>
+    ),
+    due: (
+      <div className="space-y-2">
+        <label className="text-sm font-medium">{adminUi ? tx("Due date") : t("task.fields.dueDate")}</label>
+        <Popover open={editTaskDateOpen} onOpenChange={setEditTaskDateOpen}>
+          <PopoverTrigger asChild>
+            <Button variant="outline" className={cn("w-full justify-start text-start font-normal", !editTaskDueDate && "text-muted-foreground")}>
+              {editTaskDueDate ? formatDate(new Date(editTaskDueDate + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-auto p-0" align="start">
+            <Calendar mode="single" selected={editTaskDueDate ? new Date(editTaskDueDate + "T00:00:00") : undefined} onSelect={(d) => { setEditTaskDueDate(d ? format(d, "yyyy-MM-dd") : ""); setEditTaskDateOpen(false); }} initialFocus />
+          </PopoverContent>
+        </Popover>
+        {editTaskDueDate && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setEditTaskDueDate("")}>{t("common.clear")}</button>}
+      </div>
+    ),
+    visible: (
+      <div className="flex items-center gap-2">
+        <Checkbox id="edit-task-client-visible" checked={editTaskClientVisible} onCheckedChange={(v) => setEditTaskClientVisible(v === true)} />
+        <label htmlFor="edit-task-client-visible" className="text-sm font-medium cursor-pointer">{adminUi ? tx("Share this task with client members") : t("task.fields.visibleToClient")}</label>
+      </div>
+    ),
+    people: (
+      !editTaskIsContainer && (
+        <>
+          <div className="space-y-2">
+            <label className="text-sm font-medium">{adminUi ? tx("Assignee") : t("task.fields.assignTo")}</label>
+            <Select value={editTaskAssignedTo} onValueChange={setEditTaskAssignedTo}>
+              <SelectTrigger><SelectValue placeholder={t("common.unassigned")} /></SelectTrigger>
+              <SelectContent>
+                {assignableMembers.map((m: any) => (
+                  <SelectItem key={m.user_id} value={m.user_id}>
+                    {(m as any).users?.full_name || t("common.unknown")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <label className="text-sm font-medium">{t("task.fields.sprint")}</label>
+            <Select value={editTaskSprintId || "__backlog__"} onValueChange={(v) => setEditTaskSprintId(v === "__backlog__" ? "" : v)}>
+              <SelectTrigger><SelectValue placeholder={t("common.backlog")} /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__backlog__">{t("common.backlog")}</SelectItem>
+                {sprints.filter((s: any) => s.status !== "completed").map((s: any) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name} ({t(`sprint.statuses.${s.status}`, { defaultValue: s.status })})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </>
+      )
+    ),
+  };
+
   return (
     <>
       {/* Add Task Dialog */}
       <Dialog open={addTaskOpen} onOpenChange={setAddTaskOpen}>
-        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>{t("task.addTitle")}</DialogTitle></DialogHeader>
+        <DialogContent className="z1-drawer wide sm:max-w-xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{adminUi ? tx("Create new task") : t("task.addTitle")}</DialogTitle>{adminUi && <p className="text-xs text-muted-foreground">{tx("Set clear expectations, ownership and delivery dates.")}</p>}</DialogHeader>
           <form onSubmit={handleCreateTask} className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.title")}</label>
-              {setTaskTitleLoc ? (
-                <LocalizedInput
-                  value={taskTitle}
-                  onChange={setTaskTitle}
-                  translatedValue={taskTitleLoc ?? ""}
-                  onTranslatedChange={setTaskTitleLoc}
-                  placeholder={t("task.fields.titlePlaceholder")}
-                  required
-                />
-              ) : (
-                <Input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
-              )}
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.description")}</label>
-              {language === "en" || !setTaskDescriptionLoc ? (
-                <ClassicEditor value={taskDescription} onChange={setTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="space-y-1" dir="ltr">
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
-                      <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
-                    </div>
-                    <ClassicEditor value={taskDescription} onChange={setTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
-                  </div>
-                  <div className="space-y-1" dir={activeMeta.dir}>
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
-                      <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
-                    </div>
-                    <ClassicEditor value={taskDescriptionLoc ?? ""} onChange={setTaskDescriptionLoc} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.priority")}</label>
-              <Select value={taskPriority} onValueChange={setTaskPriority}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="high">{t("common:priorities.high")}</SelectItem>
-                  <SelectItem value="medium">{t("common:priorities.medium")}</SelectItem>
-                  <SelectItem value="low">{t("common:priorities.low")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.estimatedTime")}</label>
-              <DurationInput
-                value={taskEstimatedHours ? Number(taskEstimatedHours) || 0 : 0}
-                onChange={(val) => setTaskEstimatedHours(val > 0 ? String(val) : "")}
-                maxHours={9999}
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.dueDate")}</label>
-              <Popover open={taskDateOpen} onOpenChange={setTaskDateOpen}>
-                <PopoverTrigger asChild>
-                  <Button variant="outline" className={cn("w-full justify-start text-start font-normal", !taskDueDate && "text-muted-foreground")}>
-                    {taskDueDate ? formatDate(new Date(taskDueDate + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar mode="single" selected={taskDueDate ? new Date(taskDueDate + "T00:00:00") : undefined} onSelect={(d) => { setTaskDueDate(d ? format(d, "yyyy-MM-dd") : ""); setTaskDateOpen(false); }} initialFocus />
-                </PopoverContent>
-              </Popover>
-              {taskDueDate && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setTaskDueDate("")}>{t("common.clear")}</button>}
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox id="task-client-visible" checked={taskClientVisible} onCheckedChange={(v) => setTaskClientVisible(v === true)} />
-              <label htmlFor="task-client-visible" className="text-sm font-medium cursor-pointer">{t("task.fields.visibleToClient")}</label>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.assignTo")}</label>
-              <Select value={taskAssignedTo} onValueChange={setTaskAssignedTo}>
-                <SelectTrigger><SelectValue placeholder={t("common.unassigned")} /></SelectTrigger>
-                <SelectContent>
-                  {assignableMembers.map((m: any) => (
-                    <SelectItem key={m.user_id} value={m.user_id}>
-                      {(m as any).users?.full_name || t("common.unknown")}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.sprint")}</label>
-              <Select value={taskSprintId || "__backlog__"} onValueChange={(v) => setTaskSprintId(v === "__backlog__" ? "" : v)}>
-                <SelectTrigger><SelectValue placeholder={t("common.backlog")} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__backlog__">{t("common.backlog")}</SelectItem>
-                  {sprints.filter((s: any) => s.status !== "completed").map((s: any) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {getLocalizedText(s.name, s.translations, "name", language)} ({t(`sprint.statuses.${s.status}`, { defaultValue: s.status })})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {adminUi ? (
+              <>
+                <FormSection title="Task information">
+                  <div className="z1-full">{addField.title}</div>
+                  {props.projectPicker}
+                  <div className="z1-full">{addField.description}</div>
+                </FormSection>
+                <FormSection title="Assignment and schedule">{addField.assign}{addField.priority}{addField.sprint}{addField.due}{addField.time}</FormSection>
+                <FormSection title="Visibility">{addField.visible}</FormSection>
+              </>
+            ) : (
+              <>{props.projectPicker}{addField.title}{addField.description}{addField.priority}{addField.time}{addField.due}{addField.visible}{addField.assign}{addField.sprint}</>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setAddTaskOpen(false)}>{t("common:cancel")}</Button>
-              <Button type="submit">{t("task.createButton")}</Button>
+              <Button type="submit">{adminUi ? tx("Create task") : t("task.createButton")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -841,170 +1058,24 @@ export function TaskModals(props: TaskModalsProps) {
 
       {/* Edit Task Dialog */}
       <Dialog open={editTaskOpen} onOpenChange={setEditTaskOpen}>
-        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>{t("task.editTitle")}</DialogTitle></DialogHeader>
+        <DialogContent className="z1-drawer wide sm:max-w-xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{adminUi ? tx("Edit task") : t("task.editTitle")}</DialogTitle>{adminUi && <p className="text-xs text-muted-foreground">{tx("Set clear expectations, ownership and delivery dates.")}</p>}</DialogHeader>
           <form onSubmit={handleEditTaskSave} className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.title")}</label>
-              {setEditTaskTitleLoc ? (
-                <LocalizedInput
-                  value={editTaskTitle}
-                  onChange={setEditTaskTitle}
-                  translatedValue={editTaskTitleLoc ?? ""}
-                  onTranslatedChange={setEditTaskTitleLoc}
-                  placeholder={t("task.fields.titlePlaceholder")}
-                  required
-                />
-              ) : (
-                <Input value={editTaskTitle} onChange={(e) => setEditTaskTitle(e.target.value)} placeholder={t("task.fields.titlePlaceholder")} required />
-              )}
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.description")}</label>
-              {language === "en" || !setEditTaskDescriptionLoc ? (
-                <ClassicEditor value={editTaskDescription} onChange={setEditTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="space-y-1" dir="ltr">
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
-                      <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
-                    </div>
-                    <ClassicEditor value={editTaskDescription} onChange={setEditTaskDescription} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
-                  </div>
-                  <div className="space-y-1" dir={activeMeta.dir}>
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
-                      <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
-                    </div>
-                    <ClassicEditor value={editTaskDescriptionLoc ?? ""} onChange={setEditTaskDescriptionLoc} placeholder={t("task.fields.descriptionPlaceholder")} variant="full" rows={3} />
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.priority")}</label>
-              <Select value={editTaskPriority} onValueChange={setEditTaskPriority}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="high">{t("common:priorities.high")}</SelectItem>
-                  <SelectItem value="medium">{t("common:priorities.medium")}</SelectItem>
-                  <SelectItem value="low">{t("common:priorities.low")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {!editTaskIsContainer && setEditTaskStatusId && (workflowStatuses || []).length > 0 && (() => {
-              const baseStatusId = props.editTaskOriginalStatusId || editTaskStatusId || null;
-              const allowedNext = getAllowedTransitions(
-                workflowStatuses || [],
-                props.workflowTransitions || [],
-                baseStatusId,
-                currentUserProjectRoleId ?? null,
-                isAdmin
-              );
-              const currentStatusObj = (workflowStatuses || []).find((s: any) => s.id === baseStatusId);
-              const selectableStatuses = [
-                ...(currentStatusObj ? [currentStatusObj] : []),
-                ...allowedNext.filter((s: any) => s.id !== baseStatusId),
-              ];
-              return (
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">{t("common:status")}</label>
-                  <Select
-                    value={editTaskStatusId || undefined}
-                    onValueChange={setEditTaskStatusId}
-                    disabled={allowedNext.length === 0}
-                  >
-                    <SelectTrigger><SelectValue placeholder={t("common:status")} /></SelectTrigger>
-                    <SelectContent>
-                      {selectableStatuses.map((s: any) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name.replace(/_/g, " ")}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {allowedNext.length === 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      No outgoing workflow transitions are available from this stage.
-                    </p>
-                  )}
-                </div>
-              );
-            })()}
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.estimatedTime")}</label>
-              {editTaskIsContainer ? (
-                <>
-                  <Input
-                    type="text"
-                    value={editTaskEstimatedHours ? formatHours(Number(editTaskEstimatedHours) || 0) : "—"}
-                    readOnly
-                    disabled
-                    className="bg-muted"
-                  />
-                  <p className="text-xs text-muted-foreground">{t("task.fields.subtaskEstimateNote")}</p>
-                </>
-              ) : (
-                <DurationInput
-                  value={editTaskEstimatedHours ? Number(editTaskEstimatedHours) || 0 : 0}
-                  onChange={(val) => setEditTaskEstimatedHours(val > 0 ? String(val) : "")}
-                  maxHours={9999}
-                />
-              )}
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("task.fields.dueDate")}</label>
-              <Popover open={editTaskDateOpen} onOpenChange={setEditTaskDateOpen}>
-                <PopoverTrigger asChild>
-                  <Button variant="outline" className={cn("w-full justify-start text-start font-normal", !editTaskDueDate && "text-muted-foreground")}>
-                    {editTaskDueDate ? formatDate(new Date(editTaskDueDate + "T00:00:00"), "PPP") : <span>{t("common.pickDate")}</span>}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar mode="single" selected={editTaskDueDate ? new Date(editTaskDueDate + "T00:00:00") : undefined} onSelect={(d) => { setEditTaskDueDate(d ? format(d, "yyyy-MM-dd") : ""); setEditTaskDateOpen(false); }} initialFocus />
-                </PopoverContent>
-              </Popover>
-              {editTaskDueDate && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setEditTaskDueDate("")}>{t("common.clear")}</button>}
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox id="edit-task-client-visible" checked={editTaskClientVisible} onCheckedChange={(v) => setEditTaskClientVisible(v === true)} />
-              <label htmlFor="edit-task-client-visible" className="text-sm font-medium cursor-pointer">{t("task.fields.visibleToClient")}</label>
-            </div>
-            {!editTaskIsContainer && (
+            {adminUi ? (
               <>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">{t("task.fields.assignTo")}</label>
-                  <Select value={editTaskAssignedTo} onValueChange={setEditTaskAssignedTo}>
-                    <SelectTrigger><SelectValue placeholder={t("common.unassigned")} /></SelectTrigger>
-                    <SelectContent>
-                      {assignableMembers.map((m: any) => (
-                        <SelectItem key={m.user_id} value={m.user_id}>
-                          {(m as any).users?.full_name || t("common.unknown")}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">{t("task.fields.sprint")}</label>
-                  <Select value={editTaskSprintId || "__backlog__"} onValueChange={(v) => setEditTaskSprintId(v === "__backlog__" ? "" : v)}>
-                    <SelectTrigger><SelectValue placeholder={t("common.backlog")} /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__backlog__">{t("common.backlog")}</SelectItem>
-                      {sprints.filter((s: any) => s.status !== "completed").map((s: any) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name} ({t(`sprint.statuses.${s.status}`, { defaultValue: s.status })})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                <FormSection title="Task information">
+                  <div className="z1-full">{editField.title}</div>
+                  <div className="z1-full">{editField.description}</div>
+                </FormSection>
+                <FormSection title="Assignment and schedule">{editField.people}{editField.priority}{editField.status}{editField.due}{editField.time}</FormSection>
+                <FormSection title="Visibility">{editField.visible}</FormSection>
               </>
+            ) : (
+              <>{editField.title}{editField.description}{editField.priority}{editField.status}{editField.time}{editField.due}{editField.visible}{editField.people}</>
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setEditTaskOpen(false)}>{t("common:cancel")}</Button>
-              <Button type="submit">{t("common:save")}</Button>
+              <Button type="submit">{adminUi ? tx("Save task") : t("common:save")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -22,6 +22,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ArrowLeft } from "lucide-react";
 import { format } from "date-fns";
 import { getAvatarUrl, parseCSVLine, hasRichContent } from "@/lib/utils";
+import { createTask } from "@/lib/createTask";
 import { parseDurationToDecimalHours } from "@/lib/taskTimer";
 
 import {
@@ -69,6 +70,8 @@ import { AutomationRuleModal } from "@/components/project/dialogs/AutomationRule
 import { PhaseModals } from "@/components/project/dialogs/PhaseModals";
 import { SprintModals } from "@/components/project/dialogs/SprintModals";
 import { ProjectSettingsModal } from "@/components/project/dialogs/ProjectSettingsModal";
+import { AutomationView, BoardView, InsightsView, PlanningView, ProjectPeopleView, TasksView } from "@/components/admin/ProjectViews";
+import { useAdminUi } from "@/components/admin/kit";
 
 const PRIORITY_COLORS: Record<string, string> = {
   high: "bg-red-100 text-red-800",
@@ -134,6 +137,7 @@ export default function ProjectDetailPage() {
   const { t } = useTranslation(["projectDetail", "common"]);
   const { language } = useLanguage();
   const navigate = useNavigate();
+  const adminUi = useAdminUi();
   const [urlParams] = useSearchParams();
   // One schedule model for header, Overview and Timeline (spec 1.3).
   const schedule = useProjectSchedule({
@@ -439,61 +443,36 @@ export default function ProjectDetailPage() {
       description: descLocPlain,
     });
     try {
-      const { error } = await supabase.from("tasks").insert({
-        project_id: id,
-        title: taskTitle.trim(),
-        description: descEnPlain || null,
-        priority: taskPriority,
-        estimated_hours: taskEstimatedHours ? parseFloat(taskEstimatedHours) : null,
-        due_date: taskDueDate || null,
-        client_visible: taskClientVisible,
-        assigned_to: taskAssignedTo || null,
-        sprint_id: taskSprintId || null,
-        status_id: initialStatus?.id || null,
-        created_by: profile?.id,
-        translations,
-      } as any);
-      if (error) throw error;
-
-      const createdTitle = taskTitle.trim();
-      const createdAssignee = taskAssignedTo || null;
-      const createdDueDate = taskDueDate || null;
-      const createdPriority = taskPriority || null;
-
-      toast.success(t("page.taskCreated"));
-      setAddTaskOpen(false);
-      setTaskTitle("");
-      setTaskTitleLoc("");
-      setTaskDescription("");
-      setTaskDescriptionLoc("");
-      setTaskPriority("medium");
-      setTaskEstimatedHours("");
-      setTaskDueDate("");
-      setTaskClientVisible(true);
-      setTaskAssignedTo("");
-      queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
-
-      await createProjectRelatedNotifications({
-        createdByUserId: profile?.id || "",
-        projectId: id,
-        type: "task_created",
-        title: "Task Created",
-        message: `${profile?.full_name || "A user"} created task "${createdTitle}" in project "${project?.name}"`,
-        recipientUserIds: [],
-      });
-
-      if (createdAssignee) {
-        await notifyTaskAssigned({
-          assigneeUserId: createdAssignee,
-          assignedByUserId: profile?.id,
-          taskTitle: createdTitle,
-          projectId: id,
-          projectName: project?.name || "Project",
-          assignedByName: profile?.full_name || "an administrator",
-          dueDate: createdDueDate,
-          priority: createdPriority,
-        });
-      }
+      await createTask(
+        { id, name: project?.name },
+        profile,
+        {
+          title: taskTitle.trim(),
+          description: descEnPlain || null,
+          priority: taskPriority,
+          estimated_hours: taskEstimatedHours ? parseFloat(taskEstimatedHours) : null,
+          due_date: taskDueDate || null,
+          client_visible: taskClientVisible,
+          assigned_to: taskAssignedTo || null,
+          sprint_id: taskSprintId || null,
+          status_id: initialStatus?.id || null,
+          translations,
+        },
+        () => {
+          toast.success(t("page.taskCreated"));
+          setAddTaskOpen(false);
+          setTaskTitle("");
+          setTaskTitleLoc("");
+          setTaskDescription("");
+          setTaskDescriptionLoc("");
+          setTaskPriority("medium");
+          setTaskEstimatedHours("");
+          setTaskDueDate("");
+          setTaskClientVisible(true);
+          setTaskAssignedTo("");
+          queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
+        }
+      );
     } catch (err: any) {
       toast.error(translateError(err));
     }
@@ -1216,11 +1195,40 @@ export default function ProjectDetailPage() {
   };
   const setTab = (tab: string, params?: Record<string, string>) => setSearchParams({ tab, ...params });
   const openInTimeline = (taskId: string) => setTab("timeline", { task: taskId });
+  const peopleView = (
+    <ProjectPeopleView
+      project={project} team={resourceMembers || []} clients={clientMembers || []}
+      on={{ member: () => { setAddMemberMode("resource"); setAddMemberOpen(true); }, client: () => { setAddMemberMode("client"); setAddMemberOpen(true); } }}
+    />
+  );
   const tabBodyClass =
     "mt-0 w-full min-w-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden focus-visible:outline-none";
 
+  const openEditRuleForm = (rule: any) => {
+    setEditRuleId(rule.id);
+    setRuleName(rule.name);
+    setRuleDescription(rule.description || "");
+    setRuleStatus(rule.status);
+    setRuleTriggerType(rule.trigger_type);
+    setRulePriority(rule.priority);
+    setRuleAllowTriggering(rule.allow_triggering_other_rules);
+    setRuleConditions(rule.conditions || []);
+    setRuleActions(rule.actions || []);
+    setAutomationRulesOpen(true);
+  };
+  const insights = (tab: string, panel: JSX.Element) =>
+    adminUi ? (
+      <InsightsView tab={tab} onTab={setTab} tasks={tasks || []} statuses={workflowStatuses || []} logs={logs || []} team={resourceMembers || []}>
+        {panel}
+      </InsightsView>
+    ) : panel;
+  const automation = (tab: string) => (
+    <AutomationView tab={tab} onTab={setTab} rules={automationRules || []} runs={automationRuleRuns || []}
+      on={{ add: () => setAutomationRulesOpen(true), edit: openEditRuleForm, del: setDeleteRuleConfirmId, toggle: toggleRuleStatus }} />
+  );
+
   return (
-    <div className={isClient ? "client-page w-full min-w-0 flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4" : "flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4"}>
+    <div className={isClient ? "client-page w-full min-w-0 flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4" : `flex flex-col flex-1 h-full min-h-0 overflow-hidden ${adminUi ? "gap-0" : "gap-4"}`}>
       <div className="shrink-0">
         {!isClient ? (
           <AdminProjectDetailChrome
@@ -1391,7 +1399,10 @@ export default function ProjectDetailPage() {
         </TabsContent>
 
         <TabsContent value="resources" className={tabBodyClass}>
-          <ProjectResourcesTab
+          {adminUi ? (
+            peopleView
+          ) : (
+            <ProjectResourcesTab
             id={id!}
             type="resource"
             members={resourceMembers}
@@ -1404,6 +1415,7 @@ export default function ProjectDetailPage() {
             employeeProjects={employeeProjects}
             projectName={getLocalizedText(project?.name, (project as any)?.translations, "name", language)}
           />
+          )}
         </TabsContent>
 
         <TabsContent value="skills" className={tabBodyClass}>
@@ -1486,19 +1498,19 @@ export default function ProjectDetailPage() {
         {isAdmin && (
           <>
             <TabsContent value="workload" className={tabBodyClass}>
-              <AdminWorkloadPanel
+              {insights("workload", <AdminWorkloadPanel
                 resourceMembers={resourceMembers || []}
                 hoursByMember={hoursByMember as { name: string; hours: number }[]}
-              />
+              />)}
             </TabsContent>
             <TabsContent value="time" className={tabBodyClass}>
-              <AdminTimePanel
+              {insights("time", <AdminTimePanel
                 categoryBreakdown={categoryBreakdown as { name: string; value: number }[]}
                 weeklyLogs={weeklyLogs as { week: string; hours: number }[]}
-              />
+              />)}
             </TabsContent>
             <TabsContent value="delivery" className={tabBodyClass}>
-              <AdminDeliveryPanel
+              {insights("delivery", <AdminDeliveryPanel
                 project={project}
                 burndownScope={burndownScope}
                 setBurndownScope={setBurndownScope}
@@ -1509,13 +1521,16 @@ export default function ProjectDetailPage() {
                 workflowStatuses={workflowStatuses || []}
                 projectBlockers={projectBlockers || []}
                 PRIORITY_COLORS={PRIORITY_COLORS}
-              />
+              />)}
             </TabsContent>
           </>
         )}
 
         <TabsContent value="clients" className={tabBodyClass}>
-          <ProjectResourcesTab
+          {adminUi ? (
+            peopleView
+          ) : (
+            <ProjectResourcesTab
             id={id!}
             type="client"
             members={clientMembers}
@@ -1525,11 +1540,12 @@ export default function ProjectDetailPage() {
             setAddMemberMode={setAddMemberMode}
             setAddMemberOpen={setAddMemberOpen}
           />
+          )}
         </TabsContent>
 
         <TabsContent value="stats" className={`${tabBodyClass} space-y-6`}>
           {!isClient ? (
-            <AdminProgressPanel
+            insights("stats", <AdminProgressPanel
               latestHealth={latestHealth}
               hoursByMember={hoursByMember as { name: string; hours: number }[]}
               healthTrend={healthTrend || []}
@@ -1546,7 +1562,7 @@ export default function ProjectDetailPage() {
                     )
                     : 0
               }
-            />
+            />)
           ) : (
             <ProjectStatsTab
               latestHealth={latestHealth}
@@ -1592,7 +1608,15 @@ export default function ProjectDetailPage() {
         )}
 
         <TabsContent value="tasks" className={`${tabBodyClass} space-y-4`}>
-          <ProjectTasksTab
+          {adminUi ? (
+            <TasksView
+              tasks={tasks || []} statuses={workflowStatuses || []} sprints={sprints || []} phases={phases || []} logs={logs || []}
+              sel={{ ids: selectedTaskIds, set: setSelectedTaskIds, del: () => setBulkTaskDeleteOpen(true) }}
+              action={actionItems?.length ?? 0}
+              on={{ view: setViewTaskData, edit: openEditTask, del: setDeleteTaskConfirmId, timeline: openInTimeline, bulk: () => setBulkTaskOpen(true), parent: () => setParentTaskOpen(true), items: () => setTab("action-items") }}
+            />
+          ) : (
+            <ProjectTasksTab
             tasks={tasks}
             sprints={sprints}
             phases={phases}
@@ -1620,10 +1644,14 @@ export default function ProjectDetailPage() {
             taskFilters={taskFilters}
             setTaskFilters={setTaskFilters}
           />
+          )}
         </TabsContent>
 
         <TabsContent value="kanban" className={`${tabBodyClass} space-y-4`}>
-          <ProjectKanbanTab
+          {adminUi ? (
+            <BoardView tasks={tasks || []} statuses={workflowStatuses || []} sprints={sprints || []} phases={phases || []} onAdd={() => setAddTaskOpen(true)} onView={setViewTaskData} />
+          ) : (
+            <ProjectKanbanTab
             tasks={tasks}
             sprints={sprints}
             phases={phases}
@@ -1639,6 +1667,7 @@ export default function ProjectDetailPage() {
             kanbanPriorityFilter={kanbanPriorityFilter}
             setKanbanPriorityFilter={setKanbanPriorityFilter}
           />
+          )}
         </TabsContent>
 
         <TabsContent value="phase-progress" className={tabBodyClass}>
@@ -1683,7 +1712,14 @@ export default function ProjectDetailPage() {
 
         {!isClient && (
           <TabsContent value="phases" className={tabBodyClass}>
-            <ProjectPhasesTab
+            {adminUi ? (
+              <PlanningView
+                id={id!} slug={slug} phaseProgress={phaseProgress}
+                tasks={tasks || []} statuses={workflowStatuses || []} sprints={sprints || []} phases={phases || []}
+                on={{ phase: () => setAddPhaseOpen(true), sprint: () => setAddSprintOpen(true), phaseTasks: openPhaseTasks, sprintTasks: openSprintTasks, editSprint: openEditSprint, deleteSprint, sprints: () => setTab("sprints") }}
+              />
+            ) : (
+              <ProjectPhasesTab
               id={id!}
               slug={slug}
               phases={phases}
@@ -1695,6 +1731,7 @@ export default function ProjectDetailPage() {
               openPhaseTasks={openPhaseTasks}
               queryClient={queryClient}
             />
+            )}
           </TabsContent>
         )}
 
@@ -1735,30 +1772,19 @@ export default function ProjectDetailPage() {
         {isAdmin && (
           <>
             <TabsContent value="automation-rules" className={`${tabBodyClass} space-y-4`}>
-              <AdminAutomationRulesPanel
+              {adminUi ? automation("automation-rules") : <AdminAutomationRulesPanel
                 automationRules={automationRules}
                 openAddRule={() => setAutomationRulesOpen(true)}
-                openEditRule={(rule) => {
-                  setEditRuleId(rule.id);
-                  setRuleName(rule.name);
-                  setRuleDescription(rule.description || "");
-                  setRuleStatus(rule.status);
-                  setRuleTriggerType(rule.trigger_type);
-                  setRulePriority(rule.priority);
-                  setRuleAllowTriggering(rule.allow_triggering_other_rules);
-                  setRuleConditions(rule.conditions || []);
-                  setRuleActions(rule.actions || []);
-                  setAutomationRulesOpen(true);
-                }}
+                openEditRule={openEditRuleForm}
                 toggleRuleStatus={toggleRuleStatus}
                 setDeleteRuleConfirmId={setDeleteRuleConfirmId}
-              />
+              />}
             </TabsContent>
             <TabsContent value="automation-templates" className={tabBodyClass}>
-              <AdminAutomationTemplatesPanel />
+              {adminUi ? automation("automation-templates") : <AdminAutomationTemplatesPanel />}
             </TabsContent>
             <TabsContent value="automation-run-history" className={tabBodyClass}>
-              <AdminAutomationRunHistoryPanel runs={automationRuleRuns || []} />
+              {adminUi ? automation("automation-run-history") : <AdminAutomationRunHistoryPanel runs={automationRuleRuns || []} />}
             </TabsContent>
           </>
         )}

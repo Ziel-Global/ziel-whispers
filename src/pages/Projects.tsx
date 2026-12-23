@@ -31,6 +31,8 @@ import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { formatDate, formatNumber, formatPercent } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
 import { EmployeeProjectsTableView } from "@/components/employee/projects/EmployeeProjectsTableView";
+import { ProjectsView } from "@/components/admin/ProjectViews";
+import { tx, useAdminUi } from "@/components/admin/kit";
 
 export default function ProjectsPage() {
   const { t } = useTranslation(["projects", "common"]);
@@ -39,6 +41,7 @@ export default function ProjectsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isAdmin = profile?.role === "admin" || profile?.role === "project_manager";
+  const adminUi = useAdminUi();
   const isClient = isClientRole(profile);
   const isEmployeePortal = !isAdmin && !isClient && profile?.role === "employee";
   const [search, setSearch] = useState("");
@@ -410,8 +413,55 @@ export default function ProjectsPage() {
   }
 
   // Admin table view
+  const editDescriptionField = (
+    <div className="z1-full space-y-1.5">
+      <label className="block text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:list.editDialog.description")}</label>
+      {language === "en" ? (
+        <ClassicEditor
+          value={editForm.description}
+          onChange={(v) => setEditForm((f) => ({ ...f, description: v }))}
+          rows={3}
+          variant="full"
+          placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
+        />
+      ) : (
+        <div className="space-y-2.5">
+          <div className="space-y-1" dir="ltr">
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+              <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+            </div>
+            <ClassicEditor
+              value={editForm.description}
+              onChange={(v) => setEditForm((f) => ({ ...f, description: v }))}
+              rows={3}
+              variant="full"
+              placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
+            />
+          </div>
+          <div className="space-y-1" dir={activeMeta.dir}>
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+              <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+            </div>
+            <ClassicEditor
+              value={editDescriptionLoc}
+              onChange={setEditDescriptionLoc}
+              rows={3}
+              variant="full"
+              placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header={adminUi ? undefined : true} className={adminUi ? "flex flex-col font-sans" : "flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden"}>
+      {adminUi ? (
+        <ProjectsView projects={projects || []} loading={isLoading} onEdit={openEdit} onDelete={setDeleteId} />
+      ) : (<>
       <PageHeader
         title={t("projects:list.title")}
         actions={
@@ -533,6 +583,7 @@ export default function ProjectsPage() {
           </div>
         </div>
       )}
+      </>)}
 
       {/* Delete Dialog */}
       <ConfirmDialog
@@ -547,11 +598,12 @@ export default function ProjectsPage() {
 
       {/* Edit Project Dialog */}
       <Dialog open={!!editProjectId} onOpenChange={(open) => { if (!open) setEditProjectId(null); }}>
-        <DialogContent className="font-sans w-[92vw] sm:w-[60vw] max-h-[80vh] overflow-y-auto">
+        <DialogContent className="z1-drawer font-sans w-[92vw] sm:w-[60vw] max-h-[80vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-[16px] font-bold text-[#17171A]">{t("projects:list.editDialog.title")}</DialogTitle>
+            <DialogTitle className="text-[16px] font-bold text-[#17171A]">{adminUi ? tx("Edit project") : t("projects:list.editDialog.title")}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
+            <div className="z1-grid space-y-4">
             <div className="space-y-1.5">
               <label className="block text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:list.editDialog.name")}</label>
               <LocalizedInput
@@ -564,47 +616,7 @@ export default function ProjectsPage() {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:list.editDialog.description")}</label>
-              {language === "en" ? (
-                <ClassicEditor
-                  value={editForm.description}
-                  onChange={(v) => setEditForm((f) => ({ ...f, description: v }))}
-                  rows={3}
-                  variant="full"
-                  placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
-                />
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="space-y-1" dir="ltr">
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
-                      <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
-                    </div>
-                    <ClassicEditor
-                      value={editForm.description}
-                      onChange={(v) => setEditForm((f) => ({ ...f, description: v }))}
-                      rows={3}
-                      variant="full"
-                      placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
-                    />
-                  </div>
-                  <div className="space-y-1" dir={activeMeta.dir}>
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
-                      <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
-                    </div>
-                    <ClassicEditor
-                      value={editDescriptionLoc}
-                      onChange={setEditDescriptionLoc}
-                      rows={3}
-                      variant="full"
-                      placeholder={t("projects:list.editDialog.descriptionPlaceholder")}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+            {!adminUi && editDescriptionField}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
@@ -688,6 +700,9 @@ export default function ProjectsPage() {
               </Select>
             </div>
 
+            {adminUi && editDescriptionField}
+            </div>
+
             <DialogFooter className="pt-3">
               <Button variant="outline" onClick={() => setEditProjectId(null)} className="rounded-[10px] text-[13px]">
                 {t("common:cancel")}
@@ -696,7 +711,7 @@ export default function ProjectsPage() {
                 onClick={handleEditSave}
                 className="bg-[#EB5A1E] hover:bg-[#C64715] text-white font-semibold rounded-[10px] px-4 text-[13px]"
               >
-                {t("projects:list.editDialog.saveChanges")}
+                {adminUi ? tx("Save project") : t("projects:list.editDialog.saveChanges")}
               </Button>
             </DialogFooter>
           </div>

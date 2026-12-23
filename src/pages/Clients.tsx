@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
@@ -32,6 +33,8 @@ import {
   validateLocalizedField,
   type TranslationsMap,
 } from "@/lib/localizedContent";
+import { ClientDetail, ClientsView } from "@/components/admin/ProjectViews";
+import { tx, useAdminUi } from "@/components/admin/kit";
 
 interface ClientForm {
   name: string;
@@ -80,6 +83,8 @@ export default function ClientsPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [selectedClientIds, setSelectedClientIds] = useState<Set<string>>(new Set());
+  const adminUi = useAdminUi();
+  const [params, setParams] = useSearchParams();
   const [bulkDeleteClientOpen, setBulkDeleteClientOpen] = useState(false);
 
   const { data: clients, isLoading } = useQuery({
@@ -90,6 +95,8 @@ export default function ClientsPage() {
       return data;
     },
   });
+
+  const openClient = adminUi ? clients?.findIndex((c) => c.id === params.get("client")) ?? -1 : -1;
 
   // Get project counts per client
   const { data: projectCounts } = useQuery({
@@ -267,7 +274,22 @@ export default function ClientsPage() {
   };
 
   return (
-    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header={adminUi ? undefined : true} className={adminUi ? "flex flex-col font-sans" : "flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden"}>
+      {openClient >= 0 ? (
+        <ClientDetail key={clients![openClient].id} c={clients![openClient]} i={openClient} onBack={() => setParams({})} onEdit={() => openEdit(clients![openClient])} />
+      ) : adminUi ? (
+        <ClientsView
+          clients={clients || []}
+          loading={isLoading}
+          counts={projectCounts}
+          onAdd={openAdd}
+          onOpen={(c) => setParams({ client: c.id })}
+          onEdit={openEdit}
+          onArchive={toggleArchive}
+          onDelete={setDeleteId}
+          sel={{ ids: selectedClientIds, set: setSelectedClientIds, del: () => setBulkDeleteClientOpen(true) }}
+        />
+      ) : (<>
       <PageHeader
         title={t("projects:clients.title")}
         subtitle={t("projects:clients.subtitle")}
@@ -469,17 +491,18 @@ export default function ClientsPage() {
           </div>
         </div>
       )}
+      </>)}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="font-sans sm:max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogContent className="z1-drawer font-sans sm:max-w-md max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-[16px] font-bold text-[#17171A]">
-              {editId ? t("projects:clients.dialog.editTitle") : t("projects:clients.dialog.addTitle")}
+              {adminUi ? tx(editId ? "Edit client" : "Create client") : editId ? t("projects:clients.dialog.editTitle") : t("projects:clients.dialog.addTitle")}
             </DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-2">
+          <div className="z1-grid space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.name")}</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{adminUi ? `${tx("Company name")} *` : t("projects:clients.dialog.name")}</Label>
               <LocalizedInput
                 value={form.name}
                 onChange={(v) => setForm({ ...form, name: v })}
@@ -504,7 +527,7 @@ export default function ClientsPage() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.contactName")}</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{adminUi ? tx("Primary contact") : t("projects:clients.dialog.contactName")}</Label>
               <Input
                 value={form.contact_name}
                 onChange={(e) => setForm({ ...form, contact_name: e.target.value })}
@@ -529,7 +552,7 @@ export default function ClientsPage() {
                 className="bg-white border border-black/10 rounded-[10px] px-3.5 py-2.5 text-[13.5px] text-[#17171A] focus:outline-none"
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="z1-full space-y-1.5">
               <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.notes")}</Label>
               {language === "en" ? (
                 <ClassicEditor
@@ -588,7 +611,7 @@ export default function ClientsPage() {
               disabled={saving}
               className="bg-[#EB5A1E] hover:bg-[#C64715] text-white font-semibold rounded-[10px] px-4 text-[13px]"
             >
-              {saving ? t("common:saving") : editId ? t("common:update") : t("common:create")}
+              {saving ? t("common:saving") : adminUi ? tx("Save client") : editId ? t("common:update") : t("common:create")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -162,6 +162,21 @@ The system enforces strict architectural separation between **historical effort 
 - If total submitted hours for that target working day are less than `expected_daily_hours` (default 8 hours), a modal alert appears upon logging in.
 - Selecting "Go to Logs" automatically sets the log form date to the missed day.
 
+### 3.6 Task Timer & Parallel Log Tracking
+- **Core Files**: `src/lib/taskTimer.ts`, `src/hooks/useTaskTimers.ts`, `src/components/task-timer/TaskTimerControl.tsx`, `src/components/task-timer/ActiveTimersPopover.tsx`, `src/components/task-timer/TimerPrefillBanner.tsx`, `src/components/employee/tabs/EmployeeAccessControlsTab.tsx`, `src/hooks/useLogSubmitData.ts`
+- **Database Table, Column & RPCs**: `users.task_timer_enabled` (default `true`), `task_timer_sessions`, `start_task_timer`, `pause_task_timer`, `resume_task_timer`, `complete_task_timer`, `mark_task_timer_session_logged`
+- **Role & Access Control**:
+  - Strictly available to `employee`, `project_manager`, and `hr_manager` when `users.task_timer_enabled = true` and workspace is not in `attendance_only` mode.
+  - Strictly excluded for `admin`, `client`, `client member`, and Platform SSAs (`Master_SSA`, `Provisioning_SSA`, `Support_SSA`) in both UI and database RLS/RPCs.
+  - Admins manage `users.task_timer_enabled` per employee/manager in **Access Controls** (logged to `audit_logs` as `user.task_timer_enabled_changed`). Turning it OFF auto-pauses running timers via trigger.
+- **State Machine & Parallel Tracking**:
+  - Users must be clocked in (open `attendance` session, not on approved full-day leave) and assigned/collaborator on a non-`done` task to start or resume a timer.
+  - Multiple tasks can run in **parallel**; a compact timer icon/pill on Dashboard cards, Project Tasks rows, and Kanban cards opens a clean **Task Timer Modal**, and an **Active Timers** popover in both `EmployeePortalTopBar.tsx` and `TopBar.tsx` manages all parallel timers from any page.
+  - States: `Idle` → `running` (**Pause**, **Complete**) → `paused` (**Resume**, **Submit Log**) / `completed` (**Submit Log**) → `logged` (counter resets to idle; historical tracked seconds remain archived).
+- **Auto-Pause & Submit Log Integration**:
+  - Database triggers auto-pause running timers on `attendance.clock_out` (manual, log-submit, or midnight auto clock-out), on Admin disabling `task_timer_enabled`, and on a task entering a `done` workflow status.
+  - Clicking **Submit Log** navigates to `/logs/submit?timerSessionId=<id>`, pre-filling today (PKT), Project, Task, and Hours rounded to the nearest `0.25h` increment (`0.25h` minimum floor, editable). For `completed` timers, **Declare stage outcome** is pre-checked without mutating `tasks.status_id` directly. Saving the **Draft Log** marks the session `logged`, links `daily_log_id`, and resets the task counter.
+
 ---
 
 ## 4. Daily Standups

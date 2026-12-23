@@ -7,6 +7,7 @@ import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/form
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
+import { TaskTimerControl } from "@/components/task-timer/TaskTimerControl";
 import {
   AdminWorkFilters,
   DEFAULT_ADMIN_WORK_FILTERS,
@@ -405,6 +406,14 @@ export function AdminTasksPanel({
           data-no-toggle
           onClick={(e) => e.stopPropagation()}
         >
+          <TaskTimerControl
+            taskId={t.id}
+            taskTitle={getLocalizedText(t.title, (t as any).translations, "title", language)}
+            assignedTo={t.assigned_to}
+            isDoneStatus={doneStatusIds.has(t.status_id)}
+            mode="modal-trigger"
+            triggerVariant="table"
+          />
           <button
             type="button"
             onClick={() => setViewTaskData(t)}

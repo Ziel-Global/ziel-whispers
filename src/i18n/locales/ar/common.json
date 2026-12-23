@@ -101,5 +101,29 @@
     "bothRequiredOptionalNamed": "في حال إدخال {{field}}، يرجى ملء اللغتين الإنجليزية و{{language}}.",
     "minLengthSingle": "يجب أن لا يقل عن {{count}} أحرف.",
     "minLengthBoth": "يجب أن لا يقل النص باللغتين الإنجليزية و{{language}} عن {{count}} أحرف."
+  },
+  "taskTimer": {
+    "modalTitle": "مؤقت المهمة",
+    "openTimer": "مؤقت المهمة",
+    "timerLabel": "المؤقت",
+    "start": "بدء",
+    "startTimer": "بدء المؤقت",
+    "pause": "إيقاف مؤقت",
+    "resume": "استئناف",
+    "complete": "إنهاء",
+    "submitLog": "إرسال السجل",
+    "statusIdle": "جاهز للتتبع",
+    "statusRunning": "قيد التشغيل",
+    "statusPaused": "متوقف مؤقتاً",
+    "statusCompleted": "مكتمل",
+    "activeTimersTitle": "مؤقتات المهام",
+    "runningBadge": "{{count}} قيد التشغيل",
+    "unloggedBadge": "{{count}} بانتظار التسجيل",
+    "sessionsCount": "{{count}} نشط",
+    "roundedPreview": "سيتم تعبئته تلقائياً كـ {{hours}} في إرسال السجل",
+    "clockInRequired": "يرجى تسجيل الحضور قبل بدء أو استئناف مؤقت المهمة.",
+    "prefillBannerTitle": "معبأ تلقائياً من مؤقت المهمة ({{status}})",
+    "prefillBannerDesc": "الوقت المسجل: {{tracked}} ← تمت تعبئته كـ {{hours}} (قابل للتعديل). سيؤدي حفظ هذه المسودة إلى إعادة تعيين عداد المهمة.",
+    "dismissPrefill": "إلغاء ربط المؤقت"
   }
 }

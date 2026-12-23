@@ -7,6 +7,7 @@ import { toSlug } from "@/lib/utils";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { PortalSectionCard } from "@/components/portal/PortalSectionCard";
 import { PortalStatusBadge } from "@/components/portal/PortalStatusBadge";
+import { TaskTimerControl } from "@/components/task-timer/TaskTimerControl";
 import { formatDate, formatNumber } from "@/lib/formatters";
 
 export interface MyTasksKanbanWidgetProps {
@@ -209,12 +210,19 @@ export function MyTasksKanbanWidget({ tasks }: MyTasksKanbanWidgetProps) {
                   const isDueToday = !isDone && task.due_date && task.due_date === todayIso;
 
                   return (
-                    <button
+                    <div
                       key={task.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() =>
                         navigate(`/projects/${projectSlug}?tab=tasks&taskId=${task.id}`)
                       }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          navigate(`/projects/${projectSlug}?tab=tasks&taskId=${task.id}`);
+                        }
+                      }}
                       className={`w-full text-start grid gap-1.5 p-[11px] rounded-[10px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card text-[#17171a] dark:text-foreground transition-all cursor-pointer hover:shadow-[0_1px_3px_rgba(0,0,0,0.05)] ${col.hoverBorder}`}
                     >
                       <span className="text-[11px] text-[#66666d] truncate">
@@ -266,7 +274,18 @@ export function MyTasksKanbanWidget({ tasks }: MyTasksKanbanWidgetProps) {
                           })}
                         </span>
                       </div>
-                    </button>
+
+                      <TaskTimerControl
+                        taskId={task.id}
+                        taskTitle={task.title}
+                        projectName={task.projects?.name}
+                        isAssignedOrCollaborator
+                        isDoneStatus={isDone}
+                        mode="modal-trigger"
+                        triggerVariant="card"
+                        className="pt-1.5 border-t border-[#ebebeb] dark:border-border"
+                      />
+                    </div>
                   );
                 })
               )}

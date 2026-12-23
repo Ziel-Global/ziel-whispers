@@ -2,11 +2,12 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { LeaveDatePicker } from "@/components/leave/LeaveDatePicker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PortalStatusBadge, type PortalStatusTone } from "@/components/portal/PortalStatusBadge";
 import { formatDate, formatNumber } from "@/lib/formatters";
+import { formatFullDates, fullDatesInRange } from "@/lib/leaveCapacity";
 
 export interface EmployeeWfhTabProps {
   today: string;
@@ -22,6 +23,10 @@ export interface EmployeeWfhTabProps {
   onWfhSubmit: (e: React.FormEvent) => void;
   wfhRequests: any[];
   countWorkingDays: (start: string, end: string, daysPerWeek: number) => number;
+  /** Greys out non-working days. */
+  isDateDisabled?: (dateStr: string) => boolean;
+  /** Dates at the daily remote limit. */
+  remoteFullDates?: string[];
 }
 
 function mapStatusTone(status?: string): PortalStatusTone {
@@ -45,8 +50,13 @@ export function EmployeeWfhTab({
   onWfhSubmit,
   wfhRequests,
   countWorkingDays,
+  isDateDisabled,
+  remoteFullDates = [],
 }: EmployeeWfhTabProps) {
   const { t } = useTranslation(["leave", "common"]);
+  const wfhRangeFull = wfhStartDate
+    ? fullDatesInRange(remoteFullDates, wfhStartDate, wfhEndDate || wfhStartDate)
+    : [];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -67,12 +77,13 @@ export function EmployeeWfhTab({
               <Label htmlFor="empWfhStartDate" className="text-[12px] font-medium text-[#17171a] dark:text-foreground">
                 {t("leave:my.wfh.fromDate")} <span className="text-primary">*</span>
               </Label>
-              <Input
+              <LeaveDatePicker
                 id="empWfhStartDate"
-                type="date"
+                isDateDisabled={isDateDisabled}
+                fullDates={remoteFullDates}
+                fullDateLabel={t("leave:capacity.remoteDateFullNote")}
                 value={wfhStartDate}
-                onChange={(e) => {
-                  const v = e.target.value;
+                onChange={(v) => {
                   if (!v) {
                     setWfhStartDate(v);
                     return;
@@ -98,12 +109,13 @@ export function EmployeeWfhTab({
               <Label htmlFor="empWfhEndDate" className="text-[12px] font-medium text-[#17171a] dark:text-foreground">
                 {t("leave:my.wfh.toDate")} <span className="text-primary">*</span>
               </Label>
-              <Input
+              <LeaveDatePicker
                 id="empWfhEndDate"
-                type="date"
+                isDateDisabled={isDateDisabled}
+                fullDates={remoteFullDates}
+                fullDateLabel={t("leave:capacity.remoteDateFullNote")}
                 value={wfhEndDate}
-                onChange={(e) => {
-                  const v = e.target.value;
+                onChange={(v) => {
                   if (!v) {
                     setWfhEndDate(v);
                     return;
@@ -126,6 +138,11 @@ export function EmployeeWfhTab({
             </div>
           </div>
 
+          {wfhRangeFull.length > 0 && (
+            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive font-medium">
+              {t("leave:capacity.remoteFull", { dates: formatFullDates(wfhRangeFull) })}
+            </div>
+          )}
           {wfhStartDate && wfhEndDate && (
             <p className="text-[12px] text-[#66666d] dark:text-muted-foreground">
               {t("leave:my.wfh.workingDays", {

@@ -6,6 +6,7 @@ export interface KpiTargetConfig {
   billableUtilizationTarget: number;
   logComplianceTarget: number;
   onTimeDeliveryTarget: number;
+  attendanceTarget: number;
   grossMarginTarget: number;
   maxBlockerAgeDays: number;
   budgetBurnWarningPct: number;
@@ -17,8 +18,9 @@ export const DEFAULT_KPI_TARGETS: KpiTargetConfig = {
   companyUtilizationMin: 75,
   companyUtilizationMax: 85,
   billableUtilizationTarget: 70,
-  logComplianceTarget: 90,
-  onTimeDeliveryTarget: 85,
+  logComplianceTarget: 95,
+  onTimeDeliveryTarget: 90,
+  attendanceTarget: 95,
   grossMarginTarget: 45,
   maxBlockerAgeDays: 3,
   budgetBurnWarningPct: 75,

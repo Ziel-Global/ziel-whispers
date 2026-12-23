@@ -1,9 +1,16 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatNumber } from "@/lib/formatters";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { cn } from "@/lib/utils";
+import { FileText, Plus } from "lucide-react";
+import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
+import type { DateRangePreset } from "@/lib/analytics-filter-utils";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
+
+const REPORT_PERIODS: { value: DateRangePreset; label: string }[] = [
+  { value: "mtd", label: "This month" },
+  { value: "last_month", label: "Last month" },
+  { value: "qtd", label: "This quarter" },
+  { value: "last_30_days", label: "Last 30 days" },
+];
 
 // Sub-report tab components
 import { CatalogReportTab } from "@/components/reports/tabs/CatalogReportTab";
@@ -14,36 +21,39 @@ import { AttendanceTrendReport } from "@/components/reports/tabs/AttendanceTrend
 import { DailyLogsReport } from "@/components/reports/tabs/DailyLogsReport";
 import { LeaveReport } from "@/components/reports/tabs/LeaveReport";
 import { MissedLogsReport } from "@/components/reports/tabs/MissedLogsReport";
-
-// Modal (used by Catalog cards; top header buttons remain hidden for now)
 import { ReportGeneratorModal } from "@/components/reports/ReportGeneratorModal";
+import "@/styles/zielRedesign.css";
 
 export default function ReportsPage() {
   const { t } = useTranslation(["reports", "common"]);
   const features = useTenantFeatures();
+  const { filters, setPreset } = useAnalyticsFilters();
+
   const visibleTabs = features.attendanceReportsOnly
     ? [
-        { value: "attendance", label: t("reports:tabs.attendance") },
-        { value: "catalog", label: t("reports:tabs.catalog", { count: formatNumber(1) }) },
+        { value: "attendance", label: "Attendance Trends" },
+        { value: "catalog", label: "Report library", count: 1 },
       ]
     : [
-        { value: "catalog", label: t("reports:tabs.catalog", { count: formatNumber(13) }) },
-        { value: "utilization", label: t("reports:tabs.utilization") },
-        { value: "heatmap", label: t("reports:tabs.heatmap") },
-        { value: "monthly", label: t("reports:tabs.monthly") },
-        { value: "attendance", label: t("reports:tabs.attendance") },
-        { value: "logs", label: t("reports:tabs.logs") },
-        { value: "leave", label: t("reports:tabs.leave") },
-        { value: "missed", label: t("reports:tabs.missed") },
+        { value: "catalog", label: "Report library", count: 13 },
+        { value: "utilization", label: "Utilization" },
+        { value: "heatmap", label: "Heatmap" },
+        { value: "monthly", label: "Monthly Summary" },
+        { value: "attendance", label: "Attendance Trends" },
+        { value: "logs", label: "Daily Logs" },
+        { value: "leave", label: "Leave Report" },
+        { value: "missed", label: "Missed Logs" },
       ];
 
-  const [tab, setTab] = useState<string>(features.attendanceReportsOnly ? "attendance" : "catalog");
+  const [tab, setTab] = useState<string>(
+    features.attendanceReportsOnly ? "attendance" : "catalog"
+  );
   const [isGeneratorModalOpen, setIsGeneratorModalOpen] = useState(false);
   const [selectedReportId, setSelectedReportId] = useState<string>(
     features.attendanceReportsOnly ? "REPORT_08_ATTENDANCE" : "REPORT_01_EXEC_WEEKLY"
   );
 
-  const activeTab = visibleTabs.some((t) => t.value === tab)
+  const activeTab = visibleTabs.some((item) => item.value === tab)
     ? tab
     : visibleTabs[0].value;
 
@@ -56,69 +66,83 @@ export default function ReportsPage() {
     setIsGeneratorModalOpen(true);
   };
 
-  const tabBodyClass =
-    "mt-0 flex-1 min-h-0 overflow-y-auto focus-visible:outline-none";
-
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 gap-4 overflow-hidden">
-      {/* Top Header (Scheduled Deliveries & Export Any Report buttons hidden for now) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+    <div className="zr-page pb-8">
+      {/* 1. Header — Exact HTML reportPage() */}
+      <div className="zr-page-head">
         <div>
-          <h1 className="text-[26px] font-bold tracking-[-0.55px] leading-[1.15] text-[#17171A]">
-            {t("reports:title")}
-          </h1>
-          <p className="text-[12px] text-[#8B8B92] mt-[5px] leading-relaxed">
+          <h1>Reports &amp; Intelligence Hub</h1>
+          <p>
             {features.attendanceReportsOnly
               ? t("reports:subtitleAttendanceOnly")
-              : t("reports:subtitleFull")}
+              : "Build, preview and export operational and executive reports."}
           </p>
+        </div>
+
+        <div className="zr-head-actions">
+          <select
+            aria-label="Period"
+            className="zr-select"
+            value={
+              REPORT_PERIODS.some((p) => p.value === filters.preset)
+                ? filters.preset
+                : "mtd"
+            }
+            onChange={(e) => setPreset(e.target.value as DateRangePreset)}
+          >
+            {REPORT_PERIODS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="zr-btn primary"
+            onClick={() => handleOpenGenerator()}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Generate report
+          </button>
         </div>
       </div>
 
-      {/* Tabs Navigation */}
-      <Tabs value={activeTab} onValueChange={setTab} className="flex flex-col flex-1 min-h-0 overflow-hidden gap-4">
-        <TabsList className="flex flex-wrap w-full h-auto gap-1 bg-[#F6F5F3] border border-black/[0.06] rounded-[11px] p-[5px] justify-start shrink-0">
+      {/* 2. Dark Charcoal 8-Tab Rail */}
+      <div className="space-y-3.5">
+        <div className="zr-tabs" role="tablist" aria-label="Reports sections">
           {visibleTabs.map((item) => (
-            <TabsTrigger
+            <button
               key={item.value}
-              value={item.value}
-              className={cn(
-                "h-[34px] px-3.5 rounded-lg text-[11.5px] font-medium text-[#7D7D84] whitespace-nowrap shrink-0 shadow-none",
-                "data-[state=active]:bg-[#17171A] data-[state=active]:text-white data-[state=active]:font-bold",
-                "hover:text-[#3F3F45] data-[state=inactive]:bg-transparent"
-              )}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === item.value}
+              className={`zr-tab ${activeTab === item.value ? "active" : ""}`}
+              onClick={() => setTab(item.value)}
             >
-              {item.label}
-            </TabsTrigger>
+              {item.value === "catalog" && <FileText className="h-3.5 w-3.5" />}
+              <span>{item.label}</span>
+              {item.count !== undefined && (
+                <span className="zr-tab-count">{item.count}</span>
+              )}
+            </button>
           ))}
-        </TabsList>
+        </div>
 
-        {/* Active Tab Content (mounted lazily to prevent background query contention & layout jank) */}
-        <TabsContent value="catalog" className={tabBodyClass}>
-          {activeTab === "catalog" && <CatalogReportTab onSelectReport={handleOpenGenerator} />}
-        </TabsContent>
-        <TabsContent value="utilization" className={tabBodyClass}>
+        {/* 3. Active Tab Content */}
+        <div>
+          {activeTab === "catalog" && (
+            <CatalogReportTab onSelectReport={handleOpenGenerator} />
+          )}
           {activeTab === "utilization" && <UtilizationReport />}
-        </TabsContent>
-        <TabsContent value="heatmap" className={tabBodyClass}>
           {activeTab === "heatmap" && <HeatmapReport />}
-        </TabsContent>
-        <TabsContent value="monthly" className={tabBodyClass}>
           {activeTab === "monthly" && <MonthlySummaryReport />}
-        </TabsContent>
-        <TabsContent value="attendance" className={tabBodyClass}>
           {activeTab === "attendance" && <AttendanceTrendReport />}
-        </TabsContent>
-        <TabsContent value="logs" className={tabBodyClass}>
           {activeTab === "logs" && <DailyLogsReport />}
-        </TabsContent>
-        <TabsContent value="leave" className={tabBodyClass}>
           {activeTab === "leave" && <LeaveReport />}
-        </TabsContent>
-        <TabsContent value="missed" className={tabBodyClass}>
           {activeTab === "missed" && <MissedLogsReport />}
-        </TabsContent>
-      </Tabs>
+        </div>
+      </div>
 
       {/* On-Demand Report Generator Modal */}
       <ReportGeneratorModal

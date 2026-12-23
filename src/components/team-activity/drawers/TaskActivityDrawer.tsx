@@ -30,7 +30,7 @@ interface TaskActivityDrawerProps {
   todayPKT: string;
   ageWorkingDays: number;
   onClose: () => void;
-  onOpenProject: (projectSlug: string) => void;
+  onOpenTaskInProject: (projectSlug: string, taskId: string) => void;
 }
 
 export function TaskActivityDrawer({
@@ -41,7 +41,7 @@ export function TaskActivityDrawer({
   todayPKT,
   ageWorkingDays,
   onClose,
-  onOpenProject,
+  onOpenTaskInProject,
 }: TaskActivityDrawerProps) {
   if (!task) return null;
 
@@ -92,7 +92,8 @@ export function TaskActivityDrawer({
     <Sheet open={!!task} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
-        className="w-full sm:max-w-[540px] flex flex-col p-0 overflow-hidden"
+        overlayClassName="ac-drawer-overlay"
+        className="ac-page w-full sm:max-w-[540px] flex flex-col p-0 overflow-hidden"
       >
         <SheetHeader className="px-5 py-4 border-b">
           <SheetTitle className="text-base font-semibold">Task activity</SheetTitle>
@@ -101,7 +102,7 @@ export function TaskActivityDrawer({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4 ac-page">
+        <div className="flex-1 overflow-y-auto px-5 py-4">
           <div className="ac-drawer-overview">
             <ProjectIcon project={{ name: task.projectName }} />
             <div className="ac-drawer-overview-info">
@@ -161,10 +162,10 @@ export function TaskActivityDrawer({
             <button
               type="button"
               className="ac-btn primary"
-              onClick={() => onOpenProject(task.projectSlug)}
+              onClick={() => onOpenTaskInProject(task.projectSlug, task.id)}
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Open project
+              Open task
             </button>
           )}
         </div>

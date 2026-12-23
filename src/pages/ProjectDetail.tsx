@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
@@ -135,6 +135,18 @@ export default function ProjectDetailPage() {
   const { language } = useLanguage();
   const navigate = useNavigate();
   const [urlParams] = useSearchParams();
+
+  // Deep-link: auto-open a specific task detail modal when ?task=<id> is provided
+  useEffect(() => {
+    const deepTaskId = urlParams.get("task");
+    if (!deepTaskId || !tasks || tasks.length === 0) return;
+    const matchedTask = tasks.find((t: any) => t.id === deepTaskId);
+    if (!matchedTask) return;
+    setViewTaskData(matchedTask);
+    const nextParams = new URLSearchParams(urlParams);
+    nextParams.delete("task");
+    setSearchParams(nextParams, { replace: true });
+  }, [urlParams, tasks, setViewTaskData, setSearchParams]);
   // One schedule model for header, Overview and Timeline (spec 1.3).
   const schedule = useProjectSchedule({
     projectId: id,

@@ -40,6 +40,9 @@ export interface TeamMemberLiveStatus {
   loggedYesterdayHours: number;
   hasLoggedYesterday: boolean;
   wasOnLeaveYesterday: boolean;
+  // Open tasks & 30-day utilization
+  openTasksCount: number;
+  utilizationRate: number;
   // Active task
   activeTask?: {
     id: string;
@@ -341,6 +344,28 @@ export function useTeamLeadData() {
         (t: any) => !t.completed_at && t.assigned_to === m.id && (t.status === "in_progress" || t.workflow_statuses?.category === "in_progress")
       );
 
+      const memberOpenTasks = teamTasks.filter(
+        (t: any) =>
+          t.assigned_to === m.id &&
+          !t.completed_at &&
+          t.workflow_statuses?.category !== "done"
+      );
+
+      const member30dLogged = pastMonthLogs
+        .filter((l: any) => l.user_id === m.id)
+        .reduce((sum: number, l: any) => sum + (Number(l.hours) || 0), 0);
+      const uWorkingDaysPerWeek = Number((m as any).working_days) || defaultWorkingDays || 5;
+      const uShiftHours =
+        (m as any).has_custom_shift && (m as any).shift_start && (m as any).shift_end
+          ? calculateShiftHoursPerDay((m as any).shift_start, (m as any).shift_end, breakMinutes)
+          : calculateShiftHoursPerDay(tenantShiftStart || "09:00", tenantShiftEnd || "18:00", breakMinutes);
+      const workDays30 = calculateWorkingDaysInPeriod(
+        { start: thirtyDaysAgoStr, end: todayStr },
+        { workingDaysPerWeek: uWorkingDaysPerWeek, holidays, joinDate: (m as any).join_date }
+      );
+      const grossCap30 = calculateGrossCapacity(workDays30, uShiftHours);
+      const util30 = grossCap30 > 0 ? Math.round((member30dLogged / grossCap30) * 100) : 0;
+
       return {
         id: m.id,
         fullName: m.full_name,
@@ -358,6 +383,8 @@ export function useTeamLeadData() {
         loggedYesterdayHours: yesterdayHours,
         hasLoggedYesterday: yesterdayHours > 0,
         wasOnLeaveYesterday: onLeaveYesterday.has(m.id),
+        openTasksCount: memberOpenTasks.length,
+        utilizationRate: util30,
         activeTask: inProgressTask
           ? {
               id: inProgressTask.id,
@@ -369,7 +396,54 @@ export function useTeamLeadData() {
           : undefined,
       };
     });
-  }, [teamMembers, todayAttendance, todayLogs, yesterdayLogs, teamTasks, approvedLeaves, yesterdayStr, activeDepartment]);
+  }, [
+    teamMembers,
+    todayAttendance,
+    todayLogs,
+    yesterdayLogs,
+    pastMonthLogs,
+    teamTasks,
+    approvedLeaves,
+    holidays,
+    yesterdayStr,
+    thirtyDaysAgoStr,
+    todayStr,
+    activeDepartment,
+    defaultWorkingDays,
+    tenantShiftStart,
+    tenantShiftEnd,
+    breakMinutes,
+  ]);
+
+  // All open (non-done) tasks for Team Operations Deck priorities & KPI counts
+  const openTeamTasks = useMemo(() => {
+    const userMap = new Map(teamMembers.map((m) => [m.id, m.full_name]));
+    const priorityRank: Record<string, number> = { high: 0, medium: 1, low: 2 };
+
+    return teamTasks
+      .filter((t: any) => !t.completed_at && t.workflow_statuses?.category !== "done")
+      .map((t: any) => {
+        const projName = (t.projects as any)?.name || "Project";
+        const words = projName.trim().split(/\s+/).filter(Boolean);
+        const prefix =
+          words.length >= 2
+            ? `${words[0][0]}${words[1][0]}`.toUpperCase()
+            : projName.slice(0, 2).toUpperCase() || "TS";
+        const shortCode = `${prefix}-${String(t.id).replace(/-/g, "").slice(0, 4).toUpperCase()}`;
+        return {
+          id: t.id as string,
+          shortCode,
+          title: t.title as string,
+          projectId: t.project_id as string,
+          projectSlug: toSlug(projName),
+          projectName: projName,
+          assigneeName: (t.assigned_to && userMap.get(t.assigned_to)) || "Unassigned",
+          priority: String(t.priority || "medium").toLowerCase(),
+          status: (t.workflow_statuses?.name || t.status || "Open") as string,
+        };
+      })
+      .sort((a, b) => (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1));
+  }, [teamTasks, teamMembers]);
 
   // Yesterday Strip Counts (exclude staff who were on full-day approved leave yesterday)
   const expectedYesterdayMembers = liveTeamStatuses.filter((m) => !m.wasOnLeaveYesterday);
@@ -525,6 +599,49 @@ export function useTeamLeadData() {
     }
   };
 
+  // Custom Nudge Modal dispatcher (sends real in-app notifications)
+  const [isSendingCustomNudge, setIsSendingCustomNudge] = useState(false);
+  const sendCustomNudge = async (recipientId: string, message: string) => {
+    const trimmed = message.trim();
+    if (!trimmed) {
+      toast.error("Please enter a reminder message.");
+      return false;
+    }
+
+    const targets =
+      recipientId === "team"
+        ? liveTeamStatuses
+        : liveTeamStatuses.filter((m) => m.id === recipientId);
+
+    if (targets.length === 0) {
+      toast.info("No recipients available in the selected team.");
+      return false;
+    }
+
+    setIsSendingCustomNudge(true);
+    try {
+      for (const member of targets) {
+        await createNotification({
+          userId: member.id,
+          type: "project_update",
+          title: "Team Lead Reminder",
+          message: trimmed,
+        });
+      }
+      toast.success(
+        targets.length === 1
+          ? `Reminder sent to ${targets[0].fullName}.`
+          : `Reminder sent to ${targets.length} team members.`
+      );
+      return true;
+    } catch (err: any) {
+      toast.error(translateError(err));
+      return false;
+    } finally {
+      setIsSendingCustomNudge(false);
+    }
+  };
+
   return {
     todayStr,
     yesterdayStr,
@@ -533,6 +650,7 @@ export function useTeamLeadData() {
     setSelectedDepartment: setSelectedDept,
     availableDepartments,
     liveTeamStatuses,
+    openTeamTasks,
     yesterdayTotalCount,
     yesterdaySubmittedCount,
     yesterdayMissingCount,
@@ -540,7 +658,8 @@ export function useTeamLeadData() {
     getMemberPerformancePack,
     nudgeMember: (userId: string, name: string) => nudgeMutation.mutate({ userId, memberName: name }),
     nudgeAllMissing,
-    isNudging: nudgeMutation.isPending || isNudgingAll,
+    sendCustomNudge,
+    isNudging: nudgeMutation.isPending || isNudgingAll || isSendingCustomNudge,
   };
 }
 

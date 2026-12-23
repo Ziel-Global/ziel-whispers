@@ -51,7 +51,7 @@ export function ActivityFiltersBar({
   onReset,
   onOpenTask,
 }: ActivityFiltersBarProps) {
-  const { departments } = useFilterDepartments();
+  const { filterDepartments = [], getDepartmentLabel } = useFilterDepartments();
 
   return (
     <>
@@ -167,9 +167,9 @@ export function ActivityFiltersBar({
             onChange={(e) => onFilterChange("dept", e.target.value)}
           >
             <option value="All departments">All departments</option>
-            {departments.map((d) => (
-              <option key={d.name} value={d.name}>
-                {d.name}
+            {filterDepartments.map((name) => (
+              <option key={name} value={name}>
+                {getDepartmentLabel(name)}
               </option>
             ))}
           </select>

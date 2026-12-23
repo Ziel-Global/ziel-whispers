@@ -1,21 +1,75 @@
-import React, { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatNumber } from "@/lib/formatters";
+import { useQuery } from "@tanstack/react-query";
+import { format, startOfMonth } from "date-fns";
+import {
+  ArrowLeft,
+  Calendar,
+  Clock,
+  Download,
+  Info,
+  TrendingUp,
+  User,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { BLUEPRINT_REPORTS_REGISTRY, ReportDefinition } from "@/lib/reports/reportDefinitions";
+import { Skeleton } from "@/components/ui/skeleton";
+import { BLUEPRINT_REPORTS_REGISTRY } from "@/lib/reports/reportDefinitions";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
-import { exportToPDF, exportToCSV, exportToXLSX } from "@/lib/exportEngine";
-import { FileText, Download, FileSpreadsheet, FileCode, CheckCircle2 } from "lucide-react";
-import { toast } from "sonner";
+import { useFilterDepartments } from "@/hooks/useDepartments";
+import { getPKTDateString } from "@/hooks/useWorkSettings";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
+import { countWorkingDaysInRange } from "@/lib/workingDays";
+import { exportToCSV, exportToPDF, exportToXLSX } from "@/lib/exportEngine";
+import { formatHours } from "@/lib/formatters";
+
+export interface GeneratedReportHistoryItem {
+  id: string;
+  name: string;
+  date: string;
+  range: string;
+  department: string;
+  format: string;
+}
+
+export const REPORT_HISTORY_STORAGE_KEY = "ziel_report_history_v1";
+
+export function loadReportHistory(): GeneratedReportHistoryItem[] {
+  try {
+    const raw = localStorage.getItem(REPORT_HISTORY_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendReportHistory(item: GeneratedReportHistoryItem) {
+  try {
+    const prev = loadReportHistory();
+    const next = [item, ...prev].slice(0, 30);
+    localStorage.setItem(REPORT_HISTORY_STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent("ziel-report-history-updated"));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+type ExportFormat = "CSV" | "Excel (XLSX)" | "PDF" | "Preview";
 
 interface ReportGeneratorModalProps {
   isOpen: boolean;
@@ -30,259 +84,482 @@ export function ReportGeneratorModal({
 }: ReportGeneratorModalProps) {
   const { t } = useTranslation(["reports", "common"]);
   const features = useTenantFeatures();
+  const { filterDepartments } = useFilterDepartments();
+  const todayPKT = getPKTDateString();
+  const defaultStart = format(startOfMonth(new Date(todayPKT)), "yyyy-MM-dd");
+
   const availableReports = features.attendanceReportsOnly
     ? BLUEPRINT_REPORTS_REGISTRY.filter((r) => r.id === "REPORT_08_ATTENDANCE")
     : BLUEPRINT_REPORTS_REGISTRY;
 
+  const [step, setStep] = useState<"configure" | "preview">("configure");
   const [selectedReportId, setSelectedReportId] = useState<string>(
     features.attendanceReportsOnly ? "REPORT_08_ATTENDANCE" : initialReportId
   );
+  const [startDate, setStartDate] = useState<string>(defaultStart);
+  const [endDate, setEndDate] = useState<string>(todayPKT);
+  const [department, setDepartment] = useState<string>("All departments");
+  const [exportFormat, setExportFormat] = useState<ExportFormat>("CSV");
 
-  React.useEffect(() => {
-    if (features.attendanceReportsOnly) {
-      setSelectedReportId("REPORT_08_ATTENDANCE");
-    } else if (initialReportId) {
-      setSelectedReportId(initialReportId);
+  useEffect(() => {
+    if (isOpen) {
+      setStep("configure");
+      if (features.attendanceReportsOnly) {
+        setSelectedReportId("REPORT_08_ATTENDANCE");
+      } else if (initialReportId) {
+        setSelectedReportId(initialReportId);
+      }
     }
-  }, [initialReportId, features.attendanceReportsOnly]);
+  }, [isOpen, initialReportId, features.attendanceReportsOnly]);
 
   const report =
     availableReports.find((r) => r.id === selectedReportId) ||
     availableReports[0];
 
-  // Generate realistic report rows matching the selected report definition
-  const mockRows = React.useMemo(() => {
-    switch (report.id) {
-      case "REPORT_01_EXEC_WEEKLY":
-        return [
-          ["Company Utilization", "84%", "75% - 85%", "Optimal", "+2%"],
-          ["Billable Utilization", "71%", "70%", "Target Met", "+3%"],
-          ["Active Projects", "5 Projects", "5 Projects", "On Track", "0%"],
-          ["Sprint Delivery On-Time", "90%", ">= 85%", "Target Met", "+5%"],
-          ["Open Stale Blockers", "0 Blockers", "0 Blockers", "Healthy", "0%"],
-          ["Log Compliance", "94%", ">= 90%", "Target Met", "+4%"],
-        ];
-      case "REPORT_02_MONTHLY_BUSINESS":
-        return [
-          ["Engineering", 5, "800h", "640h", "88%", "80%"],
-          ["Product & Design", 2, "320h", "256h", "82%", "80%"],
-          ["Operations", 1, "160h", "0h", "75%", "0%"],
-        ];
-      case "REPORT_03_UTILIZATION":
-        return [
-          ["Talha", "Engineering", "Lead Architect", "160h", "0h", "160h", "152h", "95%", "Optimal"],
-          ["Hamza", "Engineering", "Senior Full-Stack", "160h", "8h", "152h", "144h", "95%", "Optimal"],
-          ["Muzammil", "Engineering", "Backend Specialist", "160h", "0h", "160h", "148h", "93%", "Optimal"],
-          ["Taha", "Engineering", "Frontend Engineer", "160h", "0h", "160h", "136h", "85%", "Optimal"],
-          ["Ali", "Engineering", "QA Engineer", "160h", "0h", "160h", "132h", "83%", "Optimal"],
-        ];
-      case "REPORT_05_PROJECT_STATUS":
-        return [
-          ["Nexus Fintech Microservice", "Nexus Capital", "Active", "160h", "128h", "80%", "2026-11-20", "On Track"],
-          ["MedFlow Telehealth Suite", "MedFlow Health", "Active", "200h", "140h", "70%", "2026-11-30", "On Track"],
-          ["ShopSmart E-Commerce Portal", "ShopSmart Retail", "Active", "120h", "96h", "80%", "2026-11-15", "On Track"],
-          ["Internal HR Portal & Analytics", "Internal", "Active", "80h", "64h", "80%", "2026-12-01", "On Track"],
-        ];
-      case "REPORT_08_ATTENDANCE":
-        return [
-          ["2026-12-09", "Sample Employee 1", "Engineering", "Onsite", "09:02 AM", "06:00 PM", 0, "On Time"],
-          ["2026-12-09", "Sample Employee 2", "Operations", "Remote", "09:22 AM", "06:15 PM", 7, "Late"],
-        ];
-      default:
-        return [
-          ["Sample Record 1", "Engineering", "High", "32h", "28h", "94%", "Completed"],
-          ["Sample Record 2", "Engineering", "Medium", "24h", "24h", "100%", "Completed"],
-          ["Sample Record 3", "Design", "High", "16h", "18h", "90%", "In Review"],
-        ];
-    }
-  }, [report.id]);
+  const reportTitle = t(`reports:blueprints.${report.id}.title`, {
+    defaultValue: report.title,
+  });
 
-  const reportTitle = t(`reports:blueprints.${report.id}.title`, { defaultValue: report.title });
-  const reportDescription = t(`reports:blueprints.${report.id}.description`, { defaultValue: report.description });
+  // Live preview dataset fetched only when Preview step is open
+  const { data: previewRows = [], isLoading: loadingPreview } = useQuery({
+    queryKey: ["zr-report-preview", startDate, endDate, department],
+    enabled: isOpen && step === "preview",
+    queryFn: async () => {
+      const [{ data: usersData, error: uErr }, { data: logsData, error: lErr }] =
+        await Promise.all([
+          supabase
+            .from("users")
+            .select(
+              "id, full_name, department, role, designation, join_date, created_at, working_days, working_days_of_week"
+            )
+            .eq("status", "active")
+            .in("role", [...WORKFORCE_ROLES])
+            .order("full_name"),
+          supabase
+            .from("daily_logs")
+            .select("user_id, hours")
+            .gte("log_date", startDate)
+            .lte("log_date", endDate)
+            .in("status", ["submitted", "approved"]),
+        ]);
 
-  const handleExportPDF = () => {
-    exportToPDF({
-      title: report.title,
-      subtitle: `${report.description} • Cadence: ${report.cadence.toUpperCase()}`,
-      columns: report.columns.map((c) => c.header),
-      rows: mockRows,
-      filename: `${report.code.toLowerCase()}-${Date.now()}.pdf`,
-    });
-    toast.success(t("reports:generator.toastPdf", { title: reportTitle }));
-  };
+      if (uErr) throw uErr;
+      if (lErr) throw lErr;
 
-  const handleExportCSV = () => {
-    const formattedRows = mockRows.map((r) => {
-      const obj: Record<string, any> = {};
-      report.columns.forEach((col, idx) => {
-        obj[col.header] = r[idx];
+      const hoursByUser = new Map<string, number>();
+      for (const l of (logsData || []) as any[]) {
+        if (!l.user_id) continue;
+        hoursByUser.set(
+          l.user_id,
+          (hoursByUser.get(l.user_id) || 0) + Number(l.hours || 0)
+        );
+      }
+
+      const activeUsers = (usersData || []).filter((u: any) => {
+        if (!isWorkforceMember(u)) return false;
+        const uDept = u.department || "General";
+        if (department !== "All departments" && uDept !== department) {
+          return false;
+        }
+        return true;
       });
-      return obj;
+
+      return activeUsers
+        .map((u: any) => {
+          const logged = Math.round((hoursByUser.get(u.id) || 0) * 100) / 100;
+          const workDays = countWorkingDaysInRange(
+            startDate,
+            endDate,
+            u.working_days_of_week,
+            {
+              fallbackCount: u.working_days ?? 5,
+              joinDate: u.join_date || u.created_at,
+            }
+          );
+          const capacity = Math.max(8, workDays * 8);
+          const util = Math.min(100, Math.round((logged / capacity) * 100));
+          return {
+            id: u.id,
+            name: u.full_name || "Unknown",
+            department: u.department || "General",
+            logged,
+            capacity,
+            util,
+          };
+        })
+        .sort((a, b) => b.logged - a.logged || a.name.localeCompare(b.name));
+    },
+  });
+
+  const summary = useMemo(() => {
+    const count = previewRows.length;
+    const totalLogged =
+      Math.round(previewRows.reduce((s, r) => s + r.logged, 0) * 100) / 100;
+    const avgUtil = count
+      ? Math.round(previewRows.reduce((s, r) => s + r.util, 0) / count)
+      : 0;
+    return { count, totalLogged, avgUtil };
+  }, [previewRows]);
+
+  const handleConfigureSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (startDate > endDate) {
+      toast.error("Start date cannot be after end date.");
+      return;
+    }
+    setStep("preview");
+  };
+
+  const handleExport = () => {
+    if (!previewRows.length) {
+      toast.info("No records available to export for this filter.");
+      return;
+    }
+
+    const safeSlug = reportTitle
+      .replace(/[^a-zA-Z0-9]+/g, "_")
+      .replace(/^_|_$/g, "");
+    const effectiveFormat = exportFormat === "Preview" ? "CSV" : exportFormat;
+
+    if (effectiveFormat === "PDF") {
+      exportToPDF({
+        title: reportTitle,
+        subtitle: `${startDate} to ${endDate} · ${department}`,
+        columns: ["Employee", "Department", "Logged hours", "Capacity", "Utilisation"],
+        rows: previewRows.map((r) => [
+          r.name,
+          r.department,
+          formatHours(r.logged),
+          formatHours(r.capacity, 0),
+          `${r.util}%`,
+        ]),
+        filename: `${safeSlug}_${startDate}_to_${endDate}.pdf`,
+      });
+    } else if (effectiveFormat === "Excel (XLSX)") {
+      exportToXLSX(
+        [
+          {
+            sheetName: report.code,
+            columns: [
+              "Employee",
+              "Department",
+              "Logged hours",
+              "Capacity",
+              "Utilisation",
+            ],
+            rows: previewRows.map((r) => [
+              r.name,
+              r.department,
+              formatHours(r.logged),
+              formatHours(r.capacity, 0),
+              `${r.util}%`,
+            ]),
+          },
+        ],
+        `${safeSlug}_${startDate}_to_${endDate}.xls`
+      );
+    } else {
+      exportToCSV(
+        previewRows.map((r) => ({
+          Employee: r.name,
+          Department: r.department,
+          "Logged hours": formatHours(r.logged),
+          Capacity: formatHours(r.capacity, 0),
+          Utilisation: `${r.util}%`,
+        })),
+        `${safeSlug}_${startDate}_to_${endDate}.csv`
+      );
+    }
+
+    appendReportHistory({
+      id: `${Date.now()}`,
+      name: reportTitle,
+      date: todayPKT,
+      range: `${startDate} to ${endDate}`,
+      department,
+      format: effectiveFormat,
     });
 
-    exportToCSV(formattedRows, `${report.code.toLowerCase()}-${Date.now()}.csv`);
-    toast.success(t("reports:generator.toastCsv", { title: reportTitle }));
+    toast.success(`Exported ${reportTitle} (${effectiveFormat})`);
   };
 
-  const handleExportXLSX = () => {
-    exportToXLSX(
-      [
-        {
-          sheetName: report.code,
-          columns: report.columns.map((c) => c.header),
-          rows: mockRows,
-        },
-      ],
-      `${report.code.toLowerCase()}-${Date.now()}.xls`
-    );
-    toast.success(t("reports:generator.toastXlsx", { title: reportTitle }));
-  };
+  const exportButtonLabel =
+    exportFormat === "PDF"
+      ? "Export PDF"
+      : exportFormat === "Excel (XLSX)"
+        ? "Export Excel"
+        : "Export CSV";
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[85vh] overflow-hidden flex flex-col">
-        <DialogHeader>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-primary/10 text-primary">
-                <FileText className="h-4 w-4" />
-              </div>
-              <div>
-                <DialogTitle className="text-lg font-bold">
-                  {t("reports:generator.title")}
-                </DialogTitle>
-                <DialogDescription className="text-xs">
-                  {t("reports:generator.description")}
-                </DialogDescription>
-              </div>
-            </div>
+    <>
+      {/* Step 1: Side Drawer — Exact HTML reportForm() */}
+      <Sheet
+        open={isOpen && step === "configure"}
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <SheetContent
+          side="right"
+          overlayClassName="zr-dialog-overlay"
+          className="zr-page w-full sm:max-w-[500px] p-0 flex flex-col bg-white border-l border-[#ebe7e4]"
+        >
+          <SheetHeader className="px-6 py-4 border-b border-[#f0ece9] text-left">
+            <SheetTitle className="text-[16px] font-semibold text-[#222225]">
+              Configure report
+            </SheetTitle>
+            <SheetDescription className="text-[12px] text-[#737579]">
+              Select report scope, date range and output format.
+            </SheetDescription>
+          </SheetHeader>
 
-            <div className="w-64">
-              <Select value={selectedReportId} onValueChange={setSelectedReportId}>
-                <SelectTrigger className="h-8 text-xs font-semibold">
-                  <SelectValue placeholder={t("reports:generator.selectReport")} />
-                </SelectTrigger>
-                <SelectContent>
+          <form
+            onSubmit={handleConfigureSubmit}
+            className="flex-1 flex flex-col min-h-0"
+          >
+            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+              <div className="zr-field">
+                <label htmlFor="zr-rep-type">
+                  Report <span className="text-[#ec581f]">*</span>
+                </label>
+                <select
+                  id="zr-rep-type"
+                  className="zr-select w-full"
+                  value={selectedReportId}
+                  onChange={(e) => setSelectedReportId(e.target.value)}
+                  required
+                >
                   {availableReports.map((r) => (
-                    <SelectItem key={r.id} value={r.id} className="text-xs">
-                      {r.code} • {t(`reports:blueprints.${r.id}.title`, { defaultValue: r.title })}
-                    </SelectItem>
+                    <option key={r.id} value={r.id}>
+                      {t(`reports:blueprints.${r.id}.title`, {
+                        defaultValue: r.title,
+                      })}
+                    </option>
                   ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </DialogHeader>
-
-        <div className="space-y-4 pt-1 flex-1 overflow-y-auto pe-1">
-          {/* Metadata Card */}
-          <div className="p-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-muted/20 text-xs space-y-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-foreground text-sm">{reportTitle}</span>
-                <Badge variant="outline" className="text-[10px] font-mono">
-                  {report.code}
-                </Badge>
-                <Badge variant="secondary" className="text-[10px] uppercase">
-                  {t(`reports:categories.${report.category}`, { defaultValue: report.category })}
-                </Badge>
+                </select>
               </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-muted-foreground">{t("reports:generator.defaultLabel")}</span>
-                <Badge variant="default" className="text-[10px] uppercase font-bold">
-                  {report.defaultFormat}
-                </Badge>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="zr-field">
+                  <label htmlFor="zr-rep-from">Start date</label>
+                  <input
+                    id="zr-rep-from"
+                    type="date"
+                    className="zr-input w-full"
+                    value={startDate}
+                    max={todayPKT}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="zr-field">
+                  <label htmlFor="zr-rep-to">End date</label>
+                  <input
+                    id="zr-rep-to"
+                    type="date"
+                    className="zr-input w-full"
+                    value={endDate}
+                    max={todayPKT}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    required
+                  />
+                </div>
               </div>
-            </div>
 
-            <p className="text-muted-foreground text-xs">{reportDescription}</p>
-
-            <div className="pt-2 flex items-center justify-between gap-2 border-t border-black/[0.04] dark:border-white/[0.04] text-[11px] text-muted-foreground">
-              <span>
-                {t("reports:generator.audienceLabel")}{" "}
-                <strong className="text-foreground">
-                  {report.audienceRoles.map((role) => t(`reports:roles.${role}`, { defaultValue: role })).join(", ")}
-                </strong>
-              </span>
-              <span>
-                {t("reports:generator.cadenceLabel")}{" "}
-                <strong className="text-foreground">
-                  {t(`reports:cadences.${report.cadence}`, { defaultValue: report.cadence.toUpperCase() })}
-                </strong>
-              </span>
-            </div>
-          </div>
-
-          {/* Data Preview Table */}
-          <div className="border border-black/[0.08] dark:border-white/[0.08] rounded-xl overflow-hidden bg-card">
-            <div className="p-2.5 bg-muted/40 border-b border-black/[0.06] text-xs font-semibold text-foreground flex items-center justify-between">
-              <span>{t("reports:generator.previewTitle")}</span>
-              <span className="text-muted-foreground font-normal text-[11px]">
-                {t("reports:generator.recordsGenerated", { count: formatNumber(mockRows.length) })}
-              </span>
-            </div>
-
-            <div className="overflow-x-auto max-h-60">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b bg-muted/20 text-muted-foreground text-start">
-                    {report.columns.map((c) => (
-                      <th key={c.key} className="py-2 px-3 font-semibold whitespace-nowrap">
-                        {c.header}
-                      </th>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="zr-field">
+                  <label htmlFor="zr-rep-dept">Department</label>
+                  <select
+                    id="zr-rep-dept"
+                    className="zr-select w-full"
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value)}
+                  >
+                    <option value="All departments">All departments</option>
+                    {filterDepartments.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
                     ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
-                  {mockRows.map((row, idx) => (
-                    <tr key={idx} className="hover:bg-black/[0.015]">
-                      {row.map((cell, cIdx) => (
-                        <td key={cIdx} className="py-2 px-3 whitespace-nowrap text-foreground font-medium">
-                          {String(cell)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </select>
+                </div>
+
+                <div className="zr-field">
+                  <label htmlFor="zr-rep-fmt">Format</label>
+                  <select
+                    id="zr-rep-fmt"
+                    className="zr-select w-full"
+                    value={exportFormat}
+                    onChange={(e) =>
+                      setExportFormat(e.target.value as ExportFormat)
+                    }
+                  >
+                    <option value="CSV">CSV</option>
+                    <option value="Excel (XLSX)">Excel (XLSX)</option>
+                    <option value="PDF">PDF</option>
+                    <option value="Preview">Preview</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 rounded-xl border border-[#ebe7e4] bg-[#faf9f8] px-3.5 py-2.5 text-[12px] text-[#67676d]">
+                <Info className="h-4 w-4 shrink-0 text-[#ec581f]" />
+                <span>
+                  Preview the report using live workspace data before exporting.
+                </span>
+              </div>
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-[#f0ece9] flex items-center justify-end gap-2 bg-white">
+              <button type="button" className="zr-btn" onClick={onClose}>
+                Cancel
+              </button>
+              <button type="submit" className="zr-btn primary">
+                Preview report
+              </button>
+            </div>
+          </form>
+        </SheetContent>
+      </Sheet>
+
+      {/* Step 2: Wide Preview Modal — Exact HTML reportPreview() */}
+      <Dialog
+        open={isOpen && step === "preview"}
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent
+          overlayClassName="zr-dialog-overlay"
+          className="zr-page max-w-[680px] w-[92vw] max-h-[84vh] p-0 overflow-hidden flex flex-col bg-white border border-[#ebe7e4]"
+        >
+          <DialogHeader className="px-6 py-4 border-b border-[#f0ece9] text-left">
+            <DialogTitle className="text-[16px] font-semibold text-[#222225]">
+              {reportTitle}
+            </DialogTitle>
+            <DialogDescription className="text-[12px] text-[#737579]">
+              Live preview ready for export
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+            <div className="flex items-center gap-2 rounded-xl border border-[#ebe7e4] bg-[#faf9f8] px-3.5 py-2.5 text-[12px] text-[#45474b]">
+              <Calendar className="h-4 w-4 shrink-0 text-[#ec581f]" />
+              <span>
+                {startDate} to {endDate} · {department}
+              </span>
+            </div>
+
+            {loadingPreview ? (
+              <div className="space-y-3">
+                <div className="zr-grid3">
+                  <Skeleton className="h-[92px] rounded-xl" />
+                  <Skeleton className="h-[92px] rounded-xl" />
+                  <Skeleton className="h-[92px] rounded-xl" />
+                </div>
+                <Skeleton className="h-[180px] rounded-xl" />
+              </div>
+            ) : (
+              <>
+                <div className="zr-grid3">
+                  <div className="zr-stat compact">
+                    <div className="zr-stat-top">
+                      <span className="zr-stat-label">Employees</span>
+                      <span className="zr-stat-icon blue">
+                        <Users className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                    <div className="zr-stat-value">{summary.count}</div>
+                    <div className="zr-stat-bottom">
+                      <span>Preview records</span>
+                    </div>
+                  </div>
+
+                  <div className="zr-stat compact orange">
+                    <div className="zr-stat-top">
+                      <span className="zr-stat-label">Logged hours</span>
+                      <span className="zr-stat-icon orange">
+                        <Clock className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                    <div className="zr-stat-value">
+                      {formatHours(summary.totalLogged, 0)}
+                    </div>
+                    <div className="zr-stat-bottom">
+                      <span>Live period total</span>
+                    </div>
+                  </div>
+
+                  <div className="zr-stat compact">
+                    <div className="zr-stat-top">
+                      <span className="zr-stat-label">Utilisation</span>
+                      <span className="zr-stat-icon green">
+                        <TrendingUp className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                    <div className="zr-stat-value">{summary.avgUtil}%</div>
+                    <div className="zr-stat-bottom">
+                      <span>Average</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border border-[#ebe7e4] rounded-xl divide-y divide-[#f2f0ee] px-3.5 max-h-[260px] overflow-y-auto bg-white">
+                  {previewRows.length > 0 ? (
+                    previewRows.slice(0, 12).map((row) => (
+                      <div key={row.id} className="zr-list-row">
+                        <span className="zr-ico-box">
+                          <User className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <h4 className="truncate">{row.name}</h4>
+                          <small className="block truncate">
+                            {row.department} · {row.util}% utilisation
+                          </small>
+                        </div>
+                        <span className="zr-pill blue">
+                          {formatHours(row.logged)}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="py-8 text-center text-[12px] text-[#737579]">
+                      No workforce records match this department and period.
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="px-6 py-3.5 border-t border-[#f0ece9] flex items-center justify-between gap-2 bg-[#fbfaf8]">
+            <button
+              type="button"
+              className="zr-btn sm"
+              onClick={() => setStep("configure")}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button type="button" className="zr-btn" onClick={onClose}>
+                Close
+              </button>
+              <button
+                type="button"
+                className="zr-btn primary"
+                disabled={loadingPreview || previewRows.length === 0}
+                onClick={handleExport}
+              >
+                <Download className="h-3.5 w-3.5" />
+                {exportButtonLabel}
+              </button>
             </div>
           </div>
-
-          {/* Export Action Buttons */}
-          <div className="flex items-center justify-end rtl:justify-start gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportCSV}
-              className="text-xs h-8 gap-1.5 font-semibold"
-            >
-              <FileCode className="h-3.5 w-3.5 text-blue-600" />
-              {t("reports:generator.downloadCsv")}
-            </Button>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportXLSX}
-              className="text-xs h-8 gap-1.5 font-semibold"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-              {t("reports:generator.downloadXlsx")}
-            </Button>
-
-            <Button
-              size="sm"
-              onClick={handleExportPDF}
-              className="text-xs h-8 gap-1.5 font-semibold bg-rose-600 hover:bg-rose-700 text-white"
-            >
-              <Download className="h-3.5 w-3.5" />
-              {t("reports:generator.downloadPdf")}
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
-

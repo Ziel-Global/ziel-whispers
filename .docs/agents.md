@@ -199,6 +199,8 @@ ziel-whispers/
 │   ├── components/                      # Modular UI Components
 │   │   ├── admin/                       # Administrative dialogs & tables
 │   │   ├── alerts/                      # Alerts center & early warning widgets
+│   │   ├── announcements/               # Announcement detail & rich-text form drawers
+│   │   ├── audit/                       # Audit event detail slide-over drawer
 │   │   ├── analytics/                   # Workforce intelligence charts & workbench
 │   │   ├── dashboard/                   # Summary metric cards & team widgets
 │   │   ├── department/                  # Departmental performance & staffing tabs
@@ -214,6 +216,7 @@ ziel-whispers/
 │   │   ├── projects/                    # Project directory cards & filters
 │   │   ├── reports/                     # CSV & PDF export report builders
 │   │   ├── settings/                    # Tenant branding, departments & system settings tabs
+│   │   ├── shared/                      # Reusable Ziel One charts, data table & allocation heatmap
 │   │   ├── skills/                      # Skill badges, matrices & evaluation modals
 │   │   ├── task-timer/                  # TaskTimerControl, ActiveTimersPopover & TimerPrefillBanner
 │   │   ├── team-activity/               # Team Activity workspace, tabs, drawers & dedicated CSS
@@ -285,6 +288,8 @@ ziel-whispers/
 │   │   ├── workflow.ts                  # Workflow transitions & permission resolver
 │   │   └── workingDays.ts               # Custom working_days_of_week schedule helpers
 │   ├── pages/                           # Top-level route views (38 Views)
+│   ├── styles/
+│   │   └── zielRedesign.css             # Shared scoped Ziel One redesign tokens & components (.zr-page)
 │   │   ├── AlertsCenter.tsx             # Enterprise early warning and anomaly alerts
 │   │   ├── AnalyticsWorkbench.tsx       # Interactive workforce analytics explorer
 │   │   ├── Announcements.tsx            # Company-wide announcements broadcast

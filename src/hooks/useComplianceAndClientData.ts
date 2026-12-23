@@ -3,7 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
-import { differenceInDays, parseISO, format } from "date-fns";
+import {
+  differenceInDays,
+  parseISO,
+  format,
+  eachWeekOfInterval,
+  eachMonthOfInterval,
+  endOfWeek,
+  endOfMonth,
+} from "date-fns";
 
 export interface RepeatLateEmployee {
   userId: string;
@@ -242,6 +250,71 @@ export function useComplianceAndClientData() {
     return { lateLogsCount: late, missedLogsCount: missed, onTimeLogsCount: onTime };
   }, [scopedLogs]);
 
+  // Punctuality % (clock-ins within policy)
+  const punctualityRate = useMemo(() => {
+    if (scopedAttendance.length === 0) return 100;
+    const onTime = scopedAttendance.filter((a) => !a.minutes_late || Number(a.minutes_late) <= 0).length;
+    return Math.round((onTime / scopedAttendance.length) * 100);
+  }, [scopedAttendance]);
+
+  // Log Compliance Trend over selected period (monthly if > 62 days, else weekly)
+  const complianceTrend = useMemo(() => {
+    const startObj = parseISO(startDate);
+    const endObj = parseISO(endDate);
+    const spanDays = Math.max(1, differenceInDays(endObj, startObj) + 1);
+    const useMonthly = spanDays > 62;
+    const intervals = useMonthly
+      ? eachMonthOfInterval({ start: startObj, end: endObj })
+      : eachWeekOfInterval({ start: startObj, end: endObj }, { weekStartsOn: 1 });
+
+    return intervals.slice(-8).map((bucketStart) => {
+      const rawEnd = useMonthly
+        ? endOfMonth(bucketStart)
+        : endOfWeek(bucketStart, { weekStartsOn: 1 });
+      const bStartStr = format(bucketStart < startObj ? startObj : bucketStart, "yyyy-MM-dd");
+      const bEndStr = format(rawEnd > endObj ? endObj : rawEnd, "yyyy-MM-dd");
+
+      const bLogs = scopedLogs.filter(
+        (l: any) => l.log_date >= bStartStr && l.log_date <= bEndStr
+      );
+      const total = bLogs.length;
+      const onTime = bLogs.filter((l: any) => !l.is_missed && !l.is_late).length;
+      const pct = total > 0 ? Math.round((onTime / total) * 100) : 0;
+
+      return {
+        label: useMonthly ? format(bucketStart, "MMM") : format(bucketStart, "MMM d"),
+        compliance: pct,
+        target: 95,
+      };
+    });
+  }, [startDate, endDate, scopedLogs]);
+
+  // Department Log Compliance % (on-time logs / total logs per department)
+  const departmentCompliance = useMemo(() => {
+    const userDeptMap = new Map(scopedUsers.map((u) => [u.id, u.department || "General"]));
+    const deptCounts = new Map<string, { total: number; onTime: number }>();
+
+    for (const u of scopedUsers) {
+      const d = u.department || "General";
+      if (!deptCounts.has(d)) deptCounts.set(d, { total: 0, onTime: 0 });
+    }
+
+    for (const l of scopedLogs) {
+      const dept = (l.user_id && userDeptMap.get(l.user_id)) || "General";
+      const cur = deptCounts.get(dept) || { total: 0, onTime: 0 };
+      cur.total++;
+      if (!l.is_missed && !l.is_late) cur.onTime++;
+      deptCounts.set(dept, cur);
+    }
+
+    return Array.from(deptCounts.entries())
+      .map(([department, c]) => ({
+        department,
+        complianceRate: c.total > 0 ? Math.round((c.onTime / c.total) * 100) : 0,
+      }))
+      .sort((a, b) => b.complianceRate - a.complianceRate);
+  }, [scopedUsers, scopedLogs]);
+
   // WFH Usage vs Office Mix
   const { wfhCount, officeCount } = useMemo(() => {
     let wfh = 0;
@@ -328,6 +401,9 @@ export function useComplianceAndClientData() {
     wfhCount,
     officeCount,
     standupAdherenceRate,
+    punctualityRate,
+    complianceTrend,
+    departmentCompliance,
     failedLogins,
     clientPortfolio,
     attendanceRecords,

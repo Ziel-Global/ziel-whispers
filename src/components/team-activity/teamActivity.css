@@ -19,8 +19,32 @@
   --ac-submenu-bg: #252628;
   --ac-submenu-text: #dedee0;
   --ac-radius: 12px;
+  --ac-spring: cubic-bezier(0.2, 0.75, 0.25, 1);
   color: #222225;
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  animation: ac-page-in 0.2s var(--ac-spring) both;
+}
+
+@keyframes ac-page-in {
+  from {
+    opacity: 0.5;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ac-progress-in {
+  from {
+    transform: scaleX(0.1);
+    opacity: 0.65;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
 }
 
 /* Header */
@@ -71,8 +95,8 @@
 }
 
 .ac-btn.primary {
-  background: var(--ac-orange);
-  border-color: var(--ac-orange);
+  background: var(--ac-orange, #ec581f);
+  border-color: var(--ac-orange, #ec581f);
   color: #ffffff;
   font-weight: 600;
 }
@@ -823,6 +847,16 @@
   height: 100%;
   border-radius: 10px;
   background: var(--ac-orange);
+  transform-origin: left center;
+  animation: ac-progress-in 0.42s var(--ac-spring) both;
+  transition: width 0.42s var(--ac-spring);
+}
+
+[dir="rtl"] .ac-progress span,
+[dir="rtl"] .ac-track i,
+[dir="rtl"] .ac-tl-track i,
+[dir="rtl"] .ac-session-block {
+  transform-origin: right center;
 }
 
 .ac-progress.green span {
@@ -1012,6 +1046,9 @@
   display: block;
   background: var(--ac-orange);
   border-radius: 5px;
+  transform-origin: left center;
+  animation: ac-progress-in 0.42s var(--ac-spring) both;
+  transition: width 0.42s var(--ac-spring);
 }
 
 /* Management attention list */
@@ -1157,6 +1194,9 @@
 .ac-tl-track i {
   height: 100%;
   display: block;
+  transform-origin: left center;
+  animation: ac-progress-in 0.42s var(--ac-spring) both;
+  transition: width 0.42s var(--ac-spring);
 }
 
 .ac-tl-total {
@@ -1246,6 +1286,9 @@
   font-weight: 500;
   white-space: nowrap;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  transform-origin: left center;
+  animation: ac-progress-in 0.35s var(--ac-spring) both;
+  transition: left 0.35s var(--ac-spring), width 0.35s var(--ac-spring), filter 0.15s;
 }
 
 .ac-session-block span {
@@ -1263,6 +1306,11 @@
 }
 
 /* Drawers */
+.ac-drawer-overlay {
+  background: rgba(32, 32, 36, 0.22) !important;
+  backdrop-filter: blur(1px);
+}
+
 .ac-drawer-overview {
   display: flex;
   align-items: center;

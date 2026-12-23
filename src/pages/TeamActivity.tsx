@@ -314,9 +314,9 @@ export default function TeamActivityPage() {
           selectedTask ? computed.taskAgeDaysMap.get(selectedTask.id) ?? 0 : 0
         }
         onClose={() => setDrawerTaskId(null)}
-        onOpenProject={(slug) => {
+        onOpenTaskInProject={(slug, taskId) => {
           setDrawerTaskId(null);
-          navigate(`/projects/${slug}`);
+          navigate(`/projects/${slug}?tab=tasks&task=${taskId}`);
         }}
       />
     </div>

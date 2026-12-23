@@ -177,6 +177,18 @@ The system enforces strict architectural separation between **historical effort 
   - Database triggers auto-pause running timers on `attendance.clock_out` (manual, log-submit, or midnight auto clock-out), on Admin disabling `task_timer_enabled`, and on a task entering a `done` workflow status.
   - Clicking **Submit Log** navigates to `/logs/submit?timerSessionId=<id>`, pre-filling today (PKT), Project, Task, and exact Hours + Minutes (nearest 1 minute, `1m` minimum floor, editable via paired `<DurationInput />`, formatted platform-wide and in CSV exports as `1h 20m` / `8h`). For `completed` timers, **Declare stage outcome** is pre-checked without mutating `tasks.status_id` directly. Saving the **Draft Log** marks the session `logged`, links `daily_log_id`, and resets the task counter.
 
+### 3.7 Team Activity Monitoring Workspace (`/team-activity`)
+- **Core Files**: `src/pages/TeamActivity.tsx`, `src/hooks/useTeamActivityData.ts`, `src/components/team-activity/*`, `src/components/team-activity/teamActivity.css`, migration `20271224000000_team_activity_timer_read_policy.sql`
+- **Access Control**: Restricted to active `admin` and `project_manager` roles within the tenant (hidden in `attendance_only` mode via `requiredFeature="logs"`). Strictly read-only monitoring (does not start or stop employee timers).
+- **Data Aggregation & Deduplication**:
+  - Combines **submitted `daily_logs`** (`status = 'submitted'`) with **`task_timer_sessions`** (active `running`, `paused`, `completed`, and linked `logged` sessions).
+  - Deduplicates via `task_timer_sessions.daily_log_id`: linked submitted logs inherit exact timer start/end PKT timestamps, manual logs without a timer fall back to `log_date` / `submitted_at`, and unlogged timer sessions (`running`/`paused`/`completed`) appear live with PKT midnight splitting.
+  - All durations and timestamps strictly use **hours + minutes (`Xh Ym` / `HH:mm` PKT)** with zero seconds.
+- **Views & Drill-Downs**:
+  - Period selector (`Today`, `Yesterday`, `This week`, `This month`, `Custom`) + Search + 6 filters (`Department`, `Employee`, `Client`, `Project`, `Status`, `Manager`) + CSV Export.
+  - 6 clickable KPI cards (`Staff with task logs`, `Projects worked on`, `Active tasks`, `Exact task time`, `Tasks to review`, `Task-hour coverage`) and 5 views (`Team view`, `Project view`, `Task view`, `Timeline` with single-day PKT time-of-day lanes & multi-day/week grid, and `Exceptions`).
+  - Lower `Hours by project` distribution + 7 `Management attention` exception filters (`Over estimated effort`, `Overdue tasks`, `In progress over 5 working days`, `No recent task activity`, `Tasks without estimates`, `Unresolved blockers`, `Assigned staff without task logs`), plus `Employee activity` and `Task activity` slide-over drawers.
+
 ---
 
 ## 4. Daily Standups

@@ -21,6 +21,7 @@ import AttendanceAdminPage from "@/pages/AttendanceAdmin";
 import LogSubmitPage from "@/pages/LogSubmit";
 import MyLogsPage from "@/pages/MyLogs";
 import LogsAdminPage from "@/pages/LogsAdmin";
+import TeamActivityPage from "@/pages/TeamActivity";
 import MyLeavePage from "@/pages/MyLeave";
 import LeaveAdminPage from "@/pages/LeaveAdmin";
 import ClientsPage from "@/pages/Clients";
@@ -137,6 +138,7 @@ const App = () => (
               <Route path="/logs/submit" element={<ProtectedRoute requiredFeature="logs"><LogSubmitPage /></ProtectedRoute>} />
               <Route path="/logs/my" element={<ProtectedRoute requiredFeature="logs"><MyLogsPage /></ProtectedRoute>} />
               <Route path="/logs/all" element={<ProtectedRoute requiredFeature="logs" allowedRoles={["admin", "hr_manager", "project_manager"]}><LogsAdminPage /></ProtectedRoute>} />
+              <Route path="/team-activity" element={<ProtectedRoute requiredFeature="logs" allowedRoles={["admin", "project_manager"]}><TeamActivityPage /></ProtectedRoute>} />
 
               {/* Leave */}
               <Route path="/leave/my" element={<ProtectedRoute requiredFeature="leave"><MyLeavePage /></ProtectedRoute>} />

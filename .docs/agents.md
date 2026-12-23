@@ -216,6 +216,7 @@ ziel-whispers/
 │   │   ├── settings/                    # Tenant branding, departments & system settings tabs
 │   │   ├── skills/                      # Skill badges, matrices & evaluation modals
 │   │   ├── task-timer/                  # TaskTimerControl, ActiveTimersPopover & TimerPrefillBanner
+│   │   ├── team-activity/               # Team Activity workspace, tabs, drawers & dedicated CSS
 │   │   ├── team-lead/                   # Squad leadership metrics & allocations
 │   │   ├── ui/                          # Radix / Shadcn primitives & LocalizedInput/Textarea
 │   │   └── workflow/                    # Graph previews & status badges
@@ -242,6 +243,7 @@ ziel-whispers/
 │   │   ├── useTaskCollaborators.ts      # Multi-contributor task attachment hook
 │   │   ├── useTaskTimers.ts             # Server-anchored parallel task timer hook & RPC mutations
 │   │   ├── useTaskVersionCheck.ts       # Optimistic concurrency version check
+│   │   ├── useTeamActivityData.ts       # Team Activity data aggregator (timers + submitted logs)
 │   │   ├── useTeamLeadData.ts           # Team lead dashboard data orchestrator
 │   │   └── useWorkSettings.ts           # Shift times, PKT timezone & lateness math
 │   ├── integrations/
@@ -319,6 +321,7 @@ ziel-whispers/
 │   │   ├── Settings.tsx                 # Tenant branding & global system settings
 │   │   ├── SkillsStaffingDashboard.tsx  # Skill matrix, gap analysis & staffing planner
 │   │   ├── SuperAdminLogin.tsx          # Isolated 2FA login for Super Super Admins
+│   │   ├── TeamActivity.tsx             # Admin/PM task-linked Team Activity monitoring workspace
 │   │   ├── TeamLeadDashboard.tsx        # Squad lead delivery & allocation dashboard
 │   │   ├── TenantDetailPage.tsx         # SSA tenant inspection, feature/language toggles & audit logs
 │   │   ├── TenantsPage.tsx              # Tenant provisioning & workspace lifecycle

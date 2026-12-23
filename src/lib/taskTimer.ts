@@ -52,14 +52,101 @@ export function isTaskTimerEligibleRole(role?: string | null): boolean {
 }
 
 /**
- * Rounds tracked seconds to the nearest 15-minute (0.25h) increment,
- * enforcing a minimum floor of 0.25h to match daily_logs.hours constraints.
+ * Converts tracked seconds to exact whole hours and minutes (nearest minute,
+ * enforcing a minimum of 1 minute and a maximum of 24 hours).
+ */
+export function secondsToHoursAndMinutes(totalSeconds: number): {
+  hours: number;
+  minutes: number;
+  totalMinutes: number;
+} {
+  const safeSeconds = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
+  const roundedMinutes = Math.round(safeSeconds / 60);
+  const clampedMinutes = Math.min(24 * 60, Math.max(1, roundedMinutes));
+  return {
+    hours: Math.floor(clampedMinutes / 60),
+    minutes: clampedMinutes % 60,
+    totalMinutes: clampedMinutes,
+  };
+}
+
+/**
+ * Splits a decimal hours value (e.g. 1.3333) into whole hours and minutes (1h 20m).
+ */
+export function decimalHoursToHoursAndMinutes(
+  decimalHours: number,
+  maxHours = 24
+): {
+  hours: number;
+  minutes: number;
+} {
+  const safe = Number.isFinite(decimalHours) && decimalHours > 0 ? decimalHours : 0;
+  const totalMinutes = Math.min(maxHours * 60, Math.round(safe * 60));
+  return {
+    hours: Math.floor(totalMinutes / 60),
+    minutes: totalMinutes % 60,
+  };
+}
+
+/**
+ * Converts whole hours + minutes into exact 4-decimal hours for DB storage.
+ */
+export function hoursAndMinutesToDecimal(
+  hours: number,
+  minutes: number,
+  maxHours = 24
+): number {
+  const safeH = Math.max(0, Math.min(maxHours, Math.floor(Number.isFinite(hours) ? hours : 0)));
+  const safeM = safeH >= maxHours ? 0 : Math.max(0, Math.min(59, Math.floor(Number.isFinite(minutes) ? minutes : 0)));
+  const totalMinutes = Math.min(maxHours * 60, safeH * 60 + safeM);
+  return Number((totalMinutes / 60).toFixed(4));
+}
+
+/**
+ * Parses flexible duration strings (e.g. "1h 20m", "1hr 20min", "8h", "45m", "1:20", or legacy decimal "1.5")
+ * into exact 4-decimal hours. Returns null if empty or invalid.
+ */
+export function parseDurationToDecimalHours(raw: string | null | undefined): number | null {
+  if (raw == null) return null;
+  const trimmed = String(raw).trim().toLowerCase();
+  if (!trimmed) return null;
+
+  // Plain decimal / integer number (legacy compatibility: "1", "1.5", "2.25")
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const val = Number(trimmed);
+    if (!Number.isFinite(val) || val < 0) return null;
+    return Number(val.toFixed(4));
+  }
+
+  // Colon format: "1:20" (hours:minutes)
+  const colonMatch = trimmed.match(/^(\d+):(\d{1,2})$/);
+  if (colonMatch) {
+    const h = Number(colonMatch[1]);
+    const m = Number(colonMatch[2]);
+    if (m >= 60) return null;
+    return Number((h + m / 60).toFixed(4));
+  }
+
+  // Human format: "1h 20m", "1hr 20min", "8h", "45m", "2 hrs 15 mins"
+  const hmMatch = trimmed.match(
+    /^(?:(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours))?\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes))?$/
+  );
+  if (hmMatch && (hmMatch[1] !== undefined || hmMatch[2] !== undefined)) {
+    const h = hmMatch[1] !== undefined ? Number(hmMatch[1]) : 0;
+    const m = hmMatch[2] !== undefined ? Number(hmMatch[2]) : 0;
+    if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || m < 0) return null;
+    return Number((h + m / 60).toFixed(4));
+  }
+
+  return null;
+}
+
+/**
+ * Converts tracked seconds to exact minute-precision decimal hours (minimum 1 minute, max 24h).
  */
 export function roundSecondsToLogHours(totalSeconds: number): number {
-  const safeSeconds = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
-  const quarterHours = Math.round(safeSeconds / 900);
-  const hours = Math.max(0.25, quarterHours * 0.25);
-  return Math.min(24, Number(hours.toFixed(2)));
+  const { totalMinutes } = secondsToHoursAndMinutes(totalSeconds);
+  return Number((totalMinutes / 60).toFixed(4));
 }
 
 /**

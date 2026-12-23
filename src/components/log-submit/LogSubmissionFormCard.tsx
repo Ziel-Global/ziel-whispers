@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DurationInput } from "@/components/ui/duration-input";
 import { Badge } from "@/components/ui/badge";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -244,15 +245,11 @@ export function LogSubmissionFormCard({
                     {t("logs:submit.form.durationHours")}
                   </FormLabel>
                   <FormControl>
-                    <Input
-                      type="number"
-                      step="0.25"
-                      min="0.25"
-                      max={24}
-                      className="bg-background"
-                      {...field}
-                      onChange={(e) => field.onChange(Number(e.target.value))}
+                    <DurationInput
+                      value={Number(field.value) || 0}
+                      onChange={field.onChange}
                       disabled={isFormDisabled}
+                      inputClassName="bg-background"
                     />
                   </FormControl>
                   <FormMessage />

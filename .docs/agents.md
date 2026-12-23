@@ -110,7 +110,7 @@ When writing or modifying code in this codebase, any future AI Agent **MUST** ad
 ### 17. Task Timer & Parallel Log Tracking (`users.task_timer_enabled`)
 - **Rule**: Live task timers (`task_timer_sessions`) are strictly restricted to `employee`, `project_manager`, and `hr_manager` roles — `admin`, `client`, `client member`, and Platform SSAs are excluded at both UI and PostgreSQL RLS/RPC levels.
 - **Per-User Access Control**: Admins toggle `users.task_timer_enabled` (default `true`) individually in **Employee / Manager Detail → Access Controls**. Disabling it mid-session auto-pauses running timers.
-- **Server-Anchored Accuracy & Governance**: Timers require an open clock-in session, support parallel tasks, auto-pause on `attendance.clock_out` and on task completion (`done` category), and never directly mutate `tasks.status_id` (clicking **Submit Log** pre-fills `/logs/submit` with nearest `0.25h` rounded hours — min `0.25h` — and pre-checks `declareOutcome` when coming from a `completed` timer).
+- **Server-Anchored Accuracy & Governance**: Timers require an open clock-in session, support parallel tasks, auto-pause on `attendance.clock_out` and on task completion (`done` category), and never directly mutate `tasks.status_id` (clicking **Submit Log** pre-fills `/logs/submit` with exact minute precision — min `1m`, formatted platform-wide as `1h 20m` / `8h` — and pre-checks `declareOutcome` when coming from a `completed` timer).
 
 ---
 

@@ -207,7 +207,7 @@ export function useLogSubmitData() {
   const schema = z.object({
     project_id: z.string().min(1, "Please select a project"),
     category: z.string().min(1, "Category is required"),
-    hours: z.number().min(0.25, "Min 0.25 hours").max(24, "Max 24 hours"),
+    hours: z.number().min(0.016, "Min 1 minute").max(24, "Max 24 hours"),
     description: z.string().refine((v) => getPlainTextLength(v) >= 20, "Min 20 characters"),
     log_date: z.string().min(1, "Date is required").refine((v) => {
       if (overtimeEnabled) return true;

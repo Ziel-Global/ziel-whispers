@@ -14,6 +14,8 @@ import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFo
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DurationInput } from "@/components/ui/duration-input";
+import { parseDurationToDecimalHours } from "@/lib/taskTimer";
 import { FileInput } from "@/components/ui/file-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -633,7 +635,11 @@ export function TaskModals(props: TaskModalsProps) {
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.estimatedTime")}</label>
-              <Input type="number" step="0.1" min="0" value={taskEstimatedHours} onChange={(e) => setTaskEstimatedHours(e.target.value)} placeholder={t("task.fields.estimatedTimePlaceholder")} />
+              <DurationInput
+                value={taskEstimatedHours ? Number(taskEstimatedHours) || 0 : 0}
+                onChange={(val) => setTaskEstimatedHours(val > 0 ? String(val) : "")}
+                maxHours={9999}
+              />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("task.fields.dueDate")}</label>
@@ -697,7 +703,7 @@ export function TaskModals(props: TaskModalsProps) {
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium">{t("task.bulk.csvFormat")}</p>
                 <Button type="button" variant="outline" size="sm" className="rounded-button" onClick={() => {
-                  const sample = "title,description,priority,estimated_hours,due_date,client_visible,assigned_to\nDesign login page,Create mockups for the login screen,high,8,2025-09-01,true,\nAPI integration,Integrate REST API endpoints,medium,,2025-09-15,false,John Doe\nBug fix,Fix sidebar rendering issue,low,2,2025-08-20,true,";
+                  const sample = "title,description,priority,estimated_hours,due_date,client_visible,assigned_to\nDesign login page,Create mockups for the login screen,high,8h,2025-09-01,true,\nAPI integration,Integrate REST API endpoints,medium,1h 20m,2025-09-15,false,John Doe\nBug fix,Fix sidebar rendering issue,low,45m,2025-08-20,true,";
                   const blob = new Blob([sample], { type: "text/csv" });
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement("a"); a.href = url; a.download = "task-import-template.csv"; a.click(); URL.revokeObjectURL(url);
@@ -780,7 +786,13 @@ export function TaskModals(props: TaskModalsProps) {
                           <td className="p-2 break-words">
                             <Badge className={PRIORITY_COLORS[r.priority] || ""}>{t(`common:priorities.${r.priority}`, { defaultValue: r.priority })}</Badge>
                           </td>
-                          <td className="p-2 break-words text-muted-foreground">{r.estimated_hours ? toArabicDigits(r.estimated_hours) : "—"}</td>
+                          <td className="p-2 break-words text-muted-foreground">
+                            {(() => {
+                              if (!r.estimated_hours) return "—";
+                              const parsed = parseDurationToDecimalHours(r.estimated_hours);
+                              return parsed !== null ? formatHours(parsed) : toArabicDigits(r.estimated_hours);
+                            })()}
+                          </td>
                           <td className="p-2 break-words text-muted-foreground">{r.due_date ? toArabicDigits(r.due_date) : "—"}</td>
                           <td className="p-2 break-words">{r.client_visible && !["false", "no", "0"].includes(r.client_visible) ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}</td>
                           <td className="p-2 break-words">
@@ -924,11 +936,21 @@ export function TaskModals(props: TaskModalsProps) {
               <label className="text-sm font-medium">{t("task.fields.estimatedTime")}</label>
               {editTaskIsContainer ? (
                 <>
-                  <Input type="number" value={editTaskEstimatedHours} readOnly disabled className="bg-muted" />
+                  <Input
+                    type="text"
+                    value={editTaskEstimatedHours ? formatHours(Number(editTaskEstimatedHours) || 0) : "—"}
+                    readOnly
+                    disabled
+                    className="bg-muted"
+                  />
                   <p className="text-xs text-muted-foreground">{t("task.fields.subtaskEstimateNote")}</p>
                 </>
               ) : (
-                <Input type="number" min="0" step="0.5" value={editTaskEstimatedHours} onChange={(e) => setEditTaskEstimatedHours(e.target.value)} placeholder={t("task.fields.editEstimatedTimePlaceholder")} />
+                <DurationInput
+                  value={editTaskEstimatedHours ? Number(editTaskEstimatedHours) || 0 : 0}
+                  onChange={(val) => setEditTaskEstimatedHours(val > 0 ? String(val) : "")}
+                  maxHours={9999}
+                />
               )}
             </div>
             <div className="space-y-2">

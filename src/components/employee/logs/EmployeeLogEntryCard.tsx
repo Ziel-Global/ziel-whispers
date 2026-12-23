@@ -2,6 +2,7 @@ import React, { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DurationInput } from "@/components/ui/duration-input";
 import { Badge } from "@/components/ui/badge";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -174,15 +175,11 @@ export function EmployeeLogEntryCard({
                     {t("logs:submit.form.durationHours")}
                   </FormLabel>
                   <FormControl>
-                    <Input
-                      type="number"
-                      step="0.25"
-                      min="0.25"
-                      max={24}
-                      className="h-[41px] rounded-[9px] border-[#d9d9dd] dark:border-border bg-white dark:bg-background text-[13px] tabular-nums"
-                      {...field}
-                      onChange={(e) => field.onChange(Number(e.target.value))}
+                    <DurationInput
+                      value={Number(field.value) || 0}
+                      onChange={field.onChange}
                       disabled={isFormDisabled}
+                      inputClassName="h-[41px] rounded-[9px] border-[#d9d9dd] dark:border-border bg-white dark:bg-background text-[13px]"
                     />
                   </FormControl>
                   <FormMessage />

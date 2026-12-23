@@ -16,7 +16,7 @@ import { addDaysToDateStr, getActiveHourlyLeave, getFullDayLeaveForDate } from "
 import { useServerClock } from "@/hooks/useServerClock";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { getAvatarUrl, MISC_PROJECT_ID } from "@/lib/utils";
+import { formatHours, getAvatarUrl, MISC_PROJECT_ID } from "@/lib/utils";
 import {
   countWorkingDaysInRange,
   DEFAULT_WORKING_DAYS_COUNT,
@@ -961,7 +961,7 @@ export function useEmployeeProfileData(id: string | undefined) {
   const exportWorkLogs = () => {
     const header = "Date,Project,Category,Hours,Description,Submitted At\n";
     const rows = workLogs.map((l: any) =>
-      `"${l.log_date}","${l.projects?.name || ""}","${l.category}",${l.hours},"${l.description?.replace(/"/g, '""')}","${format(new Date(l.submitted_at), "h:mm a")}"`
+      `"${l.log_date}","${l.projects?.name || ""}","${l.category}","${formatHours(Number(l.hours || 0))}","${l.description?.replace(/"/g, '""')}","${format(new Date(l.submitted_at), "h:mm a")}"`
     ).join("\n");
     const blob = new Blob([header + rows], { type: "text/csv" });
     const a = document.createElement("a");

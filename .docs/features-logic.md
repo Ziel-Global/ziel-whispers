@@ -175,7 +175,7 @@ The system enforces strict architectural separation between **historical effort 
   - States: `Idle` → `running` (**Pause**, **Complete**) → `paused` (**Resume**, **Submit Log**) / `completed` (**Submit Log**) → `logged` (counter resets to idle; historical tracked seconds remain archived).
 - **Auto-Pause & Submit Log Integration**:
   - Database triggers auto-pause running timers on `attendance.clock_out` (manual, log-submit, or midnight auto clock-out), on Admin disabling `task_timer_enabled`, and on a task entering a `done` workflow status.
-  - Clicking **Submit Log** navigates to `/logs/submit?timerSessionId=<id>`, pre-filling today (PKT), Project, Task, and Hours rounded to the nearest `0.25h` increment (`0.25h` minimum floor, editable). For `completed` timers, **Declare stage outcome** is pre-checked without mutating `tasks.status_id` directly. Saving the **Draft Log** marks the session `logged`, links `daily_log_id`, and resets the task counter.
+  - Clicking **Submit Log** navigates to `/logs/submit?timerSessionId=<id>`, pre-filling today (PKT), Project, Task, and exact Hours + Minutes (nearest 1 minute, `1m` minimum floor, editable via paired `<DurationInput />`, formatted platform-wide and in CSV exports as `1h 20m` / `8h`). For `completed` timers, **Declare stage outcome** is pre-checked without mutating `tasks.status_id` directly. Saving the **Draft Log** marks the session `logged`, links `daily_log_id`, and resets the task counter.
 
 ---
 

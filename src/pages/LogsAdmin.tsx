@@ -500,7 +500,7 @@ export default function LogsAdminPage() {
   const exportCSV = () => {
     const header = "Employee,Logged Hours,Unlogged Hours,Log Status,Standup Status\n";
     const rows = groupedRows.map((r) =>
-      `"${r.name}",${r.loggedHours.toFixed(1)},${r.unloggedHours.toFixed(1)},"${r.logStatus}","${r.standupDone ? "Done" : "Missed"}"`
+      `"${r.name}","${formatHours(r.loggedHours)}","${formatHours(r.unloggedHours)}","${r.logStatus}","${r.standupDone ? "Done" : "Missed"}"`
     ).join("\n");
     const blob = new Blob([header + rows], { type: "text/csv" });
     const a = document.createElement("a");

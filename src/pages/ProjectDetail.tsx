@@ -22,6 +22,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ArrowLeft } from "lucide-react";
 import { format } from "date-fns";
 import { getAvatarUrl, parseCSVLine, hasRichContent } from "@/lib/utils";
+import { parseDurationToDecimalHours } from "@/lib/taskTimer";
 
 import {
   PROJECT_STATUS_OPTIONS as STATUS_OPTIONS,
@@ -833,7 +834,8 @@ export default function ProjectDetailPage() {
 
         if (!title) errors.push(t("page.csvErrTitleRequired"));
         if (!priority) priority = "medium";
-        if (estimated_hours && isNaN(Number(estimated_hours))) errors.push(t("page.csvErrInvalidHours"));
+        const parsedEstHours = estimated_hours ? parseDurationToDecimalHours(estimated_hours) : null;
+        if (estimated_hours && parsedEstHours === null) errors.push(t("page.csvErrInvalidHours"));
 
         const parsedDueDate = parseDateFlexible(due_date);
         const normalizedAssignedTo = assigned_to.trim().toLowerCase();
@@ -890,7 +892,7 @@ export default function ProjectDetailPage() {
           title: r.title,
           description: r.description || null,
           priority: r.priority,
-          estimated_hours: r.estimated_hours ? parseFloat(r.estimated_hours) : null,
+          estimated_hours: r.estimated_hours ? parseDurationToDecimalHours(r.estimated_hours) : null,
           due_date: r.due_date || null,
           client_visible: !["false", "no", "0"].includes(r.client_visible),
           status_id: initialStatus?.id || null,

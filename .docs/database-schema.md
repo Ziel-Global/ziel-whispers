@@ -211,7 +211,7 @@ Hour-attributed daily work records and task progression submissions.
 - `project_id` (uuid, nullable, FK -> `projects.id` ON DELETE SET NULL): Nullable for miscellaneous work.
 - `task_id` (uuid, nullable, FK -> `tasks.id` ON DELETE SET NULL): Associated task execution unit.
 - `category` (text, NOT NULL): Log category (e.g., `development`, `meeting`, `bug_fix`, `code_review`, `testing`).
-- `hours` (numeric(4,2), NOT NULL): Duration worked (min 0.25, max 24.0).
+- `hours` (numeric(6,4), NOT NULL): Duration worked in exact minute-precision decimal hours (min 1 minute, max 24.0; displayed platform-wide as `1h 20m` / `8h`).
 - `description` (text, NOT NULL): Narrative of activities completed (minimum 20 characters).
 - `log_date` (date, NOT NULL): Date work occurred in PKT.
 - `status` (text, NOT NULL, DEFAULT `'draft'`): Workflow state: `'draft'`, `'submitted'`.
@@ -267,7 +267,7 @@ Server-anchored live task time-tracking sessions for employees and managers (`em
 - `ended_at` (timestamptz, nullable): Finalization timestamp when completed/logged.
 - `accumulated_seconds` (integer, NOT NULL, DEFAULT `0`, CHECK `>= 0`).
 - `daily_log_id` (uuid, nullable, FK -> `daily_logs.id` ON DELETE SET NULL): Linked draft/submitted daily log.
-- `logged_hours` (numeric(4,2), nullable): Hours recorded when marked logged.
+- `logged_hours` (numeric(6,4), nullable): Exact minute-precision hours recorded when marked logged.
 - `logged_at` (timestamptz, nullable).
 - `pause_reason` (text, nullable, CHECK `IN ('manual', 'clock_out', 'auto_clock_out', 'feature_disabled', 'task_completed')`).
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
@@ -498,7 +498,7 @@ The universal work unit within the platform.
 - `sprint_id` (uuid, nullable, FK -> `sprints.id` ON DELETE SET NULL): Linked iteration.
 - `parent_id` (uuid, nullable, FK -> `tasks.id` ON DELETE CASCADE): Parent task for direct subtasks.
 - `require_subtasks_done` (boolean, NOT NULL, DEFAULT `false`): Gate blocking completion if child subtasks are open.
-- `estimated_hours` (numeric(6,2), nullable): Planned effort.
+- `estimated_hours` (numeric(8,4), nullable): Planned effort in exact minute-precision hours (displayed as `1h 20m` / `8h`).
 - `due_date` (date, nullable): Target delivery date.
 - `started_at` (timestamptz, nullable): Timestamp when work first began on this task (cycle time calculation).
 - `completed_at` (timestamptz, nullable): Automatically synchronized timestamp of terminal status entry.

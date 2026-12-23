@@ -121,8 +121,6 @@ export default function MyLeavePage() {
     enabled: !!user?.id && !!today,
   });
   const isNonWorking = (d: string) => !isWorkingDay(d, workingDaysOfWeek, workingDays);
-  const isLeaveDateBlocked = (d: string) => isNonWorking(d) || leaveFullDates.includes(d);
-  const isRemoteDateBlocked = (d: string) => isNonWorking(d) || remoteFullDates.includes(d);
 
   // Work From Home state
   const [wfhStartDate, setWfhStartDate] = useState("");
@@ -406,6 +404,10 @@ export default function MyLeavePage() {
     ? fullDatesInRange(leaveFullDates, startDate, leaveCategory === "half_day" ? startDate : endDate || startDate)
     : [];
 
+  const wfhRangeFull = wfhStartDate
+    ? fullDatesInRange(remoteFullDates, wfhStartDate, wfhEndDate || wfhStartDate)
+    : [];
+
   const handleApply = async () => {
     if (!leaveCategory || !startDate || (leaveCategory !== "half_day" && !endDate)) { toast.error(t("leave:my.toasts.fillRequired")); return; }
 
@@ -618,7 +620,8 @@ export default function MyLeavePage() {
               onWfhSubmit={handleWfhSubmit}
               wfhRequests={wfhRequests}
               countWorkingDays={countWorkingDays}
-              isDateDisabled={isRemoteDateBlocked}
+              isDateDisabled={isNonWorking}
+              remoteFullDates={remoteFullDates}
             />
           )}
         </>
@@ -803,7 +806,9 @@ export default function MyLeavePage() {
                 <LeaveDatePicker
                   id="wfhStartDate"
                   value={wfhStartDate}
-                  isDateDisabled={isRemoteDateBlocked}
+                  isDateDisabled={isNonWorking}
+                  fullDates={remoteFullDates}
+                  fullDateLabel={t("leave:capacity.remoteDateFullNote")}
                   onChange={(v) => {
                     if (!v) { setWfhStartDate(v); return; }
                     if (v <= today) { toast.error(t("leave:my.toasts.startFuture")); return; }
@@ -818,7 +823,9 @@ export default function MyLeavePage() {
                 <LeaveDatePicker
                   id="wfhEndDate"
                   value={wfhEndDate}
-                  isDateDisabled={isRemoteDateBlocked}
+                  isDateDisabled={isNonWorking}
+                  fullDates={remoteFullDates}
+                  fullDateLabel={t("leave:capacity.remoteDateFullNote")}
                   onChange={(v) => {
                     if (!v) { setWfhEndDate(v); return; }
                     if (v <= today) { toast.error(t("leave:my.toasts.endFuture")); return; }
@@ -829,6 +836,11 @@ export default function MyLeavePage() {
                 />
               </div>
             </div>
+            {wfhRangeFull.length > 0 && (
+              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive font-medium">
+                {t("leave:capacity.remoteFull", { dates: formatFullDates(wfhRangeFull) })}
+              </div>
+            )}
             {wfhStartDate && wfhEndDate && (
               <p className="text-sm text-muted-foreground">
                 {t("leave:my.wfh.workingDays", { count: formatNumber(countWorkingDays(wfhStartDate, wfhEndDate, workingDays)) })}
@@ -975,7 +987,9 @@ export default function MyLeavePage() {
                     </Label>
                     <LeaveDatePicker
                       value={startDate}
-                      isDateDisabled={isLeaveDateBlocked}
+                      isDateDisabled={isNonWorking}
+                      fullDates={leaveFullDates}
+                      fullDateLabel={t("leave:capacity.leaveDateFullNote")}
                       onChange={(v) => {
                         if (!v) { setStartDate(v); setEndDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) {
@@ -994,7 +1008,7 @@ export default function MyLeavePage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label>{t("leave:my.applyDialog.startDate")} <span className="text-destructive">*</span></Label>
-                      <LeaveDatePicker value={startDate} isDateDisabled={isLeaveDateBlocked} onChange={(v) => {
+                      <LeaveDatePicker value={startDate} isDateDisabled={isNonWorking} fullDates={leaveFullDates} fullDateLabel={t("leave:capacity.leaveDateFullNote")} onChange={(v) => {
                         if (!v) { setStartDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.startNonWorkingDay", { defaultValue: "Start date cannot be on a non-working day" })); setStartDate(""); return; }
                         setStartDate(v);
@@ -1002,7 +1016,7 @@ export default function MyLeavePage() {
                     </div>
                     <div className="space-y-1">
                       <Label>{t("leave:my.applyDialog.endDate")} <span className="text-destructive">*</span></Label>
-                      <LeaveDatePicker value={endDate} isDateDisabled={isLeaveDateBlocked} onChange={(v) => {
+                      <LeaveDatePicker value={endDate} isDateDisabled={isNonWorking} fullDates={leaveFullDates} fullDateLabel={t("leave:capacity.leaveDateFullNote")} onChange={(v) => {
                         if (!v) { setEndDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.endNonWorkingDay", { defaultValue: "End date cannot be on a non-working day" })); setEndDate(""); return; }
                         setEndDate(v);

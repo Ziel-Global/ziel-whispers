@@ -9,6 +9,10 @@
     "Hourly Leave": "Congé horaire",
     "Others": "Autres"
   },
+  "capacity": {
+    "leaveDateFullNote": "Limite quotidienne de congés atteinte — indisponible",
+    "remoteDateFullNote": "Limite quotidienne de télétravail atteinte — indisponible"
+  },
   "my": {
     "title": "Congés et demandes",
     "tabs": {

@@ -20,7 +20,9 @@
     "leaveFull": "The daily leave limit is reached on {{dates}}. Please pick other dates.",
     "remoteFull": "The daily remote limit is reached on {{dates}}. Please pick other dates.",
     "adminOverride": "Saved. Note: the daily leave limit was already reached on {{dates}}.",
-    "pickDate": "Pick a date"
+    "pickDate": "Pick a date",
+    "leaveDateFullNote": "Daily leave limit reached — unavailable",
+    "remoteDateFullNote": "Daily remote limit reached — unavailable"
   },
   "my": {
     "title": "Leave & Requests",

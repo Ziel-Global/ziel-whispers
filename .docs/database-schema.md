@@ -80,7 +80,7 @@ Master employee, manager, administrator, and client account directory.
 - `left_at` (date, nullable): Formal departure date for employee attrition analytics.
 - `exit_reason` (text, nullable): Reason for termination or resignation.
 - `restrict_logs` (boolean, NOT NULL, DEFAULT `true`): When `true`, user must log against an assigned task ("Other" task option is disabled). When `false`, user may select "Other" task.
-- `task_timer_enabled` (boolean, NOT NULL, DEFAULT `true`): Per-user Admin toggle enabling live task timers for eligible roles (`employee`, `project_manager`, `hr_manager`).
+- `task_timer_enabled` (boolean, NOT NULL, DEFAULT `true`): Per-user Admin logging mode toggle for eligible roles (`employee`, `project_manager`, `hr_manager`): `true` = **Task Based Logs** (timer-only, locked duration, assigned tasks/projects only), `false` = **Manual Logged Hours** (editable Hours + Minutes without timer UI).
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`): Record creation timestamp.
 - `created_by` (uuid, nullable, FK -> `users.id`): Creator user ID.
 - `avatar_url` (text, nullable): Storage path or external URL for user avatar.
@@ -227,7 +227,6 @@ Hour-attributed daily work records and task progression submissions.
 - `is_missed` (boolean, NOT NULL, DEFAULT `false`): Backfilled from a missed log reminder.
 - `submitted_at` (timestamptz, nullable): Timestamp of final submission.
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
-- `updated_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 
 ---
 
@@ -262,17 +261,18 @@ Server-anchored live task time-tracking sessions for employees and managers (`em
 - `task_id` (uuid, NOT NULL, FK -> `tasks.id` ON DELETE CASCADE).
 - `work_date` (date, NOT NULL): PKT calendar date when session started.
 - `status` (text, NOT NULL, CHECK `IN ('running', 'paused', 'completed', 'logged')`).
+- `is_resumable` (boolean, NOT NULL, DEFAULT `false`): True when a paused session was logged so the task remains resumable (`Resume` / `Finish`) until resumed or closed via `finish_paused_task_timer`.
 - `started_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 - `last_resumed_at` (timestamptz, nullable): Anchor timestamp while `status = 'running'`.
 - `ended_at` (timestamptz, nullable): Finalization timestamp when completed/logged.
 - `accumulated_seconds` (integer, NOT NULL, DEFAULT `0`, CHECK `>= 0`).
-- `daily_log_id` (uuid, nullable, FK -> `daily_logs.id` ON DELETE SET NULL): Linked draft/submitted daily log.
-- `logged_hours` (numeric(6,4), nullable): Exact minute-precision hours recorded when marked logged.
+- `daily_log_id` (uuid, nullable, FK -> `daily_logs.id` ON DELETE SET NULL): Linked draft/submitted daily log (deleting an unsubmitted draft restores the session back to `paused`/`completed`).
+- `logged_hours` (numeric(6,4), nullable): Server-derived exact minute-precision hours recorded when marked logged (nearest minute, 1m floor, 24h cap).
 - `logged_at` (timestamptz, nullable).
 - `pause_reason` (text, nullable, CHECK `IN ('manual', 'clock_out', 'auto_clock_out', 'feature_disabled', 'task_completed')`).
 - `created_at` (timestamptz, NOT NULL, DEFAULT `now()`).
 - `updated_at` (timestamptz, NOT NULL, DEFAULT `now()`).
-- *Unique Partial Index*: `(user_id, task_id) WHERE status IN ('running', 'paused', 'completed')` (allows parallel timers across different tasks).
+- *Unique Partial Index*: `(user_id) WHERE status IN ('running', 'paused', 'completed')` (`uq_task_timer_single_active_per_user` — enforces strictly one active or pending-log timer per user).
 
 ---
 

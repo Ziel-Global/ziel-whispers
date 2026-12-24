@@ -114,6 +114,11 @@ export default function LogsAdminPage() {
       return;
     }
 
+    if (!editProjectId || editProjectId === MISC_PROJECT_ID) {
+      toast.error(t("logs:admin.addModal.validation.selectProject"));
+      return;
+    }
+
     const existingLog = (logs || []).find((l: any) => l.id === logId);
     const translationsPayload = buildTranslationsPayload(existingLog?.translations, language, {
       description: editDescriptionTranslated,

@@ -1,11 +1,17 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Timer, Play, Pause, Square, PenLine } from "lucide-react";
+import { Timer, Play, Pause, Square, AlertTriangle, ArrowRight } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTaskTimers } from "@/hooks/useTaskTimers";
-import { formatTimerDuration, roundSecondsToLogHours } from "@/lib/taskTimer";
+import { PendingLogRequiredDialog } from "@/components/task-timer/PendingLogRequiredDialog";
+import {
+  formatTimerDuration,
+  isPendingLogSession,
+  isResumablePausedSession,
+  roundSecondsToLogHours,
+} from "@/lib/taskTimer";
 import { getLocalizedText } from "@/lib/localizedContent";
 import { formatHours, formatNumber } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
@@ -15,23 +21,28 @@ export function ActiveTimersPopover() {
   const { t } = useTranslation("common");
   const { language } = useLanguage();
   const [open, setOpen] = useState(false);
+  const [pendingDialogOpen, setPendingDialogOpen] = useState(false);
   const {
     isEligible,
     isClockedIn,
     sessions,
+    runningSession,
+    pendingLogSession,
     runningCount,
     isMutating,
     getElapsedSeconds,
     pauseTimer,
     resumeTimer,
-    completeTimer,
+    finishRunningTimer,
+    finishPausedTimer,
     navigateToSubmitLog,
   } = useTaskTimers();
 
   if (!isEligible || sessions.length === 0) return null;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -39,9 +50,11 @@ export function ActiveTimersPopover() {
             "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors focus:outline-none",
             runningCount > 0
               ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-              : "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+              : pendingLogSession
+              ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+              : "border-border bg-muted/60 text-foreground hover:bg-muted"
           )}
-          aria-label={t("taskTimer.activeTimersTitle", { defaultValue: "Active Task Timers" })}
+          aria-label={t("taskTimer.activeTimersTitle", { defaultValue: "Task Based Logs" })}
         >
           <Timer className={cn("h-3.5 w-3.5", runningCount > 0 && "animate-pulse")} />
           <span className="hidden sm:inline">
@@ -50,9 +63,14 @@ export function ActiveTimersPopover() {
                   count: runningCount,
                   defaultValue: `${formatNumber(runningCount)} Running`,
                 })
-              : t("taskTimer.unloggedBadge", {
+              : pendingLogSession
+              ? t("taskTimer.unloggedBadge", {
+                  count: 1,
+                  defaultValue: "Pending Log",
+                })
+              : t("taskTimer.pausedBadge", {
                   count: sessions.length,
-                  defaultValue: `${formatNumber(sessions.length)} Pending Log`,
+                  defaultValue: `${formatNumber(sessions.length)} Paused`,
                 })}
           </span>
           <span className="sm:hidden">{formatNumber(sessions.length)}</span>
@@ -61,7 +79,7 @@ export function ActiveTimersPopover() {
       <PopoverContent align="end" className="w-[340px] p-0 overflow-hidden">
         <div className="px-3.5 py-2.5 border-b border-border bg-muted/40 flex items-center justify-between">
           <div className="text-xs font-semibold text-foreground">
-            {t("taskTimer.activeTimersTitle", { defaultValue: "Task Timers" })}
+            {t("taskTimer.activeTimersTitle", { defaultValue: "Task Based Logs" })}
           </div>
           <span className="text-[11px] text-muted-foreground">
             {t("taskTimer.sessionsCount", {
@@ -73,7 +91,10 @@ export function ActiveTimersPopover() {
 
         <div className="max-h-[320px] overflow-y-auto divide-y divide-border">
           {sessions.map((session) => {
-            const elapsedSec = getElapsedSeconds(session);
+            const isRunning = session.status === "running";
+            const isPendingLog = isPendingLogSession(session);
+            const isResumable = isResumablePausedSession(session);
+            const elapsedSec = isResumable ? 0 : getElapsedSeconds(session);
             const elapsedLabel = formatTimerDuration(elapsedSec, language);
             const roundedHours = roundSecondsToLogHours(elapsedSec);
             const taskTitle = getLocalizedText(
@@ -103,41 +124,48 @@ export function ActiveTimersPopover() {
                       </div>
                     )}
                   </div>
-                  <div className="text-end shrink-0">
-                    <div
-                      className={cn(
-                        "font-mono text-xs font-bold",
-                        session.status === "running"
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : "text-foreground"
-                      )}
-                    >
-                      {elapsedLabel}
+                  {!isResumable && (
+                    <div className="text-end shrink-0">
+                      <div
+                        className={cn(
+                          "font-mono text-xs font-bold",
+                          isRunning
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-foreground"
+                        )}
+                      >
+                        {elapsedLabel}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {formatHours(roundedHours)}
+                      </div>
                     </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      ~ {formatHours(roundedHours)}
-                    </div>
-                  </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-medium capitalize text-muted-foreground">
-                    {session.status === "running"
+                  <span className="text-[10.5px] font-medium text-muted-foreground">
+                    {isRunning
                       ? t("taskTimer.statusRunning", { defaultValue: "Running" })
+                      : isResumable
+                      ? t("taskTimer.statusPausedLogged", { defaultValue: "Paused (Log Added)" })
                       : session.status === "paused"
-                      ? t("taskTimer.statusPaused", { defaultValue: "Paused" })
-                      : t("taskTimer.statusCompleted", { defaultValue: "Completed" })}
+                      ? t("taskTimer.statusPaused", { defaultValue: "Paused — Log Pending" })
+                      : t("taskTimer.statusCompleted", { defaultValue: "Finished — Log Pending" })}
                   </span>
 
                   <div className="flex items-center gap-1.5">
-                    {session.status === "running" && (
+                    {isRunning && (
                       <>
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           disabled={isMutating}
-                          onClick={() => pauseTimer(session.id)}
+                          onClick={() => {
+                            setOpen(false);
+                            pauseTimer(session.id);
+                          }}
                           className="h-6 px-2 text-[11px] gap-1 border-amber-300 text-amber-800 hover:bg-amber-50 hover:text-amber-900"
                         >
                           <Pause className="h-3 w-3" />
@@ -148,16 +176,19 @@ export function ActiveTimersPopover() {
                           variant="outline"
                           size="sm"
                           disabled={isMutating}
-                          onClick={() => completeTimer(session.id)}
+                          onClick={() => {
+                            setOpen(false);
+                            finishRunningTimer(session.id);
+                          }}
                           className="h-6 px-2 text-[11px] gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900"
                         >
                           <Square className="h-3 w-3" />
-                          <span>{t("taskTimer.complete", { defaultValue: "Complete" })}</span>
+                          <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
                         </Button>
                       </>
                     )}
 
-                    {session.status === "paused" && (
+                    {isResumable && (
                       <>
                         {!isDoneTask && (
                           <Button
@@ -166,6 +197,25 @@ export function ActiveTimersPopover() {
                             size="sm"
                             disabled={isMutating}
                             onClick={() => {
+                              if (pendingLogSession) {
+                                setOpen(false);
+                                setPendingDialogOpen(true);
+                                return;
+                              }
+                              if (runningSession && runningSession.task_id !== session.task_id) {
+                                toast.error(
+                                  t("taskTimer.singleTaskRunningError", {
+                                    task: getLocalizedText(
+                                      runningSession.tasks?.title || "active task",
+                                      runningSession.tasks?.translations,
+                                      "title",
+                                      language
+                                    ),
+                                    defaultValue: "Only one task can run at a time. Please pause or finish the active task first.",
+                                  })
+                                );
+                                return;
+                              }
                               if (!isClockedIn) {
                                 toast.error(
                                   t("taskTimer.clockInRequired", {
@@ -184,34 +234,56 @@ export function ActiveTimersPopover() {
                         )}
                         <Button
                           type="button"
+                          variant="outline"
                           size="sm"
                           disabled={isMutating}
-                          onClick={() => {
-                            setOpen(false);
-                            navigateToSubmitLog(session);
-                          }}
-                          className="h-6 px-2 text-[11px] gap-1"
+                          onClick={() => finishPausedTimer(session.task_id)}
+                          className="h-6 px-2 text-[11px] gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900"
                         >
-                          <PenLine className="h-3 w-3" />
-                          <span>{t("taskTimer.submitLog", { defaultValue: "Submit Log" })}</span>
+                          <Square className="h-3 w-3" />
+                          <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
                         </Button>
                       </>
                     )}
 
-                    {session.status === "completed" && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={isMutating}
-                        onClick={() => {
-                          setOpen(false);
-                          navigateToSubmitLog(session);
-                        }}
-                        className="h-6 px-2 text-[11px] gap-1"
-                      >
-                        <PenLine className="h-3 w-3" />
-                        <span>{t("taskTimer.submitLog", { defaultValue: "Submit Log" })}</span>
-                      </Button>
+                    {isPendingLog && (
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setOpen(false);
+                            navigateToSubmitLog(session);
+                          }}
+                          className="h-6 px-2 text-[11px] gap-1 bg-[#EB5A1E] text-white hover:bg-[#C64715] hover:text-white font-semibold"
+                        >
+                          <AlertTriangle className="h-3 w-3" />
+                          <span>
+                            {t("taskTimer.goToPendingLog", {
+                              defaultValue: "Add Pending Log",
+                            })}
+                          </span>
+                          <ArrowRight className="h-3 w-3 rtl:rotate-180" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled
+                          className="h-6 px-2 text-[11px] gap-1 border-primary/35 text-primary"
+                        >
+                          <Play className="h-3 w-3" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled
+                          className="h-6 px-2 text-[11px] gap-1 border-emerald-300 text-emerald-800"
+                        >
+                          <Square className="h-3 w-3" />
+                        </Button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -221,5 +293,13 @@ export function ActiveTimersPopover() {
         </div>
       </PopoverContent>
     </Popover>
+
+    <PendingLogRequiredDialog
+      open={pendingDialogOpen}
+      onOpenChange={setPendingDialogOpen}
+      pendingSession={pendingLogSession}
+      onGoToPendingLog={navigateToSubmitLog}
+    />
+    </>
   );
 }

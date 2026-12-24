@@ -16,7 +16,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Plus } from "lucide-react";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
-import { MISC_PROJECT_ID } from "@/lib/utils";
 import { translateError } from "@/lib/errorTranslator";
 import { CATEGORIES } from "@/utils/logDateUtils";
 import { isWorkingDay } from "@/lib/workingDays";
@@ -160,7 +159,7 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
     setSubmitting(true);
     try {
       const isAssigned = userProjects.some((p: any) => p.id === data.project_id);
-      if (!isAssigned && data.project_id !== MISC_PROJECT_ID) {
+      if (!isAssigned) {
         toast.error(t("logs:admin.addModal.toasts.projectNotAssigned"));
         setSubmitting(false);
         return;
@@ -201,7 +200,7 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
 
       const { error } = await supabase.from("daily_logs").insert({
         user_id: data.user_id,
-        project_id: data.project_id === MISC_PROJECT_ID ? null : data.project_id || null,
+        project_id: data.project_id,
         task_id: finalTaskId,
         status_id: activeStatusId,
         hours_status_id: activeStatusId,
@@ -343,14 +342,11 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
                         </FormControl>
                         <SelectContent>
                           {userProjects.length > 0 ? (
-                            <>
-                              {userProjects.map((p: any) => (
-                                <SelectItem key={p.id} value={p.id}>
-                                  {p.name}
-                                </SelectItem>
-                              ))}
-                              <SelectItem value={MISC_PROJECT_ID}>{t("logs:miscellaneous")}</SelectItem>
-                            </>
+                            userProjects.map((p: any) => (
+                              <SelectItem key={p.id} value={p.id}>
+                                {p.name}
+                              </SelectItem>
+                            ))
                           ) : (
                             <div className="p-2 text-xs text-muted-foreground text-center">
                               {selectedUserId
@@ -391,7 +387,7 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
                 />
               </div>
 
-              {selectedUserId && selectedProjectId && selectedProjectId !== MISC_PROJECT_ID && (
+              {selectedUserId && selectedProjectId && (
                 <div className="z1-full"><TaskOutcomeSelector
                   tasks={tasksWithRemaining}
                   loadingTasks={loadingTasks}

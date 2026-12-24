@@ -162,20 +162,21 @@ The system enforces strict architectural separation between **historical effort 
 - If total submitted hours for that target working day are less than `expected_daily_hours` (default 8 hours), a modal alert appears upon logging in.
 - Selecting "Go to Logs" automatically sets the log form date to the missed day.
 
-### 3.6 Task Timer & Parallel Log Tracking
-- **Core Files**: `src/lib/taskTimer.ts`, `src/hooks/useTaskTimers.ts`, `src/components/task-timer/TaskTimerControl.tsx`, `src/components/task-timer/ActiveTimersPopover.tsx`, `src/components/task-timer/TimerPrefillBanner.tsx`, `src/components/employee/tabs/EmployeeAccessControlsTab.tsx`, `src/hooks/useLogSubmitData.ts`
-- **Database Table, Column & RPCs**: `users.task_timer_enabled` (default `true`), `task_timer_sessions`, `start_task_timer`, `pause_task_timer`, `resume_task_timer`, `complete_task_timer`, `mark_task_timer_session_logged`
-- **Role & Access Control**:
-  - Strictly available to `employee`, `project_manager`, and `hr_manager` when `users.task_timer_enabled = true` and workspace is not in `attendance_only` mode.
-  - Strictly excluded for `admin`, `client`, `client member`, and Platform SSAs (`Master_SSA`, `Provisioning_SSA`, `Support_SSA`) in both UI and database RLS/RPCs.
-  - Admins manage `users.task_timer_enabled` per employee/manager in **Access Controls** (logged to `audit_logs` as `user.task_timer_enabled_changed`). Turning it OFF auto-pauses running timers via trigger.
-- **State Machine & Parallel Tracking**:
+### 3.6 Task Based Logs & Manual Logged Hours Modes
+- **Core Files**: `src/lib/taskTimer.ts`, `src/hooks/useTaskTimers.ts`, `src/components/task-timer/TaskTimerControl.tsx`, `src/components/task-timer/ActiveTimersPopover.tsx`, `src/components/task-timer/PendingLogRequiredDialog.tsx`, `src/components/task-timer/TimerPrefillBanner.tsx`, `src/components/admin/ProfileTabViews.tsx`, `src/components/employee/tabs/EmployeeAccessControlsTab.tsx`, `src/hooks/useLogSubmitData.ts`
+- **Database Table, Columns, Triggers & RPCs**: `users.task_timer_enabled` (default `true`), `task_timer_sessions` (including `is_resumable` and single-active-per-user index `uq_task_timer_single_active_per_user`), `start_task_timer`, `pause_task_timer`, `resume_task_timer`, `complete_task_timer`, `finish_paused_task_timer`, `mark_task_timer_session_logged`, `trg_lock_timer_linked_draft_fields`, `trg_restore_task_timer_on_draft_delete`
+- **Mutually Exclusive Logging Modes & Access Control**:
+  - Strictly available to `employee`, `project_manager`, and `hr_manager` when workspace is not in `attendance_only` mode (strictly excluded for `admin`, `client`, `client member`, and Platform SSAs in UI and DB).
+  - Admins switch per user in **Access Controls** between two mutually exclusive modes (logged to `audit_logs` as `user.task_timer_enabled_changed`):
+    1. **Task Based Logs (`task_timer_enabled = true`, default)**: Timer-only workflow; assigned projects & assigned tasks only (no `"Other"`, no `"Miscellaneous"`); `Require Assigned Tasks` toggle is hidden and forced ON; direct manual log entry on `/logs/submit` is blocked.
+    2. **Manual Logged Hours (`task_timer_enabled = false`)**: Legacy manual workflow without timer UI (auto-pauses running timers and hides unlogged sessions); editable Hours + Minutes (`DurationInput`), assigned projects only (no `"Miscellaneous"`), and `Require Assigned Tasks` (`users.restrict_logs`) remains configurable for `"Other"` task control.
+  - **Miscellaneous Removed**: Removed from all log creation/edit dropdowns (employee/manager `/logs/submit`, Admin Add Log, Admin Edit Log); preserved only in read-only historical filters/reports.
+- **Single-Task State Machine & Mandatory Pending Log Flow**:
   - Users must be clocked in (open `attendance` session, not on approved full-day leave) and assigned/collaborator on a non-`done` task to start or resume a timer.
-  - Multiple tasks can run in **parallel**; a compact timer icon/pill on Dashboard cards, Project Tasks rows, and Kanban cards opens a clean **Task Timer Modal**, and an **Active Timers** popover in both `EmployeePortalTopBar.tsx` and `TopBar.tsx` manages all parallel timers from any page.
-  - States: `Idle` → `running` (**Pause**, **Complete**) → `paused` (**Resume**, **Submit Log**) / `completed` (**Submit Log**) → `logged` (counter resets to idle; historical tracked seconds remain archived).
-- **Auto-Pause & Submit Log Integration**:
-  - Database triggers auto-pause running timers on `attendance.clock_out` (manual, log-submit, or midnight auto clock-out), on Admin disabling `task_timer_enabled`, and on a task entering a `done` workflow status.
-  - Clicking **Submit Log** navigates to `/logs/submit?timerSessionId=<id>`, pre-filling today (PKT), Project, Task, and exact Hours + Minutes (nearest 1 minute, `1m` minimum floor, editable via paired `<DurationInput />`, formatted platform-wide and in CSV exports as `1h 20m` / `8h`). For `completed` timers, **Declare stage outcome** is pre-checked without mutating `tasks.status_id` directly. Saving the **Draft Log** marks the session `logged`, links `daily_log_id`, and resets the task counter.
+  - **Strictly one active or unlogged timer per user** at a time (no parallel timers).
+  - Controls: `Idle` (`Start`) → `running` (`Pause` | `Finish`) → auto-redirect to `/logs/submit?timerSessionId=<id>` with **locked (non-editable)** Duration (nearest 1 minute, `1m` floor), Project, Task, and Date.
+  - While an unlogged `paused` or `completed` session exists, `Resume`, `Finish`, and starting/resuming any other task are blocked (`PendingLogRequiredDialog` prompts the user to add the pending log entry first).
+  - Saving the draft log calls `mark_task_timer_session_logged` (which derives and enforces exact hours server-side from `accumulated_seconds` on both `daily_logs` and `task_timer_sessions`). Paused tasks unlock (`is_resumable = true`) so the user can `Resume` (starting a fresh `00:00:00` segment with zero double-counting) or `Finish` (`finish_paused_task_timer`, returning cleanly to Idle with no `0m` log). Deleting an unsubmitted timer-linked draft restores the linked timer session back to `paused`/`completed` via `trg_restore_task_timer_on_draft_delete`.
 
 ### 3.7 Team Activity Monitoring Workspace (`/team-activity`)
 - **Core Files**: `src/pages/TeamActivity.tsx`, `src/hooks/useTeamActivityData.ts`, `src/components/team-activity/*`, `src/components/team-activity/teamActivity.css`, migration `20271224000000_team_activity_timer_read_policy.sql`

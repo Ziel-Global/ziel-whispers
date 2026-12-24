@@ -682,5 +682,6 @@
   "Condition Not Met": "الشرط غير متحقق",
   "No runs yet": "لا توجد عمليات تنفيذ بعد",
   "Execution history appears after rules run in the portal.": "يظهر سجل التنفيذ بعد تشغيل القواعد في البوابة.",
-  "tasks": "مهام"
+  "tasks": "مهام",
+  "Team Activity": "نشاط الفريق"
 }

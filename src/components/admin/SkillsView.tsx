@@ -1,21 +1,19 @@
 // Skills tab of a user profile in the Ziel One admin design. Data and saving come from EmployeeSkillsTab.
 import { useState, type FormEvent } from "react";
 import type { ProficiencyLevel } from "@/types/skills";
-import { formatPercent, toArabicDigits } from "@/lib/formatters";
-import { Btn, Card, Drawer, Empty, IconBtn, PBar, Pill, Stats, num, tx } from "./kit";
+import { toArabicDigits } from "@/lib/formatters";
+import { Btn, Card, Drawer, Empty, IconBtn, PBar, Pill, tx } from "./kit";
 
 type Skill = { id: string; name: string; category: string; level: ProficiencyLevel; verified: boolean; updated: string };
 type Props = {
   skills: Skill[]; loading: boolean; canVerify: boolean;
   dictionary: { id: string; name: string; category: string }[];
-  kpis: { technicalCount: number; techAvg: string; domainCount: number; domainSub: string; softCount: number; softSub: string; verifiedLabel: string; verifiedPct: number };
-  evaluations: { id: string; score: number; comments?: string; skills?: { name: string }; evaluator?: { full_name?: string } }[];
   categoryLabel: (c?: string) => string; levelLabel: (l: ProficiencyLevel) => string;
   onSave: (skillId: string, level: ProficiencyLevel, evaluate: boolean, note: string) => Promise<void>;
   onRemove: (skillId: string) => Promise<void>;
 };
 
-export function SkillsView({ skills, loading, canVerify, dictionary, kpis: k, evaluations, categoryLabel, levelLabel, onSave, onRemove }: Props) {
+export function SkillsView({ skills, loading, canVerify, dictionary, categoryLabel, levelLabel, onSave, onRemove }: Props) {
   // null = closed; without `skill` the popup adds a new one
   const [form, setForm] = useState<{ skill?: Skill } | null>(null);
   return (
@@ -31,17 +29,6 @@ export function SkillsView({ skills, loading, canVerify, dictionary, kpis: k, ev
         ))}
         {!skills.length && <Empty t={loading ? "Loading..." : "No skills yet"} i="star" />}
       </Card>
-      <Stats items={[
-        { l: "Technical skills", v: k.technicalCount, s: tx("Average level {{n}}", { n: toArabicDigits(k.techAvg) }), i: "star", t: "orange" },
-        { l: "Domain skills", v: k.domainCount, s: k.domainSub, i: "briefcase", t: "purple" },
-        { l: "Soft skills", v: k.softCount, s: k.softSub, i: "users", t: "blue" },
-        { l: "Verified skills", v: toArabicDigits(k.verifiedLabel), s: tx("{{n}} verified", { n: formatPercent(k.verifiedPct) }), i: "check", t: "green" },
-      ]} />
-      {evaluations.length > 0 && (
-        <Card t="Skill evaluations" s="Verified by an administrator">
-          {evaluations.map((e) => <div key={e.id} className="list-row"><div className="grow"><h4>{e.skills?.name || "—"}</h4><small>{[e.comments, e.evaluator?.full_name].filter(Boolean).join(" · ") || "—"}</small></div><strong>{num(`${e.score}/5`)}</strong></div>)}
-        </Card>
-      )}
       {form && <SkillForm skill={form.skill} {...{ canVerify, dictionary, categoryLabel, levelLabel, onSave, onRemove }} onClose={() => setForm(null)} />}
     </div>
     </div>

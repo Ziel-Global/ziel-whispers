@@ -27,6 +27,8 @@ export const num = (v: ReactNode): ReactNode => {
 export const chartText = (html: string) => html.replace(/>(\d+)(h?)</g, (_, n, h) => `>${h ? tx("{{n}}h", { n: +n }) : toArabicDigits(n)}<`).replace("Breakdown chart", tx("Breakdown chart"));
 export const loc = (o: any, field = "full_name"): string => getLocalizedText(o?.[field], o?.translations, field);
 export const cap = (s?: string | null) => (s || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+/** Short name of a task, made from its id. */
+export const taskRef = (id: string) => "TASK-" + id.replace(/-/g, "").slice(0, 6).toUpperCase();
 export const pc = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 export const hrs = (n: number) => tx("{{n}}h", { n: Math.round(n * 10) / 10 });
 export const hm = (t?: string | null) => (t ? toArabicDigits(new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Karachi" })) : "—");
@@ -109,8 +111,8 @@ export const StatCard = ({ x, mini, link }: { x: Stat; mini?: boolean; link?: bo
       <div className="stat-bottom">{x.d && <span className="delta"><I n="arrowup" sm />{x.d}</span>}<span className="stat-sub">{tx(x.s)}</span>{link && <span className="stat-link-icon"><I n="right" sm /></span>}</div>
     </div>
 );
-export type Tab = { k: string; l: string; i: string; n?: number };
-export const Tabs = ({ items, cur, on }: { items: Tab[]; cur: string; on: (k: string) => void }) => <div className="tabs" role="tablist">{items.map((x) => <button key={x.k} type="button" role="tab" aria-selected={cur === x.k} className={`tab ${cur === x.k ? "active" : ""}`} onClick={() => on(x.k)}><I n={x.i} sm /><span className="tab-label">{tx(x.l)}</span>{x.n != null && <span className="count">{num(x.n)}</span>}</button>)}</div>;
+export type Tab = { k: string; l: string; i: string; n?: number; /** Orange number: something is waiting. */ hot?: boolean };
+export const Tabs = ({ items, cur, on }: { items: Tab[]; cur: string; on: (k: string) => void }) => <div className="tabs" role="tablist">{items.map((x) => <button key={x.k} type="button" role="tab" aria-selected={cur === x.k} className={`tab ${cur === x.k ? "active" : ""}`} onClick={() => on(x.k)}><I n={x.i} sm /><span className="tab-label">{tx(x.l)}</span>{x.n != null && <span className={`count ${x.hot ? "hot" : ""}`}>{num(x.n)}</span>}</button>)}</div>;
 export const Seg = ({ items, cur, on, nav }: { items: { l: string; i: string }[]; cur: string; on: (l: string) => void; /** Dark rail, for a second row of tabs. */ nav?: boolean }) => <div className={nav ? "seg nav-seg" : "seg"} role="group">{items.map((x) => <button key={x.l} type="button" aria-pressed={cur === x.l} className={cur === x.l ? "active" : ""} onClick={() => on(x.l)}><I n={x.i} sm /><span>{tx(x.l)}</span></button>)}</div>;
 export const Card = ({ t, s, a, children }: { t: string; s?: string; a?: ReactNode; children: ReactNode }) => <section className="card"><div className="card-head"><div><h2>{tx(t)}</h2>{s && <p>{tx(s)}</p>}</div>{a}</div><div className="card-body">{children}</div></section>;
 export const Row = ({ i, t, s, r, c = "", on }: { i: string; t: string; s: string; r?: ReactNode; c?: string; on?: () => void }) => <div className={`list-row ${on ? "clickable" : ""}`} role={on ? "button" : undefined} tabIndex={on ? 0 : undefined} onClick={on} onKeyDown={(e) => e.key === "Enter" && on?.()}><div className={`ico-box ${c}`}><I n={i} /></div><div className="grow"><h4 className="truncate">{t}</h4><small>{s}</small></div>{r}</div>;
@@ -120,8 +122,8 @@ export const Empty = ({ t = "No records found", s, i = "folder", a }: { t?: stri
 export type Col = { h: string; v: (r: any) => any; c?: (r: any) => ReactNode; flat?: boolean };
 type Opt = string | [string, string];
 export type Filter = { all: string; opts: Opt[]; f: (r: any) => any };
-export function Table({ name, ph, cols, rows, loading, filters = [], tools, end, onRow, act, check, expand, foot, onExport }: {
-  name: string; ph?: string; cols: Col[]; rows: any[]; loading?: boolean; filters?: Filter[]; tools?: ReactNode; end?: ReactNode; onRow?: (r: any) => void; act?: (r: any) => ReactNode;
+export function Table({ name, ph, cols, rows, loading, filters = [], tools, end, onRow, rowCls, act, check, expand, foot, onExport }: {
+  name: string; ph?: string; cols: Col[]; rows: any[]; loading?: boolean; filters?: Filter[]; tools?: ReactNode; end?: ReactNode; onRow?: (r: any) => void; rowCls?: (r: any) => string; act?: (r: any) => ReactNode;
   check?: { ids: Set<string>; set: (s: Set<string>) => void; del?: () => void }; expand?: (r: any) => ReactNode; foot?: ReactNode; /** Gets the rows left after search and filters. */ onExport?: (rows: any[]) => void;
 }) {
   const [q, setQ] = useState(""), [f, setF] = useState<string[]>(filters.map(() => "")), [sort, setSort] = useState<[number, number] | null>(null), [pg, setPg] = useState(0), [size, setSize] = useState(10), [tight, setTight] = useState(false);
@@ -152,7 +154,7 @@ export function Table({ name, ph, cols, rows, loading, filters = [], tools, end,
         </tr></thead>
         <tbody>
           {shown.map((r) => { const more = expand?.(r); return <Fragment key={r.id}>
-            <tr className={onRow ? "clickable" : ""} onClick={onRow && (() => onRow(r))}>
+            <tr className={`${onRow ? "clickable" : ""} ${rowCls?.(r) || ""}`} onClick={onRow && (() => onRow(r))}>
               {check && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={tx("Select row")} checked={check.ids.has(r.id)} onChange={(e) => { const s = new Set(check.ids); if (e.target.checked) s.add(r.id); else s.delete(r.id); check.set(s); }} /></td>}
               {cols.map((c) => <td key={c.h}>{c.c ? c.c(r) : num(c.v(r) || "—")}</td>)}
               {act && <td className="action-col" onClick={(e) => e.stopPropagation()}>{act(r)}</td>}
@@ -177,4 +179,4 @@ export function Table({ name, ph, cols, rows, loading, filters = [], tools, end,
 
 // ---- record pages (user profile, project)
 export const RecordTop = ({ back, label, onBack }: { back: string; label: string; onBack: () => void }) => <div className="record-context"><div className="record-context-left"><button type="button" className="back-control" aria-label={tx(back)} onClick={onBack}><I n="left" sm /><span>{tx(back)}</span></button><span className="record-context-divider" /><span className="record-context-label">{tx(label)}</span></div></div>;
-export const RecordHead = ({ t, sub, id, badges, meta, children }: { t: string; sub: string; id: ReactNode; badges: ReactNode; meta: [string, ReactNode][]; children?: ReactNode }) => <header className="record-header project-banner"><div className="record-header-main"><div className="record-header-identity">{id}</div><div className="record-header-copy"><div className="record-header-title"><h1>{t}</h1><div className="record-header-badges">{badges}</div></div><div className="record-header-subtitle">{sub}</div><div className="record-header-meta">{meta.map(([i, l]) => <span key={i}><I n={i} sm /> {l}</span>)}</div></div></div><div className="record-header-actions">{children}</div></header>;
+export const RecordHead = ({ t, sub, id, badges, meta, children }: { t: string; sub: string; id: ReactNode; badges: ReactNode; meta: [string, ReactNode][]; children?: ReactNode }) => <header className="record-header project-banner"><div className="record-header-main"><div className="record-header-identity">{id}</div><div className="record-header-copy"><div className="record-header-title"><h1>{t}</h1><div className="record-header-badges">{badges}</div></div><div className="record-header-subtitle">{sub}</div>{meta.length > 0 && <div className="record-header-meta">{meta.map(([i, l]) => <span key={i}><I n={i} sm /> {l}</span>)}</div>}</div></div><div className="record-header-actions">{children}</div></header>;

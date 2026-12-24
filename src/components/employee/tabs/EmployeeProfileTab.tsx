@@ -4,12 +4,7 @@
  * IMPLEMENTED (wired):
  *   - ProfileCards: numbers, employment details, working arrangements, recent activity
  *   - EmployeeProfileForm: Profile & Employment + Work Schedule form, opened in the slider (react-hook-form → users upsert)
- *   - Employee Snapshot (status/role/department + employee_skills count)
  *   - Night Shift / Overtime toggles bound to form fields
- *
- * FRONTEND TEMPLATE ONLY:
- *   - Account & Activity (last login / last work log / manager / location)
- *   - Recent Admin Changes timeline
  */
 import { useQuery } from "@tanstack/react-query";
 import { UseFormReturn } from "react-hook-form";
@@ -552,23 +547,6 @@ export function EmployeeProfileTab({
   const features = useTenantFeatures();
   const [defaultShiftStart, defaultShiftEnd] = useDefaultShift();
 
-  const { data: skillsCount = 0 } = useQuery({
-    queryKey: ["employee-skills-count", employee?.id],
-    queryFn: async () => {
-      const { count, error } = await supabase
-        .from("employee_skills" as any)
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", employee.id);
-      if (error) return 0;
-      return count || 0;
-    },
-    enabled: !!employee?.id,
-  });
-
-  const status = employee?.status || "active";
-  const tRole = (v: string) => t(`employees:list.roles.${v}`, { defaultValue: roleLabel(v) });
-  const tStatus = (v: string) => t(`employees:list.statuses.${v}`, { defaultValue: statusLabel(v) });
-
   return (
     <div className="flex flex-col gap-4 w-full min-w-0">
       <ProfileCards employee={employee} projects={employeeProjects} monthly={monthlyStats} shift={[defaultShiftStart, defaultShiftEnd]} onEdit={onEdit} />
@@ -630,112 +608,6 @@ export function EmployeeProfileTab({
               </div>
             </section>
           )}
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start min-w-0">
-          {/* Employee Snapshot — wired */}
-          <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px]">
-            <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
-              {t("employees:detail.profileTab.snapshotTitle")}
-            </div>
-            <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-              {t("employees:detail.profileTab.snapshotSub")}
-            </div>
-            <div className="grid grid-cols-2 gap-2.5 mt-3.5">
-              <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
-                <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">
-                  {t("employees:detail.profileTab.status")}
-                </div>
-                <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">{tStatus(status)}</div>
-              </div>
-              <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
-                <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">
-                  {t("employees:detail.profileTab.role")}
-                </div>
-                <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">
-                  {tRole(employee?.role || "employee")}
-                </div>
-              </div>
-              <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
-                <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">
-                  {t("employees:detail.profileTab.department")}
-                </div>
-                <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">
-                  {employee?.department || "—"}
-                </div>
-              </div>
-              {!features.isAttendanceOnly && (
-                <div className="bg-[#F8F7F6] border border-black/[0.05] rounded-[10px] p-2.5 min-w-0">
-                  <div className="text-[9px] font-semibold text-[#A0A0A7] uppercase tracking-wide">
-                    {t("employees:detail.profileTab.skills")}
-                  </div>
-                  <div className="text-[12.5px] font-bold text-[#252529] mt-1 truncate">
-                    {formatNumber(skillsCount)}
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/*
-            IMPLEMENTED: Account & Activity UI matching mock info list.
-            REMAINING: Wire last login (auth/session), last work log (daily_logs),
-            manager assignment, and location/onsite status from real data sources.
-          */}
-          <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px]">
-            <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
-              {t("employees:detail.profileTab.accountActivityTitle")}
-            </div>
-            <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
-              {t("employees:detail.profileTab.accountActivitySub")}
-            </div>
-            <div className="mt-3.5 flex flex-col">
-              <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
-                <span className="text-[11px] text-[#8B8B92]">{t("employees:detail.profileTab.lastLogin")}</span>
-                <span className="text-[11.5px] font-semibold text-[#3F3F45]">—</span>
-              </div>
-              {features.logs && (
-                <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
-                  <span className="text-[11px] text-[#8B8B92]">{t("employees:detail.profileTab.lastWorkLog")}</span>
-                  <span className="text-[11.5px] font-semibold text-[#3F3F45]">—</span>
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
-                <span className="text-[11px] text-[#8B8B92]">{t("employees:detail.profileTab.manager")}</span>
-                <span className="text-[11.5px] font-semibold text-[#3F3F45]">—</span>
-              </div>
-              <div className="flex items-center justify-between gap-3 py-2.5">
-                <span className="text-[11px] text-[#8B8B92]">{t("employees:detail.profileTab.location")}</span>
-                <span className="text-[11.5px] font-semibold text-[#3F3F45]">—</span>
-              </div>
-            </div>
-          </section>
-
-          {/*
-            IMPLEMENTED: Recent Admin Changes timeline UI matching mock.
-            REMAINING: Query audit_logs for this user (shift/project/access changes)
-            and render real actor + timestamp rows.
-          */}
-          {features.audit && (
-            <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px]">
-              <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
-                {t("employees:detail.profileTab.recentChangesTitle")}
-              </div>
-              <div className="flex flex-col gap-2.5 mt-[13px]">
-                <div className="flex gap-[9px]">
-                  <span className="w-[7px] h-[7px] rounded-full bg-[#EB5A1E] mt-[5px] shrink-0" />
-                  <div>
-                    <div className="text-[11.5px] font-semibold text-[#252529]">
-                      {t("employees:detail.profileTab.noRecentChanges")}
-                    </div>
-                    <div className="text-[10px] text-[#9A9AA0] mt-0.5 leading-normal">
-                      {t("employees:detail.profileTab.recentChangesSub")}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-          )}
-        </div>
     </div>
   );
 }

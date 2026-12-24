@@ -15,6 +15,7 @@ import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
 import { LocalizedInput } from "@/components/ui/localized-field";
+import { Btn, Drawer, tx, useAdminUi } from "@/components/admin/kit";
 
 export interface SprintModalsProps {
   addSprintOpen: boolean; setAddSprintOpen: (open: boolean) => void;
@@ -51,6 +52,8 @@ export interface SprintModalsProps {
 export function SprintModals(props: SprintModalsProps) {
   const { t } = useTranslation(["projectModals", "common"]);
   const { language } = useLanguage();
+  const adminUi = useAdminUi();
+  const closeNewSprint = () => { props.setAddSprintOpen(false); props.setSprintTaskIds([]); };
   const statusColor = (statusId: string | null) => {
     if (!statusId) return "";
     return getStatusColor(props.workflowStatuses || [], statusId);
@@ -106,7 +109,32 @@ export function SprintModals(props: SprintModalsProps) {
       </Dialog>
 
       {/* Add Sprint Dialog */}
-      <Dialog open={addSprintOpen} onOpenChange={(open) => { setAddSprintOpen(open); if (!open) { setSprintTaskIds([]); } }}>
+      {adminUi && addSprintOpen && (
+        <Drawer center t="New sprint" onClose={closeNewSprint} foot={<><Btn l="Cancel" on={closeNewSprint} /><button type="submit" form="new-sprint" className="btn primary">{tx("Create sprint")}</button></>}>
+          <form id="new-sprint" className="form-grid" onSubmit={createSprint}>
+            <div className="field">
+              <label htmlFor="sprint-name">{tx("Sprint name")} <span className="required">*</span></label>
+              <LocalizedInput id="sprint-name" value={sprintName} onChange={setSprintName} translatedValue={sprintNameLoc ?? ""} onTranslatedChange={setSprintNameLoc ?? (() => {})} required />
+            </div>
+            <div className="field">
+              <label htmlFor="sprint-phase">{tx("Phase")}</label>
+              <select id="sprint-phase" className="select" value={sprintPhaseId} onChange={(e) => setSprintPhaseId(e.target.value)}>
+                <option value="">{tx("No phase")}</option>
+                {(phases || []).map((p: any) => <option key={p.id} value={p.id}>{getLocalizedText(p.title, p.translations, "title", language)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="sprint-start">{tx("Start date")} <span className="required">*</span></label>
+              <input id="sprint-start" type="date" value={sprintStartDate} onChange={(e) => setSprintStartDate(e.target.value)} required max={sprintEndDate || undefined} />
+            </div>
+            <div className="field">
+              <label htmlFor="sprint-end">{tx("End date")} <span className="required">*</span></label>
+              <input id="sprint-end" type="date" value={sprintEndDate} onChange={(e) => setSprintEndDate(e.target.value)} required min={sprintStartDate || undefined} />
+            </div>
+          </form>
+        </Drawer>
+      )}
+      <Dialog open={addSprintOpen && !adminUi} onOpenChange={(open) => { setAddSprintOpen(open); if (!open) { setSprintTaskIds([]); } }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{t("sprint.addTitle")}</DialogTitle></DialogHeader>
           <form onSubmit={createSprint} className="space-y-4">

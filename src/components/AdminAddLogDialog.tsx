@@ -246,6 +246,7 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
       setOpen(false);
       resetDialogState();
       queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
+      queryClient.invalidateQueries({ queryKey: ["project-logs"] });
       queryClient.invalidateQueries({ queryKey: ["employee-project-tasks"] });
     } catch (err: any) {
       toast.error(translateError(err));

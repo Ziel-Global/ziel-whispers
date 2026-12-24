@@ -140,8 +140,6 @@ export function EmployeeSkillsTab({ userId, isAdmin, isOwnProfile }: EmployeeSki
         loading={loadingEmployeeSkills}
         canVerify={isAdmin}
         dictionary={allSkills}
-        kpis={kpis}
-        evaluations={skillEvaluations}
         categoryLabel={categoryLabel}
         levelLabel={levelLabel}
         onSave={async (skillId, level, evaluate, note) => {

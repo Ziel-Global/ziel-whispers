@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { addDays, format, startOfWeek } from "date-fns";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,7 +13,7 @@ import { translateError } from "@/lib/errorTranslator";
 import { formatDate } from "@/lib/formatters";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { hasRichContent, stripHtml, toSlug } from "@/lib/utils";
-import { Avt, Btn, Card, Dots, Empty, GhostBtn, HEALTH, Head, HealthPill, I, IconBtn, Menu, PBar, PIcon, Pill, RecordHead, RecordTop, Row, Seg, StatCard, Stats, Switch, Legend, Table, Tabs, cap, chartText, csv, hrs, loc, num, pc, tx, useForms, type Item } from "./kit";
+import { Avt, Btn, Card, Dots, Empty, GhostBtn, HEALTH, Head, HealthPill, I, IconBtn, Menu, PBar, PIcon, Pill, RecordHead, RecordTop, Row, Seg, StatCard, Stats, Switch, Legend, Table, Tabs, cap, chartText, csv, hrs, loc, num, pc, taskRef, tx, useForms, type Item } from "./kit";
 import { barChart, donut } from "./art";
 import { useProjectMetrics, type ProjectMetric } from "./useAdminData";
 
@@ -49,15 +49,17 @@ export function ProjectsView({ projects, loading, onEdit, onDelete }: { projects
               { h: "Project manager", v: (p) => loc(pm.get(p.id).manager), c: (p) => { const m = pm.get(p.id).manager; return m ? <div className="flex"><Avt n={loc(m)} src={m.avatar_url} s="sm" />{loc(m)}</div> : "—"; } },
               { h: "Team", flat: true, v: (p) => pm.get(p.id).all.map((u) => loc(u)).join(", "), c: (p) => <Team l={pm.get(p.id).all} /> },
               { h: "Progress", v: (p) => pm.get(p.id).pct, c: (p) => <div style={{ minWidth: 95 }}><div className="between" style={{ marginBottom: 5 }}><small>{tx("Tasks")}</small><strong>{num(`${pm.get(p.id).pct}%`)}</strong></div><PBar v={pm.get(p.id).pct} /></div> },
-              { h: "Due date", v: (p) => p.end_date }, { h: "Health", v: (p) => tx(health(pm.get(p.id).health)), c: (p) => <HealthPill k={pm.get(p.id).health} /> }, { h: "Status", v: (p) => tx(cap(p.status)), c: (p) => <Pill l={cap(p.status)} /> }, { h: "Created", v: (p) => p.created_at?.slice(0, 10) },
+              { h: "Due date", v: (p) => p.end_date }, { h: "Health", v: (p) => tx(health(pm.get(p.id).health)), c: (p) => <HealthPill k={pm.get(p.id).health} /> }, { h: "Status", v: (p) => tx(cap(p.status)), c: (p) => <Pill l={cap(p.status)} /> },
             ]} />}
       </div>
     </div>
   );
 }
 
+/** The portal stores "archived" for what the design calls an inactive client. */
+const clientStatus = (c: any) => (c.status === "active" ? "Active" : "Inactive");
 const WORST = ["delayed", "at_risk", "on_track"];
-export function ClientsView({ clients, loading, counts, onAdd, onOpen, onEdit, onArchive, onDelete, sel }: { clients: any[]; loading: boolean; counts?: Record<string, number>; onAdd: () => void; onOpen: (c: any) => void; onEdit: (c: any) => void; onArchive: (id: string, status: string) => void; onDelete: (id: string) => void; sel: { ids: Set<string>; set: (s: Set<string>) => void; del?: () => void } }) {
+export function ClientsView({ clients, loading, counts, onAdd, onOpen, onEdit, onDelete }: { clients: any[]; loading: boolean; counts?: Record<string, number>; onAdd: () => void; onOpen: (c: any) => void; onEdit: (c: any) => void; onDelete: (id: string) => void }) {
   const pm = useProjectMetrics(), index = new Map(clients.map((c, i) => [c.id, i]));
   useLanguage();
   /** A client is as healthy as its worst active project. */
@@ -66,13 +68,13 @@ export function ClientsView({ clients, loading, counts, onAdd, onOpen, onEdit, o
     <div className="z1">
       <Head t="Clients" s="Manage client relationships, contacts and delivery portfolios."><Btn l="New client" i="plus" c="primary" on={onAdd} /></Head>
       <Stats items={[{ l: "Total clients", v: clients.length, s: "Client organisations", i: "building", t: "orange" }, { l: "Active relationships", v: clients.filter((c) => c.status === "active").length, s: "Engaged accounts", i: "checkcircle", t: "green" }, { l: "Client projects", v: pm.projects.filter((p: any) => p.client_id).length, s: "Across all clients", i: "briefcase", t: "blue" }, { l: "At-risk projects", v: pm.atRisk, s: "Review required", i: "alert", t: "red" }]} />
-      <div className="section-gap"><Table name="clients" loading={loading} ph="Search clients or contacts..." rows={clients} check={sel} filters={[{ all: "All statuses", opts: [["active", "Active"], ["inactive", "Inactive"], ["archived", "Archived"]], f: (c) => c.status }]}
-        onRow={onOpen} act={(c) => <Dots l="Client actions" items={[{ i: "external", l: "View client", on: () => onOpen(c) }, { i: "edit", l: "Edit client", on: () => onEdit(c) }, { i: "folder", l: c.status === "archived" ? "Restore client" : "Archive client", on: () => onArchive(c.id, c.status) }, { i: "trash", l: "Delete client", on: () => onDelete(c.id), danger: true }]} />}
+      <div className="section-gap"><Table name="clients" loading={loading} ph="Search clients or contacts..." rows={clients} filters={[{ all: "All statuses", opts: ["Active", "Inactive"], f: clientStatus }]}
+        onRow={onOpen} act={(c) => <Dots l="Client actions" items={[{ i: "external", l: "View client", on: () => onOpen(c) }, { i: "edit", l: "Edit client", on: () => onEdit(c) }, { i: "trash", l: "Delete client", on: () => onDelete(c.id), danger: true }]} />}
         cols={[
           { h: "Client", v: (c) => `${loc(c, "name")} ${loc(c, "industry")}`, c: (c) => <div className="flex"><PIcon n={c.name} i={index.get(c.id)} /><div><div className="main-cell">{loc(c, "name")}</div><div className="cell-sub">{loc(c, "industry")}</div></div></div> },
-          { h: "Contact", v: (c) => `${loc(c, "contact_name")} ${c.contact_email || ""}`, c: (c) => (c.contact_name || c.contact_email ? <div className="flex"><Avt n={c.contact_name || c.contact_email} s="sm" /><div><div>{loc(c, "contact_name")}</div><div className="cell-sub">{c.contact_email}</div></div></div> : "—") },
-          { h: "Location", v: (c) => c.contact_phone, c: (c) => <span dir="ltr">{num(c.contact_phone || "—")}</span> }, { h: "Projects", v: (c) => counts?.[c.id] || 0, c: (c) => num(counts?.[c.id] || 0) },
-          { h: "Delivery health", v: (c) => tx(health(state(c.id))), c: (c) => <HealthPill k={state(c.id)} /> }, { h: "Status", v: (c) => tx(cap(c.status)), c: (c) => <Pill l={cap(c.status)} /> }, { h: "Created", v: (c) => c.created_at?.slice(0, 10) },
+          { h: "Contact", v: (c) => `${loc(c, "contact_name")} ${c.contact_email || ""}`, c: (c) => (c.contact_name || c.contact_email ? <div className="flex"><Avt n={c.contact_name || c.contact_email} s="sm" />{loc(c, "contact_name") || c.contact_email}</div> : "—") },
+          { h: "Location", v: (c) => c.contact_phone, c: (c) => <span dir="ltr">{num(c.contact_phone || "—")}</span> }, { h: "Projects", flat: true, v: (c) => counts?.[c.id] || 0, c: (c) => num(counts?.[c.id] || 0) },
+          { h: "Delivery health", flat: true, v: (c) => tx(health(state(c.id))), c: (c) => <HealthPill k={state(c.id)} /> }, { h: "Status", v: (c) => tx(clientStatus(c)), c: (c) => <Pill l={clientStatus(c)} /> },
         ]} /></div>
     </div>
   );
@@ -84,7 +86,7 @@ export function ClientDetail({ c, i, onBack, onEdit }: { c: any; i: number; onBa
   return (
     <div className="z1">
       <RecordTop back="Back to clients" label="Client workspace" onBack={onBack} />
-      <RecordHead t={loc(c, "name")} sub={[loc(c, "industry"), c.contact_phone].filter(Boolean).join(" · ")} id={<PIcon n={c.name} i={i} />} badges={<Pill l={cap(c.status)} />} meta={[]}><Btn l="Edit client" i="edit" on={onEdit} /></RecordHead>
+      <RecordHead t={loc(c, "name")} sub={[loc(c, "industry"), c.contact_phone].filter(Boolean).join(" · ")} id={<PIcon n={c.name} i={i} />} badges={<Pill l={clientStatus(c)} />} meta={[]}><Btn l="Edit client" i="edit" on={onEdit} /></RecordHead>
       <Tabs cur={tab} on={setTab} items={[{ k: "overview", l: "Overview", i: "dashboard" }, { k: "projects", l: "Projects", i: "briefcase" }, { k: "contacts", l: "Contacts", i: "users" }, { k: "activity", l: "Activity", i: "audit" }]} />
       {tab === "overview" && <>
         <Stats items={[{ l: "Projects", v: list.length, s: "Total engagements", i: "briefcase", t: "orange" }, { l: "Active projects", v: list.filter((p) => p.status === "active").length, s: "In delivery", i: "target", t: "green" }, { l: "Delivery risks", v: list.filter((p) => p.status === "active" && pm.risky(p.id)).length, s: "Needs review", i: "alert", t: "red" }]} />
@@ -117,7 +119,9 @@ export function ProjectTop({ p, health: state, tab, onTab, onBack, on, counts, s
   );
 }
 
-const BAR: Record<string, string> = { backlog: "", todo: "blue", in_progress: "amber", review: "purple", done: "green" };
+/** Bar and chart colours go by the stage's place in the workflow, as in the design; finished stages are always green. */
+const last = (l: string[]) => (s: any, i: number) => (s.category === "done" ? l[4] : l[i % 4]);
+const BAR = last(["", "blue", "amber", "purple", "green"]), STAGE = last(["#cdd0d8", "#a0a0a6", "#ec581f", "#b6a69b", "#16b960"]);
 const PILL: Record<string, string> = { in_progress: "blue", review: "amber", done: "green" };
 const LANE: Record<string, string> = { backlog: "#85858b", todo: "#a1a1a7", in_progress: "#ec581f", review: "#6f6f77", done: "#16b960" };
 type Work = { tasks: any[]; statuses: any[]; sprints: any[]; phases: any[] };
@@ -127,7 +131,7 @@ const who = (t: any) => t.users?.full_name || tx("Unassigned");
 const text = (t: any) => stripHtml(loc(t, "description"));
 const taskCount = (n: number) => tx(n === 1 ? "{{n}} task" : "{{n}} tasks", { n });
 
-export function ProjectOverviewView({ project: p, tasks, statuses, sprints, logs, team, onTab, phasePct }: Omit<Work, "phases"> & { project: any; logs: any[]; team: any[]; onTab: (t: string) => void; phasePct: number }) {
+export function ProjectOverviewView({ project: p, tasks, statuses, sprints, logs, team, onTab }: Omit<Work, "phases"> & { project: any; logs: any[]; team: any[]; onTab: (t: string) => void }) {
   const nav = useNavigate(), manager = useProjectMetrics().get(p.id).manager, done = doneSet(statuses), ready = tasks.filter((t) => isDone(t, done)).length, pct = pc(ready, tasks.length), used = Math.round(hoursOf(logs) * 10) / 10, est = tasks.reduce((s, t) => s + Number(t.estimated_hours || 0), 0), budget = Number(p.budget_hours || 0);
   const n = (id: string) => tasks.filter((t) => t.status_id === id).length, most = Math.max(1, ...statuses.map((s) => n(s.id))), next = tasks.filter((t) => !isDone(t, done) && t.due_date).sort((a, b) => (a.due_date < b.due_date ? -1 : 1)).slice(0, 5);
   const cycles = sprints.filter((s) => s.status !== "completed").sort((a, b) => ((a.start_date || "") < (b.start_date || "") ? -1 : 1));
@@ -137,8 +141,8 @@ export function ProjectOverviewView({ project: p, tasks, statuses, sprints, logs
       <div className="layout-2-1 section-gap">
         <Card t="Delivery progress" s="Completed tasks divided by total tracked tasks" a={<GhostBtn l="Tasks" on={() => onTab("tasks")} />}>
           <div className="flex" style={{ gap: 16 }}><div style={{ minWidth: 94 }}><strong style={{ fontSize: 34, letterSpacing: -1 }}>{num(`${pct}%`)}</strong><p className="muted">{tx("Completed")}</p></div><div className="grow"><PBar v={pct} t="green" /><div className="between" style={{ marginTop: 7 }}><small>{tx("{{n}} complete", { n: ready })}</small><small>{tx("{{n}} total tracked tasks", { n: tasks.length })}</small></div></div></div><div className="divider" style={{ margin: "15px 0" }} />
-          <div className="stack" style={{ gap: 13 }}>{statuses.map((s) => <div key={s.id}><div className="between" style={{ marginBottom: 6 }}><span style={{ fontSize: 12, fontWeight: 550 }}>{loc(s, "name")}</span><strong style={{ fontSize: 12 }}>{taskCount(n(s.id))}</strong></div><PBar v={pc(n(s.id), most)} t={BAR[s.category]} /></div>)}</div>
-          <div className="notice section-gap"><I n="info" />{tx("Progress is based on completed tasks; time and budget consumption are shown separately. Sprints completed by phase: {{n}}%.", { n: phasePct })}</div></Card>
+          <div className="stack" style={{ gap: 13 }}>{statuses.map((s, i) => <div key={s.id}><div className="between" style={{ marginBottom: 6 }}><span style={{ fontSize: 12, fontWeight: 550 }}>{loc(s, "name")}</span><strong style={{ fontSize: 12 }}>{taskCount(n(s.id))}</strong></div><PBar v={pc(n(s.id), most)} t={BAR(s, i)} /></div>)}</div>
+          <div className="notice section-gap"><I n="info" />{tx("Progress is based on completed tasks; time and budget consumption are shown separately.")}</div></Card>
         <Card t="Upcoming work" s="Open tasks and due dates">{next.length ? next.map((t) => <Row key={t.id} i="checkcircle" c={t.priority === "high" ? "orange" : "blue"} t={loc(t, "title")} s={`${who(t)} · ${num(t.due_date)}`} r={<Pill dot={false} l={cap(t.priority)} />} on={() => onTab("tasks")} />) : <Empty t="No upcoming work" s="There are no open tasks." i="checkcircle" />}</Card>
       </div>
       <div className="grid2 section-gap">
@@ -156,7 +160,7 @@ export function TasksView({ tasks, statuses, sprints, phases, logs, sel, action,
   const stage = (t: any) => loc(st.get(t.status_id), "name") || "—", used = (t: any) => spent.get(t.id) || 0, people = [...new Map(tasks.filter((t) => t.assigned_to).map((t) => [t.assigned_to, who(t)])).entries()] as [string, string][];
   return (
     <div className="z1"><Table name="tasks" ph="Search tasks, ID or assignee..." rows={tasks} onRow={on.view} check={sel}
-      filters={[{ all: "All statuses", opts: statuses.map((s) => [s.id, loc(s, "name")] as [string, string]), f: (t) => t.status_id }, { all: "All priorities", opts: [["high", "High"], ["medium", "Medium"], ["low", "Low"]], f: (t) => t.priority }, { all: "All sprints", opts: sprints.map((s) => [s.id, loc(s, "name")] as [string, string]), f: (t) => t.sprint_id }, { all: "All assignees", opts: people, f: (t) => t.assigned_to }, { all: "All phases", opts: phases.map((s) => [s.id, loc(s, "title")] as [string, string]), f: (t) => t.phase_id }]}
+      filters={[{ all: "All statuses", opts: statuses.map((s) => [s.id, loc(s, "name")] as [string, string]), f: (t) => t.status_id }, { all: "All priorities", opts: [["high", "High"], ["medium", "Medium"], ["low", "Low"]], f: (t) => t.priority }, { all: "All sprints", opts: sprints.map((s) => [s.id, loc(s, "name")] as [string, string]), f: (t) => t.sprint_id }, { all: "All assignees", opts: people, f: (t) => t.assigned_to }]}
       end={<Menu cls="btn sm" items={[{ i: "upload", l: "Bulk add tasks", on: on.bulk }, { i: "layers", l: "Add parent task", on: on.parent }, { i: "flag", l: tx("Action items ({{n}})", { n: action }), on: on.items }]}><I n="more" />{tx("More")}</Menu>}
       act={(t) => <Dots l="Task actions" items={[{ i: "eye", l: "Open task", on: () => on.view(t) }, { i: "timeline", l: "View in timeline", on: () => on.timeline(t.id) }, { i: "edit", l: "Edit task", on: () => on.edit(t) }, { i: "trash", l: "Delete task", on: () => on.del(t.id), danger: true }]} />}
       cols={[
@@ -170,18 +174,27 @@ export function TasksView({ tasks, statuses, sprints, phases, logs, sel, action,
   );
 }
 
-export function BoardView({ tasks, statuses, sprints, phases, onAdd, onView }: Work & { onAdd: () => void; onView: (t: any) => void }) {
-  const [f, setF] = useState(["", "", "", ""]), name = (l: any[], id: string, field: string) => loc(l.find((x) => x.id === id), field);
-  const filters: [string, [string, string][], string][] = [["All priorities", [["high", tx("High")], ["medium", tx("Medium")], ["low", tx("Low")]], "priority"], ["All sprints", sprints.map((s) => [s.id, loc(s, "name")]), "sprint_id"], ["All phases", phases.map((s) => [s.id, loc(s, "title")]), "phase_id"], ["All assignees", [...new Map(tasks.filter((t) => t.assigned_to).map((t) => [t.assigned_to, who(t)])).entries()] as [string, string][], "assigned_to"]];
-  const list = tasks.filter((t) => filters.every((x, i) => !f[i] || t[x[2]] === f[i])), blocked = (t: any) => (t.blockers || []).filter((b: any) => b.status !== "resolved").length;
+export function BoardView({ id, tasks, statuses, phases, logs, onAdd, onView, onMove }: Omit<Work, "sprints"> & { id: string; logs: any[]; onAdd: (statusId?: string) => void; onView: (t: any) => void; onMove: (t: any, statusId: string) => void }) {
+  const [drag, setDrag] = useState<any>(null), [over, setOver] = useState(""), ph = new Map(phases.map((p) => [p.id, p])), spent = new Map<string, number>();
+  logs.forEach((l) => l.task_id && spent.set(l.task_id, (spent.get(l.task_id) || 0) + Number(l.hours || 0)));
+  const { data: comments } = useQuery({
+    queryKey: ["project-comment-counts", id],
+    queryFn: async () => { const { data, error } = await supabase.from("tasks").select("id, task_comments(count)").eq("project_id", id); if (error) throw error; return new Map((data as any[]).map((t) => [t.id, t.task_comments?.[0]?.count || 0])); },
+  });
+  const drop = (statusId: string) => { setOver(""); setDrag(null); if (drag && drag.status_id !== statusId) onMove(drag, statusId); };
   return (
     <div className="z1">
-      <div className="between wrap" style={{ marginBottom: 12 }}><div className="notice"><I n="info" />{tx("Open a task to change its status.")}</div><div className="flex wrap">{filters.map(([l, o], i) => <select key={l} className="select" aria-label={tx(l)} value={f[i]} onChange={(e) => setF(f.map((v, k) => (k === i ? e.target.value : v)))}><option value="">{tx(l)}</option>{o.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>)}<Btn l="New task" i="plus" c="primary" on={onAdd} /></div></div>
-      <div className="board">{statuses.map((s) => { const l = list.filter((t) => t.status_id === s.id); return (
-        <section key={s.id} className="lane"><div className="lane-header"><h3><i className="lane-dot" style={{ background: LANE[s.category] }} />{loc(s, "name")} <span className="pill" style={{ fontSize: 10, padding: "2px 5px" }}>{num(l.length)}</span></h3><IconBtn l="Create task" i="plus" on={onAdd} /></div>
-          {l.map((t) => <div key={t.id} className="kanban-card" role="button" tabIndex={0} style={{ cursor: "pointer" }} onKeyDown={(e) => e.key === "Enter" && onView(t)} onClick={() => onView(t)}><div className="between"><span className="mono muted">{name(sprints, t.sprint_id, "name") || tx("No sprint")}</span><Pill dot={false} l={cap(t.priority)} /></div><h4 title={text(t)}>{loc(t, "title")}</h4><small>{name(phases, t.phase_id, "title") || tx("No phase")} · {hrs(Number(t.estimated_hours || 0))}</small><div style={{ marginTop: 10 }}><PBar v={t.progress || 0} t={s.category === "done" ? "green" : ""} /></div>
-            <div className="between meta-footer"><Avt n={who(t)} s="sm" /><span className="muted" style={{ fontSize: 10.5 }}><I n="calendar" sm /> {num(t.due_date?.slice(5) || "—")}</span><span className="muted" style={{ fontSize: 10.5 }} title={tx("Open blockers")}><I n="alert" sm /> {num(blocked(t))}</span></div></div>)}
-          <button type="button" className="btn ghost" style={{ width: "100%", border: "1px dashed #dedee2", color: "#777b86" }} onClick={onAdd}><I n="plus" /> {tx("Add task")}</button></section>); })}</div>
+      <div className="between" style={{ marginBottom: 12 }}><div className="notice"><I n="info" />{tx("Drag cards between stages, or open a task to change its status.")}</div><Btn l="New task" i="plus" c="sm primary" on={() => onAdd()} /></div>
+      <div className="board">{statuses.map((s) => { const l = tasks.filter((t) => t.status_id === s.id); return (
+        <section key={s.id} className={`lane ${over === s.id ? "drop-hover" : ""}`} onDragOver={(e) => { if (drag) { e.preventDefault(); setOver(s.id); } }} onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver("")} onDrop={(e) => { e.preventDefault(); drop(s.id); }}>
+          <div className="lane-header"><h3><i className="lane-dot" style={{ background: LANE[s.category] }} />{loc(s, "name")} <span className="pill" style={{ fontSize: 10, padding: "2px 5px" }}>{num(l.length)}</span></h3><IconBtn l="Create task" i="plus" on={() => onAdd(s.id)} /></div>
+          {l.map((t) => { const est = Number(t.estimated_hours || 0); return (
+            <div key={t.id} className={`kanban-card ${drag?.id === t.id ? "dragging" : ""}`} role="button" tabIndex={0} draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", t.id); setDrag(t); }} onDragEnd={() => { setDrag(null); setOver(""); }} onKeyDown={(e) => e.key === "Enter" && onView(t)} onClick={() => onView(t)}>
+              <div className="between"><span className="mono muted">{taskRef(t.id)}</span><Pill dot={false} l={cap(t.priority)} /></div><h4>{loc(t, "title")}</h4><small>{loc(ph.get(t.phase_id), "title") || tx("No phase")}</small>
+              {est > 0 && <div style={{ marginTop: 10 }}><PBar v={pc(spent.get(t.id) || 0, est)} t={s.category === "done" ? "green" : ""} /></div>}
+              <div className="between meta-footer"><Avt n={who(t)} s="sm" /><span className="muted" style={{ fontSize: 10.5 }}><I n="calendar" sm /> {num(t.due_date?.slice(5) || "—")}</span><span className="muted" style={{ fontSize: 10.5 }} title={tx("Comments")}><I n="message" sm /> {num(comments?.get(t.id) || 0)}</span></div>
+            </div>); })}
+          <button type="button" className="btn ghost" style={{ width: "100%", border: "1px dashed #dedee2", color: "#777b86" }} onClick={() => onAdd(s.id)}><I n="plus" /> {tx("Add task")}</button></section>); })}</div>
     </div>
   );
 }
@@ -193,7 +206,7 @@ function useConfirm() {
   return [setC, ui] as const;
 }
 
-export function PlanningView({ id, slug, phases, sprints, tasks, statuses, phaseProgress, on }: Work & { id: string; slug?: string; phaseProgress: Record<string, number>; on: { phase: () => void; sprint: () => void; phaseTasks: (p: any) => void; sprintTasks: (s: any) => void; editSprint: (s: any) => void; deleteSprint: (id: string) => void; sprints: () => void } }) {
+export function PlanningView({ id, slug, phases, sprints, tasks, statuses, on }: Work & { id: string; slug?: string; on: { phase: () => void; sprint: () => void; phaseTasks: (p: any) => void; sprintTasks: (s: any) => void; editSprint: (s: any) => void; deleteSprint: (id: string) => void; sprints: () => void } }) {
   const nav = useNavigate(), qc = useQueryClient(), { t } = useTranslation(["projectDetail", "common"]), [ask, dialog] = useConfirm(), done = doneSet(statuses);
   const removePhase = (p: any) => ask({ title: t("phases.deleteTitle"), text: t("phases.deleteDesc"), label: t("phases.deletePhase"), run: async () => {
     const { error } = await supabase.from("project_phases").delete().eq("id", p.id);
@@ -203,8 +216,8 @@ export function PlanningView({ id, slug, phases, sprints, tasks, statuses, phase
   return (
     <div className="z1"><div className="grid2">
       <Card t="Phases" s="Delivery workstreams" a={<Btn l="Add phase" i="plus" c="sm" on={on.phase} />}>{phases.length ? phases.map((p) => {
-        const l = tasks.filter((x) => x.phase_id === p.id), d = l.filter((x) => isDone(x, done)).length, ns = sprints.filter((s) => s.phase_id === p.id).length;
-        return <div key={p.id} className="list-row"><div className="ico-box orange"><I n="layers" /></div><div className="grow"><div className="between"><h4>{loc(p, "title")}</h4><strong>{num(`${pc(d, l.length)}%`)}</strong></div><div style={{ marginTop: 7 }}><PBar v={pc(d, l.length)} /></div><small>{tx("{{a}} of {{b}} tasks", { a: d, b: l.length })} · {tx(ns === 1 ? "{{n}} sprint" : "{{n}} sprints", { n: ns })}, {tx("{{n}}% complete", { n: phaseProgress[p.id] || 0 })} · {tx("Due {{d}}", { d: String(num(p.due_date || "—")) })}</small></div>
+        const l = tasks.filter((x) => x.phase_id === p.id), d = l.filter((x) => isDone(x, done)).length;
+        return <div key={p.id} className="list-row"><div className="ico-box orange"><I n="layers" /></div><div className="grow"><div className="between"><h4>{loc(p, "title")}</h4><strong>{num(`${pc(d, l.length)}%`)}</strong></div><div style={{ marginTop: 7 }}><PBar v={pc(d, l.length)} /></div><small>{tx("{{a}} of {{b}} tasks", { a: d, b: l.length })}</small></div>
           <Dots l="Phase actions" items={[{ i: "list", l: "View tasks", on: () => on.phaseTasks(p) }, { i: "edit", l: "Edit phase", on: () => nav(`/projects/${slug || id}/phases/${p.id}`) }, { i: "trash", l: "Delete phase", on: () => removePhase(p), danger: true }]} /></div>;
       }) : <Empty t="No phases yet" i="layers" />}</Card>
       <Card t="Sprints" s="Plan and review sprint delivery" a={<Btn l="New sprint" i="plus" c="sm" on={on.sprint} />}>{sprints.length ? sprints.map((s) => <div key={s.id} className="list-row"><div className={`ico-box ${s.status === "active" ? "orange" : "blue"}`}><I n="calendar" /></div><div className="grow"><h4>{loc(s, "name")}</h4><small>{taskCount(tasks.filter((x) => x.sprint_id === s.id).length)} · {day(s.start_date)} – {day(s.end_date)}</small></div><Pill l={s.status === "active" ? "In Progress" : cap(s.status)} />
@@ -214,20 +227,18 @@ export function PlanningView({ id, slug, phases, sprints, tasks, statuses, phase
 }
 
 export function ProjectPeopleView({ project, team, clients, on }: { project: any; team: any[]; clients: any[]; on: { member: () => void; client: () => void } }) {
-  const nav = useNavigate(), qc = useQueryClient(), { profile } = useAuth(), { t } = useTranslation(["projectDetail", "common"]), pm = useProjectMetrics(), [ask, dialog] = useConfirm(), active = new Set(pm.active.map((p: any) => p.id)), lead = pm.get(project.id).manager?.id;
-  const load = (id: string) => new Set(pm.members.filter((m: any) => m.user_id === id && active.has(m.project_id)).map((m: any) => m.project_id)).size;
+  const nav = useNavigate(), qc = useQueryClient(), { profile } = useAuth(), { t } = useTranslation(["projectDetail", "common"]), pm = useProjectMetrics(), [ask, dialog] = useConfirm(), lead = pm.get(project.id).manager?.id;
   const remove = (m: any, client: boolean) => ask({ title: t(client ? "resources.removeClientTitle" : "resources.removeTeamTitle"), text: t(client ? "resources.removeClientDesc" : "resources.removeTeamDesc"), label: t("resources.remove"), run: async () => {
     const { error } = await supabase.from("project_members").update({ removed_at: new Date().toISOString() }).eq("id", m.id);
     if (error) { toast.error(translateError(error)); return; }
     await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "project.member_removed", target_entity: "project_members", target_id: project.id, metadata: { user_id: m.user_id } });
     toast.success(t("resources.removedToast")); qc.invalidateQueries({ queryKey: ["project-members", project.id] }); qc.invalidateQueries({ queryKey: ["admin-project-metrics"] });
   } });
-  const since = (m: any) => tx("Assigned {{d}}", { d: String(num(m.assigned_at?.slice(0, 10) || "—")) });
   return (
     <div className="z1"><div className="grid2">
-      <Card t="Project team" s="Roles and allocations" a={<Btn l="Add member" i="plus" c="sm primary" on={on.member} />}>{team.length ? team.map((m) => <div key={m.id} className="list-row clickable" onClick={() => nav(`/employees/${m.user_id}`)}><Avt n={m.users?.full_name} src={m.users?.avatar_url} /><div className="grow"><h4>{m.users?.full_name}</h4><small>{[m.users?.designation, tx(load(m.user_id) === 1 ? "{{n}} active project" : "{{n}} active projects", { n: load(m.user_id) }), tx("{{h}} spent", { h: hrs(Number(m._hoursSpent || 0)) }), since(m)].filter(Boolean).join(" · ")}</small></div><span className="pill">{tx(m.user_id === lead ? "Manager" : "Member")}</span>
+      <Card t="Project team" s="Roles and allocations" a={<Btn l="Add member" i="plus" c="sm primary" on={on.member} />}>{team.length ? team.map((m) => <div key={m.id} className="list-row clickable" onClick={() => nav(`/employees/${m.user_id}`)}><Avt n={m.users?.full_name} src={m.users?.avatar_url} /><div className="grow"><h4>{m.users?.full_name}</h4><small>{m.users?.designation}</small></div><span className="pill">{tx(m.user_id === lead ? "Manager" : "Member")}</span>
         <Dots l="Member actions" items={[{ i: "user", l: "Open profile", on: () => nav(`/employees/${m.user_id}`) }, { i: "trash", l: "Remove from project", on: () => remove(m, false), danger: true }]} /></div>) : <Empty t="No team members yet" i="users" />}</Card>
-      <Card t="Client members" s="External users with project access" a={<Btn l="Manage access" i="settings" c="sm" on={on.client} />}>{clients.length ? clients.map((m) => <div key={m.id} className="list-row"><div className="ico-box blue"><I n="globe" /></div><div className="grow"><h4 className="truncate">{m.users?.full_name}</h4><small>{[loc(project.clients, "name"), since(m)].filter(Boolean).join(" · ")}</small></div><Pill l="Active" /><Dots l="Member actions" items={[{ i: "trash", l: "Remove access", on: () => remove(m, true), danger: true }]} /></div>) : <Empty t="No client members yet" i="lock" />}</Card>
+      <Card t="Client members" s="External users with project access" a={<Btn l="Manage access" i="settings" c="sm" on={on.client} />}>{clients.length ? clients.map((m) => <div key={m.id} className="list-row"><div className="ico-box blue"><I n="globe" /></div><div className="grow"><h4 className="truncate">{m.users?.full_name}</h4><small>{tx("Client workspace access")}</small></div><Pill l="Active" /><Dots l="Member actions" items={[{ i: "trash", l: "Remove access", on: () => remove(m, true), danger: true }]} /></div>) : <Empty t="No client members yet" i="lock" />}</Card>
     </div>{dialog}</div>
   );
 }
@@ -235,11 +246,9 @@ export function ProjectPeopleView({ project, team, clients, on }: { project: any
 /** Second row of tabs: [label, icon, page tab]. */
 const INSIGHTS = [["Progress", "chart", "stats"], ["Workload", "users", "workload"], ["Time", "clock", "time"], ["Delivery", "target", "delivery"]], AUTOMATION = [["Rules", "bolt", "automation-rules"], ["Templates", "layers", "automation-templates"], ["Run history", "audit", "automation-run-history"]];
 const SubTabs = ({ l, tab, onTab }: { l: string[][]; tab: string; onTab: (t: string) => void }) => <Seg nav cur={l.find((x) => x[2] === tab)![0]} on={(k) => onTab(l.find((x) => x[0] === k)![2])} items={l.map(([l, i]) => ({ l, i }))} />;
-const STAGE: Record<string, string> = { backlog: "#cdd0d8", todo: "#a0a0a6", in_progress: "#ec581f", review: "#b6a69b", done: "#16b960" };
 const html = (s: string) => ({ __html: chartText(s) });
 
-/** Insights: the design's cards on top, the portal's own charts for that tab (children) below. */
-export function InsightsView({ tab, onTab, tasks, statuses, logs, team, children }: Omit<Work, "sprints" | "phases"> & { tab: string; onTab: (t: string) => void; logs: any[]; team: any[]; children: ReactNode }) {
+export function InsightsView({ tab, onTab, tasks, statuses, logs, team }: Omit<Work, "sprints" | "phases"> & { tab: string; onTab: (t: string) => void; logs: any[]; team: any[] }) {
   const done = doneSet(statuses), ready = tasks.filter((t) => isDone(t, done)).length, time = tab === "time", load = team.map((m) => ({ id: m.id, name: m.users?.full_name, n: tasks.filter((t) => t.assigned_to === m.user_id).length })), most = Math.max(1, ...load.map((x) => x.n));
   const monday = startOfWeek(new Date(getPKTDateString() + "T00:00:00"), { weekStartsOn: 1 }), sum = (l: any[], k: string) => Math.round(l.reduce((s, x) => s + Number(x[k] || 0), 0) * 10) / 10;
   const weeks = [3, 2, 1, 0].map((k) => {
@@ -247,18 +256,15 @@ export function InsightsView({ tab, onTab, tasks, statuses, logs, team, children
     return { l: day(a), plan: time ? sum(due, "estimated_hours") : due.length, real: time ? sum(logs.filter((l) => has(l.log_date)), "hours") : tasks.filter((t) => has(t.completed_at)).length };
   }), top = Math.max(...weeks.flatMap((w) => [w.plan, w.real]));
   return (
-    <>
       <div className="z1">
         <div className="between" style={{ marginBottom: 14, flexWrap: "wrap" }}><SubTabs l={INSIGHTS} tab={tab} onTab={onTab} /><Btn l="Export insights" i="download" c="sm" on={() => csv("Project_insights", [["Metric", "Value"], ["Tasks", tasks.length], ["Completed", `${pc(ready, tasks.length)}%`]])} /></div>
         <Stats items={[{ l: "Task completion", v: `${pc(ready, tasks.length)}%`, s: "Completed / total", i: "target", t: "green" }, { l: "Total effort", v: hrs(hoursOf(logs)), s: "Actual recorded effort", i: "clock", t: "orange" }, { l: "Remaining tasks", v: tasks.length - ready, s: "Open work", i: "list", t: "blue" }]} />
         <div className="grid2 section-gap">
           {tab === "workload" ? <Card t="Assignee workload" s="Tracked tasks in this project"><div className="stack" style={{ gap: 13 }}>{load.length ? load.map((x, i) => <div key={x.id}><div className="between" style={{ marginBottom: 6 }}><span style={{ fontSize: 12, fontWeight: 550 }}>{x.name}</span><strong style={{ fontSize: 12 }}>{taskCount(x.n)}</strong></div><PBar v={pc(x.n, most)} t={["", "blue", "green", "purple", "amber"][i % 5]} /></div>) : <Empty t="No team members yet" i="users" />}</div></Card>
-            : <Card t="Stage distribution" s="Tracked tasks in this project"><div dangerouslySetInnerHTML={html(donut(statuses.map((s) => ({ name: loc(s, "name"), value: tasks.filter((t) => t.status_id === s.id).length, color: STAGE[s.category] || "#cdd0d8" })), tasks.length, tx("tasks"), 170))} /></Card>}
+            : <Card t="Stage distribution" s="Tracked tasks in this project"><div dangerouslySetInnerHTML={html(donut(statuses.map((s, i) => ({ name: loc(s, "name"), value: tasks.filter((t) => t.status_id === s.id).length, color: STAGE(s, i) })), tasks.length, tx("tasks"), 170))} /></Card>}
           <Card t={time ? "Estimated vs logged hours" : "Delivery throughput"} s="By week"><div dangerouslySetInnerHTML={html(barChart([{ name: tx("Planned"), data: weeks.map((w) => w.plan), color: "#dcdce0" }, { name: tx("Actual"), data: weeks.map((w) => w.real), color: "#ec581f" }], weeks.map((w) => w.l), { max: Math.max(4, Math.ceil(top / 4) * 4), height: 220 }))} /><Legend items={[["Planned", "#dcdce0"], ["Actual", "#ec581f"]]} /></Card>
         </div>
       </div>
-      <div className="z1-sub" style={{ marginTop: 13 }}>{children}</div>
-    </>
   );
 }
 

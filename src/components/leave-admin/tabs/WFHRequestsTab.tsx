@@ -21,7 +21,7 @@ export interface WFHRequestsTabProps {
   setBulkDeleteWfhOpen: (v: boolean) => void;
   expandedId: string | null;
   setExpandedId: (id: string | null) => void;
-  handleWfhAction: (id: string, type: "approve" | "reject", userId: string) => Promise<void>;
+  handleWfhAction: (id: string, type: "approve" | "reject", userId: string) => Promise<unknown>;
   setWfhDeleteId: (id: string | null) => void;
 }
 

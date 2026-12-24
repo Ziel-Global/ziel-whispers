@@ -37,6 +37,8 @@ import {
   translateNotificationMessage,
   translateNotificationTitle,
 } from "@/lib/notificationTranslator";
+import { NotificationsView } from "@/components/admin/NotificationsView";
+import { useAdminUi } from "@/components/admin/kit";
 import "@/styles/zielRedesign.css";
 
 type NotificationFilter = "All" | "Unread" | "Action required";
@@ -104,8 +106,9 @@ function CategoryIcon({ type, category }: { type: string; category: string }) {
 export default function NotificationsPage() {
   const { t } = useTranslation(["communication", "common"]);
   const { profile } = useAuth();
+  const adminUi = useAdminUi();
   const navigate = useNavigate();
-  const { notifications, isLoading, unreadCount, markAsRead, markAllAsRead } =
+  const { notifications, isLoading, unreadCount, markAsRead, markAsUnread, markAllAsRead } =
     useNotifications();
 
   const [filterMode, setFilterMode] = useState<NotificationFilter>("All");
@@ -259,6 +262,18 @@ export default function NotificationsPage() {
     }
     return { label: "Open Announcements", path: "/announcements" };
   };
+
+  if (adminUi) {
+    return (
+      <NotificationsView
+        notes={normalized}
+        loading={isLoading}
+        setRead={(id, read) => (read ? markAsRead(id) : markAsUnread(id))}
+        readAll={() => markAllAsRead()}
+        target={getDestination}
+      />
+    );
+  }
 
   const handleOpenNotification = (item: NormalizedNotification) => {
     if (!item.read) markAsRead(item.id);

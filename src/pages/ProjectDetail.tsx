@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
@@ -71,7 +71,8 @@ import { PhaseModals } from "@/components/project/dialogs/PhaseModals";
 import { SprintModals } from "@/components/project/dialogs/SprintModals";
 import { ProjectSettingsModal } from "@/components/project/dialogs/ProjectSettingsModal";
 import { AutomationView, BoardView, InsightsView, PlanningView, ProjectPeopleView, TasksView } from "@/components/admin/ProjectViews";
-import { useAdminUi } from "@/components/admin/kit";
+import { AutomationBuilder } from "@/components/admin/AutomationBuilder";
+import { useAdminUi, useForms } from "@/components/admin/kit";
 
 const PRIORITY_COLORS: Record<string, string> = {
   high: "bg-red-100 text-red-800",
@@ -144,13 +145,31 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     const deepTaskId = urlParams.get("task");
     if (!deepTaskId || !tasks || tasks.length === 0) return;
+    if (adminUi && urlParams.get("tab") === "timeline") return; // "View in timeline": the timeline marks the task itself
     const matchedTask = tasks.find((t: any) => t.id === deepTaskId);
     if (!matchedTask) return;
-    setViewTaskData(matchedTask);
     const nextParams = new URLSearchParams(urlParams);
     nextParams.delete("task");
+    if (adminUi) nextParams.set("view", matchedTask.id);
+    else setViewTaskData(matchedTask);
     setSearchParams(nextParams, { replace: true });
-  }, [urlParams, tasks, setViewTaskData, setSearchParams]);
+  }, [adminUi, urlParams, tasks, setViewTaskData, setSearchParams]);
+
+  // Admins see a task as a full page. The open task is in the address (?view=), so Back and refresh work.
+  const viewId = adminUi ? urlParams.get("view") : null;
+  useEffect(() => {
+    if (adminUi) setViewTaskData((viewId && (tasks || []).find((t: any) => t.id === viewId)) || null);
+  }, [adminUi, viewId, tasks, setViewTaskData]);
+  const openTask = (task: any) => {
+    if (!adminUi) { setViewTaskData(task); return; }
+    if ((task?.id || null) === viewId) return;
+    const next = new URLSearchParams(urlParams);
+    if (task) next.set("view", task.id);
+    else next.delete("view");
+    setSearchParams(next);
+  };
+  const taskPage = adminUi && !!viewTaskData;
+  const forms = useForms();
   // One schedule model for header, Overview and Timeline (spec 1.3).
   const schedule = useProjectSchedule({
     projectId: id,
@@ -435,6 +454,9 @@ export default function ProjectDetailPage() {
     return false;
   };
 
+  const openAddTask = () => (adminUi ? forms.open("task", id) : setAddTaskOpen(true));
+  const moveTaskRef = useRef<(task: any, statusId: string) => void>();
+
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!id) return;
@@ -495,7 +517,7 @@ export default function ProjectDetailPage() {
       toast.error(t("page.cannotEditCompleted"));
       return;
     }
-    setViewTaskData(null);
+    if (!adminUi) setViewTaskData(null);
     setEditTaskId(task.id);
     setEditTaskTitle(task.title);
     setEditTaskTitleLoc(getFieldTranslation((task as any).translations, "title", language));
@@ -697,11 +719,51 @@ export default function ProjectDetailPage() {
       setEditTaskSprintId("");
       setEditTaskParentId(null);
       setEditTaskIsContainer(false);
-      setViewTaskData(null);
+      if (!adminUi) setViewTaskData(null);
       queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
     } catch (err: any) {
       toast.error(translateError(err));
     }
+  };
+
+  /** Saves properties changed on the admin task page, under the edit form's rules. */
+  const patchTask = async (task: any, updates: Record<string, any>) => {
+    if (task.completed_at || doneStatusIds.has(task.status_id)) {
+      toast.error(t("page.cannotEditCompleted"));
+      return false;
+    }
+    const newOwner = "assigned_to" in updates && updates.assigned_to !== task.assigned_to;
+    if (newOwner && (await checkAndTriggerBlockerAlert(task.id, task.title, "assignee"))) return false;
+    const { error } = await supabase.from("tasks").update(updates as any).eq("id", task.id);
+    if (error) {
+      toast.error(translateError(error));
+      return false;
+    }
+    toast.success(t("page.taskUpdated"));
+    queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
+    const saved = { ...task, ...updates };
+    if (saved.assigned_to) {
+      await notifyTaskAssigned({
+        assigneeUserId: saved.assigned_to,
+        assignedByUserId: profile?.id,
+        taskTitle: saved.title,
+        projectId: id!,
+        projectName: project?.name || "Project",
+        assignedByName: profile?.full_name || "an administrator",
+        dueDate: saved.due_date || null,
+        priority: saved.priority || null,
+        event: newOwner ? "assigned" : "updated",
+      });
+    }
+    await createProjectRelatedNotifications({
+      createdByUserId: profile?.id || "",
+      projectId: id!,
+      type: "task_edited",
+      title: "Task Updated",
+      message: `${profile?.full_name || "A user"} updated task "${saved.title}" in project "${project?.name}"`,
+      recipientUserIds: [task.assigned_to],
+    });
+    return true;
   };
 
   const deleteTask = async () => {
@@ -1066,22 +1128,39 @@ export default function ProjectDetailPage() {
     setPhaseTasksOpen(true);
   };
 
-  const saveAutomationRule = async (e: React.FormEvent) => {
+  const resetRuleForm = () => {
+    setEditRuleId(null);
+    setRuleName("");
+    setRuleDescription("");
+    setRuleStatus("draft");
+    setRuleTriggerType("status_change");
+    setRulePriority(0);
+    setRuleAllowTriggering(false);
+    setRuleConditions([]);
+    setRuleActions([]);
+  };
+  const rule = {
+    name: ruleName,
+    description: ruleDescription,
+    status: ruleStatus,
+    trigger_type: ruleTriggerType,
+    conditions: ruleConditions,
+    actions: ruleActions,
+    priority: rulePriority,
+    allow_triggering_other_rules: ruleAllowTriggering,
+  };
+
+  const saveAutomationRule = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ruleName.trim() || !ruleDescription.trim() || !id || !profile) {
+    return saveRule(rule);
+  };
+
+  const saveRule = async (values: typeof rule) => {
+    if (!values.name.trim() || !values.description.trim() || !id || !profile) {
       toast.error(t("page.ruleNameDescRequired"));
       return;
     }
-    const payload = {
-      name: ruleName.trim(),
-      description: ruleDescription.trim(),
-      status: ruleStatus,
-      trigger_type: ruleTriggerType,
-      conditions: ruleConditions,
-      actions: ruleActions,
-      priority: rulePriority,
-      allow_triggering_other_rules: ruleAllowTriggering,
-    };
+    const payload = { ...values, name: values.name.trim(), description: values.description.trim() };
 
     if (editRuleId) {
       const { error } = await supabase.from("automation_rules").update(payload).eq("id", editRuleId);
@@ -1103,6 +1182,7 @@ export default function ProjectDetailPage() {
       toast.success(t("page.ruleCreated"));
     }
     setAutomationRulesOpen(false);
+    resetRuleForm();
     queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
     queryClient.invalidateQueries({ queryKey: ["project-automation-rule-runs", id] });
   };
@@ -1230,9 +1310,7 @@ export default function ProjectDetailPage() {
   };
   const insights = (tab: string, panel: JSX.Element) =>
     adminUi ? (
-      <InsightsView tab={tab} onTab={setTab} tasks={tasks || []} statuses={workflowStatuses || []} logs={logs || []} team={resourceMembers || []}>
-        {panel}
-      </InsightsView>
+      <InsightsView tab={tab} onTab={setTab} tasks={tasks || []} statuses={workflowStatuses || []} logs={logs || []} team={resourceMembers || []} />
     ) : panel;
   const automation = (tab: string) => (
     <AutomationView tab={tab} onTab={setTab} rules={automationRules || []} runs={automationRuleRuns || []}
@@ -1241,7 +1319,7 @@ export default function ProjectDetailPage() {
 
   return (
     <div className={isClient ? "client-page w-full min-w-0 flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-4" : `flex flex-col flex-1 h-full min-h-0 overflow-hidden ${adminUi ? "gap-0" : "gap-4"}`}>
-      <div className="shrink-0">
+      <div className={taskPage ? "hidden" : "shrink-0"}>
         {!isClient ? (
           <AdminProjectDetailChrome
             isAdmin={isAdmin}
@@ -1255,7 +1333,7 @@ export default function ProjectDetailPage() {
             statusOptions={STATUS_OPTIONS}
             changeStatus={changeStatus}
             onOpenSettings={() => setSettingsOpen(true)}
-            onAddTask={() => setAddTaskOpen(true)}
+            onAddTask={openAddTask}
             onAddPhase={() => setAddPhaseOpen(true)}
             onAddSprint={() => setAddSprintOpen(true)}
             onAddTeamMember={() => {
@@ -1340,7 +1418,7 @@ export default function ProjectDetailPage() {
         )}
       </div>
 
-      <Tabs value={activeTab} onValueChange={setTab} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      <Tabs value={activeTab} onValueChange={setTab} className={taskPage ? "hidden" : "flex flex-col flex-1 min-h-0 overflow-hidden"}>
 
         <TabsContent value="overview" className={tabBodyClass}>
           <ProjectOverviewTab
@@ -1610,7 +1688,7 @@ export default function ProjectDetailPage() {
                 phases={phases || []}
                 members={resourceMembers || []}
                 canEdit={isAdmin}
-                onAddTask={() => setAddTaskOpen(true)}
+                onAddTask={openAddTask}
                 onEditTask={openEditTask}
                 initialSelection={urlParams.get("task")}
                 initialFilter={urlParams.get("filter") || "all"}
@@ -1625,7 +1703,7 @@ export default function ProjectDetailPage() {
               tasks={tasks || []} statuses={workflowStatuses || []} sprints={sprints || []} phases={phases || []} logs={logs || []}
               sel={{ ids: selectedTaskIds, set: setSelectedTaskIds, del: () => setBulkTaskDeleteOpen(true) }}
               action={actionItems?.length ?? 0}
-              on={{ view: setViewTaskData, edit: openEditTask, del: setDeleteTaskConfirmId, timeline: openInTimeline, bulk: () => setBulkTaskOpen(true), parent: () => setParentTaskOpen(true), items: () => setTab("action-items") }}
+              on={{ view: openTask, edit: openEditTask, del: setDeleteTaskConfirmId, timeline: openInTimeline, bulk: () => setBulkTaskOpen(true), parent: () => setParentTaskOpen(true), items: () => setTab("action-items") }}
             />
           ) : (
             <ProjectTasksTab
@@ -1634,7 +1712,7 @@ export default function ProjectDetailPage() {
             phases={phases}
             isAdmin={isAdmin}
             viewTaskData={viewTaskData}
-            setViewTaskData={setViewTaskData}
+            setViewTaskData={openTask}
             PRIORITY_COLORS={PRIORITY_COLORS}
             taskStatusFilter={taskStatusFilter}
             setTaskStatusFilter={setTaskStatusFilter}
@@ -1661,7 +1739,7 @@ export default function ProjectDetailPage() {
 
         <TabsContent value="kanban" className={`${tabBodyClass} space-y-4`}>
           {adminUi ? (
-            <BoardView tasks={tasks || []} statuses={workflowStatuses || []} sprints={sprints || []} phases={phases || []} onAdd={() => setAddTaskOpen(true)} onView={setViewTaskData} />
+            <BoardView id={id!} tasks={tasks || []} statuses={workflowStatuses || []} phases={phases || []} logs={logs || []} onAdd={(statusId) => forms.open("task", id, statusId)} onView={openTask} onMove={(task, statusId) => moveTaskRef.current?.(task, statusId)} />
           ) : (
             <ProjectKanbanTab
             tasks={tasks}
@@ -1671,7 +1749,7 @@ export default function ProjectDetailPage() {
             isAdmin={isAdmin}
             isClient={isClient}
             profileId={profile?.id}
-            setViewTaskData={setViewTaskData}
+            setViewTaskData={openTask}
             PRIORITY_COLORS={PRIORITY_COLORS}
             setAddTaskOpen={setAddTaskOpen}
             kanbanSprintFilter={kanbanSprintFilter}
@@ -1726,7 +1804,7 @@ export default function ProjectDetailPage() {
           <TabsContent value="phases" className={tabBodyClass}>
             {adminUi ? (
               <PlanningView
-                id={id!} slug={slug} phaseProgress={phaseProgress}
+                id={id!} slug={slug}
                 tasks={tasks || []} statuses={workflowStatuses || []} sprints={sprints || []} phases={phases || []}
                 on={{ phase: () => setAddPhaseOpen(true), sprint: () => setAddSprintOpen(true), phaseTasks: openPhaseTasks, sprintTasks: openSprintTasks, editSprint: openEditSprint, deleteSprint, sprints: () => setTab("sprints") }}
               />
@@ -1815,8 +1893,20 @@ export default function ProjectDetailPage() {
         queryClient={queryClient}
       />
 
+      {adminUi && automationRulesOpen && (
+        <AutomationBuilder
+          project={project}
+          initial={rule}
+          editing={!!editRuleId}
+          statuses={workflowStatuses || []}
+          members={members || []}
+          roles={projectRoles || []}
+          onClose={() => { setAutomationRulesOpen(false); resetRuleForm(); }}
+          onSave={saveRule}
+        />
+      )}
       <AutomationRuleModal
-        automationRulesOpen={automationRulesOpen}
+        automationRulesOpen={automationRulesOpen && !adminUi}
         setAutomationRulesOpen={setAutomationRulesOpen}
         editRuleId={editRuleId}
         ruleName={ruleName}
@@ -1836,17 +1926,7 @@ export default function ProjectDetailPage() {
         ruleActions={ruleActions}
         setRuleActions={setRuleActions}
         saveAutomationRule={saveAutomationRule}
-        resetRuleForm={() => {
-          setEditRuleId(null);
-          setRuleName("");
-          setRuleDescription("");
-          setRuleStatus("draft");
-          setRuleTriggerType("status_change");
-          setRulePriority(0);
-          setRuleAllowTriggering(false);
-          setRuleConditions([]);
-          setRuleActions([]);
-        }}
+        resetRuleForm={resetRuleForm}
         workflowStatuses={workflowStatuses}
         members={members}
         projectRoles={projectRoles}
@@ -1903,7 +1983,7 @@ export default function ProjectDetailPage() {
         editTaskOpen={editTaskOpen}
         setEditTaskOpen={setEditTaskOpen}
         viewTaskData={viewTaskData}
-        setViewTaskData={setViewTaskData}
+        setViewTaskData={openTask}
         taskTitle={taskTitle}
         setTaskTitle={setTaskTitle}
         taskTitleLoc={taskTitleLoc}
@@ -1974,6 +2054,10 @@ export default function ProjectDetailPage() {
         PRIORITY_COLORS={PRIORITY_COLORS}
         doneStatusIds={doneStatusIds}
         tasks={tasks}
+        logs={logs}
+        patchTask={patchTask}
+        moveTaskRef={moveTaskRef}
+        onDeleteTask={setDeleteTaskConfirmId}
         project={project}
         viewCommentsData={viewComments}
         viewCommentsLoadingData={viewCommentsLoading}
@@ -1984,7 +2068,7 @@ export default function ProjectDetailPage() {
         queryClient={queryClient}
         checkAndTriggerBlockerAlert={checkAndTriggerBlockerAlert}
         onAddSubtasks={(parent) => {
-          setViewTaskData(null);
+          if (!adminUi) setViewTaskData(null);
           setAddSubtasksParent(parent);
         }}
       />
@@ -2029,7 +2113,7 @@ export default function ProjectDetailPage() {
         tasks={tasks}
         sprints={sprints}
         openEditTask={openEditTask}
-        setViewTaskData={setViewTaskData}
+        setViewTaskData={openTask}
         PRIORITY_COLORS={PRIORITY_COLORS}
       />
 
@@ -2076,7 +2160,7 @@ export default function ProjectDetailPage() {
         tasks={tasks}
         phases={phases}
         openEditTask={openEditTask}
-        setViewTaskData={setViewTaskData}
+        setViewTaskData={openTask}
         PRIORITY_COLORS={PRIORITY_COLORS}
         sprintTaskCount={sprintTaskCount}
         workflowStatuses={workflowStatuses}

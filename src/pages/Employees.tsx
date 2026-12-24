@@ -246,20 +246,18 @@ export default function EmployeesPage() {
     [employees, platformAdminIds]
   );
 
-  const { data: clientProjectsMap = {} } = useQuery({
+  const { data: clientsOf = {} } = useQuery({
     queryKey: ["client-members-project-map"],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("project_members")
-        .select("user_id, projects(id, name)")
+        .select("user_id, projects(clients(*))")
         .is("removed_at", null);
-      const map: Record<string, string[]> = {};
+      if (error) throw error;
+      const map: Record<string, any[]> = {};
       (data || []).forEach((row: any) => {
-        const pName = row.projects?.name;
-        if (row.user_id && pName) {
-          if (!map[row.user_id]) map[row.user_id] = [];
-          map[row.user_id].push(pName);
-        }
+        const client = row.projects?.clients, list = (map[row.user_id] ||= []);
+        if (client && !list.some((c) => c.id === client.id)) list.push(client);
       });
       return map;
     },
@@ -279,7 +277,7 @@ export default function EmployeesPage() {
         me={profile?.id}
         sel={{ ids: selectedEmployeeIds, set: setSelectedEmployeeIds, del: () => setBulkDeleteEmployeeOpen(true) }}
         csel={{ ids: selectedClientMemberIds, set: setSelectedClientMemberIds, del: () => setBulkDeleteClientMemberOpen(true) }}
-        clientProjects={clientProjectsMap}
+        clientsOf={clientsOf}
       />
 
       {tab === "shift" && (

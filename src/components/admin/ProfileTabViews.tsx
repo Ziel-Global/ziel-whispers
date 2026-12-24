@@ -7,9 +7,8 @@ import { PasswordInput } from "@/components/ui/password-input";
 import type { useEmployeeProfileData } from "@/hooks/useEmployeeProfileData";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { formatNumber, toArabicDigits } from "@/lib/formatters";
-import { MISC_PROJECT_ID, getProjectName, stripHtml } from "@/lib/utils";
+import { getProjectName, stripHtml } from "@/lib/utils";
 import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
-import { CATEGORIES } from "@/utils/logDateUtils";
 import { barChart } from "./art";
 import { Avt, Btn, Card, Dots, Drawer, Empty, I, IconBtn, Legend, PBar, Pill, Stats, Switch, Table, cap, chartText, hm, hrs, loc, num, pc, tx, useForms } from "./kit";
 import { ProjectCard } from "./ProjectViews";
@@ -19,7 +18,6 @@ type D = { d: ReturnType<typeof useEmployeeProfileData> };
 /** The portal's Title Case labels in the design's sentence case. */
 const low = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 const Field = ({ l, children, s }: { l: string; children: ReactNode; s?: ReactNode }) => <div className="field"><label>{tx(l)}</label>{children}{s && <small>{s}</small>}</div>;
-const Prop = ({ l, v }: { l: string; v: ReactNode }) => <div className="property"><span className="property-label">{tx(l)}</span><span className="property-value">{v}</span></div>;
 
 export function ProjectsTab({ d }: D) {
   const nav = useNavigate(), pm = useProjectMetrics(), { t } = useTranslation("employees"), list: any[] = d.employeeProjects;
@@ -32,28 +30,21 @@ export function ProjectsTab({ d }: D) {
 
 export function WorkLogsTab({ d }: D) {
   const { t } = useTranslation(["employees", "common"]), k = "employees:detail.workLogsTab.", forms = useForms(), [open, setOpen] = useState<string | null>(null), today = getPKTDateString(), e: any = d.employee, daily = d.monthlyStats.expectedDailyHours;
-  const everyKind = d.logProjectFilter === "all" && d.logActivityFilter === "all", bars = new Map(d.monthlyStats.dailyBars.map((b) => [b.date, b.status])), week = normalizeWorkingDaysOfWeek(e.working_days_of_week, e.working_days || 5);
+  const bars = new Map(d.monthlyStats.dailyBars.map((b) => [b.date, b.status])), week = normalizeWorkingDaysOfWeek(e.working_days_of_week, e.working_days || 5);
   const byDay = new Map<string, any[]>();
   d.workLogs.forEach((l: any) => byDay.set(l.log_date, [...(byDay.get(l.log_date) || []), l]));
   // days without a log are only known for the month loaded for Logged Hours
-  if (everyKind && !d.logDateFilter) bars.forEach((_, day) => { if (day <= today && day >= (e.join_date || "") && !byDay.has(day)) byDay.set(day, []); });
+  bars.forEach((_, day) => { if (day <= today && day >= (e.join_date || "") && !byDay.has(day)) byDay.set(day, []); });
   const rows = [...byDay].map(([id, logs]) => {
     const hours = logs.reduce((s, l) => s + Number(l.hours), 0), leave = bars.get(id) === "leave", exp = leave || !isWorkingDay(id, week) ? 0 : daily;
-    return { id, logs, hours, exp, late: logs.some((l) => l.is_late), st: !everyKind ? "Submitted" : !logs.length ? (leave ? "On Leave" : id === today ? "Due later" : "Missed") : hours >= exp ? "Complete" : "Partial" };
+    return { id, logs, hours, exp, late: logs.some((l) => l.is_late), st: !logs.length ? (leave ? "On Leave" : id === today ? "Due later" : "Missed") : hours >= exp ? "Complete" : "Partial" };
   }).sort((a, b) => (a.id < b.id ? 1 : -1));
-  const sel = d.selectedLogIds, full = (r: any) => r.logs.length > 0 && r.logs.every((l: any) => sel.has(l.id)), day = rows.find((r) => r.id === open), late = d.workLogs.filter((l: any) => l.is_late).length, n = d.workLogs.length;
-  const pickDays = (ids: Set<string>) => d.setSelectedLogIds(new Set(rows.flatMap((r) => r.logs.filter((l) => ids.has(r.id) || (!full(r) && sel.has(l.id))).map((l) => l.id))));
+  const sel = d.selectedLogIds, day = rows.find((r) => r.id === open);
   const pickLog = (id: string) => { const s = new Set(sel); if (!s.delete(id)) s.add(id); d.setSelectedLogIds(s); };
   return (
     <div className="z1">
-      <Stats mini items={[{ l: low(t(`${k}filteredHours`)), v: hrs(d.totalLoggedHours), s: String(t(`${k}${n === 1 ? "entries" : "entriesPlural"}`, { count: formatNumber(n) } as any)), i: "clock", t: "orange" }, { l: low(t(`${k}avgPerLog`)), v: n ? hrs(d.totalLoggedHours / n) : "—", s: t(`${k}acrossFiltered`), i: "chart", t: "blue" }, { l: t(`${k}projects`), v: new Set(d.workLogs.map((l: any) => l.project_id || MISC_PROJECT_ID)).size, s: t(`${k}withSubmittedWork`), i: "briefcase", t: "green" }, { l: low(t(`${k}lateLogs`)), v: late, s: t(`${k}${late ? "requiresReview" : "noneLate"}`), i: "alert", t: late ? "red" : "blue" }]} />
-      <div className="section-gap"><Table name="logs" ph="Search daily logs..." rows={rows} onRow={(r) => setOpen(r.id)} onExport={d.exportWorkLogs}
+      <Table name="logs" ph="Search daily logs..." rows={rows} onRow={(r) => setOpen(r.id)} onExport={d.exportWorkLogs}
         filters={[{ all: "All statuses", opts: ["Complete", "Partial", "Due later", "Missed", "On Leave"], f: (r) => r.st }]}
-        tools={<>
-          <select className="select" aria-label={t(`${k}allProjects`)} value={d.logProjectFilter} onChange={(x) => d.setLogProjectFilter(x.target.value)}><option value="all">{low(t(`${k}allProjects`))}</option>{d.employeeProjects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}<option value={MISC_PROJECT_ID}>{t(`${k}miscellaneous`)}</option></select>
-          <select className="select" aria-label={t(`${k}allActivityTypes`)} value={d.logActivityFilter} onChange={(x) => d.setLogActivityFilter(x.target.value)}><option value="all">{low(t(`${k}allActivityTypes`))}</option>{CATEGORIES.map((c) => <option key={c} value={c}>{tx(cap(c))}</option>)}</select>
-          <input type="date" aria-label={tx("Log date")} value={d.logDateFilter} onChange={(x) => d.setLogDateFilter(x.target.value)} />{d.logDateFilter && <IconBtn l="Clear" i="close" on={() => d.setLogDateFilter("")} />}</>}
-        check={{ ids: new Set(rows.filter(full).map((r) => r.id)), set: pickDays, del: () => d.setBulkDeleteLogOpen(true) }}
         act={(r) => <Dots l="View log entries" items={[{ i: "list", l: "View log entries", on: () => setOpen(r.id) }, { i: "plus", l: "Add entry", on: () => forms.open("log", e.id, r.id) }]} />}
         cols={[
           { h: "Date", v: (r) => `${r.id} ${r.logs.map((l: any) => `${getProjectName(l)} ${l.tasks?.title || ""} ${stripHtml(l.description)}`).join(" ")}`, c: (r) => num(r.id) },
@@ -61,7 +52,7 @@ export function WorkLogsTab({ d }: D) {
           { h: "Entries", v: (r) => r.logs.length, c: (r) => <button type="button" className="link">{tx(r.logs.length === 1 ? "{{n}} entry" : "{{n}} entries", { n: r.logs.length })} <I n="right" sm /></button> },
           { h: "Completion", v: (r) => (r.exp ? pc(r.hours, r.exp) : 100), c: (r) => <div style={{ minWidth: 88, maxWidth: 120 }}><PBar v={r.exp ? pc(r.hours, r.exp) : 100} t={r.hours >= r.exp ? "green" : ""} /></div> },
           { h: "Status", v: (r) => tx(r.st), c: (r) => <span className="flex"><Pill l={r.st} t={r.st === "On Leave" ? "" : undefined} />{r.late && <Pill l="Late" />}</span> },
-        ]} /></div>
+        ]} />
       {day && <Drawer t="Daily work log" onClose={() => setOpen(null)} foot={<><Btn l="Close" on={() => setOpen(null)} /><Btn l="Add entry" i="plus" c="primary" on={() => { setOpen(null); forms.open("log", e.id, day.id); }} /></>}>
         <div className="drawer-overview"><Avt n={loc(e)} src={e.avatar_url} s="lg" /><div className="grow"><h3>{loc(e)}</h3><small>{num(day.id)}</small></div><Pill l={day.st} t={day.st === "On Leave" ? "" : undefined} /></div>
         <div className="time-summary section-gap">{([["Expected", day.exp], ["Logged", day.hours], ["Outstanding", Math.max(0, day.exp - day.hours)]] as const).map(([l, h]) => <div key={l} className="box"><small>{tx(l)}</small><strong>{hrs(h)}</strong></div>)}</div>
@@ -90,13 +81,12 @@ export function LoggedHoursTab({ d }: D) {
 }
 
 export function LogEditDaysTab({ d }: D) {
-  const { t } = useTranslation(["employees", "common"]), k = "employees:detail.logEditDaysTab.", v = d.logEditDays, n = v === "" || Number.isNaN(Number(v)) ? 1 : Math.min(30, Math.max(0, Number(v))), days = t(`${k}days`, { returnObjects: true }) as unknown as string[];
+  const { t } = useTranslation(["employees", "common"]), k = "employees:detail.logEditDaysTab.", v = d.logEditDays;
   return (
     <div className="z1">
       <Card t="Log editing permissions" s="Authorise exceptions to the normal submission policy"><div className="notice"><I n="info" />{tx("Exceptions should be time-limited and recorded in the audit history.")}</div>
         <div className="form-grid section-gap"><Field l="Allowed editing days" s={v === "" ? t(`${k}helpBlank`) : String(t(`${k}helpSet`, { days: formatNumber(Number(v) || 0) } as any))}><input type="number" min={0} max={30} aria-label={tx("Allowed editing days")} placeholder={t(`${k}placeholder`)} value={v} onChange={(e) => d.setLogEditDays(e.target.value)} /></Field></div>
         <div style={{ marginTop: 15 }}><Btn l={d.savingLogEditDays ? t("common:saving") : "Save exception"} i="check" c="primary" disabled={d.savingLogEditDays} on={d.handleSaveLogEditDays} /></div></Card>
-      <div className="section-gap"><Card t={low(t(`${k}currentEffectTitle`))} s={t(`${k}currentEffectSub`)}><div className="task-details-card">{(Array.isArray(days) ? days : []).map((l, i) => <Prop key={l} l={l} v={<span className={`pill ${i <= n ? "green" : ""}`}><i className="status-dot" />{t(i <= n ? `${k}editable` : `${k}locked`)}</span>} />)}<Prop l={low(t(`${k}auditTrail`))} v={t(`${k}alwaysRecorded`)} /></div></Card></div>
     </div>
   );
 }
@@ -106,7 +96,6 @@ const Toggle = ({ l, s, v, on, right, children }: { l: string; s: string; v?: bo
 export function AccessTab({ d }: D) {
   const { t } = useTranslation(["employees", "common"]), k = "employees:detail.accessControlsTab.", p = "employees:detail.profileTab.", e: any = d.employee, staff = ["employee", "project_manager", "hr_manager", "manager"].includes(e.role), timerEligible = ["employee", "project_manager", "hr_manager"].includes(e.role), showRequireAssignedTasks = staff && (!timerEligible || !d.employeeTaskTimerEnabled), edit = d.logEditDays === "" ? 1 : Number(d.logEditDays) || 0;
   const dates = (from: string, setFrom: (v: string) => void, to: string, setTo: (v: string) => void) => <>{([["From", from, setFrom], ["To", to, setTo]] as const).map(([l, v, set]) => <Field key={l} l={l}><input type="date" aria-label={tx(l)} value={v} onChange={(x) => set(x.target.value)} /></Field>)}</>;
-  const onOff = (v: boolean) => t(`${k}${v ? "enabled" : "disabled"}`);
   return (
     <div className="z1">
       <Card t="Account access" s="Manage this account’s permission scope" a={<Btn l={d.savingAccessControls ? t("common:saving") : "Save permissions"} i="check" c="primary sm" disabled={d.savingAccessControls} on={d.handleSaveAccessControls} />}>
@@ -121,12 +110,11 @@ export function AccessTab({ d }: D) {
       <div className="grid2 section-gap">
         <Card t={low(t(`${k}summaryTitle`))} s={t(`${k}governanceSub`)}><div className="task-details-card"><Prop l={t(`${k}accountStatus`)} v={tx(cap(e.status))} /><Prop l={low(t(`${k}appRole`))} v={tx(e.role === "hr_manager" ? "HR Manager" : cap(e.role))} /><Prop l={t(`${k}remote`)} v={onOff(d.employeeRemoteAccess)} />{timerEligible && <Prop l={low(t(`${k}loggingMode`))} v={t(`${k}${d.employeeTaskTimerEnabled ? "taskTimer" : "manualLoggedHours"}`)} />}{showRequireAssignedTasks && <Prop l={low(t(`${k}requireAssignedTasks`))} v={onOff(d.employeeRestrictLogs)} />}<Prop l={low(t(`${k}leaveOverride`))} v={t(`${k}${d.employeeIsOnLeave ? "onLeave" : "working"}`)} /></div>
           <div className="notice section-gap"><I n="info" />{t(`${k}governanceNotice`)}</div></Card>
-        {d.isAdmin && !d.isOwnProfile && <Card t={low(t(`${p}securityTitle`))} s={t(`${p}securitySub`)}><div className="form-grid">
+        {d.isAdmin && !d.isOwnProfile && <div className="section-gap"><Card t={low(t(`${p}securityTitle`))} s={t(`${p}securitySub`)}><div className="form-grid">
           <Field l={low(t(`${p}newPassword`))}><PasswordInput value={d.adminNewPassword} onChange={(x) => d.setAdminNewPassword(x.target.value)} placeholder={t(`${p}newPasswordPlaceholder`)} aria-label={t(`${p}newPassword`)} autoComplete="new-password" showStrength /></Field>
           <Field l={low(t(`${p}confirmPassword`))}><PasswordInput value={d.adminConfirmPassword} onChange={(x) => d.setAdminConfirmPassword(x.target.value)} placeholder={t(`${p}confirmPasswordPlaceholder`)} aria-label={t(`${p}confirmPassword`)} autoComplete="new-password" /></Field></div>
           {d.adminPwError && <p className="danger" style={{ marginTop: 10 }}>{d.adminPwError}</p>}
-          <div style={{ marginTop: 15 }}><Btn l={low(t(`${p}${d.settingPassword ? "updating" : "updatePassword"}`))} i="shield" c="primary" disabled={d.settingPassword} on={d.handleUpdatePassword} /></div></Card>}
-      </div>
+          <div style={{ marginTop: 15 }}><Btn l={low(t(`${p}${d.settingPassword ? "updating" : "updatePassword"}`))} i="shield" c="primary" disabled={d.settingPassword} on={d.handleUpdatePassword} /></div></Card></div>}
     </div>
   );
 }

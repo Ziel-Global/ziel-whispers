@@ -7,13 +7,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useSidebar } from "@/components/ui/sidebar";
-import { NotificationBell } from "@/components/NotificationBell";
 import { ActiveTimersPopover } from "@/components/task-timer/ActiveTimersPopover";
 import { useNotifications } from "@/lib/notifications";
 import { useTenantFeatures, type TenantFeatures } from "@/lib/tenantFeatures";
 import { toSlug } from "@/lib/utils";
 import { LOGO } from "./art";
-import { Avt, I, IconBtn, Menu, loc, num, tx, useForms, type Item } from "./kit";
+import { Avt, I, IconBtn, Menu, loc, num, taskRef, tx, useForms, type Item } from "./kit";
 
 type Nav = { l: string; i: string; u: string; need?: keyof TenantFeatures };
 const NAV: [string, Nav[]][] = [
@@ -30,7 +29,7 @@ const useShell = () => { const { state, toggleSidebar, openMobile, setOpenMobile
 const useSignOut = () => { const { signOut } = useAuth(), nav = useNavigate(); return async () => { await signOut(); nav("/login", { replace: true }); }; };
 
 /** Pages that use the new design from top to bottom, dialogs included (see .ziel-admin in admin.css). */
-export const isNewLook = (path: string) => path === "/" || /^\/(dashboard|employees|projects|clients)(\/|$)|^\/(attendance|logs\/all|leave\/requests)\/?$/.test(path);
+export const isNewLook = (path: string) => path === "/" || /^\/(dashboard|employees|projects|clients|notifications)(\/|$)|^\/(attendance|logs\/all|leave\/requests)\/?$/.test(path);
 
 export function AdminSidebar() {
   const s = useShell(), nav = useNavigate(), { pathname } = useLocation(), { user, profile, tenant, branding } = useAuth(), signOut = useSignOut(), groups = useNav(), features = useTenantFeatures(), { unreadCount } = useNotifications();
@@ -91,11 +90,12 @@ function useDirectory() {
 
 const LANGS: Record<string, string> = { en: "English", ar: "العربية", fr: "Français" };
 export function AdminTopBar() {
-  const s = useShell(), nav = useNavigate(), { pathname, search } = useLocation(), { profile } = useAuth(), signOut = useSignOut(), f = useTenantFeatures(), pages = useNav().flatMap(([, l]) => l), dir = useDirectory(), forms = useForms();
+  const s = useShell(), nav = useNavigate(), { pathname, search } = useLocation(), { profile } = useAuth(), signOut = useSignOut(), f = useTenantFeatures(), { unreadCount } = useNotifications(), pages = useNav().flatMap(([, l]) => l), dir = useDirectory(), forms = useForms();
   const { language, availableLanguages, canSwitchLanguage, setLanguage } = useLanguage();
   const [open, setOpen] = useState(false), [q, setQ] = useState("");
   const name = loc(profile) || "Admin", [area, id] = pathname.split("/").filter(Boolean), page = pages.find((x) => isOn(pathname, x.u));
   const leaf = area === "clients" ? loc(dir.clients.find((c) => c.id === new URLSearchParams(search).get("client")), "name") : !id || (area !== "projects" && area !== "employees") ? "" : id === "new" ? tx(area === "projects" ? "New project" : "New user") : area === "projects" ? loc(dir.projects.find((p) => toSlug(p.name) === id || p.id === id), "name") : loc(dir.users.find((u) => u.id === id));
+  const task = area === "projects" && new URLSearchParams(search).get("view");
   const title = page ? tx(page.l) : area === "profile" ? tx("Account settings") : "";
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setOpen(true); } if (e.key === "Escape") setOpen(false); };
@@ -114,11 +114,11 @@ export function AdminTopBar() {
     <div className={s.cls} style={{ display: "contents" }}>
       <header className="topbar">
         <IconBtn c="mobile-nav" l="Open navigation" i="menu" on={() => s.setOpenMobile(!s.openMobile)} /><IconBtn c="desktop-toggle" l="Collapse sidebar" i="sidebar" on={s.toggleSidebar} />
-        <div className="crumb">{leaf ? <button type="button" className="muted truncate" onClick={() => nav(`/${area}`)}>{title}</button> : <span className="truncate">{tx("Workspace")}</span>}<I n="right" sm /><span className="truncate">{leaf || title}</span></div><span className="spacer" />
+        <div className="crumb">{leaf ? <button type="button" className="muted truncate" onClick={() => nav(`/${area}`)}>{title}</button> : <span className="truncate">{tx("Workspace")}</span>}<I n="right" sm />{task ? <><button type="button" className="muted truncate" onClick={() => nav(pathname)}>{leaf}</button><I n="right" sm /><span className="truncate">{taskRef(task)}</span></> : <span className="truncate">{leaf || title}</span>}</div><span className="spacer" />
         <button type="button" className="global-search" onClick={() => setOpen(true)}><I n="search" /><span className="grow">{tx("Search anything...")}</span><span className="kbd">Ctrl K</span></button>
         <Menu cls="icon-btn primary" label="Quick create" items={create.filter(Boolean) as Item[]}><I n="plus" /></Menu>
         {canSwitchLanguage && <Menu cls="btn sm" label="Language" items={availableLanguages.map((l) => ({ i: l === language ? "check" : "globe", l: LANGS[l], on: () => setLanguage(l) }))}><I n="globe" />{LANGS[language]}</Menu>}
-        <ActiveTimersPopover />{f.notifications && <span className="bell"><NotificationBell /></span>}
+        <ActiveTimersPopover />{f.notifications && <button type="button" className="icon-btn" title={tx("Notifications")} aria-label={tx("Notifications")} onClick={() => nav("/notifications")}><I n="bell" />{unreadCount > 0 && <span className="dot" />}</button>}
         <span style={{ height: 27, width: 1, background: "var(--line)", marginInlineStart: 2 }} />
         <Menu cls="top-user" items={[{ i: "user", l: "Account settings", on: () => nav("/profile") }, ...(f.notifications ? [{ i: "bell", l: "Notifications", on: () => nav("/notifications") }] : []), null, { i: "logout", l: "Sign out", on: signOut }]}><Avt n={name} src={(profile as any)?.avatar_url} /><span className="user-name" style={{ textAlign: "start" }}><strong style={{ fontSize: 12 }}>{name}</strong><small style={{ display: "block", marginTop: 2 }}>{tx("Workspace")}</small></span><I n="down" sm /></Menu>
         {open && createPortal(<div className="z1"><div className="overlay" onClick={() => setOpen(false)}><section className="modal command" role="dialog" aria-modal="true" aria-label={tx("Search")} onClick={(e) => e.stopPropagation()}>

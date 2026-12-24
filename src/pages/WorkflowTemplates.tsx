@@ -832,11 +832,11 @@ export default function WorkflowTemplatesPage() {
         ),
         description: selectedTemplate.description
           ? getLocalizedText(
-              selectedTemplate.description,
-              selectedTemplate.translations,
-              "description",
-              language
-            )
+            selectedTemplate.description,
+            selectedTemplate.translations,
+            "description",
+            language
+          )
           : null,
         statuses: localizedDisplayStatuses,
         transitions: expandedTransitions,
@@ -1025,20 +1025,19 @@ export default function WorkflowTemplatesPage() {
                     <p className="truncate">
                       {selectedTemplate.description
                         ? getLocalizedText(
-                            selectedTemplate.description,
-                            selectedTemplate.translations,
-                            "description",
-                            language
-                          )
+                          selectedTemplate.description,
+                          selectedTemplate.translations,
+                          "description",
+                          language
+                        )
                         : `${formatNumber(displayStatuses.length)} stages · Updated ${formatDate(selectedTemplate.created_at)}`}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
-                      className={`zr-pill ${
-                        missingTransitions ? "amber" : "green"
-                      }`}
+                      className={`zr-pill ${missingTransitions ? "amber" : "green"
+                        }`}
                     >
                       <span className="zr-pill-dot" />
                       {missingTransitions ? "No transitions" : "Active"}
@@ -1209,15 +1208,14 @@ export default function WorkflowTemplatesPage() {
                                   await persistStatusOrder(next);
                                 }
                               }}
-                              className={`grid grid-cols-[30px_1fr_115px_75px_55px_70px] gap-3 px-3.5 py-2.5 items-center cursor-pointer transition-colors ${
-                                draggingStatusId === s.id
+                              className={`grid grid-cols-[30px_1fr_115px_75px_55px_70px] gap-3 px-3.5 py-2.5 items-center cursor-pointer transition-colors ${draggingStatusId === s.id
                                   ? "opacity-45 bg-[#fff8f3]"
                                   : dragOverStatusId === s.id
                                     ? "shadow-[inset_0_2px_0_#ec581f]"
                                     : isSelected
                                       ? "bg-[#fff8f4]"
                                       : "hover:bg-[#faf9f8]"
-                              }`}
+                                }`}
                             >
                               <div
                                 title="Drag to reorder"
@@ -1239,9 +1237,8 @@ export default function WorkflowTemplatesPage() {
                                   style={{ backgroundColor: statusDotHex(s.color) }}
                                 />
                                 <span
-                                  className={`text-[12.5px] font-semibold text-[#222225] truncate ${
-                                    s.retired ? "line-through opacity-55" : ""
-                                  }`}
+                                  className={`text-[12.5px] font-semibold text-[#222225] truncate ${s.retired ? "line-through opacity-55" : ""
+                                    }`}
                                 >
                                   {getLocalizedText(
                                     s.name,
@@ -1254,13 +1251,12 @@ export default function WorkflowTemplatesPage() {
 
                               <div>
                                 <span
-                                  className={`zr-pill ${
-                                    s.category === "done"
+                                  className={`zr-pill ${s.category === "done"
                                       ? "green"
                                       : s.category === "in_progress"
                                         ? "blue"
                                         : ""
-                                  }`}
+                                    }`}
                                 >
                                   {t(`common:statuses.${s.category}`, {
                                     defaultValue: s.category.replace("_", " "),
@@ -1332,11 +1328,10 @@ export default function WorkflowTemplatesPage() {
                             {displayStatuses.map((s, i) => (
                               <th
                                 key={s.id}
-                                className={`sticky top-0 z-[2] min-w-24 border-b border-[#ebe7e4] bg-[#faf9f8] px-3 py-2.5 font-semibold text-[#697180] ${
-                                  i === displayStatuses.length - 1
+                                className={`sticky top-0 z-[2] min-w-24 border-b border-[#ebe7e4] bg-[#faf9f8] px-3 py-2.5 font-semibold text-[#697180] ${i === displayStatuses.length - 1
                                     ? "border-e-0"
                                     : "border-e"
-                                }`}
+                                  }`}
                               >
                                 {getLocalizedText(
                                   s.name,
@@ -1369,15 +1364,13 @@ export default function WorkflowTemplatesPage() {
                                 return (
                                   <td
                                     key={to.id}
-                                    className={`min-w-24 border-b border-[#ebe7e4] px-3 py-2.5 ${
-                                      i === displayStatuses.length - 1
+                                    className={`min-w-24 border-b border-[#ebe7e4] px-3 py-2.5 ${i === displayStatuses.length - 1
                                         ? "border-e-0"
                                         : "border-e"
-                                    } ${
-                                      isSame
+                                      } ${isSame
                                         ? "bg-[#faf9f8] text-[#c2c8d0]"
                                         : "bg-white"
-                                    }`}
+                                      }`}
                                   >
                                     {isSame ? (
                                       "—"

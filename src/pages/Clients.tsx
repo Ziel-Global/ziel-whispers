@@ -34,7 +34,7 @@ import {
   type TranslationsMap,
 } from "@/lib/localizedContent";
 import { ClientDetail, ClientsView } from "@/components/admin/ProjectViews";
-import { tx, useAdminUi } from "@/components/admin/kit";
+import { Btn, Drawer, tx, useAdminUi } from "@/components/admin/kit";
 
 interface ClientForm {
   name: string;
@@ -43,6 +43,7 @@ interface ClientForm {
   contact_name: string;
   contact_email: string;
   location: string;
+  status: string;
   notes: string;
   notesTranslated: string;
 }
@@ -63,6 +64,7 @@ const emptyForm: ClientForm = {
   contact_name: "",
   contact_email: "",
   location: "",
+  status: "active",
   notes: "",
   notesTranslated: "",
 };
@@ -140,6 +142,7 @@ export default function ClientsPage() {
       contact_name: c.contact_name || "",
       contact_email: c.contact_email || "",
       location: c.contact_phone || "", // Mapping contact_phone to location
+      status: c.status || "active",
       notes: (c as any).notes || "",
       notesTranslated: getFieldTranslation(existingTranslations, "notes", language),
     });
@@ -155,7 +158,8 @@ export default function ClientsPage() {
       toast.error(nameValidation.error || t("projects:clients.toasts.nameRequired"));
       return;
     }
-    if (!form.location.trim()) { toast.error(t("projects:clients.toasts.locationRequired")); return; }
+    if (adminUi && !form.contact_name.trim()) { toast.error(tx("Primary contact is required")); return; }
+    if (!adminUi && !form.location.trim()) { toast.error(t("projects:clients.toasts.locationRequired")); return; }
     if (form.contact_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contact_email)) { toast.error(t("projects:clients.toasts.invalidEmail")); return; }
     const notesValidation = validateLocalizedField(
       stripHtml(form.notes),
@@ -184,6 +188,7 @@ export default function ClientsPage() {
         contact_phone: form.location.trim() || null, // Storing location in contact_phone field
         notes: hasRichContent(form.notes) ? form.notes : null,
         translations,
+        ...(adminUi && { status: form.status }),
       };
       if (editId) {
         const { error } = await supabase.from("clients").update(payload as any).eq("id", editId);
@@ -273,6 +278,54 @@ export default function ClientsPage() {
     finally { setDeleting(false); }
   };
 
+  const notesEditor = language === "en" ? (
+    <ClassicEditor
+      value={form.notes}
+      onChange={(v) => setForm({ ...form, notes: v })}
+      variant="compact"
+      rows={3}
+      placeholder={t("projects:clients.dialog.notesPlaceholder")}
+    />
+  ) : (
+    <div className="space-y-3">
+      <div className="space-y-1" dir="ltr">
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            EN
+          </span>
+          <span className="text-[11px] text-muted-foreground">
+            {t("common:localizedField.english")}
+          </span>
+        </div>
+        <ClassicEditor
+          value={form.notes}
+          onChange={(v) => setForm({ ...form, notes: v })}
+          variant="compact"
+          rows={3}
+          placeholder={t("projects:clients.dialog.notesPlaceholder")}
+        />
+      </div>
+      <div className="space-y-1" dir={activeMeta.dir}>
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+            {activeMeta.shortCode}
+          </span>
+          <span className="text-[11px] text-muted-foreground">
+            {activeMeta.nativeName}
+          </span>
+        </div>
+        <ClassicEditor
+          value={form.notesTranslated}
+          onChange={(v) => setForm({ ...form, notesTranslated: v })}
+          variant="compact"
+          rows={3}
+          placeholder={t("projects:clients.dialog.notesPlaceholder")}
+        />
+      </div>
+    </div>
+  );
+  const put = (k: keyof ClientForm) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
+
   return (
     <div data-fixed-header={adminUi ? undefined : true} className={adminUi ? "flex flex-col font-sans" : "flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden"}>
       {openClient >= 0 ? (
@@ -285,9 +338,7 @@ export default function ClientsPage() {
           onAdd={openAdd}
           onOpen={(c) => setParams({ client: c.id })}
           onEdit={openEdit}
-          onArchive={toggleArchive}
           onDelete={setDeleteId}
-          sel={{ ids: selectedClientIds, set: setSelectedClientIds, del: () => setBulkDeleteClientOpen(true) }}
         />
       ) : (<>
       <PageHeader
@@ -493,16 +544,38 @@ export default function ClientsPage() {
       )}
       </>)}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      {adminUi && dialogOpen && (
+        <Drawer t={editId ? "Edit client" : "Create client"} onClose={() => setDialogOpen(false)} foot={<><Btn l="Cancel" on={() => setDialogOpen(false)} /><Btn l="Save client" c="primary" on={handleSave} disabled={saving} /></>}>
+          <div className="form-grid">
+            <div className="field"><label htmlFor="client-name">{tx("Company name")} <span className="required">*</span></label><LocalizedInput id="client-name" type="text" value={form.name} onChange={(v) => setForm({ ...form, name: v })} translatedValue={form.nameTranslated} onTranslatedChange={(v) => setForm({ ...form, nameTranslated: v })} /></div>
+            <div className="field"><label htmlFor="client-industry">{tx("Industry")}</label>
+              <select id="client-industry" className="select" value={form.industry} onChange={put("industry")}>
+                <option value="">{t("projects:clients.dialog.selectIndustry")}</option>
+                {[...new Set([...INDUSTRIES, form.industry])].filter(Boolean).map((ind) => <option key={ind} value={ind}>{t(`projects:clients.industries.${ind}`, { defaultValue: ind })}</option>)}
+              </select></div>
+            <div className="field"><label htmlFor="client-contact">{tx("Primary contact")} <span className="required">*</span></label><input id="client-contact" type="text" value={form.contact_name} onChange={put("contact_name")} /></div>
+            <div className="field"><label htmlFor="client-email">{tx("Contact email")}</label><input id="client-email" type="email" value={form.contact_email} onChange={put("contact_email")} /></div>
+            <div className="field"><label htmlFor="client-location">{tx("Location")}</label><input id="client-location" type="text" value={form.location} onChange={put("location")} /></div>
+            <div className="field"><label htmlFor="client-status">{tx("Status")}</label>
+              <select id="client-status" className="select" value={form.status} onChange={put("status")}>
+                <option value="active">{tx("Active")}</option>
+                <option value={form.status === "active" ? "archived" : form.status}>{tx("Inactive")}</option>
+              </select></div>
+            <div className="field full"><label>{t("projects:clients.dialog.notes")}</label>{notesEditor}</div>
+          </div>
+        </Drawer>
+      )}
+
+      <Dialog open={dialogOpen && !adminUi} onOpenChange={setDialogOpen}>
         <DialogContent className="z1-drawer font-sans sm:max-w-md max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-[16px] font-bold text-[#17171A]">
-              {adminUi ? tx(editId ? "Edit client" : "Create client") : editId ? t("projects:clients.dialog.editTitle") : t("projects:clients.dialog.addTitle")}
+              {editId ? t("projects:clients.dialog.editTitle") : t("projects:clients.dialog.addTitle")}
             </DialogTitle>
           </DialogHeader>
           <div className="z1-grid space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{adminUi ? `${tx("Company name")} *` : t("projects:clients.dialog.name")}</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.name")}</Label>
               <LocalizedInput
                 value={form.name}
                 onChange={(v) => setForm({ ...form, name: v })}
@@ -527,7 +600,7 @@ export default function ClientsPage() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{adminUi ? tx("Primary contact") : t("projects:clients.dialog.contactName")}</Label>
+              <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.contactName")}</Label>
               <Input
                 value={form.contact_name}
                 onChange={(e) => setForm({ ...form, contact_name: e.target.value })}
@@ -554,52 +627,7 @@ export default function ClientsPage() {
             </div>
             <div className="z1-full space-y-1.5">
               <Label className="text-[12.5px] font-semibold text-[#4B4B52]">{t("projects:clients.dialog.notes")}</Label>
-              {language === "en" ? (
-                <ClassicEditor
-                  value={form.notes}
-                  onChange={(v) => setForm({ ...form, notes: v })}
-                  variant="compact"
-                  rows={3}
-                  placeholder={t("projects:clients.dialog.notesPlaceholder")}
-                />
-              ) : (
-                <div className="space-y-3">
-                  <div className="space-y-1" dir="ltr">
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        EN
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {t("common:localizedField.english")}
-                      </span>
-                    </div>
-                    <ClassicEditor
-                      value={form.notes}
-                      onChange={(v) => setForm({ ...form, notes: v })}
-                      variant="compact"
-                      rows={3}
-                      placeholder={t("projects:clients.dialog.notesPlaceholder")}
-                    />
-                  </div>
-                  <div className="space-y-1" dir={activeMeta.dir}>
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                        {activeMeta.shortCode}
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {activeMeta.nativeName}
-                      </span>
-                    </div>
-                    <ClassicEditor
-                      value={form.notesTranslated}
-                      onChange={(v) => setForm({ ...form, notesTranslated: v })}
-                      variant="compact"
-                      rows={3}
-                      placeholder={t("projects:clients.dialog.notesPlaceholder")}
-                    />
-                  </div>
-                </div>
-              )}
+              {notesEditor}
             </div>
           </div>
           <DialogFooter className="gap-2">
@@ -611,7 +639,7 @@ export default function ClientsPage() {
               disabled={saving}
               className="bg-[#EB5A1E] hover:bg-[#C64715] text-white font-semibold rounded-[10px] px-4 text-[13px]"
             >
-              {saving ? t("common:saving") : adminUi ? tx("Save client") : editId ? t("common:update") : t("common:create")}
+              {saving ? t("common:saving") : editId ? t("common:update") : t("common:create")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -11,6 +11,9 @@ export type NewTask = {
   assigned_to: string | null;
   sprint_id: string | null;
   status_id: string | null;
+  phase_id?: string | null;
+  start_date?: string | null;
+  parent_id?: string | null;
   translations: unknown;
 };
 

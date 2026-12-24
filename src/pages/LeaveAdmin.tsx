@@ -34,19 +34,19 @@ export default function LeaveAdminPage() {
     }
   }, [data.actionModal]);
 
-  const handleLocalizedAction = async () => {
-    if (!data.actionModal) return;
-    const { type, request } = data.actionModal;
+  const handleLocalizedAction = async (modal = data.actionModal): Promise<boolean> => {
+    if (!modal) return false;
+    const { type, request } = modal;
     const check = validateLocalizedField(data.adminComment, adminCommentTranslated, language, {
       required: type === "reject",
     });
     if (!check.valid) {
       toast.error(check.error);
-      return;
+      return false;
     }
 
     const commentTrans = adminCommentTranslated;
-    await data.handleAction();
+    if (!(await data.handleAction(modal))) return false;
 
     if (language !== "en" && commentTrans.trim()) {
       const translationsPayload = buildTranslationsPayload(request?.translations, language, {
@@ -59,6 +59,7 @@ export default function LeaveAdminPage() {
       await queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" });
     }
     setAdminCommentTranslated("");
+    return true;
   };
 
   const pendingLeaveCount = data.requests.filter((r: any) => r.status === "pending").length;
@@ -98,7 +99,7 @@ export default function LeaveAdminPage() {
     <div data-fixed-header={adminUi ? undefined : true} className={adminUi ? "flex flex-col font-sans" : "flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden"}>
       {adminUi ? (
         <>
-          <LeaveView d={data} tab={adminTab} setTab={setAdminTab} />
+          <LeaveView d={data} tab={adminTab} setTab={setAdminTab} review={{ noteLoc: adminCommentTranslated, setNoteLoc: setAdminCommentTranslated, decide: handleLocalizedAction }} />
           {adminTab === "calendar" && calendarTab}
           {adminTab === "late" && <LateDeductionsTab />}
           {adminTab === "settings" && settingsTab}
@@ -235,7 +236,7 @@ export default function LeaveAdminPage() {
         setAdminComment={data.setAdminComment}
         adminCommentTranslated={adminCommentTranslated}
         setAdminCommentTranslated={setAdminCommentTranslated}
-        handleAction={handleLocalizedAction}
+        handleAction={async () => { await handleLocalizedAction(); }}
         processing={data.processing}
         deleteId={data.deleteId}
         setDeleteId={data.setDeleteId}

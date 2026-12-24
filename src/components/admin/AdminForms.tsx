@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useEmployeeProfileData } from "@/hooks/useEmployeeProfileData";
+import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { createTask } from "@/lib/createTask";
 import { translateError } from "@/lib/errorTranslator";
 import { buildTranslationsPayload, validateLocalizedField } from "@/lib/localizedContent";
@@ -59,21 +60,21 @@ function EditUser({ id, close }: Close & { id: string }) {
   );
 }
 
-const EMPTY = { taskTitle: "", taskTitleLoc: "", taskDescription: "", taskDescriptionLoc: "", taskPriority: "medium", taskAssignedTo: "", taskSprintId: "", taskEstimatedHours: "", taskDueDate: "", taskClientVisible: true };
+const EMPTY = { taskTitle: "", taskTitleLoc: "", taskDescription: "", taskDescriptionLoc: "", taskPriority: "medium", taskAssignedTo: "", taskSprintId: "", taskEstimatedHours: "", taskDueDate: "", taskClientVisible: false, taskPhaseId: "", taskStatusId: "", taskStartDate: "" };
 
 /** The project page's "add task" form, with the project chosen inside it. */
-function NewTaskForm({ project, close }: Close & { project: string }) {
+function NewTaskForm({ project, status, close }: Close & { project: string; /** Stage chosen on the board. */ status: string }) {
   const { profile } = useAuth(), { language } = useLanguage(), { t } = useTranslation("projectDetail"), qc = useQueryClient(), pm = useProjectMetrics();
-  const [id, setId] = useState(project), [v, setV] = useState(EMPTY), [saving, setSaving] = useState(false), set = (k: keyof typeof EMPTY) => (x: any) => setV((o) => ({ ...o, [k]: x }));
+  const [id, setId] = useState(project), [v, setV] = useState(() => ({ ...EMPTY, taskStatusId: status, taskStartDate: getPKTDateString() })), [saving, setSaving] = useState(false), set = (k: keyof typeof EMPTY) => (x: any) => setV((o) => ({ ...o, [k]: x }));
   const { data } = useQuery({
     queryKey: ["new-task-options", id],
     queryFn: async () => {
       const p = await supabase.from("projects").select("id, name, workflow_template_id").eq("id", id).single();
       if (p.error) throw p.error;
       const template = p.data.workflow_template_id;
-      const [members, sprints, statuses] = await Promise.all([(supabase as any).rpc("get_project_members", { p_project_id: id }), supabase.from("sprints").select("*").eq("project_id", id).order("start_date", { ascending: false }), template ? supabase.from("workflow_statuses").select("*").eq("workflow_template_id", template).order("sort_order", { ascending: true }) : { data: [], error: null }]);
-      for (const r of [members, sprints, statuses]) if (r.error) throw r.error;
-      return { project: p.data, sprints: sprints.data || [], statuses: statuses.data || [], members: (members.data || []).map((m: any) => ({ user_id: m.user_id, users: { id: m.user_id, full_name: m.full_name, role: m.user_role } })) };
+      const [members, sprints, phases, statuses] = await Promise.all([(supabase as any).rpc("get_project_members", { p_project_id: id }), supabase.from("sprints").select("*").eq("project_id", id).order("start_date", { ascending: false }), supabase.from("project_phases").select("*").eq("project_id", id).order("sort_order", { ascending: true }), template ? supabase.from("workflow_statuses").select("*").eq("workflow_template_id", template).order("sort_order", { ascending: true }) : { data: [], error: null }]);
+      for (const r of [members, sprints, phases, statuses]) if (r.error) throw r.error;
+      return { project: p.data, sprints: sprints.data || [], phases: phases.data || [], statuses: statuses.data || [], members: (members.data || []).map((m: any) => ({ user_id: m.user_id, users: { id: m.user_id, full_name: m.full_name, role: m.user_role } })) };
     },
     enabled: !!id,
   });
@@ -88,17 +89,17 @@ function NewTaskForm({ project, close }: Close & { project: string }) {
     try {
       await createTask(data.project, profile, {
         title: v.taskTitle.trim(), description: en || null, priority: v.taskPriority, estimated_hours: v.taskEstimatedHours ? parseFloat(v.taskEstimatedHours) : null, due_date: v.taskDueDate || null, client_visible: v.taskClientVisible,
-        assigned_to: v.taskAssignedTo || null, sprint_id: v.taskSprintId || null, status_id: getInitialStatus(data.statuses as any)?.id || null, translations: buildTranslationsPayload(null, language, { title: v.taskTitleLoc, description: other }),
+        assigned_to: v.taskAssignedTo || null, sprint_id: v.taskSprintId || null, status_id: v.taskStatusId || getInitialStatus(data.statuses as any)?.id || null, phase_id: v.taskPhaseId || null, start_date: v.taskStartDate || null, translations: buildTranslationsPayload(null, language, { title: v.taskTitleLoc, description: other }),
       }, () => { toast.success(t("page.taskCreated")); for (const k of [["project-tasks", id], ["admin-project-metrics"]]) qc.invalidateQueries({ queryKey: k }); close(); });
     } catch (err) { toast.error(translateError(err)); setSaving(false); }
   };
   const props: any = {
     ...v, ...Object.fromEntries(Object.keys(EMPTY).map((k) => ["set" + k[0].toUpperCase() + k.slice(1), set(k as keyof typeof EMPTY)])),
-    addTaskOpen: true, setAddTaskOpen: (o: boolean) => !o && close(), handleCreateTask: save, members: data?.members || [], sprints: data?.sprints || [], phases: [], workflowStatuses: [], tasks: [], csvRows: [], doneStatusIds: new Set(), PRIORITY_COLORS: {}, profile, isAdmin: true, isClient: false,
+    addTaskOpen: true, setAddTaskOpen: (o: boolean) => !o && close(), handleCreateTask: save, members: data?.members || [], sprints: data?.sprints || [], phases: data?.phases || [], workflowStatuses: data?.statuses || [], tasks: [], csvRows: [], doneStatusIds: new Set(), PRIORITY_COLORS: {}, profile, isAdmin: true, isClient: false,
     projectPicker: (
       <div className="space-y-2">
         <label className="text-sm font-medium">{tx("Project")}</label>
-        <Select value={id} onValueChange={(x) => { setId(x); setV((o) => ({ ...o, taskAssignedTo: "", taskSprintId: "" })); }}>
+        <Select value={id} onValueChange={(x) => { setId(x); setV((o) => ({ ...o, taskAssignedTo: "", taskSprintId: "", taskPhaseId: "", taskStatusId: "" })); }}>
           <SelectTrigger aria-label={tx("Project")}><SelectValue placeholder={tx("Select a project")} /></SelectTrigger>
           <SelectContent>{pm.projects.filter((p: any) => p.status === "active" || p.id === project).map((p: any) => <SelectItem key={p.id} value={p.id}>{loc(p, "name")}</SelectItem>)}</SelectContent>
         </Select>
@@ -122,7 +123,7 @@ export function AdminForms() {
   if (form === "user" && id) return <EditUser key={id} id={id} close={saved} />;
   if (form === "user") return <Side t="Create new user" s="Configure the employee profile and access." close={close}><EmployeeNewPage onClose={saved} /></Side>;
   if (form === "project" && f.projects) return <Side t="Create project" close={close}><ProjectNewPage onClose={close} /></Side>;
-  if (form === "task" && f.projects) return <NewTaskForm key={id} project={id} close={close} />;
+  if (form === "task" && f.projects) return <NewTaskForm key={id + date} project={id} status={date} close={close} />;
   if (form === "log" && f.logs) return <NewLogForm key={id + date} user={id} date={date} close={close} />;
   return null;
 }

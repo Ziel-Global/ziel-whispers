@@ -16,17 +16,18 @@ import { usePeople } from "./useAdminData";
 
 type Sel = { ids: Set<string>; set: (s: Set<string>) => void; del?: () => void };
 const STATUS: Filter = { all: "All statuses", opts: [["active", "Active"], ["inactive", "Inactive"], ["pending", "Pending"]], f: (r) => r.status };
-const roleName = (r: string) => tx(r === "hr_manager" ? "HR Manager" : cap(r));
 const useDepartmentFilter = (f: (r: any) => any): Filter => { const { departments, getDepartmentLabel } = useDepartments(), { language } = useLanguage(); return { all: "All departments", opts: departments.map((d) => [d.name, getDepartmentLabel(d.name, language)] as [string, string]), f }; };
 
-export function UsersView({ staff, clients, loading, tab, setTab, onImport, onStatus, me, sel, csel, clientProjects }: { staff: any[]; clients: any[]; loading: boolean; tab: string; setTab: (t: string) => void; onImport: () => void; onStatus: (u: any) => void; me?: string; sel: Sel; csel: Sel; clientProjects: Record<string, string[]> }) {
-  const nav = useNavigate(), forms = useForms(), f = useTenantFeatures(), { departments, getDepartmentLabel } = useDepartments(), { language } = useLanguage(), deps = useDepartmentFilter((r) => r.department), today = getPKTDateString();
+export function UsersView({ staff, clients, loading, tab, setTab, onImport, onStatus, me, sel, csel, clientsOf }: { staff: any[]; clients: any[]; loading: boolean; tab: string; setTab: (t: string) => void; onImport: () => void; onStatus: (u: any) => void; me?: string; sel: Sel; csel: Sel; /** The clients of a client member's projects. */ clientsOf: Record<string, any[]> }) {
+  const nav = useNavigate(), forms = useForms(), f = useTenantFeatures(), { departments, getDepartmentLabel } = useDepartments(), { language } = useLanguage(), deps = useDepartmentFilter((r) => r.department);
   const { data: modes = {} } = useQuery({
-    queryKey: ["admin-modes-today", today],
-    queryFn: async () => { const { data, error } = await supabase.from("attendance").select("user_id, work_mode").eq("date", today); if (error) throw error; return Object.fromEntries((data || []).map((a) => [a.user_id, a.work_mode])) as Record<string, string>; },
+    queryKey: ["admin-modes-latest"],
+    // shortcut: reads the newest 1000 clock-ins, move to a per-user query when a tenant has hundreds of users
+    queryFn: async () => { const { data, error } = await supabase.from("attendance").select("user_id, work_mode").not("work_mode", "is", null).order("date", { ascending: false }).limit(1000); if (error) throw error; return Object.fromEntries((data || []).reverse().map((a) => [a.user_id, a.work_mode])) as Record<string, string>; },
   });
   const act = (u: any) => <Dots l="User actions" items={[{ i: "user", l: "Open profile", on: () => nav(`/employees/${u.id}`) }, { i: "edit", l: "Edit employee", on: () => forms.open("user", u.id) }, ...(u.id === me ? [] : [{ i: "shield", l: ["active", "pending"].includes(u.status) ? "Deactivate" : "Activate", on: () => onStatus(u) }])]} />;
-  const name = { h: "Name", v: (u: any) => `${loc(u)} ${u.email}`, c: (u: any) => <Person n={loc(u)} src={u.avatar_url} sub={u.email} /> }, status = { h: "Status", v: (u: any) => tx(cap(u.status)), c: (u: any) => <Pill l={cap(u.status)} /> }, joined = { h: "Date joined", v: (u: any) => u.join_date };
+  const name = { h: "Name", v: (u: any) => `${loc(u)} ${u.email}`, c: (u: any) => <Person n={loc(u)} src={u.avatar_url} sub={u.email} /> }, status = { h: "Status", v: (u: any) => tx(cap(u.status)), c: (u: any) => <Pill l={cap(u.status)} /> };
+  const clientName = (u: any) => (clientsOf[u.id] || []).map((c) => loc(c, "name")).join(", "), clientNames = [...new Set(clients.map(clientName).filter(Boolean))].sort();
   const stats: (Stat | false)[] = [{ l: "Internal users", v: staff.length, s: "All registered users", i: "users", t: "orange" }, { l: "Active users", v: staff.filter((u) => u.status === "active").length, s: "Enabled accounts", i: "checkcircle", t: "green" }, { l: "Departments", v: departments.length, s: "Configured departments", i: "building", t: "blue" }, f.clients && { l: "Client members", v: clients.length, s: "External accounts", i: "globe", t: "purple" }];
   const tabs: (Tab | false)[] = [{ k: "list", l: "Internal users", i: "users", n: staff.length }, f.clients && { k: "client-members", l: "Client members", i: "globe", n: clients.length }, { k: "shift", l: "Global Shift Settings", i: "clock" }];
   return (
@@ -35,9 +36,11 @@ export function UsersView({ staff, clients, loading, tab, setTab, onImport, onSt
       <Stats items={stats.filter(Boolean) as Stat[]} />
       <div className="section-gap"><Tabs cur={tab} on={setTab} items={tabs.filter(Boolean) as Tab[]} />
         {tab === "list" && <Table key="u" name="users" loading={loading} ph="Search users, email or designation..." rows={staff} check={sel} onRow={(u) => nav(`/employees/${u.id}`)} act={act}
-          filters={[deps, STATUS, { all: "All types", opts: [["full-time", "Full-time"], ["part-time", "Part-time"], ["contract", "Contract"], ["intern", "Intern"]], f: (r) => r.employment_type }, { all: "All roles", opts: [["hr_manager", "HR Manager"], ["project_manager", "Project Manager"], ["employee", "Employee"]], f: (r) => r.role }]}
-          cols={[name, { h: "Designation", v: (u) => loc(u, "designation"), c: (u) => <div className="main-cell">{loc(u, "designation") || "—"}</div> }, { h: "Department", v: (u) => getDepartmentLabel(u.department, language) }, { h: "Working mode", v: (u) => tx(modeLabel(modes[u.id])) }, status, { h: "Role", v: (u) => roleName(u.role) }, { h: "Phone", v: (u) => u.phone, c: (u) => <span dir="ltr">{num(u.phone || "—")}</span> }, joined]} />}
-        {tab === "client-members" && <Table key="c" name="client_members" loading={loading} ph="Search users, email or designation..." rows={clients} check={csel} onRow={(u) => nav(`/employees/${u.id}`)} act={act} filters={[STATUS]} cols={[name, { h: "Assigned projects", v: (u) => (clientProjects[u.id] || []).join(", ") }, status, joined]} />}
+          filters={[deps, STATUS]}
+          cols={[name, { h: "Designation", v: (u) => loc(u, "designation"), c: (u) => <div className="main-cell">{loc(u, "designation") || "—"}</div> }, { h: "Department", v: (u) => getDepartmentLabel(u.department, language) }, { h: "Location", v: () => "" /* not stored for users yet */ }, { h: "Working mode", v: (u) => tx(modeLabel(modes[u.id])) }, status]} />}
+        {tab === "client-members" && <Table key="c" name="client_members" loading={loading} ph="Search users, email or designation..." rows={clients} check={csel} onRow={(u) => nav(`/employees/${u.id}`)} filters={[{ all: "All departments", opts: clientNames, f: clientName }, STATUS]}
+          act={(u) => clientsOf[u.id]?.length ? <IconBtn l="View client" i="external" on={() => nav(`/clients?client=${clientsOf[u.id][0].id}`)} /> : null}
+          cols={[name, { h: "Designation", v: () => tx("Client member"), c: () => <div className="main-cell">{tx("Client member")}</div> }, { h: "Client", v: clientName }, { h: "Location", v: (u) => [...new Set((clientsOf[u.id] || []).map((c) => c.contact_phone).filter(Boolean))].join(", ") /* the client form saves its location here */ }, { h: "Working mode", v: () => tx("External") }, status]} />}
       </div>
     </div>
   );
@@ -91,7 +94,7 @@ export function LogsView({ rows, loading, date, setDate, deadline, tab, setTab, 
         <Stats mini items={[{ l: "Expected logs", v: list.filter((r) => !["On Leave", "Day off"].includes(status(r))).length, s: "Working day", i: "users", t: "blue" }, { l: "Complete", v: count("Complete"), s: "All expected hours", i: "checkcircle", t: "green", on: () => onNames("added") }, { l: "Partial", v: count("Partial"), s: "Hours outstanding", i: "clock", t: "orange", on: () => onNames("added") }, { l: "Due later", v: count("Due later"), s: "Deadline not passed", i: "calendar", t: "blue", on: () => onNames("missed") }, { l: "Missed", v: count("Missed"), s: "After submission deadline", i: "alert", t: "red", on: () => onNames("missed") }]} />
         <div className="notice section-gap"><I n="info" />{tx("Logs due today are not counted as missed until the submission deadline. Approved leave is excluded from expected compliance.")}</div>
         <div className="section-gap"><Table onExport={onExport} loading={loading} name="logs" ph="Search daily logs..." rows={list} onRow={(r) => setOpen(r.id)}
-          filters={[{ all: "All statuses", opts: ["Complete", "Partial", "Due later", "Missed", "On Leave"], f: status }, deps, { all: "All log flags", opts: [["late", tx("Late ({{n}})", { n: list.filter((r) => r.logs.some(isLate)).length })], ["flagged", "Flagged"]], f: (r) => (r.logs.some(isLate) ? "late" : r.hasFlaggedLog ? "flagged" : "") }]}
+          filters={[{ all: "All statuses", opts: ["Complete", "Partial", "Due later", "Missed", "On Leave"], f: status }, deps]}
           end={<input type="date" aria-label={tx("Log date")} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />}
           act={(r) => <Dots l="View log entries" items={[{ i: "list", l: "View log entries", on: () => setOpen(r.id) }, { i: "user", l: "Open profile", on: () => nav(`/employees/${r.userId}`) }]} />}
           cols={[

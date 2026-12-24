@@ -55,6 +55,20 @@ export function useNotifications() {
     },
   });
 
+  const { mutate: markAsUnread } = useMutation({
+    mutationFn: async (notificationId: string) => {
+      const { error } = await supabase
+        .from("notifications")
+        .update({ read: false })
+        .eq("id", notificationId)
+        .eq("user_id", profile?.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["notifications", profile?.id] });
+    },
+  });
+
   const { mutate: markAllAsRead } = useMutation({
     mutationFn: async () => {
       const { error } = await supabase
@@ -90,5 +104,5 @@ export function useNotifications() {
     return () => { activeSubscriptions.delete(profile.id); supabase.removeChannel(channel); };
   }, [profile?.id, queryClient]);
 
-  return { notifications, isLoading, unreadCount, markAsRead, markAllAsRead };
+  return { notifications, isLoading, unreadCount, markAsRead, markAsUnread, markAllAsRead };
 }

@@ -249,46 +249,69 @@ export function EmployeeAccessControlsTab({
               )}
             </div>
 
-            {/* Require Assigned Tasks — employees & managers only */}
-            {["employee", "project_manager", "hr_manager", "manager"].includes(employee?.role ?? "") && setEmployeeRestrictLogs && (
-              <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white flex items-center justify-between gap-3.5">
-                <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-[#252529]">
-                    {t("employees:detail.accessControlsTab.requireAssignedTasks")}
+            {/* Task Based Logs & Manual Logged Hours (mutually exclusive) — employees, project managers & HR managers only */}
+            {["employee", "project_manager", "hr_manager"].includes(employee?.role ?? "") && setEmployeeTaskTimerEnabled && (
+              <>
+                <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white flex items-center justify-between gap-3.5">
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-semibold text-[#252529]">
+                      {t("employees:detail.accessControlsTab.taskTimer", { defaultValue: "Task Based Logs" })}
+                    </div>
+                    <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
+                      {t("employees:detail.accessControlsTab.taskTimerDesc", {
+                        defaultValue:
+                          "Track work with live task timers on assigned projects and tasks. Recorded time is locked and cannot be edited.",
+                      })}
+                    </div>
                   </div>
-                  <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
-                    {t("employees:detail.accessControlsTab.requireAssignedTasksDesc")}
-                  </div>
+                  <UdToggle
+                    on={employeeTaskTimerEnabled}
+                    aria-label={t("employees:detail.accessControlsTab.taskTimer", { defaultValue: "Task Based Logs" })}
+                    onClick={() => setEmployeeTaskTimerEnabled(!employeeTaskTimerEnabled)}
+                  />
                 </div>
-                <UdToggle
-                  on={employeeRestrictLogs}
-                  aria-label={t("employees:detail.accessControlsTab.requireAssignedTasks")}
-                  onClick={() => setEmployeeRestrictLogs(!employeeRestrictLogs)}
-                />
-              </div>
+
+                <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white flex items-center justify-between gap-3.5">
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-semibold text-[#252529]">
+                      {t("employees:detail.accessControlsTab.manualLoggedHours", { defaultValue: "Manual Logged Hours" })}
+                    </div>
+                    <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
+                      {t("employees:detail.accessControlsTab.manualLoggedHoursDesc", {
+                        defaultValue:
+                          "Use the manual daily log workflow without task timers. The user can enter and edit logged hours directly.",
+                      })}
+                    </div>
+                  </div>
+                  <UdToggle
+                    on={!employeeTaskTimerEnabled}
+                    aria-label={t("employees:detail.accessControlsTab.manualLoggedHours", { defaultValue: "Manual Logged Hours" })}
+                    onClick={() => setEmployeeTaskTimerEnabled(!employeeTaskTimerEnabled)}
+                  />
+                </div>
+              </>
             )}
 
-            {/* Task Timer — employees, project managers & HR managers only (excludes admin & clients) */}
-            {["employee", "project_manager", "hr_manager"].includes(employee?.role ?? "") && setEmployeeTaskTimerEnabled && (
-              <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white flex items-center justify-between gap-3.5">
-                <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-[#252529]">
-                    {t("employees:detail.accessControlsTab.taskTimer", { defaultValue: "Task Timer" })}
+            {/* Require Assigned Tasks — shown only in Manual Logged Hours mode (or legacy manager role) */}
+            {["employee", "project_manager", "hr_manager", "manager"].includes(employee?.role ?? "") &&
+              (!["employee", "project_manager", "hr_manager"].includes(employee?.role ?? "") || !employeeTaskTimerEnabled) &&
+              setEmployeeRestrictLogs && (
+                <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white flex items-center justify-between gap-3.5">
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-semibold text-[#252529]">
+                      {t("employees:detail.accessControlsTab.requireAssignedTasks")}
+                    </div>
+                    <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
+                      {t("employees:detail.accessControlsTab.requireAssignedTasksDesc")}
+                    </div>
                   </div>
-                  <div className="text-[10.5px] text-[#8B8B92] mt-0.5 leading-snug">
-                    {t("employees:detail.accessControlsTab.taskTimerDesc", {
-                      defaultValue:
-                        "Allow this user to run live timers on assigned tasks and pre-fill daily logs from tracked time.",
-                    })}
-                  </div>
+                  <UdToggle
+                    on={employeeRestrictLogs}
+                    aria-label={t("employees:detail.accessControlsTab.requireAssignedTasks")}
+                    onClick={() => setEmployeeRestrictLogs(!employeeRestrictLogs)}
+                  />
                 </div>
-                <UdToggle
-                  on={employeeTaskTimerEnabled}
-                  aria-label={t("employees:detail.accessControlsTab.taskTimer", { defaultValue: "Task Timer" })}
-                  onClick={() => setEmployeeTaskTimerEnabled(!employeeTaskTimerEnabled)}
-                />
-              </div>
-            )}
+              )}
 
             {/* Overtime — read-only */}
             <div className="px-[15px] py-3.5 border-b border-black/[0.055] bg-white flex items-center justify-between gap-3.5">
@@ -413,18 +436,31 @@ export function EmployeeAccessControlsTab({
                   : t("employees:detail.accessControlsTab.disabled")}
               </span>
             </div>
-            {["employee", "project_manager", "hr_manager", "manager"].includes(employee?.role ?? "") && (
+            {["employee", "project_manager", "hr_manager"].includes(employee?.role ?? "") && (
               <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
                 <span className="text-[11px] text-[#8B8B92]">
-                  {t("employees:detail.accessControlsTab.requireAssignedTasks")}
+                  {t("employees:detail.accessControlsTab.loggingMode", { defaultValue: "Logging mode" })}
                 </span>
                 <span className="text-[11.5px] font-semibold text-[#4B4B52]">
-                  {employeeRestrictLogs
-                    ? t("employees:detail.accessControlsTab.enabled")
-                    : t("employees:detail.accessControlsTab.disabled")}
+                  {employeeTaskTimerEnabled
+                    ? t("employees:detail.accessControlsTab.taskTimer", { defaultValue: "Task Based Logs" })
+                    : t("employees:detail.accessControlsTab.manualLoggedHours", { defaultValue: "Manual Logged Hours" })}
                 </span>
               </div>
             )}
+            {["employee", "project_manager", "hr_manager", "manager"].includes(employee?.role ?? "") &&
+              (!["employee", "project_manager", "hr_manager"].includes(employee?.role ?? "") || !employeeTaskTimerEnabled) && (
+                <div className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.055]">
+                  <span className="text-[11px] text-[#8B8B92]">
+                    {t("employees:detail.accessControlsTab.requireAssignedTasks")}
+                  </span>
+                  <span className="text-[11.5px] font-semibold text-[#4B4B52]">
+                    {employeeRestrictLogs
+                      ? t("employees:detail.accessControlsTab.enabled")
+                      : t("employees:detail.accessControlsTab.disabled")}
+                  </span>
+                </div>
+              )}
             <div className="flex items-center justify-between gap-3 py-2.5">
               <span className="text-[11px] text-[#8B8B92]">
                 {t("employees:detail.accessControlsTab.leaveOverride")}

@@ -18,6 +18,7 @@ export interface TaskTimerSession {
   task_id: string;
   work_date: string;
   status: TaskTimerStatus;
+  is_resumable?: boolean;
   started_at: string;
   last_resumed_at: string | null;
   ended_at: string | null;
@@ -40,6 +41,28 @@ export interface TaskTimerSession {
     name?: string;
     translations?: Record<string, any> | null;
   } | null;
+}
+
+/**
+ * True when a timer session has been paused or finished and still requires
+ * the user to save its log entry before resuming, finishing, or starting another task.
+ */
+export function isPendingLogSession(
+  session?: Pick<TaskTimerSession, "status"> | null
+): boolean {
+  if (!session) return false;
+  return session.status === "paused" || session.status === "completed";
+}
+
+/**
+ * True when a paused timer session's log entry has been saved and the task
+ * is unlocked to either Resume (starting a fresh segment) or Finish (returning to Idle).
+ */
+export function isResumablePausedSession(
+  session?: Pick<TaskTimerSession, "status" | "is_resumable"> | null
+): boolean {
+  if (!session) return false;
+  return session.status === "logged" && session.is_resumable === true;
 }
 
 /**

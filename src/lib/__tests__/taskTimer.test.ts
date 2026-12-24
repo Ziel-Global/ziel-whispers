@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   isTaskTimerEligibleRole,
+  isPendingLogSession,
+  isResumablePausedSession,
   roundSecondsToLogHours,
   secondsToHoursAndMinutes,
   decimalHoursToHoursAndMinutes,
@@ -116,6 +118,25 @@ describe("taskTimer & duration utilities", () => {
       expect(formatTimerDuration(0)).toBe("00:00:00");
       expect(formatTimerDuration(65)).toBe("00:01:05");
       expect(formatTimerDuration(3661)).toBe("01:01:01");
+    });
+  });
+
+  describe("Task Based Logs session state helpers", () => {
+    it("identifies pending unlogged sessions (paused or completed)", () => {
+      expect(isPendingLogSession({ status: "paused" })).toBe(true);
+      expect(isPendingLogSession({ status: "completed" })).toBe(true);
+      expect(isPendingLogSession({ status: "running" })).toBe(false);
+      expect(isPendingLogSession({ status: "logged" })).toBe(false);
+      expect(isPendingLogSession(null)).toBe(false);
+      expect(isPendingLogSession(undefined)).toBe(false);
+    });
+
+    it("identifies resumable paused-and-logged sessions accurately", () => {
+      expect(isResumablePausedSession({ status: "logged", is_resumable: true })).toBe(true);
+      expect(isResumablePausedSession({ status: "logged", is_resumable: false })).toBe(false);
+      expect(isResumablePausedSession({ status: "paused", is_resumable: true })).toBe(false);
+      expect(isResumablePausedSession({ status: "running", is_resumable: false })).toBe(false);
+      expect(isResumablePausedSession(null)).toBe(false);
     });
   });
 });

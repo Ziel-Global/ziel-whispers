@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Play, Pause, Square, PenLine, Timer, Clock } from "lucide-react";
+import { Play, Pause, Square, Timer, Clock, AlertTriangle, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,7 +11,14 @@ import {
 } from "@/components/ui/dialog";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTaskTimers } from "@/hooks/useTaskTimers";
-import { formatTimerDuration, roundSecondsToLogHours } from "@/lib/taskTimer";
+import { PendingLogRequiredDialog } from "@/components/task-timer/PendingLogRequiredDialog";
+import {
+  formatTimerDuration,
+  isPendingLogSession,
+  isResumablePausedSession,
+  roundSecondsToLogHours,
+} from "@/lib/taskTimer";
+import { getLocalizedText } from "@/lib/localizedContent";
 import { formatHours } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -44,6 +51,7 @@ export function TaskTimerControl({
   const { t } = useTranslation("common");
   const { language } = useLanguage();
   const [modalOpen, setModalOpen] = useState(false);
+  const [pendingDialogOpen, setPendingDialogOpen] = useState(false);
 
   const {
     userId,
@@ -51,12 +59,15 @@ export function TaskTimerControl({
     isClockedIn,
     isCollaboratorOnTask,
     isMutating,
+    runningSession,
+    pendingLogSession,
     getSessionForTask,
     getElapsedSeconds,
     startTimer,
     pauseTimer,
     resumeTimer,
-    completeTimer,
+    finishRunningTimer,
+    finishPausedTimer,
     navigateToSubmitLog,
   } = useTaskTimers();
 
@@ -68,16 +79,43 @@ export function TaskTimerControl({
   if (!isEligible || !canTrackThisTask) return null;
 
   const session = getSessionForTask(taskId);
+  const isPendingLog = isPendingLogSession(session);
+  const isResumable = isResumablePausedSession(session);
+  const isRunning = session?.status === "running";
 
-  // If task is already done and there's no unlogged timer session, hide timer controls
-  if (isDoneStatus && !session) return null;
+  // If task is already done and there's no unlogged pending timer session, hide timer controls
+  if (isDoneStatus && !isPendingLog) return null;
 
   const stop = (e: React.MouseEvent) => {
     e.stopPropagation();
   };
 
+  const getOtherRunningTitle = () =>
+    runningSession
+      ? getLocalizedText(
+          runningSession.tasks?.title || "active task",
+          runningSession.tasks?.translations,
+          "title",
+          language
+        )
+      : "active task";
+
   const handleStart = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (pendingLogSession) {
+      setModalOpen(false);
+      setPendingDialogOpen(true);
+      return;
+    }
+    if (runningSession && runningSession.task_id !== taskId) {
+      toast.error(
+        t("taskTimer.singleTaskRunningError", {
+          task: getOtherRunningTitle(),
+          defaultValue: `Only one task can run at a time. Please pause or finish "${getOtherRunningTitle()}" first.`,
+        })
+      );
+      return;
+    }
     if (!isClockedIn) {
       toast.error(
         t("taskTimer.clockInRequired", {
@@ -91,13 +129,28 @@ export function TaskTimerControl({
 
   const handlePause = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!session) return;
+    if (!session || !isRunning) return;
+    setModalOpen(false);
     await pauseTimer(session.id);
   };
 
   const handleResume = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!session) return;
+    if (!session || !isResumable) return;
+    if (pendingLogSession) {
+      setModalOpen(false);
+      setPendingDialogOpen(true);
+      return;
+    }
+    if (runningSession && runningSession.task_id !== taskId) {
+      toast.error(
+        t("taskTimer.singleTaskRunningError", {
+          task: getOtherRunningTitle(),
+          defaultValue: `Only one task can run at a time. Please pause or finish "${getOtherRunningTitle()}" first.`,
+        })
+      );
+      return;
+    }
     if (!isClockedIn) {
       toast.error(
         t("taskTimer.clockInRequired", {
@@ -109,20 +162,21 @@ export function TaskTimerControl({
     await resumeTimer(session.id);
   };
 
-  const handleComplete = async (e: React.MouseEvent) => {
+  const handleFinish = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!session) return;
-    await completeTimer(session.id);
+    if (isRunning) {
+      setModalOpen(false);
+      await finishRunningTimer(session.id);
+      return;
+    }
+    if (isResumable) {
+      setModalOpen(false);
+      await finishPausedTimer(taskId);
+    }
   };
 
-  const handleSubmitLog = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!session) return;
-    setModalOpen(false);
-    navigateToSubmitLog(session);
-  };
-
-  const elapsedSeconds = session ? getElapsedSeconds(session) : 0;
+  const elapsedSeconds = session && !isResumable ? getElapsedSeconds(session) : 0;
   const elapsedFormatted = formatTimerDuration(elapsedSeconds, language);
   const roundedHours = roundSecondsToLogHours(elapsedSeconds);
 
@@ -131,9 +185,9 @@ export function TaskTimerControl({
     "border-[#EB5A1E]/40 bg-white text-[#EB5A1E] hover:bg-[#FDECE3] hover:text-[#C64715] hover:border-[#EB5A1E]/60 font-semibold";
   const pauseBtnClass =
     "border-amber-300 bg-white text-amber-800 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-400 font-semibold";
-  const completeBtnClass =
+  const finishBtnClass =
     "border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900 hover:border-emerald-400 font-semibold";
-  const submitBtnClass =
+  const primaryBtnClass =
     "bg-[#EB5A1E] text-white hover:bg-[#C64715] hover:text-white font-semibold";
 
   // ── Inline mode (used inside Task Detail dialog) ──────────────────────────
@@ -151,8 +205,14 @@ export function TaskTimerControl({
             className={cn(btnSize, startBtnClass)}
           >
             <Play className="h-3.5 w-3.5" />
-            <span>{t("taskTimer.start", { defaultValue: "Start Timer" })}</span>
+            <span>{t("taskTimer.startTimer", { defaultValue: "Start Timer" })}</span>
           </Button>
+          <PendingLogRequiredDialog
+            open={pendingDialogOpen}
+            onOpenChange={setPendingDialogOpen}
+            pendingSession={pendingLogSession}
+            onGoToPendingLog={navigateToSubmitLog}
+          />
         </div>
       );
     }
@@ -162,18 +222,22 @@ export function TaskTimerControl({
         <span
           className={cn(
             "inline-flex items-center gap-1.5 font-mono font-semibold rounded-md px-2.5 py-1 text-xs border",
-            session.status === "running"
+            isRunning
               ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
-              : session.status === "paused"
+              : isPendingLog
               ? "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
               : "bg-muted text-foreground border-border"
           )}
         >
-          <Timer className={cn("h-3.5 w-3.5", session.status === "running" && "animate-pulse")} />
-          <span>{elapsedFormatted}</span>
+          <Timer className={cn("h-3.5 w-3.5", isRunning && "animate-pulse")} />
+          <span>
+            {isResumable
+              ? t("taskTimer.statusPaused", { defaultValue: "Paused" })
+              : elapsedFormatted}
+          </span>
         </span>
 
-        {session.status === "running" && (
+        {isRunning && (
           <>
             <Button
               type="button"
@@ -191,16 +255,16 @@ export function TaskTimerControl({
               variant="outline"
               size="sm"
               disabled={isMutating}
-              onClick={handleComplete}
-              className={cn(btnSize, completeBtnClass)}
+              onClick={handleFinish}
+              className={cn(btnSize, finishBtnClass)}
             >
               <Square className="h-3.5 w-3.5" />
-              <span>{t("taskTimer.complete", { defaultValue: "Complete" })}</span>
+              <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
             </Button>
           </>
         )}
 
-        {session.status === "paused" && (
+        {isResumable && (
           <>
             {!isDoneStatus && (
               <Button
@@ -217,29 +281,64 @@ export function TaskTimerControl({
             )}
             <Button
               type="button"
+              variant="outline"
               size="sm"
               disabled={isMutating}
-              onClick={handleSubmitLog}
-              className={cn(btnSize, submitBtnClass)}
+              onClick={handleFinish}
+              className={cn(btnSize, finishBtnClass)}
             >
-              <PenLine className="h-3.5 w-3.5" />
-              <span>{t("taskTimer.submitLog", { defaultValue: "Submit Log" })}</span>
+              <Square className="h-3.5 w-3.5" />
+              <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
             </Button>
           </>
         )}
 
-        {session.status === "completed" && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={isMutating}
-            onClick={handleSubmitLog}
-            className={cn(btnSize, submitBtnClass)}
-          >
-            <PenLine className="h-3.5 w-3.5" />
-            <span>{t("taskTimer.submitLog", { defaultValue: "Submit Log" })}</span>
-          </Button>
+        {isPendingLog && (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                navigateToSubmitLog(session);
+              }}
+              className={cn(btnSize, primaryBtnClass)}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span>
+                {t("taskTimer.completePendingLog", {
+                  defaultValue: "Complete Pending Log",
+                })}
+              </span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled
+              className={cn(btnSize, startBtnClass)}
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>{t("taskTimer.resume", { defaultValue: "Resume" })}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled
+              className={cn(btnSize, finishBtnClass)}
+            >
+              <Square className="h-3.5 w-3.5" />
+              <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+            </Button>
+          </>
         )}
+        <PendingLogRequiredDialog
+          open={pendingDialogOpen}
+          onOpenChange={setPendingDialogOpen}
+          pendingSession={pendingLogSession}
+          onGoToPendingLog={navigateToSubmitLog}
+        />
       </div>
     );
   }
@@ -247,11 +346,22 @@ export function TaskTimerControl({
   // ── Modal-trigger mode (clean compact icon/pill → opens Task Timer Modal) ─
   const statusLabel = !session
     ? t("taskTimer.statusIdle", { defaultValue: "Ready to track" })
-    : session.status === "running"
+    : isRunning
     ? t("taskTimer.statusRunning", { defaultValue: "Running" })
+    : isResumable
+    ? t("taskTimer.statusPausedLogged", { defaultValue: "Paused (Log Added)" })
     : session.status === "paused"
-    ? t("taskTimer.statusPaused", { defaultValue: "Paused" })
-    : t("taskTimer.statusCompleted", { defaultValue: "Completed" });
+    ? t("taskTimer.statusPaused", { defaultValue: "Paused — Log Pending" })
+    : t("taskTimer.statusCompleted", { defaultValue: "Finished — Log Pending" });
+
+  const handleOpenTrigger = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!session && pendingLogSession) {
+      setPendingDialogOpen(true);
+      return;
+    }
+    setModalOpen(true);
+  };
 
   const renderTrigger = () => {
     if (!session) {
@@ -259,13 +369,10 @@ export function TaskTimerControl({
         return (
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setModalOpen(true);
-            }}
+            onClick={handleOpenTrigger}
             className="w-[26px] h-[26px] rounded-[7px] bg-[#FDECE3] hover:bg-[#FAD9C8] text-[#EB5A1E] flex items-center justify-center transition-colors shrink-0"
-            title={t("taskTimer.openTimer", { defaultValue: "Task Timer" })}
-            aria-label={t("taskTimer.openTimer", { defaultValue: "Task Timer" })}
+            title={t("taskTimer.openTimer", { defaultValue: "Task Based Logs" })}
+            aria-label={t("taskTimer.openTimer", { defaultValue: "Task Based Logs" })}
           >
             <Timer className="h-3.5 w-3.5" strokeWidth={2} />
           </button>
@@ -275,12 +382,9 @@ export function TaskTimerControl({
       return (
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setModalOpen(true);
-          }}
+          onClick={handleOpenTrigger}
           className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-black/[0.08] bg-[#F9F9F8] hover:bg-[#FDECE3] hover:border-[#EB5A1E]/30 text-[#4B4B52] hover:text-[#EB5A1E] text-[11px] font-medium transition-colors"
-          title={t("taskTimer.openTimer", { defaultValue: "Task Timer" })}
+          title={t("taskTimer.openTimer", { defaultValue: "Task Based Logs" })}
         >
           <Timer className="h-3.5 w-3.5" />
           <span>{t("taskTimer.timerLabel", { defaultValue: "Timer" })}</span>
@@ -288,7 +392,6 @@ export function TaskTimerControl({
       );
     }
 
-    // Active / paused / completed compact pill trigger
     return (
       <button
         type="button"
@@ -298,16 +401,20 @@ export function TaskTimerControl({
         }}
         className={cn(
           "inline-flex items-center gap-1.5 rounded-[7px] px-2 h-[26px] font-mono text-[11px] font-semibold border transition-colors shrink-0",
-          session.status === "running"
+          isRunning
             ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 hover:text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
-            : session.status === "paused"
+            : isPendingLog
             ? "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100 hover:text-amber-900 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
-            : "bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100 hover:text-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200 dark:border-indigo-800"
+            : "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200/80 dark:bg-muted dark:text-foreground dark:border-border"
         )}
-        title={t("taskTimer.openTimer", { defaultValue: "Open Task Timer" })}
+        title={t("taskTimer.openTimer", { defaultValue: "Task Based Logs" })}
       >
-        <Timer className={cn("h-3 w-3 shrink-0", session.status === "running" && "animate-pulse")} />
-        <span>{elapsedFormatted}</span>
+        <Timer className={cn("h-3 w-3 shrink-0", isRunning && "animate-pulse")} />
+        <span>
+          {isResumable
+            ? t("taskTimer.statusPaused", { defaultValue: "Paused" })
+            : elapsedFormatted}
+        </span>
       </button>
     );
   };
@@ -327,7 +434,7 @@ export function TaskTimerControl({
                 <Timer className="h-4 w-4" />
               </span>
               <span className="truncate">
-                {t("taskTimer.modalTitle", { defaultValue: "Task Timer" })}
+                {t("taskTimer.modalTitle", { defaultValue: "Task Based Logs" })}
               </span>
             </DialogTitle>
             {(taskTitle || projectName) && (
@@ -353,11 +460,11 @@ export function TaskTimerControl({
                   "h-2 w-2 rounded-full",
                   !session
                     ? "bg-muted-foreground/50"
-                    : session.status === "running"
+                    : isRunning
                     ? "bg-emerald-500 animate-pulse"
-                    : session.status === "paused"
+                    : isPendingLog
                     ? "bg-amber-500"
-                    : "bg-primary"
+                    : "bg-slate-400"
                 )}
               />
               <span>{statusLabel}</span>
@@ -367,16 +474,25 @@ export function TaskTimerControl({
               {elapsedFormatted}
             </div>
 
-            {session && (
+            {session && !isResumable && (
               <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <Clock className="h-3.5 w-3.5" />
                 <span>
                   {t("taskTimer.roundedPreview", {
                     hours: formatHours(roundedHours),
-                    defaultValue: `Will pre-fill as ${formatHours(roundedHours)} on Submit Log`,
+                    defaultValue: `Recorded duration: ${formatHours(roundedHours)} (locked)`,
                   })}
                 </span>
               </div>
+            )}
+
+            {isResumable && (
+              <p className="text-xs text-muted-foreground">
+                {t("taskTimer.pausedLoggedHint", {
+                  defaultValue:
+                    "Previous segment logged. Resume to track a new session or Finish to close.",
+                })}
+              </p>
             )}
           </div>
 
@@ -386,14 +502,14 @@ export function TaskTimerControl({
                 type="button"
                 disabled={isMutating}
                 onClick={handleStart}
-                className={cn("w-full gap-2", submitBtnClass)}
+                className={cn("w-full gap-2", primaryBtnClass)}
               >
                 <Play className="h-4 w-4" />
                 <span>{t("taskTimer.startTimer", { defaultValue: "Start Timer" })}</span>
               </Button>
             )}
 
-            {session?.status === "running" && (
+            {isRunning && (
               <>
                 <Button
                   type="button"
@@ -409,16 +525,16 @@ export function TaskTimerControl({
                   type="button"
                   variant="outline"
                   disabled={isMutating}
-                  onClick={handleComplete}
-                  className={cn("flex-1 gap-1.5", completeBtnClass)}
+                  onClick={handleFinish}
+                  className={cn("flex-1 gap-1.5", finishBtnClass)}
                 >
                   <Square className="h-4 w-4" />
-                  <span>{t("taskTimer.complete", { defaultValue: "Complete" })}</span>
+                  <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
                 </Button>
               </>
             )}
 
-            {session?.status === "paused" && (
+            {isResumable && (
               <>
                 {!isDoneStatus && (
                   <Button
@@ -434,30 +550,76 @@ export function TaskTimerControl({
                 )}
                 <Button
                   type="button"
+                  variant="outline"
                   disabled={isMutating}
-                  onClick={handleSubmitLog}
-                  className={cn("flex-1 gap-1.5", submitBtnClass)}
+                  onClick={handleFinish}
+                  className={cn("flex-1 gap-1.5", finishBtnClass)}
                 >
-                  <PenLine className="h-4 w-4" />
-                  <span>{t("taskTimer.submitLog", { defaultValue: "Submit Log" })}</span>
+                  <Square className="h-4 w-4" />
+                  <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
                 </Button>
               </>
             )}
 
-            {session?.status === "completed" && (
-              <Button
-                type="button"
-                disabled={isMutating}
-                onClick={handleSubmitLog}
-                className={cn("w-full gap-1.5", submitBtnClass)}
-              >
-                <PenLine className="h-4 w-4" />
-                <span>{t("taskTimer.submitLog", { defaultValue: "Submit Log" })}</span>
-              </Button>
+            {isPendingLog && (
+              <div className="w-full space-y-2.5">
+                <div className="rounded-lg border border-amber-200 bg-amber-50/90 dark:border-amber-800 dark:bg-amber-950/30 px-3 py-2 text-start text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    {t("taskTimer.pendingLogNotice", {
+                      defaultValue:
+                        "Pending log required. Add this recorded time to your log entries to unlock Resume, Finish, and other tasks.",
+                    })}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setModalOpen(false);
+                    navigateToSubmitLog(session);
+                  }}
+                  className={cn("w-full gap-1.5", primaryBtnClass)}
+                >
+                  <span>
+                    {t("taskTimer.completePendingLog", {
+                      defaultValue: "Complete Pending Log",
+                    })}
+                  </span>
+                  <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled
+                    className={cn("flex-1 gap-1.5", startBtnClass)}
+                  >
+                    <Play className="h-4 w-4" />
+                    <span>{t("taskTimer.resume", { defaultValue: "Resume" })}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled
+                    className={cn("flex-1 gap-1.5", finishBtnClass)}
+                  >
+                    <Square className="h-4 w-4" />
+                    <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+                  </Button>
+                </div>
+              </div>
             )}
           </div>
         </DialogContent>
       </Dialog>
+
+      <PendingLogRequiredDialog
+        open={pendingDialogOpen}
+        onOpenChange={setPendingDialogOpen}
+        pendingSession={pendingLogSession}
+        onGoToPendingLog={navigateToSubmitLog}
+      />
     </div>
   );
 }

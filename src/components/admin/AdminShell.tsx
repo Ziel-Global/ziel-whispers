@@ -17,7 +17,7 @@ import { Avt, I, IconBtn, Menu, loc, num, taskRef, tx, useForms, type Item } fro
 type Nav = { l: string; i: string; u: string; need?: keyof TenantFeatures };
 const NAV: [string, Nav[]][] = [
   ["Workspace", [{ l: "Dashboard", i: "dashboard", u: "/" }]],
-  ["People & operations", [{ l: "Users", i: "users", u: "/employees" }, { l: "Attendance", i: "clock", u: "/attendance" }, { l: "Daily Logs", i: "file", u: "/logs/all", need: "logs" }, { l: "Leave Management", i: "calendar", u: "/leave/requests", need: "leave" }]],
+  ["People & operations", [{ l: "Users", i: "users", u: "/employees" }, { l: "Attendance", i: "clock", u: "/attendance" }, { l: "Daily Logs", i: "file", u: "/logs/all", need: "logs" }, { l: "Team Activity", i: "team", u: "/team-activity", need: "logs" }, { l: "Leave Management", i: "calendar", u: "/leave/requests", need: "leave" }]],
   ["Delivery", [{ l: "Projects", i: "briefcase", u: "/projects", need: "projects" }, { l: "Clients", i: "building", u: "/clients", need: "clients" }]],
   ["Analytics & BI", [{ l: "Executive Control Room", i: "chart", u: "/analytics", need: "analytics" }, { l: "Department Hub", i: "layers", u: "/analytics/department", need: "analytics" }, { l: "Team Operations Deck", i: "team", u: "/analytics/team", need: "analytics" }]],
   ["Tools", [{ l: "Reports", i: "report", u: "/reports" }, { l: "Announcements", i: "megaphone", u: "/announcements", need: "announcements" }, { l: "Notifications", i: "bell", u: "/notifications", need: "notifications" }]],

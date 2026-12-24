@@ -107,10 +107,10 @@ When writing or modifying code in this codebase, any future AI Agent **MUST** ad
 ### 16. Dynamic Tenant Departments
 - **Rule**: Do not hardcode static department lists in forms or settings. Tenant departments are stored dynamically in `public.departments` and consumed via `useDepartments()` / `useFilterDepartments()` (`src/hooks/useDepartments.ts`), with localized display via `getDepartmentLabel()`.
 
-### 17. Task Timer & Parallel Log Tracking (`users.task_timer_enabled`)
-- **Rule**: Live task timers (`task_timer_sessions`) are strictly restricted to `employee`, `project_manager`, and `hr_manager` roles — `admin`, `client`, `client member`, and Platform SSAs are excluded at both UI and PostgreSQL RLS/RPC levels.
-- **Per-User Access Control**: Admins toggle `users.task_timer_enabled` (default `true`) individually in **Employee / Manager Detail → Access Controls**. Disabling it mid-session auto-pauses running timers.
-- **Server-Anchored Accuracy & Governance**: Timers require an open clock-in session, support parallel tasks, auto-pause on `attendance.clock_out` and on task completion (`done` category), and never directly mutate `tasks.status_id` (clicking **Submit Log** pre-fills `/logs/submit` with exact minute precision — min `1m`, formatted platform-wide as `1h 20m` / `8h` — and pre-checks `declareOutcome` when coming from a `completed` timer).
+### 17. Task Based Logs & Manual Logged Hours (`users.task_timer_enabled`)
+- **Rule**: Live task timers (`task_timer_sessions`) and logging mode toggles are strictly restricted to `employee`, `project_manager`, and `hr_manager` roles — `admin`, `client`, `client member`, and Platform SSAs are excluded at both UI and PostgreSQL RLS/RPC levels.
+- **Mutually Exclusive Per-User Modes**: Admins switch users in **Employee / Manager Detail → Access Controls** between **Task Based Logs** (`task_timer_enabled = true`, default) and **Manual Logged Hours** (`task_timer_enabled = false`). Disabling Task Based Logs auto-pauses running timers and hides unlogged sessions; `Require Assigned Tasks` (`restrict_logs`) is hidden/forced ON in Task Based mode and configurable only in Manual mode. **Miscellaneous** is removed from all log creation/edit forms across both modes.
+- **Single-Task, Server-Locked & Pending-Log Governance**: Only **one active or pending-log task timer** is allowed per user (`uq_task_timer_single_active_per_user`). Controls are `Start`, `Pause`, `Resume`, and `Finish` (no `"Submit Log"` button). Clicking `Pause` or `Finish` (while running) auto-redirects to `/logs/submit` with locked (non-editable) Duration (nearest 1 minute, `1m` floor, enforced server-side in `mark_task_timer_session_logged` and `trg_lock_timer_linked_draft_fields`), Project, Task, and Date. Until the pending log entry is added, `Resume`, `Finish`, and starting/resuming any other task are blocked (`PendingLogRequiredDialog`). Direct manual entry on `/logs/submit` is blocked in Task Based mode, and deleting an unsubmitted timer-linked draft restores the pending timer session (`trg_restore_task_timer_on_draft_delete`).
 
 ---
 
@@ -218,7 +218,7 @@ ziel-whispers/
 │   │   ├── settings/                    # Tenant branding, departments & system settings tabs
 │   │   ├── shared/                      # Reusable Ziel One charts, data table & allocation heatmap
 │   │   ├── skills/                      # Skill badges, matrices & evaluation modals
-│   │   ├── task-timer/                  # TaskTimerControl, ActiveTimersPopover & TimerPrefillBanner
+│   │   ├── task-timer/                  # TaskTimerControl, ActiveTimersPopover, PendingLogRequiredDialog & TimerPrefillBanner
 │   │   ├── team-activity/               # Team Activity workspace, tabs, drawers & dedicated CSS
 │   │   ├── team-lead/                   # Squad leadership metrics & allocations
 │   │   ├── ui/                          # Radix / Shadcn primitives & LocalizedInput/Textarea
@@ -280,7 +280,7 @@ ziel-whispers/
 │   │   ├── projectSettingsService.ts    # Project settings KV access layer
 │   │   ├── spofEngine.ts                # Single Point of Failure talent risk analyzer
 │   │   ├── taskComments.ts              # Task discussion thread service
-│   │   ├── taskTimer.ts                 # Task timer eligibility, rounding (0.25h) & duration helpers
+│   │   ├── taskTimer.ts                 # Task Based Logs eligibility, state helpers, 1m-floor rounding & duration utils
 │   │   ├── taskTypesService.ts          # Dynamic task classifications API
 │   │   ├── tenantFeatures.ts            # Tenant feature mode & language capability resolver
 │   │   ├── tenantTheme.ts               # Dynamic CSS token injector for tenant branding

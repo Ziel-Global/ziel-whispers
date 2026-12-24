@@ -94,23 +94,29 @@ export function LogEditDaysTab({ d }: D) {
 const Toggle = ({ l, s, v, on, right, children }: { l: string; s: string; v?: boolean; on?: (v: boolean) => void; right?: ReactNode; children?: ReactNode }) => <><div className="toggle-row"><div><strong>{l}</strong><p>{s}</p></div>{on ? <Switch l={l} v={!!v} on={on} /> : right}</div>{v && children && <div className="form-grid" style={{ padding: "13px 0" }}>{children}</div>}</>;
 
 export function AccessTab({ d }: D) {
-  const { t } = useTranslation(["employees", "common"]), k = "employees:detail.accessControlsTab.", p = "employees:detail.profileTab.", e: any = d.employee, staff = ["employee", "project_manager", "hr_manager", "manager"].includes(e.role), edit = d.logEditDays === "" ? 1 : Number(d.logEditDays) || 0;
+  const { t } = useTranslation(["employees", "common"]), k = "employees:detail.accessControlsTab.", p = "employees:detail.profileTab.", e: any = d.employee, staff = ["employee", "project_manager", "hr_manager", "manager"].includes(e.role), timerEligible = ["employee", "project_manager", "hr_manager"].includes(e.role), showRequireAssignedTasks = staff && (!timerEligible || !d.employeeTaskTimerEnabled), edit = d.logEditDays === "" ? 1 : Number(d.logEditDays) || 0;
   const dates = (from: string, setFrom: (v: string) => void, to: string, setTo: (v: string) => void) => <>{([["From", from, setFrom], ["To", to, setTo]] as const).map(([l, v, set]) => <Field key={l} l={l}><input type="date" aria-label={tx(l)} value={v} onChange={(x) => set(x.target.value)} /></Field>)}</>;
+  const onOff = (v: boolean) => t(`${k}${v ? "enabled" : "disabled"}`);
   return (
     <div className="z1">
       <Card t="Account access" s="Manage this account’s permission scope" a={<Btn l={d.savingAccessControls ? t("common:saving") : "Save permissions"} i="check" c="primary sm" disabled={d.savingAccessControls} on={d.handleSaveAccessControls} />}>
         <Toggle l={low(t(`${k}remoteAccess`))} s={t(`${k}remoteAccessDesc`)} v={d.employeeRemoteAccess} on={d.setEmployeeRemoteAccess}>{dates(d.employeeRemoteAccessFrom, d.setEmployeeRemoteAccessFrom, d.employeeRemoteAccessTo, d.setEmployeeRemoteAccessTo)}</Toggle>
         <Toggle l={low(t(`${k}markOnLeave`))} s={t(`${k}markOnLeaveDesc`)} v={d.employeeIsOnLeave} on={d.setEmployeeIsOnLeave}>{dates(d.employeeIsOnLeaveFrom, d.setEmployeeIsOnLeaveFrom, d.employeeIsOnLeaveTo, d.setEmployeeIsOnLeaveTo)}</Toggle>
-        {staff && <Toggle l={low(t(`${k}requireAssignedTasks`))} s={t(`${k}requireAssignedTasksDesc`)} v={d.employeeRestrictLogs} on={d.setEmployeeRestrictLogs} />}
-        {staff && e.role !== "manager" && <Toggle l={low(t(`${k}taskTimer`))} s={t(`${k}taskTimerDesc`)} v={d.employeeTaskTimerEnabled} on={d.setEmployeeTaskTimerEnabled} />}
+        {timerEligible && <Toggle l={low(t(`${k}taskTimer`))} s={t(`${k}taskTimerDesc`)} v={d.employeeTaskTimerEnabled} on={(next) => d.setEmployeeTaskTimerEnabled(next)} />}
+        {timerEligible && <Toggle l={low(t(`${k}manualLoggedHours`))} s={t(`${k}manualLoggedHoursDesc`)} v={!d.employeeTaskTimerEnabled} on={(next) => d.setEmployeeTaskTimerEnabled(!next)} />}
+        {showRequireAssignedTasks && <Toggle l={low(t(`${k}requireAssignedTasks`))} s={t(`${k}requireAssignedTasksDesc`)} v={d.employeeRestrictLogs} on={d.setEmployeeRestrictLogs} />}
         <Toggle l={low(t(`${k}overtimeLogging`))} s={t(`${k}overtimeLoggingDesc`)} right={<span className={`pill ${e.overtime_enabled ? "green" : ""}`}><i className="status-dot" />{t(`${k}${e.overtime_enabled ? "allowed" : "disabled"}`)}</span>} />
         <Toggle l={low(t(`${k}historicalLogEditing`))} s={String(t(`${k}historicalLogEditingDesc`, { days: formatNumber(edit) } as any))} right={<span className="pill"><i className="status-dot" />{t(`${k}configured`)}</span>} />
       </Card>
-      {d.isAdmin && !d.isOwnProfile && <div className="section-gap"><Card t={low(t(`${p}securityTitle`))} s={t(`${p}securitySub`)}><div className="form-grid">
+      <div className="grid2 section-gap">
+        <Card t={low(t(`${k}summaryTitle`))} s={t(`${k}governanceSub`)}><div className="task-details-card"><Prop l={t(`${k}accountStatus`)} v={tx(cap(e.status))} /><Prop l={low(t(`${k}appRole`))} v={tx(e.role === "hr_manager" ? "HR Manager" : cap(e.role))} /><Prop l={t(`${k}remote`)} v={onOff(d.employeeRemoteAccess)} />{timerEligible && <Prop l={low(t(`${k}loggingMode`))} v={t(`${k}${d.employeeTaskTimerEnabled ? "taskTimer" : "manualLoggedHours"}`)} />}{showRequireAssignedTasks && <Prop l={low(t(`${k}requireAssignedTasks`))} v={onOff(d.employeeRestrictLogs)} />}<Prop l={low(t(`${k}leaveOverride`))} v={t(`${k}${d.employeeIsOnLeave ? "onLeave" : "working"}`)} /></div>
+          <div className="notice section-gap"><I n="info" />{t(`${k}governanceNotice`)}</div></Card>
+        {d.isAdmin && !d.isOwnProfile && <div className="section-gap"><Card t={low(t(`${p}securityTitle`))} s={t(`${p}securitySub`)}><div className="form-grid">
           <Field l={low(t(`${p}newPassword`))}><PasswordInput value={d.adminNewPassword} onChange={(x) => d.setAdminNewPassword(x.target.value)} placeholder={t(`${p}newPasswordPlaceholder`)} aria-label={t(`${p}newPassword`)} autoComplete="new-password" showStrength /></Field>
           <Field l={low(t(`${p}confirmPassword`))}><PasswordInput value={d.adminConfirmPassword} onChange={(x) => d.setAdminConfirmPassword(x.target.value)} placeholder={t(`${p}confirmPasswordPlaceholder`)} aria-label={t(`${p}confirmPassword`)} autoComplete="new-password" /></Field></div>
           {d.adminPwError && <p className="danger" style={{ marginTop: 10 }}>{d.adminPwError}</p>}
           <div style={{ marginTop: 15 }}><Btn l={low(t(`${p}${d.settingPassword ? "updating" : "updatePassword"}`))} i="shield" c="primary" disabled={d.settingPassword} on={d.handleUpdatePassword} /></div></Card></div>}
+      </div>
     </div>
   );
 }

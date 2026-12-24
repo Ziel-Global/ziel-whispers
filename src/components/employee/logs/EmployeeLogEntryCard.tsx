@@ -7,14 +7,15 @@ import { Badge } from "@/components/ui/badge";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff } from "lucide-react";
+import { Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff, Timer, ArrowRight } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
-import { cn, MISC_PROJECT_ID, getPlainTextLength } from "@/lib/utils";
+import { cn, getPlainTextLength } from "@/lib/utils";
 import { formatDate, formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
 import { CATEGORIES, isWithinLogEditWindow } from "@/utils/logDateUtils";
 import { useAuth } from "@/contexts/AuthContext";
+import { isTaskTimerEligibleRole } from "@/lib/taskTimer";
 import { PRIORITY_COLORS, getStatusDisplay, getStatusColor } from "@/lib/workflow";
 import type { LogSubmissionFormCardProps } from "@/components/log-submit/LogSubmissionFormCard";
 
@@ -23,6 +24,8 @@ export function EmployeeLogEntryCard({
   projects,
   editId,
   isLocked,
+  isTimerLocked = false,
+  isManualEntryBlocked = false,
   selectedDateApprovedLeave = null,
   isOnApprovedLeaveForSelectedDate = false,
   isApprovedLeaveDate,
@@ -52,7 +55,8 @@ export function EmployeeLogEntryCard({
 }: LogSubmissionFormCardProps) {
   const { t } = useTranslation(["logs", "common"]);
   const { profile } = useAuth();
-  const restrictLogs = profile?.restrict_logs !== false;
+  const isTaskBasedMode = isTaskTimerEligibleRole(profile?.role) && profile?.task_timer_enabled !== false;
+  const restrictLogs = isTaskBasedMode || profile?.restrict_logs !== false;
   const isFormDisabled = isLocked || isOnApprovedLeaveForSelectedDate;
   const hasNoProjects = (!projects || projects.length === 0) && profile?.role !== "admin";
   const tCategory = (c: string) =>
@@ -83,6 +87,41 @@ export function EmployeeLogEntryCard({
     });
   };
 
+  if (isManualEntryBlocked) {
+    return (
+      <section className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-6 min-w-0">
+        <div className="flex flex-col items-center text-center py-6 px-3 space-y-3">
+          <div className="w-11 h-11 rounded-xl bg-[#FDECE3] text-[#EB5A1E] flex items-center justify-center">
+            <Timer className="h-5 w-5" />
+          </div>
+          <div className="space-y-1 max-w-md">
+            <h2 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#17171a] dark:text-foreground">
+              {t("common:taskTimer.manualBlockedTitle", {
+                defaultValue: "Task Based Logs Active",
+              })}
+            </h2>
+            <p className="text-[13px] text-[#66666d] dark:text-muted-foreground leading-relaxed">
+              {t("common:taskTimer.manualBlockedDesc", {
+                defaultValue:
+                  "Manual hour entry is disabled for your account. Start a timer on one of your assigned tasks, then click Pause or Finish to log your recorded time.",
+              })}
+            </p>
+          </div>
+          <Button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className="gap-1.5 h-[38px] rounded-[10px] px-4 text-[12.5px] font-semibold bg-[#EB5A1E] text-white hover:bg-[#C64715] hover:text-white"
+          >
+            <span>
+              {t("common:taskTimer.goToTasks", { defaultValue: "Go to My Tasks" })}
+            </span>
+            <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-5 space-y-5 min-w-0">
       <h2 className="text-[16px] font-semibold tracking-[-0.02em] leading-[1.3]">
@@ -112,13 +151,14 @@ export function EmployeeLogEntryCard({
                   </FormLabel>
                   <Select
                     onValueChange={(val) => {
+                      if (isTimerLocked) return;
                       field.onChange(val);
                       if (!val) {
                         form.setValue("task_id", null);
                       }
                     }}
                     value={field.value || ""}
-                    disabled={isFormDisabled}
+                    disabled={isFormDisabled || isTimerLocked}
                   >
                     <FormControl>
                       <SelectTrigger className="h-[41px] rounded-[9px] border-[#d9d9dd] dark:border-border bg-white dark:bg-background text-[13px]">
@@ -126,12 +166,17 @@ export function EmployeeLogEntryCard({
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {projects.map((p: any) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.name}
-                        </SelectItem>
-                      ))}
-                      <SelectItem value={MISC_PROJECT_ID}>{t("logs:miscellaneous")}</SelectItem>
+                      {projects.length > 0 ? (
+                        projects.map((p: any) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))
+                      ) : (
+                        <div className="p-2 text-xs text-muted-foreground text-center">
+                          {t("logs:submit.form.noProjectsBanner")}
+                        </div>
+                      )}
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -171,14 +216,20 @@ export function EmployeeLogEntryCard({
               name="hours"
               render={({ field }) => (
                 <FormItem className="space-y-1.5">
-                  <FormLabel className="text-[12px] font-medium text-[#17171a] dark:text-foreground">
-                    {t("logs:submit.form.durationHours")}
+                  <FormLabel className="text-[12px] font-medium text-[#17171a] dark:text-foreground flex items-center gap-1.5">
+                    <span>{t("logs:submit.form.durationHours")}</span>
+                    {isTimerLocked && (
+                      <span className="inline-flex items-center gap-1 rounded bg-[#FDECE3] text-[#EB5A1E] px-1.5 py-0.5 text-[10px] font-semibold">
+                        <Lock className="h-2.5 w-2.5" />
+                        Locked
+                      </span>
+                    )}
                   </FormLabel>
                   <FormControl>
                     <DurationInput
                       value={Number(field.value) || 0}
                       onChange={field.onChange}
-                      disabled={isFormDisabled}
+                      disabled={isFormDisabled || isTimerLocked}
                       inputClassName="h-[41px] rounded-[9px] border-[#d9d9dd] dark:border-border bg-white dark:bg-background text-[13px]"
                     />
                   </FormControl>
@@ -204,7 +255,7 @@ export function EmployeeLogEntryCard({
                             "w-full h-[41px] rounded-[9px] border-[#d9d9dd] dark:border-border ps-3 text-start font-normal bg-white dark:bg-background text-[13px]",
                             !field.value && "text-muted-foreground"
                           )}
-                          disabled={isLocked}
+                          disabled={isLocked || isTimerLocked}
                         >
                           {field.value ? (
                             formatDate(parseISO(field.value), "dd/MM/yyyy")
@@ -252,7 +303,7 @@ export function EmployeeLogEntryCard({
           </div>
 
           {/* Task Selection */}
-          {selectedProjectId && selectedProjectId !== MISC_PROJECT_ID ? (
+          {selectedProjectId ? (
             <div className="space-y-2">
               <span className="block text-[12px] font-medium text-[#17171a] dark:text-foreground">
                 {t("logs:submit.form.taskRequired")}
@@ -272,17 +323,18 @@ export function EmployeeLogEntryCard({
                     return (
                       <div
                         key={task.id}
-                        className={`flex items-center justify-between p-2.5 border rounded-[9px] cursor-pointer transition-colors ${
+                        className={`flex items-center justify-between p-2.5 border rounded-[9px] transition-colors ${isTimerLocked ? "cursor-not-allowed opacity-75" : "cursor-pointer"} ${
                           selected
                             ? "border-primary bg-primary/5"
                             : "border-[#ebebeb] dark:border-border hover:bg-[#f9f9f8] dark:hover:bg-muted/50"
                         }`}
-                        onClick={() =>
+                        onClick={() => {
+                          if (isTimerLocked) return;
                           form.setValue("task_id", selected ? null : task.id, {
                             shouldDirty: true,
                             shouldValidate: true,
-                          })
-                        }
+                          });
+                        }}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div
@@ -310,7 +362,7 @@ export function EmployeeLogEntryCard({
                     );
                   })}
 
-                  {!restrictLogs && (
+                  {!restrictLogs && !isTimerLocked && (
                     <div
                       key="other-task-option"
                       className={`flex items-center justify-between p-2.5 border rounded-[9px] cursor-pointer transition-colors ${
@@ -498,7 +550,7 @@ export function EmployeeLogEntryCard({
             )}
 
           {/* Description + Submit Button */}
-          {(selectedProjectId === MISC_PROJECT_ID || Boolean(currentTaskId) || !selectedProjectId) && (
+          {(Boolean(currentTaskId) || !selectedProjectId) && (
             <>
               <FormField
                 control={form.control}

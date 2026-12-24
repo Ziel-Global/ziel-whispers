@@ -8,6 +8,8 @@ import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { useServerClock } from "@/hooks/useServerClock";
 import {
   computeElapsedSeconds,
+  isPendingLogSession,
+  isResumablePausedSession,
   isTaskTimerEligibleRole,
   type TaskTimerSession,
 } from "@/lib/taskTimer";
@@ -32,20 +34,31 @@ export function useTaskTimers() {
       features.logs
   );
 
-  // Fetch all active / unlogged timer sessions for the current user
+  // Fetch active/unlogged timer sessions AND paused-and-logged resumable sessions
   const { data: sessions = [], isLoading } = useQuery<TaskTimerSession[]>({
     queryKey: [TASK_TIMERS_QUERY_KEY, user?.id],
     queryFn: async () => {
-      const { data, error } = await (supabase as any)
+      const selectCols =
+        "*, tasks(id, title, translations, status_id, workflow_statuses(category, name)), projects(id, name, translations)";
+      let { data, error } = await (supabase as any)
         .from("task_timer_sessions")
-        .select(
-          "*, tasks(id, title, translations, status_id, workflow_statuses(category, name)), projects(id, name, translations)"
-        )
+        .select(selectCols)
         .eq("user_id", user!.id)
-        .in("status", ["running", "paused", "completed"])
+        .or("status.in.(running,paused,completed),and(status.eq.logged,is_resumable.eq.true)")
         .order("updated_at", { ascending: false });
+
+      if (error && /is_resumable/i.test(error.message || "")) {
+        const fallback = await (supabase as any)
+          .from("task_timer_sessions")
+          .select(selectCols)
+          .eq("user_id", user!.id)
+          .in("status", ["running", "paused", "completed"])
+          .order("updated_at", { ascending: false });
+        data = fallback.data;
+        error = fallback.error;
+      }
+
       if (error) {
-        // Gracefully return empty if table hasn't been migrated yet
         if (/task_timer_sessions/i.test(error.message || "")) return [];
         throw error;
       }
@@ -100,12 +113,19 @@ export function useTaskTimers() {
     refetchInterval: 30_000,
   });
 
-  const hasRunningTimer = useMemo(
-    () => sessions.some((s) => s.status === "running"),
+  const runningSession = useMemo(
+    () => sessions.find((s) => s.status === "running") ?? null,
     [sessions]
   );
 
-  // Live 1-second server-anchored tick ONLY when at least one timer is running
+  const pendingLogSession = useMemo(
+    () => sessions.find((s) => isPendingLogSession(s)) ?? null,
+    [sessions]
+  );
+
+  const hasRunningTimer = Boolean(runningSession);
+
+  // Live 1-second server-anchored tick ONLY when a timer is running
   const [nowMs, setNowMs] = useState(() => Date.now() + offsetMs);
 
   useEffect(() => {
@@ -119,15 +139,30 @@ export function useTaskTimers() {
 
   const sessionsByTaskId = useMemo(() => {
     const map = new Map<string, TaskTimerSession>();
-    sessions.forEach((s) => {
-      map.set(s.task_id, s);
-    });
+    // Prioritize active/pending sessions over paused-logged resumable markers
+    for (const s of sessions) {
+      if (isResumablePausedSession(s) && !map.has(s.task_id)) {
+        map.set(s.task_id, s);
+      }
+    }
+    for (const s of sessions) {
+      if (!isResumablePausedSession(s)) {
+        map.set(s.task_id, s);
+      }
+    }
     return map;
   }, [sessions]);
 
   const invalidateTimers = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: [TASK_TIMERS_QUERY_KEY, user?.id] });
   }, [queryClient, user?.id]);
+
+  const navigateToSubmitLog = useCallback(
+    (session: Pick<TaskTimerSession, "id">) => {
+      navigate(`/logs/submit?timerSessionId=${encodeURIComponent(session.id)}`);
+    },
+    [navigate]
+  );
 
   const startMutation = useMutation({
     mutationFn: async (taskId: string) => {
@@ -154,9 +189,12 @@ export function useTaskTimers() {
       if (error) throw error;
       return data as TaskTimerSession;
     },
-    onSuccess: () => {
+    onSuccess: (pausedSession) => {
       invalidateTimers();
-      toast.info("Task timer paused");
+      toast.info("Task paused. Please add your log entry for the recorded time.");
+      if (pausedSession?.id) {
+        navigateToSubmitLog(pausedSession);
+      }
     },
     onError: (err: any) => {
       toast.error(err?.message || "Failed to pause task timer");
@@ -188,12 +226,32 @@ export function useTaskTimers() {
       if (error) throw error;
       return data as TaskTimerSession;
     },
-    onSuccess: () => {
+    onSuccess: (completedSession) => {
       invalidateTimers();
-      toast.success("Task timer completed. You can now submit your log.");
+      toast.success("Task finished. Please add your log entry for the recorded time.");
+      if (completedSession?.id) {
+        navigateToSubmitLog(completedSession);
+      }
     },
     onError: (err: any) => {
-      toast.error(err?.message || "Failed to complete task timer");
+      toast.error(err?.message || "Failed to finish task timer");
+    },
+  });
+
+  const finishPausedMutation = useMutation({
+    mutationFn: async (taskId: string) => {
+      const { data, error } = await (supabase.rpc as any)("finish_paused_task_timer", {
+        p_task_id: taskId,
+      });
+      if (error) throw error;
+      return Boolean(data);
+    },
+    onSuccess: () => {
+      invalidateTimers();
+      toast.success("Task finished");
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Failed to finish task");
     },
   });
 
@@ -230,23 +288,14 @@ export function useTaskTimers() {
     [nowMs]
   );
 
-  const navigateToSubmitLog = useCallback(
-    (session: Pick<TaskTimerSession, "id">) => {
-      navigate(`/logs/submit?timerSessionId=${encodeURIComponent(session.id)}`);
-    },
-    [navigate]
-  );
-
   const isMutating =
     startMutation.isPending ||
     pauseMutation.isPending ||
     resumeMutation.isPending ||
-    completeMutation.isPending;
+    completeMutation.isPending ||
+    finishPausedMutation.isPending;
 
-  const runningCount = useMemo(
-    () => sessions.filter((s) => s.status === "running").length,
-    [sessions]
-  );
+  const runningCount = runningSession ? 1 : 0;
 
   return {
     userId: user?.id ?? null,
@@ -255,6 +304,8 @@ export function useTaskTimers() {
     isClockedIn,
     isCollaboratorOnTask,
     sessions,
+    runningSession,
+    pendingLogSession,
     runningCount,
     hasRunningTimer,
     nowMs,
@@ -264,7 +315,9 @@ export function useTaskTimers() {
     startTimer: (taskId: string) => startMutation.mutateAsync(taskId),
     pauseTimer: (sessionId: string) => pauseMutation.mutateAsync(sessionId),
     resumeTimer: (sessionId: string) => resumeMutation.mutateAsync(sessionId),
+    finishRunningTimer: (sessionId: string) => completeMutation.mutateAsync(sessionId),
     completeTimer: (sessionId: string) => completeMutation.mutateAsync(sessionId),
+    finishPausedTimer: (taskId: string) => finishPausedMutation.mutateAsync(taskId),
     markSessionLogged: (args: {
       sessionId: string;
       dailyLogId: string;

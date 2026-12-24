@@ -26,7 +26,7 @@ const ACTION_LABELS: Record<string, string> = {
   "user.deactivated": "User Deactivated",
   "user.reactivated": "User Reactivated",
   "user.invited": "User Invited",
-  "user.task_timer_enabled_changed": "Task Timer Access Updated",
+  "user.task_timer_enabled_changed": "Task Based Logs Mode Updated",
   "client.created": "Client Created",
   "client.updated": "Client Updated",
   "client.archived": "Client Archived",

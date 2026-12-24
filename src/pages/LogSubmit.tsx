@@ -108,10 +108,7 @@ export default function LogSubmitPage() {
       <div className="space-y-5">
         <EmployeeLogHeader onOpenHistory={() => data.navigate("/logs/my")} />
 
-        <TimerPrefillBanner
-          session={data.activeTimerSession}
-          onClear={data.clearTimerPrefill}
-        />
+        <TimerPrefillBanner session={data.activeTimerSession} />
 
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.75fr)] gap-4 items-start">
           <EmployeeLogEntryCard
@@ -119,6 +116,8 @@ export default function LogSubmitPage() {
             projects={data.projects}
             editId={data.editId}
             isLocked={data.isLocked}
+            isTimerLocked={data.isTimerLocked}
+            isManualEntryBlocked={data.isManualEntryBlocked}
             selectedDateApprovedLeave={data.selectedDateApprovedLeave}
             isOnApprovedLeaveForSelectedDate={data.isOnApprovedLeaveForSelectedDate}
             isApprovedLeaveDate={data.isApprovedLeaveDate}
@@ -210,15 +209,14 @@ export default function LogSubmitPage() {
       />
 
       {/* Main Form Card */}
-      <TimerPrefillBanner
-        session={data.activeTimerSession}
-        onClear={data.clearTimerPrefill}
-      />
+      <TimerPrefillBanner session={data.activeTimerSession} />
       <LogSubmissionFormCard
         form={data.form}
         projects={data.projects}
         editId={data.editId}
         isLocked={data.isLocked}
+        isTimerLocked={data.isTimerLocked}
+        isManualEntryBlocked={data.isManualEntryBlocked}
         selectedDateApprovedLeave={data.selectedDateApprovedLeave}
         isOnApprovedLeaveForSelectedDate={data.isOnApprovedLeaveForSelectedDate}
         isApprovedLeaveDate={data.isApprovedLeaveDate}

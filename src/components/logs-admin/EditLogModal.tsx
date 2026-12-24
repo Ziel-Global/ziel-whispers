@@ -5,7 +5,6 @@ import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { MISC_PROJECT_ID } from "@/lib/utils";
 import { formatDate, formatHours } from "@/lib/formatters";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLanguageMeta, getLocalizedText } from "@/lib/localizedContent";
@@ -151,8 +150,10 @@ export function EditLogModal({
           </div>
           <div className="space-y-2">
             <Label className="text-sm font-medium">{t("logs:admin.editModal.project")}</Label>
-            <Select value={editProjectId || MISC_PROJECT_ID} onValueChange={setEditProjectId}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+            <Select value={editProjectId || ""} onValueChange={setEditProjectId}>
+              <SelectTrigger>
+                <SelectValue placeholder={t("logs:submit.form.selectProject")} />
+              </SelectTrigger>
               <SelectContent>
                 {allProjects.map((p) => (
                   <SelectItem key={p.id} value={p.id}>

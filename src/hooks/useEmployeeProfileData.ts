@@ -895,6 +895,8 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
           metadata: {
             previous_task_timer_enabled: prevTaskTimerEnabled,
             new_task_timer_enabled: employeeTaskTimerEnabled,
+            previous_logging_mode: prevTaskTimerEnabled ? "task_based" : "manual",
+            new_logging_mode: employeeTaskTimerEnabled ? "task_based" : "manual",
           },
         } as any);
       }

@@ -96,6 +96,7 @@ const Toggle = ({ l, s, v, on, right, children }: { l: string; s: string; v?: bo
 export function AccessTab({ d }: D) {
   const { t } = useTranslation(["employees", "common"]), k = "employees:detail.accessControlsTab.", p = "employees:detail.profileTab.", e: any = d.employee, staff = ["employee", "project_manager", "hr_manager", "manager"].includes(e.role), timerEligible = ["employee", "project_manager", "hr_manager"].includes(e.role), showRequireAssignedTasks = staff && (!timerEligible || !d.employeeTaskTimerEnabled), edit = d.logEditDays === "" ? 1 : Number(d.logEditDays) || 0;
   const dates = (from: string, setFrom: (v: string) => void, to: string, setTo: (v: string) => void) => <>{([["From", from, setFrom], ["To", to, setTo]] as const).map(([l, v, set]) => <Field key={l} l={l}><input type="date" aria-label={tx(l)} value={v} onChange={(x) => set(x.target.value)} /></Field>)}</>;
+  const onOff = (v: boolean) => t(`${k}${v ? "enabled" : "disabled"}`);
   return (
     <div className="z1">
       <Card t="Account access" s="Manage this account’s permission scope" a={<Btn l={d.savingAccessControls ? t("common:saving") : "Save permissions"} i="check" c="primary sm" disabled={d.savingAccessControls} on={d.handleSaveAccessControls} />}>
@@ -115,6 +116,7 @@ export function AccessTab({ d }: D) {
           <Field l={low(t(`${p}confirmPassword`))}><PasswordInput value={d.adminConfirmPassword} onChange={(x) => d.setAdminConfirmPassword(x.target.value)} placeholder={t(`${p}confirmPasswordPlaceholder`)} aria-label={t(`${p}confirmPassword`)} autoComplete="new-password" /></Field></div>
           {d.adminPwError && <p className="danger" style={{ marginTop: 10 }}>{d.adminPwError}</p>}
           <div style={{ marginTop: 15 }}><Btn l={low(t(`${p}${d.settingPassword ? "updating" : "updatePassword"}`))} i="shield" c="primary" disabled={d.settingPassword} on={d.handleUpdatePassword} /></div></Card></div>}
+      </div>
     </div>
   );
 }

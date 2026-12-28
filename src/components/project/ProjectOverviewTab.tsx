@@ -7,10 +7,10 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { ClassicEditor } from "@/components/ui/classic-editor";
+import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
-import { hasRichContent } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 // import { Checkbox } from "@/components/ui/checkbox"; // used by commented "Visible to client"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
@@ -46,6 +46,8 @@ export interface ProjectOverviewTabProps {
   changeStatus: (s: string) => void;
   statusNote: string;
   setStatusNote: (s: string) => void;
+  statusNoteTranslated?: string;
+  setStatusNoteTranslated?: (s: string) => void;
   saveStatusNote: () => void;
   portalMessages: any[];
   burndownScope: string;
@@ -59,6 +61,8 @@ export interface ProjectOverviewTabProps {
   getAvatarUrl: (name: string) => string;
   newStatusUpdate: string;
   setNewStatusUpdate: (s: string) => void;
+  newStatusUpdateTranslated?: string;
+  setNewStatusUpdateTranslated?: (s: string) => void;
   newStatusUpdateVisible: boolean;
   setNewStatusUpdateVisible: (v: boolean) => void;
   addStatusUpdate: () => void;
@@ -88,6 +92,7 @@ function ClientDeliveryBurndown({
   workflowStatuses?: any[];
 }) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const [burndownScope, setBurndownScope] = React.useState("project");
 
   const burndown = computeBurndownData({
@@ -113,7 +118,7 @@ function ClientDeliveryBurndown({
               <SelectItem value="project">{t("common.project")}</SelectItem>
               {(phases || []).map((p: any) => (
                 <SelectItem key={p.id} value={p.id}>
-                  {p.title || p.name}
+                  {getLocalizedText(p.title || p.name, (p as any).translations, p.title ? "title" : "name", language)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -220,6 +225,7 @@ function ClientTaskStateDistribution({
   workflowStatuses: any[];
 }) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const statuses = getDisplayWorkflowStatuses(workflowStatuses || []);
   const countsById = new Map<string, number>();
   (tasks || []).forEach((task: any) => {
@@ -230,7 +236,7 @@ function ClientTaskStateDistribution({
     status: s,
     count: countsById.get(s.id) || 0,
     color: workflowStatusDotColor(s, idx),
-    label: s.name.replace(/_/g, " "),
+    label: getLocalizedText(s.name, (s as any).translations, "name", language).replace(/_/g, " "),
   }));
   countsById.forEach((count, id) => {
     if (count <= 0 || statuses.some((s) => s.id === id)) return;
@@ -239,7 +245,9 @@ function ClientTaskStateDistribution({
       status: st || { id, name: t("common.unknown"), color: "" },
       count,
       color: workflowStatusDotColor(st || {}, segments.length),
-      label: st?.name?.replace(/_/g, " ") || t("common.unknown"),
+      label: st
+        ? getLocalizedText(st.name, (st as any).translations, "name", language).replace(/_/g, " ")
+        : t("common.unknown"),
     });
   });
 
@@ -356,10 +364,12 @@ function BarRows({ rows }: { rows: [string, number][] }) {
 
 function ClientSprintComposition({ tasks, sprints }: { tasks: any[]; sprints: any[] }) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const unassignedLabel = t("common.unassigned");
   const sprintName = (id: string | null) => {
     if (!id) return unassignedLabel;
-    return (sprints || []).find((s: any) => s.id === id)?.name || unassignedLabel;
+    const s = (sprints || []).find((item: any) => item.id === id);
+    return s ? getLocalizedText(s.name, (s as any).translations, "name", language) || unassignedLabel : unassignedLabel;
   };
   const counts = new Map<string, number>();
   (tasks || []).forEach((task: any) => {
@@ -369,10 +379,11 @@ function ClientSprintComposition({ tasks, sprints }: { tasks: any[]; sprints: an
   // Prefer named sprints in their list order, then Unassigned last
   const rows: [string, number][] = [];
   (sprints || []).forEach((s: any) => {
-    const n = counts.get(s.name);
+    const locName = getLocalizedText(s.name, (s as any).translations, "name", language);
+    const n = counts.get(locName);
     if (n != null) {
-      rows.push([s.name, n]);
-      counts.delete(s.name);
+      rows.push([locName, n]);
+      counts.delete(locName);
     }
   });
   const unassigned = counts.get(unassignedLabel) || 0;
@@ -459,6 +470,7 @@ function ClientDeliverySignals({
   openBlockers: { description?: string | null; client_visible?: boolean | null }[];
 }) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const list = tasks || [];
   const total = list.length;
   const estimatedCount = list.filter((task: any) => task.estimated_hours != null).length;
@@ -473,7 +485,12 @@ function ClientDeliverySignals({
   const blockerCount = clientFacing.length;
   const blockerSubtitle =
     blockerCount > 0
-      ? clientFacing[0]?.description || t("overview.requiresAttention")
+      ? getLocalizedText(
+          clientFacing[0]?.description,
+          (clientFacing[0] as any)?.translations,
+          "description",
+          language
+        ) || t("overview.requiresAttention")
       : t("overview.noActiveBlockers");
   const coveragePct = total > 0 ? Math.round((estimatedCount / total) * 100) : 0;
 
@@ -544,6 +561,7 @@ function BurndownSection({
   workflowStatuses?: any[];
 }) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const result = computeBurndownData({ burndownScope, phases, tasks, sprints, project, workflowStatuses });
 
   return (
@@ -560,7 +578,7 @@ function BurndownSection({
               <SelectItem value="project">{t("common.project")}</SelectItem>
               {phases.map((p: any) => (
                 <SelectItem key={p.id} value={p.id}>
-                  {p.title}
+                  {getLocalizedText(p.title, (p as any).translations, "title", language)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -625,6 +643,8 @@ export function ProjectOverviewTab({
   changeStatus,
   statusNote,
   setStatusNote,
+  statusNoteTranslated = "",
+  setStatusNoteTranslated,
   saveStatusNote,
   portalMessages,
   burndownScope,
@@ -638,6 +658,8 @@ export function ProjectOverviewTab({
   getAvatarUrl,
   newStatusUpdate,
   setNewStatusUpdate,
+  newStatusUpdateTranslated = "",
+  setNewStatusUpdateTranslated,
   newStatusUpdateVisible,
   setNewStatusUpdateVisible,
   addStatusUpdate,
@@ -652,6 +674,7 @@ export function ProjectOverviewTab({
   schedule,
 }: ProjectOverviewTabProps) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const taskCount = (tasks || []).length;
   const doneCount = (tasks || []).filter((t: any) => t.completed_at).length;
   const progressPct = progressPctProp ?? (taskCount > 0 ? Math.round((doneCount / taskCount) * 100) : 0);
@@ -680,6 +703,8 @@ export function ProjectOverviewTab({
         setBurndownScope={setBurndownScope}
         newStatusUpdate={newStatusUpdate}
         setNewStatusUpdate={setNewStatusUpdate}
+        newStatusUpdateTranslated={newStatusUpdateTranslated}
+        setNewStatusUpdateTranslated={setNewStatusUpdateTranslated}
         newStatusUpdateVisible={newStatusUpdateVisible}
         setNewStatusUpdateVisible={setNewStatusUpdateVisible}
         addStatusUpdate={addStatusUpdate}
@@ -692,19 +717,36 @@ export function ProjectOverviewTab({
     return (
       <div className="space-y-5">
         {project.description && (
-          <RichTextDisplay content={project.description} className="text-[13px] text-[#5D5D64] leading-relaxed max-w-3xl" />
+          <RichTextDisplay
+            content={getLocalizedText(project.description, (project as any).translations, "description", language)}
+            className="text-[13px] text-[#5D5D64] leading-relaxed max-w-3xl"
+          />
         )}
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border border-[#E7E7EA] rounded-[15px] overflow-hidden bg-white">
           {[
-            { label: t("overview.client"), value: (project.clients as any)?.name || "—" },
+            {
+              label: t("overview.client"),
+              value:
+                getLocalizedText(
+                  (project.clients as any)?.name,
+                  (project.clients as any)?.translations,
+                  "name",
+                  language
+                ) || "—",
+            },
             { label: t("overview.startDate"), value: formatDate(new Date(project.start_date), "MMM d, yyyy") },
             { label: t("overview.endDate"), value: project.end_date ? formatDate(new Date(project.end_date), "MMM d, yyyy") : "—" },
             {
               label: t("overview.status"),
               value: t(`common:statuses.${project.status}`, project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase())),
             },
-            { label: t("overview.workflow"), value: workflowTemplate?.name || "—" },
+            {
+              label: t("overview.workflow"),
+              value: workflowTemplate
+                ? getLocalizedText(workflowTemplate.name, (workflowTemplate as any).translations, "name", language)
+                : "—",
+            },
             { label: t("overview.visibility"), value: t("overview.clientPortal") },
           ].map((item) => (
             <div
@@ -782,11 +824,17 @@ export function ProjectOverviewTab({
             <h3 className="client-section-title">{t("overview.messages")}</h3>
             {portalMessages.map((m: any) => (
               <div key={m.id} className="p-4 bg-[#FFF4EE] border border-[#F5D5C4] rounded-[11px]">
-                <h4 className="text-sm font-semibold text-[#17171A]">{m.title}</h4>
-                {m.body && <p className="text-sm text-[#5D5D64] mt-1 whitespace-pre-wrap">{m.body}</p>}
+                <h4 className="text-sm font-semibold text-[#17171A]">
+                  {getLocalizedText(m.title, (m as any).translations, "title", language)}
+                </h4>
+                {m.body && (
+                  <p className="text-sm text-[#5D5D64] mt-1 whitespace-pre-wrap">
+                    {getLocalizedText(m.body, (m as any).translations, "body", language)}
+                  </p>
+                )}
                 {m.cta_label && m.cta_url && (
                   <a href={m.cta_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-[#EB5A1E] hover:underline mt-2">
-                    {m.cta_label} <ExternalLink className="h-3 w-3" />
+                    {getLocalizedText(m.cta_label, (m as any).translations, "cta_label", language)} <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
               </div>
@@ -829,9 +877,24 @@ export function ProjectOverviewTab({
   return (
     <>
       <Card className="p-6 space-y-4">
-        {project.description && <RichTextDisplay content={project.description} className="text-muted-foreground" />}
+        {project.description && (
+          <RichTextDisplay
+            content={getLocalizedText(project.description, (project as any).translations, "description", language)}
+            className="text-muted-foreground"
+          />
+        )}
         <div className="grid grid-cols-2 md:grid-cols-6 gap-4 text-sm">
-          <div><span className="text-muted-foreground block">{t("overview.client")}</span><span className="font-medium">{(project.clients as any)?.name}</span></div>
+          <div>
+            <span className="text-muted-foreground block">{t("overview.client")}</span>
+            <span className="font-medium">
+              {getLocalizedText(
+                (project.clients as any)?.name,
+                (project.clients as any)?.translations,
+                "name",
+                language
+              )}
+            </span>
+          </div>
           <div><span className="text-muted-foreground block">{t("overview.startDateTitle")}</span><span className="font-medium">{formatDate(new Date(project.start_date), "MMM d, yyyy")}</span></div>
           <div><span className="text-muted-foreground block">{t("overview.endDateTitle")}</span><span className="font-medium">{project.end_date ? formatDate(new Date(project.end_date), "MMM d, yyyy") : "—"}</span></div>
           <div><span className="text-muted-foreground block">{t("overview.status")}</span><span className="font-medium">{t(`common:statuses.${project.status}`, project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase()))}</span></div>
@@ -849,7 +912,14 @@ export function ProjectOverviewTab({
               <span className="text-muted-foreground">—</span>
             )}
           </div>
-          <div><span className="text-muted-foreground block">{t("overview.workflow")}</span><span className="font-medium">{workflowTemplate?.name || "—"}</span></div>
+          <div>
+            <span className="text-muted-foreground block">{t("overview.workflow")}</span>
+            <span className="font-medium">
+              {workflowTemplate
+                ? getLocalizedText(workflowTemplate.name, (workflowTemplate as any).translations, "name", language)
+                : "—"}
+            </span>
+          </div>
         </div>
         {(project as any).document_link && (
           <div className="pt-2">
@@ -879,8 +949,16 @@ export function ProjectOverviewTab({
             </div>
             <div>
               <span className="text-sm font-medium block mb-1">{t("overview.statusNote")}</span>
-              <div className="flex gap-2">
-                <Textarea value={statusNote} onChange={(e) => setStatusNote(e.target.value)} rows={2} className="flex-1" />
+              <div className="flex gap-2 items-end">
+                <div className="flex-1">
+                  <LocalizedTextarea
+                    value={statusNote}
+                    onChange={setStatusNote}
+                    translatedValue={statusNoteTranslated}
+                    onTranslatedChange={setStatusNoteTranslated ?? (() => {})}
+                    rows={2}
+                  />
+                </div>
                 <Button variant="outline" size="sm" onClick={saveStatusNote}>{t("common:save")}</Button>
               </div>
             </div>
@@ -895,11 +973,17 @@ export function ProjectOverviewTab({
             <h3 className="text-sm font-semibold">{t("overview.messages")}</h3>
             {portalMessages.map((m: any) => (
               <div key={m.id} className="p-4 bg-primary/5 border border-primary/20 rounded-lg">
-                <h4 className="text-sm font-semibold">{m.title}</h4>
-                {m.body && <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{m.body}</p>}
+                <h4 className="text-sm font-semibold">
+                  {getLocalizedText(m.title, (m as any).translations, "title", language)}
+                </h4>
+                {m.body && (
+                  <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">
+                    {getLocalizedText(m.body, (m as any).translations, "body", language)}
+                  </p>
+                )}
                 {m.cta_label && m.cta_url && (
                   <a href={m.cta_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline mt-2">
-                    {m.cta_label} <ExternalLink className="h-3 w-3" />
+                    {getLocalizedText(m.cta_label, (m as any).translations, "cta_label", language)} <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
               </div>
@@ -949,22 +1033,37 @@ export function ProjectOverviewTab({
                             <EyeOff className="h-3 w-3 text-muted-foreground" title={t("overview.internalOnly")} />
                           )}
                         </div>
-                        <RichTextDisplay content={u.summary} className="text-sm mt-0.5" />
+                        <RichTextDisplay
+                          content={getLocalizedText(u.summary, (u as any).translations, "summary", language)}
+                          className="text-sm mt-0.5"
+                        />
                       </div>
                     </div>
                   ))}
                 </div>
               )}
               <div className="space-y-2">
-                <ClassicEditor
+                <LocalizedTextarea
                   value={newStatusUpdate}
                   onChange={setNewStatusUpdate}
+                  translatedValue={newStatusUpdateTranslated}
+                  onTranslatedChange={setNewStatusUpdateTranslated ?? (() => {})}
                   placeholder={t("overview.postStatusPlaceholder")}
-                  variant="compact"
                   rows={2}
                 />
                 <div className="flex justify-end">
-                  <Button type="button" size="sm" onClick={addStatusUpdate} disabled={!hasRichContent(newStatusUpdate)} className="shrink-0">{t("overview.post")}</Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={addStatusUpdate}
+                    disabled={
+                      !newStatusUpdate.trim() ||
+                      (language !== "en" && !newStatusUpdateTranslated.trim())
+                    }
+                    className="shrink-0"
+                  >
+                    {t("overview.post")}
+                  </Button>
                 </div>
               </div>
             </div>

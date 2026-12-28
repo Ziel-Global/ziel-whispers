@@ -9,6 +9,21 @@
     "Hourly Leave": "Hourly Leave",
     "Others": "Others"
   },
+  "capacity": {
+    "title": "Daily Capacity Limits",
+    "desc": "Limit how many employees can be on leave or on remote on the same day. Only approved requests count. When a limit is off, requests work as usual.",
+    "leaveLabel": "Max employees on leave per day",
+    "remoteLabel": "Max employees on remote per day",
+    "leaveHelp": "Hourly leave counts as one person for that day.",
+    "invalidMax": "Enter a number of 1 or more for each limit that is on.",
+    "saved": "Capacity limits updated",
+    "leaveFull": "The daily leave limit is reached on {{dates}}. Please pick other dates.",
+    "remoteFull": "The daily remote limit is reached on {{dates}}. Please pick other dates.",
+    "adminOverride": "Saved. Note: the daily leave limit was already reached on {{dates}}.",
+    "pickDate": "Pick a date",
+    "leaveDateFullNote": "Daily leave limit reached — unavailable",
+    "remoteDateFullNote": "Daily remote limit reached — unavailable"
+  },
   "my": {
     "title": "Leave & Requests",
     "tabs": {
@@ -218,7 +233,15 @@
       "reviewedByAt": "Reviewed {{date}} by {{name}}"
     },
     "calendar": {
-      "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      "weekdays": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+      ],
       "more": "+{{count}} more",
       "employeesOn": "Employees on {{date}}",
       "noEmployeesOnLeave": "No employees on leave",

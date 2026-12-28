@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -21,6 +23,7 @@ const PAGE_SIZE = 20;
 export default function MyLogsPage() {
   const { t } = useTranslation(["logs", "common"]);
   const { user, profile } = useAuth();
+  const { language } = useLanguage();
   const isEmployeePortal = profile?.role === "employee";
   const { shiftEnd } = useWorkSettings();
   const [selectedDate, setSelectedDate] = useState("");
@@ -35,7 +38,7 @@ export default function MyLogsPage() {
     queryFn: async () => {
       let query = supabase
         .from("daily_logs")
-        .select("*, projects(name)")
+        .select("*, projects(name, translations)")
         .eq("user_id", user!.id)
         .eq("status", "submitted")
         .order("log_date", { ascending: false });
@@ -73,7 +76,7 @@ export default function MyLogsPage() {
     queryFn: async () => {
       const { data } = await supabase
         .from("daily_logs")
-        .select("project_id, projects(id, name)")
+        .select("project_id, projects(id, name, translations)")
         .eq("user_id", user!.id)
         .eq("status", "submitted")
         .not("project_id", "is", null);
@@ -133,7 +136,11 @@ export default function MyLogsPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{t("logs:myLogs.allProjects")}</SelectItem>
-              {projects.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+              {projects.map((p: any) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {getLocalizedText(p.name, p.translations, "name", language)}
+                </SelectItem>
+              ))}
               <SelectItem value={MISC_PROJECT_ID}>{t("logs:miscellaneous")}</SelectItem>
             </SelectContent>
           </Select>
@@ -165,7 +172,11 @@ export default function MyLogsPage() {
               return (
                 <DataRow key={log.id} gridCols="1fr 112px 80px 96px 80px 80px">
                   <div>
-                    <RowPrimary>{getProjectName(log)}</RowPrimary>
+                    <RowPrimary>
+                      {log.projects
+                        ? getLocalizedText(log.projects.name, log.projects.translations, "name", language)
+                        : getProjectName(log)}
+                    </RowPrimary>
                     <RowSecondary>{tCategory(log.category)}</RowSecondary>
                   </div>
                   <RowDataItem label={t("logs:myLogs.columns.date")}>
@@ -203,7 +214,11 @@ export default function MyLogsPage() {
                             </div>
                             <div>
                               <span className="text-muted-foreground">{t("logs:myLogs.details.project")}</span>
-                              <p className="font-medium">{getProjectName(log)}</p>
+                              <p className="font-medium">
+                                {log.projects
+                                  ? getLocalizedText(log.projects.name, log.projects.translations, "name", language)
+                                  : getProjectName(log)}
+                              </p>
                             </div>
                             <div>
                               <span className="text-muted-foreground">{t("logs:myLogs.details.category")}</span>
@@ -227,7 +242,10 @@ export default function MyLogsPage() {
                           {log.description && (
                             <div className="text-sm">
                               <span className="text-muted-foreground">{t("logs:myLogs.details.description")}</span>
-                              <RichTextDisplay content={log.description} className="mt-1 text-sm" />
+                              <RichTextDisplay
+                                content={getLocalizedText(log.description, log.translations, "description", language)}
+                                className="mt-1 text-sm"
+                              />
                             </div>
                           )}
                         </div>
@@ -239,7 +257,9 @@ export default function MyLogsPage() {
                       <MessageSquare className="h-4 w-4 text-black mt-0.5 shrink-0" />
                       <div>
                         <span className="text-xs font-semibold text-black">{t("logs:myLogs.adminFeedback")}</span>
-                        <p className="text-sm text-foreground">{log.admin_comment}</p>
+                        <p className="text-sm text-foreground">
+                          {getLocalizedText(log.admin_comment, log.translations, "admin_comment", language)}
+                        </p>
                       </div>
                     </div>
                   )}

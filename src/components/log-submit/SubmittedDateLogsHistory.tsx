@@ -7,6 +7,8 @@ import { parseISO } from "date-fns";
 import { formatDate, formatHours, toArabicDigits } from "@/lib/formatters";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { formatPKTTime, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 export interface SubmittedDateLogsHistoryProps {
   dateLogs: any[];
@@ -20,6 +22,7 @@ export function SubmittedDateLogsHistory({
   resolvedShiftEnd,
 }: SubmittedDateLogsHistoryProps) {
   const { t } = useTranslation("logs");
+  const { language } = useLanguage();
   if (dateLogs.length === 0) return null;
 
   const tCategory = (c: string) => t(`categories.${c}`, { defaultValue: c });
@@ -44,7 +47,7 @@ export function SubmittedDateLogsHistory({
               <div className="space-y-2 flex-1">
                 <div className="flex flex-wrap gap-2 items-center">
                   <Badge variant="secondary" className="text-sm tracking-tighter bg-primary">
-                    {log.projects?.name || "—"}
+                    {log.projects ? getLocalizedText(log.projects.name, log.projects.translations, "name", language) : "—"}
                   </Badge>
                   <Badge variant="secondary" className="text-sm tracking-tighter bg-primary">
                     {tCategory(log.category)}
@@ -62,7 +65,10 @@ export function SubmittedDateLogsHistory({
                       </Badge>
                     )}
                 </div>
-                <RichTextDisplay content={log.description} className="text-sm text-black" />
+                <RichTextDisplay
+                  content={getLocalizedText(log.description, log.translations, "description", language)}
+                  className="text-sm text-black"
+                />
               </div>
 
               <div className="flex flex-col items-end gap-1">

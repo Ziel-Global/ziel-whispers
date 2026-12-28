@@ -1,7 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText, type TranslationsMap } from "@/lib/localizedContent";
 
 export const DEPARTMENTS_QUERY_KEY = ["tenant-departments"] as const;
 
@@ -12,6 +14,7 @@ export interface DepartmentRecord {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  translations?: TranslationsMap | null;
 }
 
 /**
@@ -19,6 +22,7 @@ export interface DepartmentRecord {
  */
 export function useDepartments() {
   const { user, profile } = useAuth();
+  const { language } = useLanguage();
   const tenantId = profile?.tenant_id ?? null;
 
   const query = useQuery<DepartmentRecord[]>({
@@ -28,11 +32,11 @@ export function useDepartments() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("departments")
-        .select("id, name, tenant_id, created_by, created_at, updated_at")
+        .select("id, name, tenant_id, created_by, created_at, updated_at, translations" as any)
         .order("name", { ascending: true });
 
       if (error) throw error;
-      return (data ?? []) as DepartmentRecord[];
+      return (data ?? []) as unknown as DepartmentRecord[];
     },
   });
 
@@ -43,9 +47,28 @@ export function useDepartments() {
     [departments]
   );
 
+  const departmentsByKey = useMemo(() => {
+    const map = new Map<string, DepartmentRecord>();
+    for (const d of departments) {
+      map.set(d.name.trim().toLowerCase(), d);
+    }
+    return map;
+  }, [departments]);
+
+  const getDepartmentLabel = useCallback(
+    (name: string | null | undefined, lang?: string): string => {
+      if (!name) return "";
+      const record = departmentsByKey.get(name.trim().toLowerCase());
+      if (!record) return name;
+      return getLocalizedText(record.name, record.translations, "name", lang ?? language);
+    },
+    [departmentsByKey, language]
+  );
+
   return {
     departments,
     departmentNames,
+    getDepartmentLabel,
     hasDepartments: departments.length > 0,
     isLoading: query.isLoading,
     isFetching: query.isFetching,
@@ -94,7 +117,7 @@ export function mergeDepartmentOptions(
 export function useFilterDepartments() {
   const { user, profile } = useAuth();
   const tenantId = profile?.tenant_id ?? null;
-  const { departmentNames, isLoading: loadingConfigured } = useDepartments();
+  const { departmentNames, getDepartmentLabel, isLoading: loadingConfigured } = useDepartments();
 
   const { data: userDepts = [], isLoading: loadingUserDepts } = useQuery<string[]>({
     queryKey: ["tenant-user-departments", tenantId],
@@ -119,6 +142,7 @@ export function useFilterDepartments() {
   return {
     filterDepartments,
     configuredDepartments: departmentNames,
+    getDepartmentLabel,
     isLoading: loadingConfigured || loadingUserDepts,
   };
 }

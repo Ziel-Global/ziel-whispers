@@ -6,8 +6,14 @@ import { translateError } from "@/lib/errorTranslator";
 import { formatDate, formatNumber } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ClassicEditor } from "@/components/ui/classic-editor";
+import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  getLocalizedText,
+  validateLocalizedField,
+  buildTranslationsPayload,
+} from "@/lib/localizedContent";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DataRow, RowPrimary, RowSecondary, RowDataItem, RowBadgeItem, TableHeader, editButtonClass } from "@/components/ui/data-row";
 import { ChevronDown, ChevronRight, CheckCircle2, Send, AlertTriangle, Link2 } from "lucide-react";
@@ -62,8 +68,10 @@ export function ProjectActionItemsTab({
   setTaskTitle,
 }: ProjectActionItemsTabProps) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const [actionItemSubTab, setActionItemSubTab] = useState<"all" | "blockers" | "dependencies">("all");
   const [newActionItemMessage, setNewActionItemMessage] = useState("");
+  const [newActionItemMessageTranslated, setNewActionItemMessageTranslated] = useState("");
 
   const renderMessageContent = (content: string) => {
     const urlRegex = /(https?:\/\/[^\s]+)/g;
@@ -80,17 +88,29 @@ export function ProjectActionItemsTab({
   };
 
   const sendActionItemMessage = async (actionItemId: string) => {
-    if (!hasRichContent(newActionItemMessage) || !profile) return;
+    if (!profile) return;
+    const validation = validateLocalizedField(newActionItemMessage, newActionItemMessageTranslated, language, {
+      required: true,
+    });
+    if (!validation.valid) {
+      toast.error(validation.error);
+      return;
+    }
+    const translations = buildTranslationsPayload(null, language, {
+      content: newActionItemMessageTranslated,
+    });
     const { error } = await supabase.from("client_action_item_messages").insert({
       action_item_id: actionItemId,
       sender_id: profile.id,
       content: newActionItemMessage.trim(),
-    });
+      translations,
+    } as any);
     if (error) {
       toast.error(translateError(error));
       return;
     }
     setNewActionItemMessage("");
+    setNewActionItemMessageTranslated("");
     queryClient.invalidateQueries({ queryKey: ["action-item-messages", actionItemId] });
   };
 
@@ -99,7 +119,7 @@ export function ProjectActionItemsTab({
 
     const { data: completedItem } = await supabase
       .from("client_action_items")
-      .select("title, blocker_id, requested_by, assigned_to")
+      .select("title, translations, blocker_id, requested_by, assigned_to")
       .eq("id", itemId)
       .single();
 
@@ -118,7 +138,7 @@ export function ProjectActionItemsTab({
     if (completedItem?.blocker_id) {
       const { data: blockerRow } = await supabase
         .from("task_blockers")
-        .select("id, description, raised_by, task_id")
+        .select("id, description, translations, raised_by, task_id")
         .eq("id", completedItem.blocker_id)
         .maybeSingle();
 
@@ -213,6 +233,8 @@ export function ProjectActionItemsTab({
         sendActionItemMessage={sendActionItemMessage}
         newActionItemMessage={newActionItemMessage}
         setNewActionItemMessage={setNewActionItemMessage}
+        newActionItemMessageTranslated={newActionItemMessageTranslated}
+        setNewActionItemMessageTranslated={setNewActionItemMessageTranslated}
         renderMessageContent={renderMessageContent}
         isAdmin={isAdmin}
       />
@@ -327,7 +349,7 @@ export function ProjectActionItemsTab({
                               <div className="min-w-0 overflow-hidden">
                                 <TruncatedTitle
                                   as="div"
-                                  text={a.title}
+                                  text={getLocalizedText(a.title, (a as any).translations, "title", language)}
                                   className="text-[10.5px] font-semibold text-[#202024] leading-[1.45] truncate"
                                 />
                                 <div className="text-[8.3px] text-[#96969D] mt-0.5 truncate">{t("actionItems.clientActionItem")}</div>
@@ -381,9 +403,9 @@ export function ProjectActionItemsTab({
                           </td>
                           <td
                             className="px-2.5 py-3 align-middle text-[9px] text-[#4C4C53] truncate"
-                            title={linkedTask?.title || ""}
+                            title={linkedTask ? getLocalizedText(linkedTask.title, (linkedTask as any).translations, "title", language) : ""}
                           >
-                            {linkedTask?.title || "—"}
+                            {linkedTask ? getLocalizedText(linkedTask.title, (linkedTask as any).translations, "title", language) : "—"}
                           </td>
                           <td className="px-2.5 py-3 align-middle">
                             {assignedName ? (
@@ -404,7 +426,10 @@ export function ProjectActionItemsTab({
                           <tr>
                             <td colSpan={9} className="px-3.5 py-4 bg-[#FAFAFB]">
                               {a.description ? (
-                                <RichTextDisplay content={a.description} className="text-[11px] text-[#5D5D64] mb-2" />
+                                <RichTextDisplay
+                                  content={getLocalizedText(a.description, (a as any).translations, "description", language)}
+                                  className="text-[11px] text-[#5D5D64] mb-2"
+                                />
                               ) : (
                                 <p className="text-[9.5px] text-[#96969D]">{t("actionItems.noDetails")}</p>
                               )}
@@ -526,8 +551,12 @@ export function ProjectActionItemsTab({
                           <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 rtl-flip" />
                         )}
                         <div>
-                          <RowPrimary>{a.title}</RowPrimary>
-                          {a.description && <RowSecondary>{truncateWords(a.description, 6)}</RowSecondary>}
+                          <RowPrimary>{getLocalizedText(a.title, (a as any).translations, "title", language)}</RowPrimary>
+                          {a.description && (
+                            <RowSecondary>
+                              {truncateWords(getLocalizedText(a.description, (a as any).translations, "description", language), 6)}
+                            </RowSecondary>
+                          )}
                         </div>
                       </div>
                       <RowBadgeItem label={t("actionItems.colPriority")}>
@@ -562,7 +591,9 @@ export function ProjectActionItemsTab({
                           <span className="text-muted-foreground">—</span>
                         )}
                       </RowBadgeItem>
-                      <RowDataItem label={t("actionItems.colRelatedTask")}>{linkedTask?.title || "—"}</RowDataItem>
+                      <RowDataItem label={t("actionItems.colRelatedTask")}>
+                        {linkedTask ? getLocalizedText(linkedTask.title, (linkedTask as any).translations, "title", language) : "—"}
+                      </RowDataItem>
                       <RowDataItem label={t("actionItems.colAssigned")}>{a.assigned_to_user?.full_name || "—"}</RowDataItem>
                       <div style={{ justifySelf: "end" }} className="flex items-center gap-1">
                         {a.status === "pending" && (
@@ -574,7 +605,12 @@ export function ProjectActionItemsTab({
                     </DataRow>
                     {isExpanded && (
                       <div className="bg-[#f9fafb] border-t border-[#e5e7eb] px-4 py-4 space-y-4 ms-6">
-                        {a.description && <RichTextDisplay content={a.description} className="text-sm text-muted-foreground" />}
+                        {a.description && (
+                          <RichTextDisplay
+                            content={getLocalizedText(a.description, (a as any).translations, "description", language)}
+                            className="text-sm text-muted-foreground"
+                          />
+                        )}
                         <div className="flex flex-wrap gap-3 text-sm">
                           {due && (
                             <span className="text-muted-foreground">
@@ -615,7 +651,10 @@ export function ProjectActionItemsTab({
                                     </Badge>
                                     <span className="text-[10px] text-muted-foreground">{formatDate(new Date(m.created_at), "MMM d, h:mm a")}</span>
                                   </div>
-                                  <RichTextDisplay content={m.content} className="text-sm mt-0.5" />
+                                  <RichTextDisplay
+                                    content={getLocalizedText(m.content, (m as any).translations, "content", language)}
+                                    className="text-sm mt-0.5"
+                                  />
                                 </div>
                               </div>
                             ))
@@ -623,18 +662,22 @@ export function ProjectActionItemsTab({
                         </div>
                         {a.status === "pending" && (
                           <div className="space-y-2">
-                            <ClassicEditor
+                            <LocalizedTextarea
                               value={newActionItemMessage}
                               onChange={setNewActionItemMessage}
+                              translatedValue={newActionItemMessageTranslated}
+                              onTranslatedChange={setNewActionItemMessageTranslated}
                               placeholder={t("actionItems.replyPlaceholder")}
-                              variant="compact"
                               rows={2}
                             />
                             <div className="flex justify-end">
                               <Button
                                 size="sm"
                                 className="rounded-button shrink-0"
-                                disabled={!hasRichContent(newActionItemMessage)}
+                                disabled={
+                                  !newActionItemMessage.trim() ||
+                                  (language !== "en" && !newActionItemMessageTranslated.trim())
+                                }
                                 onClick={() => sendActionItemMessage(a.id)}
                               >
                                 <Send className="h-4 w-4 me-1.5" /> {t("actionItems.sendReply")}

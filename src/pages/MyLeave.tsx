@@ -3,11 +3,17 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { Textarea } from "@/components/ui/textarea";
+import { LocalizedInput, LocalizedTextarea } from "@/components/ui/localized-field";
+import {
+  buildTranslationsPayload,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DataRow, RowPrimary, RowSecondary, RowDataGrid, RowDataItem, RowBadgeItem, RowActions, TableHeader } from "@/components/ui/data-row";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -32,6 +38,8 @@ import { deleteLeaveRequest } from "@/lib/leaveActions";
 import { QuarterHourTimePicker } from "@/components/leave/QuarterHourTimePicker";
 import { LateDeductionCard } from "@/components/leave/LateDeductionCard";
 import { fetchLateDeductionDays } from "@/lib/lateDeductions";
+import { LeaveDatePicker } from "@/components/leave/LeaveDatePicker";
+import { fetchCapacityFullDates, fullDatesInRange, formatFullDates } from "@/lib/leaveCapacity";
 import {
   calculateHourlyDuration,
   hasOverlappingLeave,
@@ -55,6 +63,7 @@ const LEAVE_CATEGORIES = [
 export default function MyLeavePage() {
   const { t } = useTranslation(["leave", "common"]);
   const { user, profile } = useAuth();
+  const { language } = useLanguage();
   const isEmployeePortal = profile?.role === "employee";
   const [activeTab, setActiveTab] = useState<"leave" | "wfh">("leave");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -72,7 +81,9 @@ export default function MyLeavePage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [reason, setReason] = useState("");
+  const [reasonTranslated, setReasonTranslated] = useState("");
   const [otherReason, setOtherReason] = useState("");
+  const [otherReasonTranslated, setOtherReasonTranslated] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -96,10 +107,26 @@ export default function MyLeavePage() {
   const countWorkingDays = (start: string, end: string, fallbackWd?: number) =>
     Math.max(1, countWorkingDaysInRange(start, end, workingDaysOfWeek, { fallbackCount: fallbackWd ?? workingDays }));
 
+  // Daily capacity limits: dates already full for this user over the next year ([] when off / not installed)
+  const capacityFrom = addDaysToDateStr(today, -1);
+  const capacityTo = addDaysToDateStr(today, 366);
+  const { data: leaveFullDates = [] } = useQuery({
+    queryKey: ["capacity-full-dates", "leave", user?.id, capacityFrom],
+    queryFn: () => fetchCapacityFullDates("leave", capacityFrom, capacityTo),
+    enabled: !!user?.id && !!today,
+  });
+  const { data: remoteFullDates = [] } = useQuery({
+    queryKey: ["capacity-full-dates", "remote", user?.id, capacityFrom],
+    queryFn: () => fetchCapacityFullDates("remote", capacityFrom, capacityTo),
+    enabled: !!user?.id && !!today,
+  });
+  const isNonWorking = (d: string) => !isWorkingDay(d, workingDaysOfWeek, workingDays);
+
   // Work From Home state
   const [wfhStartDate, setWfhStartDate] = useState("");
   const [wfhEndDate, setWfhEndDate] = useState("");
   const [wfhReason, setWfhReason] = useState("");
+  const [wfhReasonTranslated, setWfhReasonTranslated] = useState("");
   const [wfhSubmitting, setWfhSubmitting] = useState(false);
 
   const { data: wfhRequests = [] } = useQuery({
@@ -116,7 +143,11 @@ export default function MyLeavePage() {
     if (!wfhStartDate || !wfhEndDate) { toast.error(t("leave:my.toasts.selectFromTo")); return; }
     if (wfhStartDate <= today) { toast.error(t("leave:my.toasts.startFuture")); return; }
     if (wfhEndDate < wfhStartDate) { toast.error(t("leave:my.toasts.endAfterStart")); return; }
-    if (!wfhReason.trim()) { toast.error(t("leave:my.toasts.enterReason")); return; }
+    if (!wfhReason.trim() && language === "en") { toast.error(t("leave:my.toasts.enterReason")); return; }
+    const wfhReasonCheck = validateLocalizedField(wfhReason, wfhReasonTranslated, language, {
+      required: true,
+    });
+    if (!wfhReasonCheck.valid) { toast.error(wfhReasonCheck.error); return; }
 
     const wfhDaysCount = Math.max(1, countWorkingDaysInRange(wfhStartDate, wfhEndDate, workingDaysOfWeek, { fallbackCount: workingDays }));
 
@@ -134,16 +165,26 @@ export default function MyLeavePage() {
       return;
     }
 
+    const wfhFull = await fetchCapacityFullDates("remote", wfhStartDate, wfhEndDate);
+    if (wfhFull.length) {
+      toast.error(t("leave:capacity.remoteFull", { dates: formatFullDates(wfhFull) }));
+      return;
+    }
+
     setWfhSubmitting(true);
     try {
+      const wfhTranslations = buildTranslationsPayload(null, language, {
+        reason: wfhReasonTranslated,
+      });
       const { data: newRequest, error } = await supabase.from("remote_work_requests").insert({
         user_id: user!.id,
         start_date: wfhStartDate,
         end_date: wfhEndDate,
         days_count: wfhDaysCount,
         reason: wfhReason.trim(),
+        translations: wfhTranslations,
         status: "pending"
-      }).select("id").single();
+      } as any).select("id").single();
       if (error) throw error;
 
       await supabase.from("audit_logs").insert({ actor_id: user!.id, action: "wfh.requested", target_entity: "remote_work_requests" });
@@ -166,6 +207,7 @@ export default function MyLeavePage() {
       setWfhStartDate("");
       setWfhEndDate("");
       setWfhReason("");
+      setWfhReasonTranslated("");
       queryClient.invalidateQueries({ queryKey: ["my-wfh-requests"] });
       queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] });
     } catch (err: any) {
@@ -357,6 +399,15 @@ export default function MyLeavePage() {
     ? Math.max(1, countWorkingDaysInRange(startDate, endDate, workingDaysOfWeek, { fallbackCount: workingDays }))
     : 0;
 
+  // Full dates inside the selected range (a range can span a full day even if both ends are free)
+  const leaveRangeFull = startDate
+    ? fullDatesInRange(leaveFullDates, startDate, leaveCategory === "half_day" ? startDate : endDate || startDate)
+    : [];
+
+  const wfhRangeFull = wfhStartDate
+    ? fullDatesInRange(remoteFullDates, wfhStartDate, wfhEndDate || wfhStartDate)
+    : [];
+
   const handleApply = async () => {
     if (!leaveCategory || !startDate || (leaveCategory !== "half_day" && !endDate)) { toast.error(t("leave:my.toasts.fillRequired")); return; }
 
@@ -375,6 +426,12 @@ export default function MyLeavePage() {
     if (isExhausted) { toast.error(t("leave:my.toasts.balanceExhausted")); return; }
     if (finalDaysCount > remainingDays) {
       toast.error(t("leave:my.toasts.insufficientBalance", { days: formatNumber(remainingDays) }));
+      return;
+    }
+
+    const leaveFull = await fetchCapacityFullDates("leave", startDate, finalEndDate);
+    if (leaveFull.length) {
+      toast.error(t("leave:capacity.leaveFull", { dates: formatFullDates(leaveFull) }));
       return;
     }
 
@@ -426,12 +483,41 @@ export default function MyLeavePage() {
       }
     }
 
+    if (leaveCategory === "other") {
+      const otherCheck = validateLocalizedField(otherReason, otherReasonTranslated, language, {
+        required: true,
+      });
+      if (!otherCheck.valid) {
+        toast.error(otherCheck.error);
+        return;
+      }
+    }
+    const notesCheck = validateLocalizedField(reason, reasonTranslated, language, {
+      required: false,
+    });
+    if (!notesCheck.valid) {
+      toast.error(notesCheck.error);
+      return;
+    }
+
     const categoryLabel = LEAVE_CATEGORIES.find(c => c.value === leaveCategory)?.label;
+    const localizedCategoryLabel = t(`leave:categories.${leaveCategory}`, { defaultValue: categoryLabel });
     const { data: leaveTypes } = await supabase.from("leave_types").select("id").ilike("name", `%${categoryLabel}%`).limit(1);
     const leaveType = leaveTypes?.[0] ?? null;
     const finalReason = leaveCategory === "other"
-      ? `${LEAVE_CATEGORIES.find(c => c.value === leaveCategory)?.label}: ${otherReason}`
-      : `${LEAVE_CATEGORIES.find(c => c.value === leaveCategory)?.label}${reason ? ` - ${reason}` : ""}`;
+      ? `${categoryLabel}: ${otherReason.trim()}`
+      : `${categoryLabel}${reason.trim() ? ` - ${reason.trim()}` : ""}`;
+    const localizedReason =
+      language !== "en"
+        ? leaveCategory === "other"
+          ? `${localizedCategoryLabel}: ${otherReasonTranslated.trim()}`
+          : reasonTranslated.trim()
+            ? `${localizedCategoryLabel} - ${reasonTranslated.trim()}`
+            : ""
+        : "";
+    const leaveTranslations = buildTranslationsPayload(null, language, {
+      reason: localizedReason,
+    });
 
     setSubmitting(true);
     try {
@@ -445,6 +531,7 @@ export default function MyLeavePage() {
         start_time: leaveCategory === "half_day" ? leaveStartTime : null,
         end_time: leaveCategory === "half_day" ? leaveEndTime : null,
         reason: finalReason || null,
+        translations: leaveTranslations,
         status: "pending",
       } as any).select("id").single();
       if (error) throw error;
@@ -466,7 +553,7 @@ export default function MyLeavePage() {
 
       toast.success(t("leave:my.toasts.leaveSubmitted"));
       setApplyOpen(false);
-      setLeaveCategory(""); setStartDate(""); setEndDate(""); setReason(""); setOtherReason(""); setLeaveStartTime(""); setLeaveEndTime("");
+      setLeaveCategory(""); setStartDate(""); setEndDate(""); setReason(""); setReasonTranslated(""); setOtherReason(""); setOtherReasonTranslated(""); setLeaveStartTime(""); setLeaveEndTime("");
       queryClient.invalidateQueries({ queryKey: ["my-leave-requests", user!.id] });
       queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] });
       queryClient.invalidateQueries({ queryKey: ["pending-leave-count"] });
@@ -533,6 +620,8 @@ export default function MyLeavePage() {
               onWfhSubmit={handleWfhSubmit}
               wfhRequests={wfhRequests}
               countWorkingDays={countWorkingDays}
+              isDateDisabled={isNonWorking}
+              remoteFullDates={remoteFullDates}
             />
           )}
         </>
@@ -637,44 +726,50 @@ export default function MyLeavePage() {
                 <RowPrimary>
                   {tLeaveType(getLeaveTypeName(r))}
                 </RowPrimary>
-                {r.reason ? (
-                  <TooltipProvider delayDuration={200}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <div className="min-w-0 max-w-full">
-                          <RowSecondary>{r.reason}</RowSecondary>
-                        </div>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words">
-                        {r.reason}
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                ) : (
+                {r.reason ? (() => {
+                  const displayReason = getLocalizedText(r.reason, r.translations, "reason", language);
+                  return (
+                    <TooltipProvider delayDuration={200}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <div className="min-w-0 max-w-full">
+                            <RowSecondary>{displayReason}</RowSecondary>
+                          </div>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words">
+                          {displayReason}
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  );
+                })() : (
                   <RowSecondary>—</RowSecondary>
                 )}
-                {r.admin_comment && (
-                  <TooltipProvider delayDuration={200}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <p
-                          className={`text-xs mt-1 truncate italic ${
-                            r.status === "rejected"
-                              ? "text-destructive"
-                              : "text-blue-600 dark:text-blue-400"
-                          }`}
-                        >
-                          <span className="font-semibold not-italic">Admin: </span>
-                          {r.admin_comment}
-                        </p>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words text-xs">
-                        <span className="font-semibold">Admin: </span>
-                        {r.admin_comment}
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                )}
+                {r.admin_comment && (() => {
+                  const displayAdminComment = getLocalizedText(r.admin_comment, r.translations, "admin_comment", language);
+                  return (
+                    <TooltipProvider delayDuration={200}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <p
+                            className={`text-xs mt-1 truncate italic ${
+                              r.status === "rejected"
+                                ? "text-destructive"
+                                : "text-blue-600 dark:text-blue-400"
+                            }`}
+                          >
+                            <span className="font-semibold not-italic">Admin: </span>
+                            {displayAdminComment}
+                          </p>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom" className="max-w-sm whitespace-normal break-words text-xs">
+                          <span className="font-semibold">Admin: </span>
+                          {displayAdminComment}
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  );
+                })()}
               </div>
               <RowDataItem label={t("leave:my.columns.from")}>{formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
               <RowDataItem label={t("leave:my.columns.to")}>{formatDate(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}</RowDataItem>
@@ -708,12 +803,13 @@ export default function MyLeavePage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label htmlFor="wfhStartDate">{t("leave:my.wfh.fromDate")} <span className="text-destructive">*</span></Label>
-                <Input
+                <LeaveDatePicker
                   id="wfhStartDate"
-                  type="date"
                   value={wfhStartDate}
-                  onChange={(e) => {
-                    const v = e.target.value;
+                  isDateDisabled={isNonWorking}
+                  fullDates={remoteFullDates}
+                  fullDateLabel={t("leave:capacity.remoteDateFullNote")}
+                  onChange={(v) => {
                     if (!v) { setWfhStartDate(v); return; }
                     if (v <= today) { toast.error(t("leave:my.toasts.startFuture")); return; }
                     if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" })); return; }
@@ -724,12 +820,13 @@ export default function MyLeavePage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="wfhEndDate">{t("leave:my.wfh.toDate")} <span className="text-destructive">*</span></Label>
-                <Input
+                <LeaveDatePicker
                   id="wfhEndDate"
-                  type="date"
                   value={wfhEndDate}
-                  onChange={(e) => {
-                    const v = e.target.value;
+                  isDateDisabled={isNonWorking}
+                  fullDates={remoteFullDates}
+                  fullDateLabel={t("leave:capacity.remoteDateFullNote")}
+                  onChange={(v) => {
                     if (!v) { setWfhEndDate(v); return; }
                     if (v <= today) { toast.error(t("leave:my.toasts.endFuture")); return; }
                     if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" })); return; }
@@ -739,6 +836,11 @@ export default function MyLeavePage() {
                 />
               </div>
             </div>
+            {wfhRangeFull.length > 0 && (
+              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive font-medium">
+                {t("leave:capacity.remoteFull", { dates: formatFullDates(wfhRangeFull) })}
+              </div>
+            )}
             {wfhStartDate && wfhEndDate && (
               <p className="text-sm text-muted-foreground">
                 {t("leave:my.wfh.workingDays", { count: formatNumber(countWorkingDays(wfhStartDate, wfhEndDate, workingDays)) })}
@@ -746,10 +848,12 @@ export default function MyLeavePage() {
             )}
             <div className="space-y-2">
               <Label htmlFor="wfhReason">{t("leave:my.wfh.reason")} <span className="text-destructive">*</span></Label>
-              <Textarea
+              <LocalizedTextarea
                 id="wfhReason"
                 value={wfhReason}
-                onChange={(e) => setWfhReason(e.target.value)}
+                onChange={setWfhReason}
+                translatedValue={wfhReasonTranslated}
+                onTranslatedChange={setWfhReasonTranslated}
                 placeholder={t("leave:my.wfh.reasonPlaceholder")}
                 rows={3}
               />
@@ -778,20 +882,23 @@ export default function MyLeavePage() {
                       ? formatDate(new Date(r.start_date + "T00:00:00"), "MMM d, yyyy")
                       : `${formatDate(new Date(r.start_date + "T00:00:00"), "MMM d")} – ${formatDate(new Date(r.end_date + "T00:00:00"), "MMM d, yyyy")}`}
                   </RowPrimary>
-                  {r.reason ? (
-                    <TooltipProvider delayDuration={200}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <div className="min-w-0 max-w-full">
-                            <RowSecondary>{r.reason}</RowSecondary>
-                          </div>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom" className="max-w-sm break-words">
-                          {r.reason}
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  ) : (
+                  {r.reason ? (() => {
+                    const displayWfhReason = getLocalizedText(r.reason, r.translations, "reason", language);
+                    return (
+                      <TooltipProvider delayDuration={200}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <div className="min-w-0 max-w-full">
+                              <RowSecondary>{displayWfhReason}</RowSecondary>
+                            </div>
+                          </TooltipTrigger>
+                          <TooltipContent side="bottom" className="max-w-sm break-words">
+                            {displayWfhReason}
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    );
+                  })() : (
                     <RowSecondary>—</RowSecondary>
                   )}
                 </div>
@@ -859,7 +966,13 @@ export default function MyLeavePage() {
                 {leaveCategory === "other" && (
                   <div className="space-y-1">
                     <Label>{t("leave:my.applyDialog.pleaseSpecify")} <span className="text-destructive">*</span></Label>
-                    <Input value={otherReason} onChange={(e) => setOtherReason(e.target.value)} placeholder={t("leave:my.applyDialog.reasonPlaceholder")} />
+                    <LocalizedInput
+                      value={otherReason}
+                      onChange={setOtherReason}
+                      translatedValue={otherReasonTranslated}
+                      onTranslatedChange={setOtherReasonTranslated}
+                      placeholder={t("leave:my.applyDialog.reasonPlaceholder")}
+                    />
                   </div>
                 )}
                 {leaveCategory === "half_day" ? (
@@ -872,11 +985,12 @@ export default function MyLeavePage() {
                         </span>
                       )}
                     </Label>
-                    <Input
-                      type="date"
+                    <LeaveDatePicker
                       value={startDate}
-                      onChange={(e) => {
-                        const v = e.target.value;
+                      isDateDisabled={isNonWorking}
+                      fullDates={leaveFullDates}
+                      fullDateLabel={t("leave:capacity.leaveDateFullNote")}
+                      onChange={(v) => {
                         if (!v) { setStartDate(v); setEndDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) {
                           toast.error(t("leave:my.toasts.nonWorkingDay", { defaultValue: "Date cannot be on a non-working day" }));
@@ -894,8 +1008,7 @@ export default function MyLeavePage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label>{t("leave:my.applyDialog.startDate")} <span className="text-destructive">*</span></Label>
-                      <Input type="date" value={startDate} onChange={(e) => {
-                        const v = e.target.value;
+                      <LeaveDatePicker value={startDate} isDateDisabled={isNonWorking} fullDates={leaveFullDates} fullDateLabel={t("leave:capacity.leaveDateFullNote")} onChange={(v) => {
                         if (!v) { setStartDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.startNonWorkingDay", { defaultValue: "Start date cannot be on a non-working day" })); setStartDate(""); return; }
                         setStartDate(v);
@@ -903,13 +1016,18 @@ export default function MyLeavePage() {
                     </div>
                     <div className="space-y-1">
                       <Label>{t("leave:my.applyDialog.endDate")} <span className="text-destructive">*</span></Label>
-                      <Input type="date" value={endDate} onChange={(e) => {
-                        const v = e.target.value;
+                      <LeaveDatePicker value={endDate} isDateDisabled={isNonWorking} fullDates={leaveFullDates} fullDateLabel={t("leave:capacity.leaveDateFullNote")} onChange={(v) => {
                         if (!v) { setEndDate(v); return; }
                         if (!isWorkingDay(v, workingDaysOfWeek, workingDays)) { toast.error(t("leave:my.toasts.endNonWorkingDay", { defaultValue: "End date cannot be on a non-working day" })); setEndDate(""); return; }
                         setEndDate(v);
                       }} min={startDate || today} />
                     </div>
+                  </div>
+                )}
+
+                {leaveRangeFull.length > 0 && (
+                  <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive font-medium">
+                    {t("leave:capacity.leaveFull", { dates: formatFullDates(leaveRangeFull) })}
                   </div>
                 )}
 
@@ -1017,7 +1135,14 @@ export default function MyLeavePage() {
                 )}
                 <div className="space-y-1">
                   <Label>{t("leave:my.applyDialog.additionalNotes")}</Label>
-                  <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("leave:my.applyDialog.optionalPlaceholder")} rows={2} />
+                  <LocalizedTextarea
+                    value={reason}
+                    onChange={setReason}
+                    translatedValue={reasonTranslated}
+                    onTranslatedChange={setReasonTranslated}
+                    placeholder={t("leave:my.applyDialog.optionalPlaceholder")}
+                    rows={2}
+                  />
                 </div>
               </div>
             )}

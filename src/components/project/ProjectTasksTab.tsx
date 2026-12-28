@@ -23,6 +23,8 @@ import {
 import { PRIORITY_PILL_CLASS } from "@/lib/clientTaskBuckets";
 import { AdminTasksPanel } from "@/components/project/AdminTasksPanel";
 import { AdminKanbanPanel } from "@/components/project/AdminKanbanPanel";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 import {
   AdminWorkFilters,
   DEFAULT_ADMIN_WORK_FILTERS,
@@ -74,6 +76,7 @@ function ClientTasksPanel({
   setViewTaskData: (data: any) => void;
 }) {
   const { t: tr } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const [taskView, setTaskView] = useState<"list" | "kanban">("list");
   const [search, setSearch] = useState("");
   const [sprintFilter, setSprintFilter] = useState("all");
@@ -87,7 +90,16 @@ function ClientTasksPanel({
 
   const sprintName = (sprintId: string | null | undefined) => {
     if (!sprintId) return null;
-    return (sprints || []).find((s: any) => s.id === sprintId)?.name || null;
+    const s = (sprints || []).find((item: any) => item.id === sprintId);
+    return s ? getLocalizedText(s.name, (s as any).translations, "name", language) || null : null;
+  };
+
+  const localizedStatusName = (statusId: string | null | undefined) => {
+    if (!statusId) return getStatusDisplay(workflowStatuses || [], statusId ?? null).name;
+    const st = (workflowStatuses || []).find((s: any) => s.id === statusId);
+    return st
+      ? getLocalizedText(st.name, (st as any).translations, "name", language).replace(/_/g, " ")
+      : getStatusDisplay(workflowStatuses || [], statusId).name;
   };
 
   const matchesFilters = (t: any) => {
@@ -104,7 +116,8 @@ function ClientTasksPanel({
       const assignee = ((t as any).users?.full_name || "").toLowerCase();
       const sprint = (sprintName(t.sprint_id) || "").toLowerCase();
       const title = (t.title || "").toLowerCase();
-      if (!title.includes(q) && !assignee.includes(q) && !sprint.includes(q)) return false;
+      const localizedTitle = getLocalizedText(t.title, (t as any).translations, "title", language).toLowerCase();
+      if (!title.includes(q) && !localizedTitle.includes(q) && !assignee.includes(q) && !sprint.includes(q)) return false;
     }
     return true;
   };
@@ -191,7 +204,7 @@ function ClientTasksPanel({
   const statusBadgeLabel =
     statusFilter === "all"
       ? tr("tasks.allStatuses")
-      : getStatusDisplay(workflowStatuses || [], statusFilter).name;
+      : localizedStatusName(statusFilter);
 
 
   return (
@@ -238,7 +251,7 @@ function ClientTasksPanel({
             <SelectItem value="all">{tr("tasks.allSprints")}</SelectItem>
             {(sprints || []).map((s: any) => (
               <SelectItem key={s.id} value={s.id}>
-                {s.name}
+                {getLocalizedText(s.name, (s as any).translations, "name", language)}
               </SelectItem>
             ))}
             <SelectItem value="unassigned">{tr("common.unassigned")}</SelectItem>
@@ -252,7 +265,7 @@ function ClientTasksPanel({
             <SelectItem value="all">{tr("tasks.allStatuses")}</SelectItem>
             {displayStatuses.map((s) => (
               <SelectItem key={s.id} value={s.id}>
-                {s.name.replace(/_/g, " ")}
+                {getLocalizedText(s.name, (s as any).translations, "name", language).replace(/_/g, " ")}
               </SelectItem>
             ))}
           </SelectContent>
@@ -329,7 +342,7 @@ function ClientTasksPanel({
                         )}
                         <div className="min-w-0 flex-1">
                           <div className="text-[10.5px] font-semibold text-[#202024] leading-[1.45] break-words">
-                            {t.title}
+                            {getLocalizedText(t.title, (t as any).translations, "title", language)}
                             {kind === "parent" ? (
                               <>
                                 <span className="ms-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-primary/20 text-primary">
@@ -385,7 +398,7 @@ function ClientTasksPanel({
                         <div>
                           <div className="text-[8px] uppercase tracking-[0.05em] text-[#A0A0A6] mb-0.5">{tr("tasks.colStatus")}</div>
                           <Badge className={`text-[8.5px] font-semibold ${getStatusColor(workflowStatuses || [], t.status_id)}`}>
-                            {statusDisplay.name}
+                            {localizedStatusName(t.status_id)}
                           </Badge>
                         </div>
                         <div>
@@ -501,7 +514,7 @@ function ClientTasksPanel({
                               )}
                               <div className="min-w-0">
                                 <div className="text-[10.5px] font-semibold text-[#202024] leading-[1.45] break-words whitespace-normal">
-                                  {t.title}
+                                  {getLocalizedText(t.title, (t as any).translations, "title", language)}
                                   {kind === "parent" ? (
                                     <>
                                       <span className="ms-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold bg-primary/20 text-primary">
@@ -548,7 +561,7 @@ function ClientTasksPanel({
                           </td>
                           <td className="px-3 py-[13px] align-middle">
                             <Badge className={`text-[8.5px] font-semibold ${getStatusColor(workflowStatuses || [], t.status_id)}`}>
-                              {statusDisplay.name}
+                              {localizedStatusName(t.status_id)}
                             </Badge>
                           </td>
                           <td className="px-3 py-[13px] align-middle text-[9.5px] text-[#4C4C53]">

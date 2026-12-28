@@ -3,15 +3,17 @@ import { useLocation } from "react-router-dom";
 import { DirectionProvider } from "@radix-ui/react-direction";
 import i18n, { SupportedLanguage } from "@/i18n";
 import { useAuth } from "@/contexts/AuthContext";
-import { installArabicToastErrorInterceptor } from "@/lib/errorTranslator";
+import { installToastErrorInterceptor } from "@/lib/errorTranslator";
 
 const STORAGE_KEY = "ziel_ui_language";
 
 interface LanguageContextValue {
   language: SupportedLanguage;
+  availableLanguages: SupportedLanguage[];
   dir: "ltr" | "rtl";
   isRtl: boolean;
   isArabic: boolean;
+  isFrench: boolean;
   canSwitchLanguage: boolean;
   setLanguage: (lang: SupportedLanguage) => void;
   toggleLanguage: () => void;
@@ -19,9 +21,11 @@ interface LanguageContextValue {
 
 const LanguageContext = createContext<LanguageContextValue>({
   language: "en",
+  availableLanguages: ["en"],
   dir: "ltr",
   isRtl: false,
   isArabic: false,
+  isFrench: false,
   canSwitchLanguage: false,
   setLanguage: () => {},
   toggleLanguage: () => {},
@@ -34,7 +38,8 @@ export function useLanguage() {
 function readStoredLanguage(): SupportedLanguage {
   if (typeof window === "undefined") return "en";
   const saved = window.localStorage.getItem(STORAGE_KEY);
-  return saved === "ar" ? "ar" : "en";
+  if (saved === "ar" || saved === "fr") return saved;
+  return "en";
 }
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
@@ -43,19 +48,27 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [preferredLanguage, setPreferredLanguage] = useState<SupportedLanguage>(readStoredLanguage);
 
   useEffect(() => {
-    installArabicToastErrorInterceptor();
+    installToastErrorInterceptor();
   }, []);
 
   const isPublicOrAdminRoute =
     location.pathname === "/login" || location.pathname.startsWith("/super-admin");
 
-  // Arabic switcher is enabled ONLY when signed into a non-SSA tenant whose arabic_enabled flag is ON
-  // and never on /login or /super-admin/*
-  const canSwitchLanguage = Boolean(
-    session && !isSSA && !isPublicOrAdminRoute && tenant?.arabic_enabled
-  );
+  // Language switcher is enabled ONLY when signed into a non-SSA tenant with at least one
+  // additional language enabled by Platform Admin, and never on /login or /super-admin/*
+  const availableLanguages = useMemo<SupportedLanguage[]>(() => {
+    const langs: SupportedLanguage[] = ["en"];
+    if (session && !isSSA && !isPublicOrAdminRoute) {
+      if (tenant?.arabic_enabled) langs.push("ar");
+      if (tenant?.french_enabled) langs.push("fr");
+    }
+    return langs;
+  }, [session, isSSA, isPublicOrAdminRoute, tenant?.arabic_enabled, tenant?.french_enabled]);
 
-  const activeLanguage: SupportedLanguage = canSwitchLanguage ? preferredLanguage : "en";
+  const canSwitchLanguage = availableLanguages.length > 1;
+  const activeLanguage: SupportedLanguage = availableLanguages.includes(preferredLanguage)
+    ? preferredLanguage
+    : "en";
   const dir: "ltr" | "rtl" = activeLanguage === "ar" ? "rtl" : "ltr";
 
   useEffect(() => {
@@ -70,30 +83,35 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   const setLanguage = useCallback(
     (next: SupportedLanguage) => {
-      if (!canSwitchLanguage && next === "ar") return;
+      if (!availableLanguages.includes(next)) return;
       setPreferredLanguage(next);
       if (typeof window !== "undefined") {
         window.localStorage.setItem(STORAGE_KEY, next);
       }
     },
-    [canSwitchLanguage]
+    [availableLanguages]
   );
 
   const toggleLanguage = useCallback(() => {
-    setLanguage(activeLanguage === "ar" ? "en" : "ar");
-  }, [activeLanguage, setLanguage]);
+    if (availableLanguages.length <= 1) return;
+    const currentIndex = availableLanguages.indexOf(activeLanguage);
+    const nextLang = availableLanguages[(currentIndex + 1) % availableLanguages.length];
+    setLanguage(nextLang);
+  }, [availableLanguages, activeLanguage, setLanguage]);
 
   const value = useMemo<LanguageContextValue>(
     () => ({
       language: activeLanguage,
+      availableLanguages,
       dir,
       isRtl: dir === "rtl",
       isArabic: activeLanguage === "ar",
+      isFrench: activeLanguage === "fr",
       canSwitchLanguage,
       setLanguage,
       toggleLanguage,
     }),
-    [activeLanguage, dir, canSwitchLanguage, setLanguage, toggleLanguage]
+    [activeLanguage, availableLanguages, dir, canSwitchLanguage, setLanguage, toggleLanguage]
   );
 
   return (

@@ -20,6 +20,7 @@ export interface TenantInfo {
   status: 'active' | 'suspended' | 'trial' | 'archived';
   feature_mode?: TenantFeatureMode;
   arabic_enabled?: boolean;
+  french_enabled?: boolean;
 }
 
 /**

@@ -12,6 +12,8 @@ import { useSkillMetricsData } from "@/hooks/useSkillMetricsData";
 import { ProficiencyLevel, PROFICIENCY_MAP } from "@/types/skills";
 import { Sparkles, Plus, Trash2, Zap, CheckCircle2 } from "lucide-react";
 import { formatNumber, formatPercent } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 export interface ProjectSkillsTabProps {
   projectId: string;
@@ -27,6 +29,7 @@ export function ProjectSkillsTab({
   onAssignCandidate,
 }: ProjectSkillsTabProps) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   const {
     allSkills,
     projectRequirements,
@@ -67,7 +70,8 @@ export function ProjectSkillsTab({
                 <SelectContent>
                   {allSkills.map((sk) => (
                     <SelectItem key={sk.id} value={sk.id}>
-                      {sk.name} ({sk.category})
+                      {getLocalizedText(sk.name, (sk as any).translations, "name", language)} (
+                      {getLocalizedText(sk.category, (sk as any).translations, "category", language)})
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -181,10 +185,14 @@ export function ProjectSkillsTab({
                     <div className="space-y-2 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-[14px] text-[#17171A]">
-                          {skillObj?.name || t("skills.skillFallback")}
+                          {skillObj
+                            ? getLocalizedText(skillObj.name, (skillObj as any).translations, "name", language)
+                            : t("skills.skillFallback")}
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F6F5F3] text-[#6B6B72]">
-                          {skillObj?.category || t("skills.technicalFallback")}
+                          {skillObj
+                            ? getLocalizedText(skillObj.category, (skillObj as any).translations, "category", language)
+                            : t("skills.technicalFallback")}
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -309,10 +317,14 @@ export function ProjectSkillsTab({
                   <div className="space-y-2">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-sm text-foreground">
-                        {skillObj?.name || t("skills.skillFallback")}
+                        {skillObj
+                          ? getLocalizedText(skillObj.name, (skillObj as any).translations, "name", language)
+                          : t("skills.skillFallback")}
                       </span>
                       <Badge variant="outline" className="text-[10px]">
-                        {skillObj?.category || t("skills.technicalFallback")}
+                        {skillObj
+                          ? getLocalizedText(skillObj.category, (skillObj as any).translations, "category", language)
+                          : t("skills.technicalFallback")}
                       </Badge>
                     </div>
                     <div className="flex items-center gap-2">

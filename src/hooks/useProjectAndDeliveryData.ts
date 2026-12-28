@@ -11,7 +11,13 @@ import {
   calculateEstimateAccuracy,
   calculateOnTimeDeliveryRate,
 } from "@/lib/metrics";
-import { differenceInDays, parseISO, format, startOfWeek } from "date-fns";
+import {
+  differenceInDays,
+  parseISO,
+  format,
+  startOfWeek,
+  eachWeekOfInterval,
+} from "date-fns";
 import { toSlug } from "@/lib/utils";
 
 export interface ProjectPortfolioItem {
@@ -327,8 +333,45 @@ export function useProjectAndDeliveryData() {
 
   // Delivery & Quality Metrics (respects Global Filter Bar: projects, sprint, user, and date range for completed tasks)
   const deliveryMetrics = useMemo(() => {
-    // 1. Throughput by category/week
-    const weeklyThroughputMap = new Map<string, { week: string; features: number; bugs: number; chores: number; other: number }>();
+    // 1. Throughput & Cycle/Lead time by continuous week buckets across [startDate, endDate]
+    const startObj = parseISO(startDate);
+    const endObj = parseISO(endDate);
+    const weekStarts = eachWeekOfInterval(
+      { start: startObj, end: endObj },
+      { weekStartsOn: 1 }
+    ).slice(-8);
+
+    const weeklyBuckets = new Map<
+      string,
+      {
+        week: string;
+        shortLabel: string;
+        features: number;
+        bugs: number;
+        chores: number;
+        other: number;
+        completed: number;
+        cycleHoursList: number[];
+        leadHoursList: number[];
+      }
+    >();
+
+    weekStarts.forEach((ws) => {
+      const key = format(ws, "yyyy-MM-dd");
+      const isoW = format(ws, "I");
+      weeklyBuckets.set(key, {
+        week: `W ${isoW}`,
+        shortLabel: isoW,
+        features: 0,
+        bugs: 0,
+        chores: 0,
+        other: 0,
+        completed: 0,
+        cycleHoursList: [],
+        leadHoursList: [],
+      });
+    });
+
     const cycleTimes: number[] = [];
     const leadTimes: number[] = [];
     let completedOnTime = 0;
@@ -340,25 +383,43 @@ export function useProjectAndDeliveryData() {
         if (compDate < startDate || compDate > endDate) continue;
 
         completedTotal++;
-        const weekKey = format(startOfWeek(parseISO(t.completed_at)), "MMM d");
-        const entry = weeklyThroughputMap.get(weekKey) || { week: weekKey, features: 0, bugs: 0, chores: 0, other: 0 };
+        const ws = startOfWeek(parseISO(t.completed_at), { weekStartsOn: 1 });
+        const key = format(ws, "yyyy-MM-dd");
+        const isoW = format(ws, "I");
+        const entry = weeklyBuckets.get(key) || {
+          week: `W ${isoW}`,
+          shortLabel: isoW,
+          features: 0,
+          bugs: 0,
+          chores: 0,
+          other: 0,
+          completed: 0,
+          cycleHoursList: [],
+          leadHoursList: [],
+        };
 
+        entry.completed++;
         const titleLower = t.title.toLowerCase();
         if (titleLower.includes("bug") || titleLower.includes("fix")) entry.bugs++;
         else if (titleLower.includes("chore") || titleLower.includes("refactor")) entry.chores++;
         else if (titleLower.includes("feat") || titleLower.includes("add") || titleLower.includes("implement")) entry.features++;
         else entry.other++;
 
-        weeklyThroughputMap.set(weekKey, entry);
-
         // Cycle time & Lead time
         const cycle = calculateCycleTimeHours(t.started_at, t.completed_at);
-        if (cycle !== null && cycle >= 0) cycleTimes.push(cycle);
+        if (cycle !== null && cycle >= 0) {
+          cycleTimes.push(cycle);
+          entry.cycleHoursList.push(cycle);
+        }
 
         const rawLead = calculateLeadTimeHours(t.created_at, t.completed_at);
         if (rawLead !== null && rawLead >= 0) {
-          leadTimes.push(cycle !== null ? Math.max(rawLead, cycle) : rawLead);
+          const leadVal = cycle !== null ? Math.max(rawLead, cycle) : rawLead;
+          leadTimes.push(leadVal);
+          entry.leadHoursList.push(leadVal);
         }
+
+        weeklyBuckets.set(key, entry);
 
         if (t.due_date) {
           if (compDate <= t.due_date) completedOnTime++;
@@ -367,6 +428,29 @@ export function useProjectAndDeliveryData() {
         }
       }
     }
+
+    const sortedWeeklyEntries = Array.from(weeklyBuckets.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-8)
+      .map(([, v]) => v);
+
+    const weeklyCycleLeadTrend = sortedWeeklyEntries.map((entry) => {
+      const avgCycleHrs =
+        entry.cycleHoursList.length > 0
+          ? entry.cycleHoursList.reduce((s, h) => s + h, 0) / entry.cycleHoursList.length
+          : 0;
+      const avgLeadHrs =
+        entry.leadHoursList.length > 0
+          ? entry.leadHoursList.reduce((s, h) => s + h, 0) / entry.leadHoursList.length
+          : 0;
+      return {
+        week: entry.week,
+        shortLabel: entry.shortLabel,
+        completed: entry.completed,
+        cycleDays: Math.round((avgCycleHrs / 24) * 10) / 10,
+        leadDays: Math.round((avgLeadHrs / 24) * 10) / 10,
+      };
+    });
 
     // Median cycle time
     cycleTimes.sort((a, b) => a - b);
@@ -443,7 +527,16 @@ export function useProjectAndDeliveryData() {
     const goalsProgressPct = totalGoals > 0 ? Math.round((completedGoals / totalGoals) * 100) : null;
 
     return {
-      weeklyThroughput: Array.from(weeklyThroughputMap.values()).slice(-8),
+      weeklyThroughput: sortedWeeklyEntries.map(({ week, features, bugs, chores, other, completed }) => ({
+        week,
+        features,
+        bugs,
+        chores,
+        other,
+        completed,
+      })),
+      weeklyCycleLeadTrend,
+      inProgressWipCount: wipByStatus[1].count,
       medianCycleHours,
       medianLeadHours,
       cycleSampleCount: cycleTimes.length,

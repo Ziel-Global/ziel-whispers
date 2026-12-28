@@ -1,9 +1,17 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { toSlug } from "@/lib/utils";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +27,7 @@ import { ArrowLeft, Save, Plus, Trash2 } from "lucide-react";
 
 export default function PhaseEditPage() {
   const { t } = useTranslation(["projects", "common"]);
+  const { language } = useLanguage();
   const { slug, phaseId } = useParams<{ slug: string; phaseId: string }>();
   const navigate = useNavigate();
   const { profile } = useAuth();
@@ -26,11 +35,13 @@ export default function PhaseEditPage() {
   const isAdmin = profile?.role === "admin" || profile?.role === "project_manager";
 
   const [editingTitle, setEditingTitle] = useState("");
+  const [editingTitleLoc, setEditingTitleLoc] = useState("");
   const [editingDueDate, setEditingDueDate] = useState("");
   const [saving, setSaving] = useState(false);
 
   const [addSprintOpen, setAddSprintOpen] = useState(false);
   const [sprintName, setSprintName] = useState("");
+  const [sprintNameLoc, setSprintNameLoc] = useState("");
   const [sprintStartDate, setSprintStartDate] = useState("");
   const [sprintEndDate, setSprintEndDate] = useState("");
   const [confirmSprintDelId, setConfirmSprintDelId] = useState<string | null>(null);
@@ -53,14 +64,18 @@ export default function PhaseEditPage() {
     queryKey: ["project-phase", phaseId],
     queryFn: async () => {
       const { data } = await supabase.from("project_phases").select("*").eq("id", phaseId!).single();
-      if (data) {
-        setEditingTitle(data.title);
-        setEditingDueDate(data.due_date || "");
-      }
       return data;
     },
     enabled: !!phaseId,
   });
+
+  useEffect(() => {
+    if (phase) {
+      setEditingTitle(phase.title || "");
+      setEditingTitleLoc(getFieldTranslation((phase as any).translations, "title", language));
+      setEditingDueDate(phase.due_date || "");
+    }
+  }, [phase, language]);
 
   const { data: phaseSprints = [], isLoading: sprintsLoading } = useQuery({
     queryKey: ["phase-sprints", phaseId],
@@ -76,13 +91,21 @@ export default function PhaseEditPage() {
   });
 
   const handleSaveAll = async () => {
-    if (!editingTitle.trim()) { toast.error(t("projects:phaseEdit.toasts.titleRequired")); return; }
+    const titleCheck = validateLocalizedField(editingTitle, editingTitleLoc, language, {
+      required: true,
+      fieldLabel: t("projects:phaseEdit.titleLabel"),
+    });
+    if (!titleCheck.valid) { toast.error(titleCheck.error); return; }
     setSaving(true);
     try {
+      const translations = buildTranslationsPayload((phase as any)?.translations, language, {
+        title: editingTitleLoc,
+      });
       const { error: phaseError } = await supabase.from("project_phases").update({
         title: editingTitle.trim(),
         due_date: editingDueDate || null,
-      }).eq("id", phaseId!);
+        translations,
+      } as any).eq("id", phaseId!);
       if (phaseError) throw phaseError;
 
       toast.success(t("projects:phaseEdit.toasts.saved"));
@@ -94,7 +117,15 @@ export default function PhaseEditPage() {
 
   const handleAddSprint = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sprintName.trim() || !sprintStartDate || !sprintEndDate) return;
+    const nameCheck = validateLocalizedField(sprintName, sprintNameLoc, language, {
+      required: true,
+      fieldLabel: t("projects:phaseEdit.sprintName"),
+    });
+    if (!nameCheck.valid) { toast.error(nameCheck.error); return; }
+    if (!sprintStartDate || !sprintEndDate) return;
+    const translations = buildTranslationsPayload(null, language, {
+      name: sprintNameLoc,
+    });
     const { error } = await supabase.from("sprints").insert({
       project_id: projectId,
       phase_id: phaseId,
@@ -102,11 +133,13 @@ export default function PhaseEditPage() {
       start_date: sprintStartDate,
       end_date: sprintEndDate,
       status: "planned",
-    });
+      translations,
+    } as any);
     if (error) { toast.error(translateError(error)); return; }
     toast.success(t("projects:phaseEdit.toasts.sprintCreated"));
     setAddSprintOpen(false);
     setSprintName("");
+    setSprintNameLoc("");
     setSprintStartDate("");
     setSprintEndDate("");
     queryClient.invalidateQueries({ queryKey: ["phase-sprints", phaseId] });
@@ -159,7 +192,13 @@ export default function PhaseEditPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
             <label className="text-sm font-medium">{t("projects:phaseEdit.titleLabel")}</label>
-            <Input value={editingTitle} onChange={(e) => setEditingTitle(e.target.value)} placeholder={t("projects:phaseEdit.titlePlaceholder")} />
+            <LocalizedInput
+              value={editingTitle}
+              onChange={setEditingTitle}
+              translatedValue={editingTitleLoc}
+              onTranslatedChange={setEditingTitleLoc}
+              placeholder={t("projects:phaseEdit.titlePlaceholder")}
+            />
           </div>
           <div className="space-y-2">
             <label className="text-sm font-medium">{t("projects:phaseEdit.dueDate")}</label>
@@ -224,7 +263,7 @@ export default function PhaseEditPage() {
                     }} />
                 </div>
                 <div>
-                  <RowPrimary className="whitespace-normal break-words">{s.name}</RowPrimary>
+                  <RowPrimary className="whitespace-normal break-words">{getLocalizedText(s.name, s.translations, "name", language)}</RowPrimary>
                 </div>
                 <RowDataItem label={t("projects:phaseEdit.columns.dates")}>
                   {formatDate(s.start_date + "T00:00:00", "MMM d")} – {formatDate(s.end_date + "T00:00:00", "MMM d")}
@@ -247,13 +286,20 @@ export default function PhaseEditPage() {
         )}
       </Card>
       {/* Add Sprint Dialog */}
-      <Dialog open={addSprintOpen} onOpenChange={setAddSprintOpen}>
+      <Dialog open={addSprintOpen} onOpenChange={(o) => { setAddSprintOpen(o); if (!o) { setSprintName(""); setSprintNameLoc(""); } }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>{t("projects:phaseEdit.addSprintDialogTitle", { phase: phase?.title })}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("projects:phaseEdit.addSprintDialogTitle", { phase: getLocalizedText(phase?.title, (phase as any)?.translations, "title", language) })}</DialogTitle></DialogHeader>
           <form onSubmit={handleAddSprint} className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("projects:phaseEdit.sprintName")}</label>
-              <Input value={sprintName} onChange={(e) => setSprintName(e.target.value)} placeholder={t("projects:phaseEdit.sprintNamePlaceholder")} required />
+              <LocalizedInput
+                value={sprintName}
+                onChange={setSprintName}
+                translatedValue={sprintNameLoc}
+                onTranslatedChange={setSprintNameLoc}
+                placeholder={t("projects:phaseEdit.sprintNamePlaceholder")}
+                required
+              />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("projects:phaseEdit.startDate")}</label>

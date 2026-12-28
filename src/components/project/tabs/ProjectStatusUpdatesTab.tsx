@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { formatDate } from "@/lib/formatters";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
 
 interface ProjectStatusUpdatesTabProps {
   statusUpdates: any[];
@@ -15,6 +17,7 @@ export function ProjectStatusUpdatesTab({
   getAvatarUrl,
 }: ProjectStatusUpdatesTabProps) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const { language } = useLanguage();
   return (
     <div>
       <h3 className="client-section-title">{t("statusUpdates.title")}</h3>
@@ -50,7 +53,7 @@ export function ProjectStatusUpdatesTab({
                   </span>
                 </div>
                 <RichTextDisplay
-                  content={u.summary}
+                  content={getLocalizedText(u.summary, (u as any).translations, "summary", language)}
                   className="text-[13px] text-[#3F3F45] mt-1.5 leading-relaxed"
                 />
               </div>

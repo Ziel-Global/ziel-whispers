@@ -2,12 +2,20 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { format } from "date-fns";
 import i18n from "@/i18n";
-import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { formatDate, formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { parseDurationToDecimalHours } from "@/lib/taskTimer";
 import { translateError } from "@/lib/errorTranslator";
 import { CheckCircle2, Download, Eye, EyeOff, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { parseCSVLine, cn } from "@/lib/utils";
+import { parseCSVLine, cn, hasRichContent, stripHtml } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  buildTranslationsPayload,
+  getLanguageMeta,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
+import { LocalizedInput } from "@/components/ui/localized-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FileInput } from "@/components/ui/file-input";
@@ -48,7 +56,7 @@ type Props = {
 };
 
 const CSV_SAMPLE =
-  "title,description,priority,estimated_hours,due_date,client_visible,assigned_to\nDesign login page,Create mockups for the login screen,high,8,2025-09-01,true,\nAPI integration,Integrate REST API endpoints,medium,,2025-09-15,false,John Doe\nBug fix,Fix sidebar rendering issue,low,2,2025-08-20,true,";
+  "title,description,priority,estimated_hours,due_date,client_visible,assigned_to\nDesign login page,Create mockups for the login screen,high,8h,2025-09-01,true,\nAPI integration,Integrate REST API endpoints,medium,1h 20m,2025-09-15,false,John Doe\nBug fix,Fix sidebar rendering issue,low,45m,2025-08-20,true,";
 
 function parseDateFlexible(dateStr: string): string | null {
   const trimmed = dateStr.trim();
@@ -61,7 +69,7 @@ function parseDateFlexible(dateStr: string): string | null {
 export function sumSubtaskEstimatedHours(rows: SubtaskCsvRow[]): number {
   return rows
     .filter((r) => r.errors.length === 0)
-    .reduce((sum, r) => sum + (r.estimated_hours ? Number(r.estimated_hours) || 0 : 0), 0);
+    .reduce((sum, r) => sum + (r.estimated_hours ? parseDurationToDecimalHours(r.estimated_hours) || 0 : 0), 0);
 }
 
 export function parseSubtaskCsvText(
@@ -109,7 +117,7 @@ export function parseSubtaskCsvText(
       errors.push(i18n.t("projectModals:parentTask.csvErrors.invalidPriority"));
       priority = "medium";
     }
-    if (estimated_hours && isNaN(Number(estimated_hours))) errors.push(i18n.t("projectModals:parentTask.csvErrors.invalidEstimatedHours"));
+    if (estimated_hours && parseDurationToDecimalHours(estimated_hours) === null) errors.push(i18n.t("projectModals:parentTask.csvErrors.invalidEstimatedHours"));
 
     const parsedDueDate = parseDateFlexible(due_date);
     const resolvedId = assigned_to ? employeeNameToId[assigned_to.trim().toLowerCase()] || null : null;
@@ -161,10 +169,14 @@ export function ParentTaskModal({
   onSuccess,
 }: Props) {
   const { t } = useTranslation(["projectModals", "common"]);
+  const { language } = useLanguage();
+  const activeMeta = getLanguageMeta(language);
   const addOnly = !!existingParentId;
 
   const [title, setTitle] = useState("");
+  const [titleLoc, setTitleLoc] = useState("");
   const [description, setDescription] = useState("");
+  const [descriptionLoc, setDescriptionLoc] = useState("");
   const [priority, setPriority] = useState("medium");
   const [dueDate, setDueDate] = useState("");
   const [dateOpen, setDateOpen] = useState(false);
@@ -178,7 +190,9 @@ export function ParentTaskModal({
 
   const resetForm = () => {
     setTitle("");
+    setTitleLoc("");
     setDescription("");
+    setDescriptionLoc("");
     setPriority("medium");
     setDueDate("");
     setClientVisible(true);
@@ -219,9 +233,25 @@ export function ParentTaskModal({
 
   const handleSubmit = async () => {
     if (!projectId) return;
-    if (!addOnly && !title.trim()) {
-      toast.error(t("parentTask.toasts.parentTitleRequired"));
-      return;
+    if (!addOnly) {
+      const titleCheck = validateLocalizedField(title, titleLoc, language, {
+        required: true,
+        fieldLabel: t("parentTask.parentTitle"),
+      });
+      if (!titleCheck.valid) {
+        toast.error(titleCheck.error);
+        return;
+      }
+      const descEn = hasRichContent(description) ? stripHtml(description) || "[media]" : "";
+      const descLoc = hasRichContent(descriptionLoc) ? stripHtml(descriptionLoc) || "[media]" : "";
+      const descCheck = validateLocalizedField(descEn, descLoc, language, {
+        required: false,
+        fieldLabel: t("common:description"),
+      });
+      if (!descCheck.valid) {
+        toast.error(descCheck.error);
+        return;
+      }
     }
     const validRows = csvRows.filter((r) => r.errors.length === 0);
     if (validRows.length === 0) {
@@ -236,12 +266,16 @@ export function ParentTaskModal({
       const csvSum = sumSubtaskEstimatedHours(validRows);
 
       if (!addOnly) {
+        const translations = buildTranslationsPayload(null, language, {
+          title: titleLoc,
+          description: hasRichContent(descriptionLoc) ? descriptionLoc : "",
+        });
         const { data: parent, error: parentError } = await supabase
           .from("tasks")
           .insert({
             project_id: projectId,
             title: title.trim(),
-            description: description.trim() || null,
+            description: hasRichContent(description) ? description.trim() : null,
             priority,
             estimated_hours: csvSum > 0 ? csvSum : null,
             due_date: dueDate || null,
@@ -252,7 +286,8 @@ export function ParentTaskModal({
             created_by: profileId || null,
             parent_id: null,
             require_subtasks_done: requireSubtasksDone,
-          })
+            translations,
+          } as any)
           .select("id, client_visible")
           .single();
         if (parentError) throw parentError;
@@ -266,7 +301,7 @@ export function ParentTaskModal({
         title: r.title,
         description: r.description || null,
         priority: r.priority,
-        estimated_hours: r.estimated_hours ? parseFloat(r.estimated_hours) : null,
+        estimated_hours: r.estimated_hours ? parseDurationToDecimalHours(r.estimated_hours) : null,
         due_date: r.due_date || null,
         client_visible: resolveClientVisible(r.client_visible, parentClientVisible),
         assigned_to: r.resolvedId || null,
@@ -323,11 +358,36 @@ export function ParentTaskModal({
             <>
               <div className="space-y-2">
                 <label className="text-sm font-medium">{t("parentTask.parentTitle")}</label>
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("parentTask.parentTitlePlaceholder")} />
+                <LocalizedInput
+                  value={title}
+                  onChange={setTitle}
+                  translatedValue={titleLoc}
+                  onTranslatedChange={setTitleLoc}
+                  placeholder={t("parentTask.parentTitlePlaceholder")}
+                />
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">{t("common:description")}</label>
-                <ClassicEditor value={description} onChange={setDescription} rows={3} placeholder={t("parentTask.descriptionPlaceholder")} variant="full" />
+                {language === "en" ? (
+                  <ClassicEditor value={description} onChange={setDescription} rows={3} placeholder={t("parentTask.descriptionPlaceholder")} variant="full" />
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="space-y-1" dir="ltr">
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">EN</span>
+                        <span className="text-[11px] text-muted-foreground">{t("common:localizedField.english")}</span>
+                      </div>
+                      <ClassicEditor value={description} onChange={setDescription} rows={3} placeholder={t("parentTask.descriptionPlaceholder")} variant="full" />
+                    </div>
+                    <div className="space-y-1" dir={activeMeta.dir}>
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{activeMeta.shortCode}</span>
+                        <span className="text-[11px] text-muted-foreground">{activeMeta.nativeName}</span>
+                      </div>
+                      <ClassicEditor value={descriptionLoc} onChange={setDescriptionLoc} rows={3} placeholder={t("parentTask.descriptionPlaceholder")} variant="full" />
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">{t("task.fields.priority")}</label>
@@ -413,7 +473,13 @@ export function ParentTaskModal({
                     <tr key={r.rowNum} className="border-t">
                       <td className="p-2">{formatNumber(r.rowNum)}</td>
                       <td className="p-2">{r.title || "—"}</td>
-                      <td className="p-2">{r.estimated_hours ? toArabicDigits(r.estimated_hours) : "—"}</td>
+                      <td className="p-2">
+                        {(() => {
+                          if (!r.estimated_hours) return "—";
+                          const parsed = parseDurationToDecimalHours(r.estimated_hours);
+                          return parsed !== null ? formatHours(parsed) : toArabicDigits(r.estimated_hours);
+                        })()}
+                      </td>
                       <td className="p-2">{t(`common:priorities.${r.priority}`, { defaultValue: r.priority })}</td>
                       <td className="p-2">
                         {resolveClientVisible(r.client_visible, true) ? (

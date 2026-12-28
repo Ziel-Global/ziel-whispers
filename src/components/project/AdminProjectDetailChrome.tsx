@@ -40,6 +40,8 @@ import {
   type AdminNavIcon,
   type AdminPrimaryKey,
 } from "@/lib/adminProjectNav";
+import { ProjectTop } from "@/components/admin/ProjectViews";
+import { useAdminUi } from "@/components/admin/kit";
 
 const STATUS_PILL: Record<string, { bg: string; color: string }> = {
   active: { bg: "#DFF6E4", color: "#1B8A46" },
@@ -128,6 +130,7 @@ export function AdminProjectDetailChrome({
   scheduleRange,
 }: AdminProjectDetailChromeProps) {
   const { t } = useTranslation(["projectDetail", "common"]);
+  const adminUi = useAdminUi();
   const primary = primaryFromTab(activeTab);
   const primaryTabs = getProjectPrimaryTabs(isAdmin);
   const secondaries = getProjectSecondaryTabs(primary, isAdmin);
@@ -164,6 +167,21 @@ export function AdminProjectDetailChrome({
     }
     onTabChange(defaultTabForPrimary(key));
   };
+
+  if (adminUi) {
+    return (
+      <ProjectTop
+        p={project}
+        health={healthStatusKey}
+        tab={activeTab}
+        onTab={onTabChange}
+        onBack={onBack}
+        counts={counts}
+        statuses={statusOptions}
+        on={{ settings: onOpenSettings, task: onAddTask, action: onAddActionItem, member: onAddTeamMember, client: onAddClientMember, phase: onAddPhase, sprint: onAddSprint, status: changeStatus, export: onExport, archive: onArchive }}
+      />
+    );
+  }
 
   return (
     <>

@@ -1,0 +1,456 @@
+{
+  "title": "Centre de rapports et d'intelligence",
+  "subtitleAttendanceOnly": "Tendances de présence, analyses de ponctualité et rapports de présence exportables",
+  "subtitleFull": "13 modèles planifiés et à la demande, capacité des effectifs, présences et audits de conformité",
+  "scheduledDeliveries": "Envois planifiés",
+  "exportAttendance": "Exporter le rapport de présence (PDF / XLSX)",
+  "exportAny": "Exporter un rapport (PDF / XLSX)",
+  "tabs": {
+    "catalog": "Bibliothèque de rapports ({{count}})",
+    "utilization": "Utilisation",
+    "heatmap": "Carte thermique",
+    "monthly": "Synthèse mensuelle",
+    "attendance": "Tendances de présence",
+    "logs": "Journaux quotidiens",
+    "leave": "Rapport de congés",
+    "missed": "Journaux manquants"
+  },
+  "categories": {
+    "all": "Tous les rapports ({{count}})",
+    "executive": "Direction",
+    "executiveCount": "Direction ({{count}})",
+    "workforce": "Effectifs",
+    "workforceCount": "Effectifs ({{count}})",
+    "project": "Projets et clients",
+    "projectCount": "Projets et clients ({{count}})",
+    "compliance": "Conformité et feuilles de temps",
+    "complianceCount": "Conformité et feuilles de temps ({{count}})",
+    "delivery": "Livraison de sprint",
+    "deliveryCount": "Livraison de sprint ({{count}})"
+  },
+  "cadences": {
+    "daily": "Quotidien",
+    "weekly": "Hebdomadaire",
+    "monthly": "Mensuel",
+    "on_demand": "À la demande",
+    "sprint_end": "Fin de sprint",
+    "quarterly": "Trimestriel"
+  },
+  "roles": {
+    "admin": "Administrateur",
+    "hr_manager": "Responsable RH",
+    "project_manager": "Chef de projet",
+    "employee": "Employé"
+  },
+  "catalog": {
+    "searchPlaceholder": "Rechercher dans le catalogue de rapports...",
+    "cadenceLabel": "Fréquence :",
+    "columnsLabel": "Colonnes :",
+    "metricFields": "{{count}} champs de métriques",
+    "forLabel": "Pour : {{roles}}",
+    "generate": "Générer"
+  },
+  "generator": {
+    "title": "Générateur de rapports multi-formats à la demande",
+    "description": "Générez des dossiers PDF personnalisés, des feuilles de calcul Excel ou des fichiers CSV en continu",
+    "selectReport": "Sélectionner un rapport",
+    "defaultLabel": "Par défaut :",
+    "audienceLabel": "Public cible :",
+    "cadenceLabel": "Fréquence :",
+    "previewTitle": "Aperçu des données du rapport",
+    "recordsGenerated": "{{count}} enregistrements générés",
+    "downloadCsv": "Télécharger en CSV",
+    "downloadXlsx": "Télécharger en Excel (XLSX)",
+    "downloadPdf": "Télécharger en PDF personnalisé",
+    "toastPdf": "PDF généré pour {{title}}",
+    "toastCsv": "CSV exporté pour {{title}}",
+    "toastXlsx": "Feuille de calcul Excel exportée pour {{title}}"
+  },
+  "scheduled": {
+    "title": "Envois planifiés automatisés",
+    "descAttendanceOnly": "Configurez l'envoi récurrent des rapports de présence vers Slack, par e-mail ou dans l'application",
+    "descFull": "Configurez l'envoi récurrent des 13 rapports modèles vers Slack, par e-mail ou dans l'application",
+    "createTitle": "Créer une nouvelle planification d'envoi automatisé",
+    "selectReport": "Sélectionner un rapport",
+    "cadencePlaceholder": "Fréquence",
+    "cadenceDaily": "Quotidien (9 h 00)",
+    "cadenceWeekly": "Hebdomadaire (lun. 8 h 00)",
+    "cadenceMonthly": "Mensuel (1er du mois)",
+    "channelPlaceholder": "Canal",
+    "channelSlack": "Canal Slack",
+    "channelEmail": "Liste d'e-mails",
+    "channelInApp": "Notification dans l'application",
+    "slackPlaceholder": "#nom-du-canal",
+    "emailPlaceholder": "email@domaine.com",
+    "saveSchedule": "Enregistrer la planification",
+    "activeSchedules": "Planifications actives ({{count}})",
+    "destinationLabel": "Destination : {{destination}} ({{channel}})",
+    "lastRun": "Dernière exécution : {{time}}",
+    "runNowTitle": "Envoyer un test immédiat",
+    "runNow": "Exécuter maintenant",
+    "toastCreated": "Envoi planifié créé pour {{title}}",
+    "toastDeleted": "Planification supprimée",
+    "toastTriggered": "[Envoi planifié déclenché] « {{title}} » envoyé à {{destination}} via {{channel}} !"
+  },
+  "blueprints": {
+    "REPORT_01_EXEC_WEEKLY": {
+      "title": "Synthèse hebdomadaire de direction",
+      "description": "Synthèse hebdomadaire de haut niveau des effectifs, de l'utilisation de l'entreprise, des SLA de livraison et des alertes critiques."
+    },
+    "REPORT_02_MONTHLY_BUSINESS": {
+      "title": "Revue mensuelle d'activité (MBR)",
+      "description": "Revue mensuelle complète de la capacité brute et nette de l'entreprise, des heures facturables et de la répartition par client."
+    },
+    "REPORT_03_UTILIZATION": {
+      "title": "Audit de capacité et d'utilisation des effectifs",
+      "description": "Répartition détaillée par employé des heures planifiées, des congés pris, de la capacité nette et du classement d'utilisation."
+    },
+    "REPORT_04_BENCH_CAPACITY": {
+      "title": "Prévision d'intercontrat et de capacité des ressources",
+      "description": "Identifie le personnel sous-alloué, la disponibilité ETP et les risques d'intercontrat pour les prochains cycles de sprint."
+    },
+    "REPORT_05_PROJECT_STATUS": {
+      "title": "Statut et santé du portefeuille de projets",
+      "description": "Pourcentage de consommation budgétaire, respect du calendrier de référence, livrables ouverts et écarts de planning sur l'ensemble des projets."
+    },
+    "REPORT_06_PROJECT_CLOSURE": {
+      "title": "Bilan post-mortem et rapport de clôture de projet",
+      "description": "Heures finales livrées, écart budgétaire, précision des estimations et historique des jalons pour les projets terminés."
+    },
+    "REPORT_07_TIMESHEET": {
+      "title": "Audit détaillé des feuilles de temps et journaux de travail",
+      "description": "Audit complet ligne par ligne des journaux quotidiens, indicateurs de facturation, descriptions de tâches et balises de soumission tardive."
+    },
+    "REPORT_08_ATTENDANCE": {
+      "title": "Tendances de présence et de ponctualité",
+      "description": "Relevés quotidiens de pointage d'entrée/sortie, modes de travail (sur site vs télétravail), minutes de retard et incidents de déconnexion automatique."
+    },
+    "REPORT_09_LEAVE": {
+      "title": "Utilisation et soldes des congés",
+      "description": "Synthèse des demandes de congés approuvées, en attente et refusées avec répartition par catégorie de congé et total d'heures."
+    },
+    "REPORT_10_COMPLIANCE_EXCEPTIONS": {
+      "title": "Exceptions de conformité opérationnelle",
+      "description": "Registre des exceptions mettant en évidence les journaux quotidiens non soumis, les retards chroniques et les approbations en attente."
+    },
+    "REPORT_11_SPRINT_REVIEW": {
+      "title": "Revue de livraison et de vélocité de sprint",
+      "description": "Points d'effort/heures terminés, précision des estimations, éléments reportés et temps de cycle pour les sprints agiles."
+    },
+    "REPORT_12_PERFORMANCE_PACK": {
+      "title": "Dossier individuel de performance 1:1",
+      "description": "Dossier individuel d'évaluation sur 30 jours couvrant l'utilisation, la ponctualité, les tâches terminées et les axes d'accompagnement."
+    },
+    "REPORT_13_CLIENT_SUMMARY": {
+      "title": "Portefeuille clients et synthèse d'audit",
+      "description": "Synthèse du travail facturable par compte client, heures de projet, jalons livrables et journaux prêts pour la facturation."
+    }
+  },
+  "dailyLogs": {
+    "kpis": {
+      "logsSubmitted": "Journaux soumis",
+      "selectedPeriod": "Période sélectionnée",
+      "loggedHours": "Heures enregistrées",
+      "acrossAllProjects": "Sur tous les projets",
+      "lateLogs": "Journaux en retard",
+      "pctOfSubmissions": "{{pct}} des soumissions",
+      "avgDailyHours": "Moy. d'heures/jour",
+      "perSubmittedLog": "Par journal soumis"
+    },
+    "filters": {
+      "start": "Début",
+      "end": "Fin",
+      "employee": "Employé",
+      "allEmployees": "Tous les employés",
+      "project": "Projet",
+      "allProjects": "Tous les projets",
+      "category": "Catégorie",
+      "allCategories": "Toutes les catégories",
+      "late": "En retard",
+      "all": "Tous"
+    },
+    "csvExport": "Export CSV",
+    "categoryChartTitle": "Heures enregistrées par catégorie",
+    "categoryChartSub": "Répartition du travail soumis par type d'activité",
+    "categoryChartAxis": "Part des heures enregistrées (%)",
+    "noCategoryData": "Aucune donnée de catégorie",
+    "trendChartTitle": "Tendance des soumissions quotidiennes",
+    "trendChartSub": "Nombre de journaux soumis chaque jour",
+    "noTrendData": "Aucune donnée de tendance",
+    "trendYAxis": "Journaux soumis",
+    "columns": {
+      "date": "DATE",
+      "employee": "EMPLOYÉ",
+      "project": "PROJET",
+      "category": "CATÉGORIE",
+      "hours": "HEURES",
+      "late": "EN RETARD"
+    },
+    "empty": "Aucun journal ne correspond aux filtres actuels"
+  },
+  "attendanceTrend": {
+    "filters": {
+      "start": "Début",
+      "end": "Fin",
+      "department": "Département",
+      "allDepartments": "Tous les départements",
+      "workMode": "Mode de travail",
+      "allModes": "Tous les modes",
+      "onsite": "Sur site",
+      "remote": "Télétravail",
+      "attendance": "Présence",
+      "allAttendance": "Toutes les présences",
+      "onTime": "À l'heure",
+      "late": "En retard",
+      "absent": "Absent"
+    },
+    "png": "PNG",
+    "csv": "CSV",
+    "kpis": {
+      "avgClockIn": "Pointage moyen",
+      "minutesAfterSingular": "{{count}} minute après l'heure standard",
+      "minutesAfterPlural": "{{count}} minutes après l'heure standard",
+      "noClockInData": "Aucune donnée de pointage",
+      "attendanceRate": "Taux de présence",
+      "avgAbsenceRate": "Taux moyen d'absence quotidienne",
+      "acrossPeriod": "Sur la période sélectionnée",
+      "remoteShare": "Part de télétravail",
+      "ofAttendedWorkdays": "Des jours travaillés",
+      "lateArrivals": "Arrivées tardives",
+      "acrossAllDepts": "Tous départements confondus"
+    },
+    "charts": {
+      "avgClockInTitle": "Heure moyenne de pointage",
+      "avgClockInSub": "Tendance quotidienne d'arrivée de l'équipe",
+      "clockInAxis": "Heure de pointage",
+      "dailyRateTitle": "Taux de présence quotidien",
+      "dailyRateAbsentSub": "Pourcentage d'employés actifs absents",
+      "dailyRatePresentSub": "Pourcentage d'employés actifs présents",
+      "noAttendanceData": "Aucune donnée de présence",
+      "attendanceRateAxis": "Taux de présence",
+      "remoteVsOnsiteTitle": "Télétravail vs Sur site",
+      "remoteVsOnsiteSub": "Répartition des modes de travail par jour",
+      "noWorkModeData": "Aucune donnée de mode de travail",
+      "employeesAxis": "Employés"
+    }
+  },
+  "heatmap": {
+    "filters": {
+      "month": "Mois",
+      "department": "Département",
+      "allDepartments": "Tous les départements",
+      "hoursBand": "Tranche d'heures",
+      "allHourBands": "Toutes les tranches",
+      "searchEmployee": "Rechercher un employé",
+      "searchPlaceholder": "Rechercher un employé..."
+    },
+    "pngExport": "Export PNG",
+    "title": "Carte thermique des heures enregistrées par jour",
+    "subtitle": "Repérez en un coup d'œil les sous-déclarations, les journées équilibrées et les saisies anormalement élevées",
+    "empty": "Aucun employé ne correspond aux filtres actuels",
+    "notJoined": "Compte non créé",
+    "avgDailyTitle": "Moyenne quotidienne d'heures enregistrées",
+    "avgDailySub": "Tendance des effectifs sélectionnés sur le mois",
+    "avgHoursAxis": "Heures moy.",
+    "lateRateTitle": "Taux de soumission tardive",
+    "lateRateSub": "Part des journaux quotidiens soumis après l'heure limite",
+    "lateSmall": "en retard",
+    "onTime": "À l'heure",
+    "late": "En retard"
+  },
+  "leaveReport": {
+    "kpis": {
+      "leaveDays": "Jours de congé",
+      "approvedInPeriod": "Approuvés sur la période sélectionnée",
+      "requests": "Demandes",
+      "acrossAllTypes": "Tous types confondus",
+      "pending": "En attente",
+      "needsReview": "À examiner",
+      "approvalRate": "Taux d'approbation",
+      "forSelectedRange": "Pour la plage sélectionnée",
+      "lateDeductions": "Déductions pour retard",
+      "lateDeductionsSub": "Jours de congé déduits pour retard"
+    },
+    "filters": {
+      "start": "Début",
+      "end": "Fin",
+      "leaveType": "Type de congé",
+      "allTypes": "Tous les types",
+      "status": "Statut",
+      "allStatuses": "Tous les statuts",
+      "approved": "Approuvé",
+      "pending": "En attente",
+      "rejected": "Refusé",
+      "department": "Département",
+      "allDepartments": "Tous les départements"
+    },
+    "csvExport": "Export CSV",
+    "byTypeTitle": "Jours de congé par type",
+    "byTypeSub": "Jours approuvés et demandés sur la période sélectionnée",
+    "byTypeAxis": "Jours de congé",
+    "noTypeData": "Aucune donnée par type de congé",
+    "requestStatusTitle": "Statut des demandes",
+    "requestStatusSub": "État actuel d'approbation des demandes de congé",
+    "requestsSmall": "demandes",
+    "columns": {
+      "employee": "EMPLOYÉ",
+      "type": "TYPE",
+      "from": "DU",
+      "to": "AU",
+      "days": "JOURS",
+      "status": "STATUT"
+    },
+    "empty": "Aucune demande de congé ne correspond aux filtres actuels"
+  },
+  "missedLogs": {
+    "kpis": {
+      "missedToday": "Journaux manquants aujourd'hui",
+      "detectedAfterCutoff": "Détectés après l'heure limite",
+      "repeatMisses": "Oublis répétés",
+      "moreThanOnce": "Plus d'une fois ce mois-ci",
+      "topDepartment": "Département principal",
+      "largestAffected": "Département le plus concerné",
+      "cutoff": "Heure limite",
+      "defaultCutoff": "Heure quotidienne de détection par défaut"
+    },
+    "filters": {
+      "start": "Début",
+      "end": "Fin",
+      "department": "Département",
+      "allDepartments": "Tous les départements",
+      "repeatMisses": "Oublis répétés",
+      "allEmployees": "Tous les employés",
+      "oneMiss": "1 oubli",
+      "twoPlusMisses": "2+ oublis",
+      "threePlusMisses": "3+ oublis",
+      "searchEmployee": "Rechercher un employé",
+      "searchPlaceholder": "Rechercher un employé..."
+    },
+    "csvExport": "Export CSV",
+    "byDeptTitle": "Journaux manquants par département",
+    "byDeptSub": "Où se concentrent les soumissions manquantes",
+    "byDeptAxis": "Journaux manquants",
+    "noDeptData": "Aucune donnée par département",
+    "trendTitle": "Tendance des journaux manquants sur 7 jours",
+    "trendSub": "Détections quotidiennes de journaux manquants sur la semaine écoulée",
+    "trendAxis": "Journaux manquants",
+    "columns": {
+      "employee": "EMPLOYÉ",
+      "department": "DÉPARTEMENT",
+      "date": "DATE",
+      "detected": "DÉTECTÉ",
+      "misses": "OUBLIS",
+      "action": "ACTION"
+    },
+    "empty": "Aucun journal manquant ne correspond aux filtres actuels",
+    "missSingular": "{{count}} oubli",
+    "missPlural": "{{count}} oublis",
+    "remind": "Relancer",
+    "reminderQueued": "Rappel mis en file d'attente",
+    "reminderFailed": "Échec de l'envoi du rappel"
+  },
+  "monthlySummary": {
+    "filters": {
+      "employee": "Employé",
+      "selectEmployee": "Sélectionner un employé",
+      "month": "Mois",
+      "department": "Département",
+      "allDepartments": "Tous les départements",
+      "project": "Projet",
+      "allProjects": "Tous les projets"
+    },
+    "exportSummary": "Exporter la synthèse",
+    "selectPrompt": "Sélectionnez un employé pour consulter sa synthèse.",
+    "you": "Vous",
+    "employeeFallback": "Employé",
+    "weekLabel": "Semaine {{num}}",
+    "hero": {
+      "employee": "Employé",
+      "expected": "Attendu",
+      "workDays": "{{count}} jours travaillés",
+      "logged": "Enregistré",
+      "utilizationSub": "{{pct}} d'utilisation",
+      "attendance": "Présence",
+      "daysValue": "{{count}} jours",
+      "presenceSub": "{{pct}} de présence",
+      "leave": "Congés",
+      "approvedSub": "approuvés"
+    },
+    "hoursByWeekTitle": "Heures par semaine",
+    "hoursByWeekSub": "Heures enregistrées par rapport aux heures attendues",
+    "noWeekData": "Aucune donnée hebdomadaire",
+    "loggedHoursAxis": "Heures enregistrées",
+    "expected": "Attendu",
+    "logged": "Enregistré",
+    "weekTooltip": "{{label}} : Attendu {{expected}}, Enregistré {{logged}}",
+    "attendanceSummaryTitle": "Synthèse de présence",
+    "attendanceSummarySub": "Indicateurs mensuels de présence de l'employé",
+    "onTimeDays": "Jours à l'heure",
+    "lateDays": "Jours de retard",
+    "remoteDays": "Jours en télétravail",
+    "missedLogs": "Journaux manquants",
+    "hoursByActivityTitle": "Heures par activité",
+    "hoursByActivitySub": "Répartition du temps enregistré par l'employé",
+    "noActivityData": "Aucune donnée d'activité",
+    "attendanceMixTitle": "Répartition de présence",
+    "attendanceMixSub": "Jours de présence, télétravail et congés",
+    "workDaysSmall": "jours ouvrés",
+    "onsite": "Sur site",
+    "remote": "Télétravail",
+    "leave": "Congés",
+    "absent": "Absent"
+  },
+  "utilization": {
+    "kpis": {
+      "avgUtilization": "Utilisation moyenne",
+      "acrossActiveIn": "Parmi les employés actifs sur {{period}}",
+      "healthyHigh": "Saine / Élevée",
+      "above70": "Employés au-dessus de 70 % d'utilisation",
+      "needsAttention": "À surveiller",
+      "below70": "Employés en dessous de 70 %",
+      "availableCapacity": "Capacité disponible",
+      "unutilized": "Capacité non utilisée estimée"
+    },
+    "filters": {
+      "start": "Début",
+      "end": "Fin",
+      "department": "Département",
+      "allDepartments": "Tous les départements",
+      "status": "Statut",
+      "allStatuses": "Tous les statuts",
+      "searchEmployee": "Rechercher un employé",
+      "searchPlaceholder": "Rechercher un employé..."
+    },
+    "statuses": {
+      "High": "Élevée",
+      "Healthy": "Saine",
+      "Watch": "À surveiller",
+      "Low": "Faible"
+    },
+    "csvExport": "Export CSV",
+    "byDeptTitle": "Utilisation par département",
+    "byDeptSub": "Capacité moyenne enregistrée sur la période sélectionnée",
+    "byDeptAxis": "Utilisation (%)",
+    "noDeptData": "Aucune donnée par département",
+    "capacityMixTitle": "Répartition de capacité",
+    "capacityMixSub": "Comment les heures disponibles sont actuellement réparties",
+    "healthySmall": "saine",
+    "healthyHighLegend": "Saine / élevée",
+    "teamUtilTitle": "Utilisation de l'équipe",
+    "teamUtilSub": "Heures enregistrées en pourcentage de la capacité disponible",
+    "empty": "Aucun employé ne correspond aux filtres actuels",
+    "detailTitle": "Détail d'utilisation",
+    "detailSub": "Répartition de la capacité et des heures enregistrées par employé",
+    "employeesSingular": "{{count}} employé",
+    "employeesPlural": "{{count}} employés",
+    "activeEmployee": "Employé actif",
+    "columns": {
+      "employee": "EMPLOYÉ",
+      "department": "DÉPARTEMENT",
+      "available": "DISPONIBLE",
+      "logged": "ENREGISTRÉ",
+      "utilization": "UTILISATION",
+      "status": "STATUT"
+    }
+  }
+}

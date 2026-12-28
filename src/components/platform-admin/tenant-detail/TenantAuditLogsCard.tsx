@@ -22,6 +22,7 @@ const ACTION_LABELS: Record<string, string> = {
   "session.logout": "User Logged Out",
   "tenant.feature_mode_changed": "Feature Mode Changed",
   "tenant.arabic_enabled_changed": "Arabic Language Setting Changed",
+  "tenant.french_enabled_changed": "French Language Setting Changed",
   "tenant.status_changed": "Workspace Status Changed",
   "user.created": "User Created",
   "user.updated": "User Updated",

@@ -7,10 +7,15 @@ import { AutoClockoutAlert } from "@/components/AutoClockoutAlert";
 import { MissingLogAlert } from "@/components/MissingLogAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
+import { AdminSidebar, AdminTopBar, useAdminSkin } from "@/components/admin/AdminShell";
+import { AdminForms } from "@/components/admin/AdminForms";
+import { useAdminUi } from "@/components/admin/kit";
 
 export default function AppLayout() {
   const { profile, isSSA } = useAuth();
   const features = useTenantFeatures();
+  const adminUi = useAdminUi();
+  useAdminSkin(adminUi);
   const { pathname } = useLocation();
   const showMissingLog =
     features.logs &&
@@ -45,12 +50,12 @@ export default function AppLayout() {
 
   return (
     <SidebarProvider className="h-full overflow-hidden">
-      <div className="h-full flex w-full overflow-hidden">
-        <AppSidebar />
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <TopBar />
-          <main className={`flex-1 min-h-0 flex flex-col overflow-y-auto ${isClient ? "bg-[#F7F8FA]" : "bg-background"}`}>
-            <div className={`flex-1 flex flex-col min-h-full ${isClient ? "p-4 md:p-[26px_22px_52px]" : "p-3 md:p-6"}`}>
+      <div className={`h-full flex w-full overflow-hidden ${adminUi ? "bg-[#F6F5F2]" : ""}`}>
+        {adminUi ? <AdminSidebar /> : <AppSidebar />}
+        <div className={`flex-1 flex flex-col min-w-0 min-h-0 ${adminUi ? "bg-white overflow-hidden border-s border-[#E4E3E0] md:rounded-s-[18px]" : ""}`}>
+          {adminUi ? <AdminTopBar /> : <TopBar />}
+          <main className={`flex-1 min-h-0 flex flex-col overflow-y-auto ${isClient ? "bg-[#F7F8FA]" : "bg-background"} ${adminUi ? "z1-main" : ""}`}>
+            <div className={`flex-1 flex flex-col min-h-full ${isClient ? "p-4 md:p-[26px_22px_52px]" : adminUi ? "z1-content" : "p-3 md:p-6"}`}>
               <AutoClockoutAlert />
               {showMissingLog && <MissingLogAlert />}
               {/* Pages marked data-fixed-header are capped to the viewport: their header stays put and only their list scrolls.
@@ -62,6 +67,7 @@ export default function AppLayout() {
           </main>
         </div>
       </div>
+      {adminUi && <AdminForms />}
     </SidebarProvider>
   );
 }

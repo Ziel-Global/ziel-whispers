@@ -273,6 +273,7 @@ export function useSkillMetricsData(options?: { userId?: string; projectId?: str
       queryClient.invalidateQueries({ queryKey: ["employee-skills", targetUserId] });
       queryClient.invalidateQueries({ queryKey: ["skills-dictionary"] });
       queryClient.invalidateQueries({ queryKey: ["resource-recommendations"] });
+      return validSkillId;
     } catch (err: any) {
       toast.error(err.message || "Failed to update skill.");
     }

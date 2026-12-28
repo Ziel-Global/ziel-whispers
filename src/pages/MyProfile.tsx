@@ -4,8 +4,11 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { useWorkSettings, formatShiftTimeLocal } from "@/hooks/useWorkSettings";
+import { useDepartments } from "@/hooks/useDepartments";
+import { getLocalizedText } from "@/lib/localizedContent";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +26,8 @@ import { EmployeeProfileView } from "@/components/employee/profile/EmployeeProfi
 
 export default function MyProfilePage() {
   const { user, profile: myProfile, isSSA } = useAuth();
+  const { language } = useLanguage();
+  const { getDepartmentLabel } = useDepartments();
   const features = useTenantFeatures();
   const { t } = useTranslation(["profile", "common"]);
   const queryClient = useQueryClient();
@@ -145,12 +150,28 @@ export default function MyProfilePage() {
   const roleLabel = isSSA
     ? "Platform Super Admin"
     : t(`common:roles.${employee.role}` as any, { defaultValue: employee.role });
+  const localizedFullName =
+    employee.full_name === "Platform Master SSA"
+      ? "Platform Super Admin"
+      : getLocalizedText(employee.full_name, (employee as any).translations, "full_name", language);
+  const localizedDesignation = getLocalizedText(
+    employee.designation,
+    (employee as any).translations,
+    "designation",
+    language
+  );
+  const localizedDepartment = getDepartmentLabel(employee.department, language);
 
   if (isEmployeePortal) {
     return (
       <EmployeeProfileView
         userId={user.id}
-        employee={employee}
+        employee={{
+          ...employee,
+          full_name: localizedFullName,
+          designation: localizedDesignation,
+          department: localizedDepartment,
+        }}
         avatarUrl={avatarUrl}
         onFileChange={setAvatarFile}
         roleLabel={roleLabel}
@@ -180,13 +201,13 @@ export default function MyProfilePage() {
       <Card className="p-6 space-y-6">
         <AvatarUpload currentUrl={avatarUrl} onFileChange={setAvatarFile} />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div><Label className="text-muted-foreground text-xs">{t("profile:fields.fullName")}</Label><p className="font-medium">{employee.full_name === "Platform Master SSA" ? "Platform Super Admin" : employee.full_name}</p></div>
+          <div><Label className="text-muted-foreground text-xs">{t("profile:fields.fullName")}</Label><p className="font-medium">{localizedFullName}</p></div>
           <div><Label className="text-muted-foreground text-xs">{t("profile:fields.email")}</Label><p className="font-medium" dir="ltr">{employee.email}</p></div>
           <div><Label className="text-muted-foreground text-xs">{t("profile:fields.role")}</Label><p className="font-medium capitalize">{roleLabel}</p></div>
           {!isSSA && (
             <>
-              <div><Label className="text-muted-foreground text-xs">{t("profile:fields.department")}</Label><p className="font-medium">{employee.department}</p></div>
-              <div><Label className="text-muted-foreground text-xs">{t("profile:fields.designation")}</Label><p className="font-medium">{employee.designation}</p></div>
+              <div><Label className="text-muted-foreground text-xs">{t("profile:fields.department")}</Label><p className="font-medium">{localizedDepartment}</p></div>
+              <div><Label className="text-muted-foreground text-xs">{t("profile:fields.designation")}</Label><p className="font-medium">{localizedDesignation}</p></div>
               <div><Label className="text-muted-foreground text-xs">{t("profile:fields.employmentType")}</Label><p className="font-medium">{employee.employment_type}</p></div>
               <div><Label className="text-muted-foreground text-xs">{t("profile:fields.joinDate")}</Label><p className="font-medium">{employee.join_date ? formatDate(new Date(employee.join_date + "T00:00:00"), "MMM d, yyyy") : "—"}</p></div>
               <div><Label className="text-muted-foreground text-xs">{t("profile:fields.shiftStart")}</Label><p className="font-medium">{toArabicDigits(formatShiftTimeLocal(shiftStart))}</p></div>
@@ -245,7 +266,7 @@ export default function MyProfilePage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t("profile:title")}</h1>
         <p className="text-muted-foreground mt-1">
-          {isSSA ? "Platform Super Admin" : `${employee.designation} · ${employee.department}`}
+          {isSSA ? "Platform Super Admin" : `${localizedDesignation} · ${localizedDepartment}`}
         </p>
       </div>
 

@@ -3,6 +3,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  getLocalizedText,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,11 +30,11 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Download, Flag, Search, Save, FileX, FileText, Clock, Trash2, Pencil, Lock, ChevronDown, ChevronRight } from "lucide-react";
 
 import { format } from "date-fns";
-import { formatTime12h, getPKTDateString, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { formatTime12h, getPKTDateString, isLogSubmissionLate, LOG_SUBMISSION_GRACE_MINUTES } from "@/hooks/useWorkSettings";
 import { getApprovedLeaveHoursInShift, getHourlyLeaveAdjustedLogDeadlineMs, isFullDayLeave } from "@/lib/hourlyLeave";
 import { AdminAddLogDialog } from "@/components/AdminAddLogDialog";
 import { isWorkingDay } from "@/lib/workingDays";
-import { formatHours, MISC_PROJECT_ID, getInitials } from "@/lib/utils";
+import { formatHours, MISC_PROJECT_ID, getInitials, stripHtml } from "@/lib/utils";
 import { formatHours as formatLocalizedHours, formatNumber } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
 import { isClientRole } from "@/lib/workflow";
@@ -36,6 +43,8 @@ import { LogsFilterBar } from "@/components/logs-admin/LogsFilterBar";
 import { LogsAdminTable } from "@/components/logs-admin/LogsAdminTable";
 import { LogRulesTab } from "@/components/logs-admin/LogRulesTab";
 import { EditLogModal } from "@/components/logs-admin/EditLogModal";
+import { LogsView } from "@/components/admin/PeopleViews";
+import { useAdminUi } from "@/components/admin/kit";
 
 function getShiftHours(shiftStart: string, shiftEnd: string): number {
   if (!shiftStart || !shiftEnd) return 0;
@@ -49,15 +58,19 @@ function getShiftHours(shiftStart: string, shiftEnd: string): number {
 export default function LogsAdminPage() {
   const { t } = useTranslation(["logs", "common"]);
   const { user: _user, profile } = useAuth();
+  const { language } = useLanguage();
   const isAdmin = profile?.role === "admin" || profile?.role === "hr_manager" || profile?.role === "project_manager";
   const isSuperAdmin = profile?.role === "admin";
   const queryClient = useQueryClient();
+  const adminUi = useAdminUi();
+  const [adminTab, setAdminTab] = useState("logs");
   const [selectedDate, setSelectedDate] = useState(getPKTDateString());
   const [employeeFilter, setEmployeeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQ, setSearchQ] = useState("");
   const [expandedEmployeeId, setExpandedEmployeeId] = useState<string | null>(null);
   const [comment, setComment] = useState("");
+  const [commentTranslated, setCommentTranslated] = useState("");
   const [modalType, setModalType] = useState<"missed" | "added" | "late" | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -67,7 +80,7 @@ export default function LogsAdminPage() {
   const { data: allProjects = [] } = useQuery({
     queryKey: ["all-projects-for-edit"],
     queryFn: async () => {
-      const { data } = await supabase.from("projects").select("id, name").order("name");
+      const { data } = await supabase.from("projects").select("id, name, translations").order("name");
       return data || [];
     },
     enabled: isAdmin,
@@ -78,10 +91,40 @@ export default function LogsAdminPage() {
   const [editProjectId, setEditProjectId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editDescriptionTranslated, setEditDescriptionTranslated] = useState("");
 
   const CATEGORIES = ["development", "meeting", "bug_fix", "code_review", "deployment", "documentation", "testing", "marketing", "seo", "research", "posting", "designing", "outbound_calls", "other"];
 
   const handleEditLog = async (logId: string) => {
+    const descCheck = validateLocalizedField(
+      stripHtml(editDescription || ""),
+      stripHtml(editDescriptionTranslated || ""),
+      language,
+      { required: true, minLength: 20 }
+    );
+    if (!descCheck.valid) {
+      toast.error(descCheck.error);
+      return;
+    }
+    const commentCheck = validateLocalizedField(comment, commentTranslated, language, {
+      required: false,
+    });
+    if (!commentCheck.valid) {
+      toast.error(commentCheck.error);
+      return;
+    }
+
+    if (!editProjectId || editProjectId === MISC_PROJECT_ID) {
+      toast.error(t("logs:admin.addModal.validation.selectProject"));
+      return;
+    }
+
+    const existingLog = (logs || []).find((l: any) => l.id === logId);
+    const translationsPayload = buildTranslationsPayload(existingLog?.translations, language, {
+      description: editDescriptionTranslated,
+      admin_comment: commentTranslated,
+    });
+
     const { error } = await supabase
       .from("daily_logs")
       .update({
@@ -89,7 +132,8 @@ export default function LogsAdminPage() {
         category: editCategory,
         description: editDescription,
         admin_comment: comment || null,
-      })
+        translations: translationsPayload,
+      } as any)
       .eq("id", logId);
 
     if (error) {
@@ -170,7 +214,7 @@ export default function LogsAdminPage() {
     queryFn: async () => {
       const { data } = await supabase
         .from("daily_logs")
-        .select("*, users!daily_logs_user_id_fkey(full_name, email, shift_start, shift_end, has_custom_shift, overtime_enabled), projects(name)")
+        .select("*, users!daily_logs_user_id_fkey(full_name, email, shift_start, shift_end, has_custom_shift, overtime_enabled), projects(name, translations)")
         .eq("log_date", selectedDate)
         .eq("status", "submitted")
         .order("submitted_at", { ascending: false });
@@ -336,7 +380,10 @@ export default function LogsAdminPage() {
         (statusFilter === "added" && (r.logStatus === "added" || r.logStatus === "partial_day")) ||
         (statusFilter === "late" && r.logStatus === "late");
       if ((r.logStatus === "none" || r.logStatus === "on_leave" || r.logStatus === "half_day_leave") && statusFilter !== "all") return false;
-      const matchSearch = !searchQ || r.name.toLowerCase().includes(searchQ.toLowerCase()) || r.logs.some((l: any) => l.description?.toLowerCase().includes(searchQ.toLowerCase()));
+      const matchSearch = !searchQ || r.name.toLowerCase().includes(searchQ.toLowerCase()) || r.logs.some((l: any) =>
+        l.description?.toLowerCase().includes(searchQ.toLowerCase()) ||
+        getLocalizedText(l.description, l.translations, "description", language).toLowerCase().includes(searchQ.toLowerCase())
+      );
       return matchEmp && matchStatus && matchSearch;
     }).sort((a, b) => a.name.localeCompare(b.name));
   }, [logs, employees, attendanceRecords, standupRecords, dayLeaves, employeeFilter, statusFilter, searchQ, globalShiftStart, globalShiftEnd]);
@@ -459,10 +506,10 @@ export default function LogsAdminPage() {
     setSelectedLogIds(next);
   };
 
-  const exportCSV = () => {
+  const exportCSV = (list: any[] = groupedRows) => {
     const header = "Employee,Logged Hours,Unlogged Hours,Log Status,Standup Status\n";
-    const rows = groupedRows.map((r) =>
-      `"${r.name}",${r.loggedHours.toFixed(1)},${r.unloggedHours.toFixed(1)},"${r.logStatus}","${r.standupDone ? "Done" : "Missed"}"`
+    const rows = list.map((r) =>
+      `"${r.name}","${formatHours(r.loggedHours)}","${formatHours(r.unloggedHours)}","${r.logStatus}","${r.standupDone ? "Done" : "Missed"}"`
     ).join("\n");
     const blob = new Blob([header + rows], { type: "text/csv" });
     const a = document.createElement("a");
@@ -480,15 +527,82 @@ export default function LogsAdminPage() {
         : t("logs:admin.kpis.late");
 
 
+  const summaryModal = (
+    <LogsSummaryModal
+      modalType={modalType}
+      onClose={() => setModalType(null)}
+      selectedDate={selectedDate}
+      modalTitle={modalTitle}
+      modalData={modalData}
+    />
+  );
+  const logRules = (
+    <LogRulesTab
+      logEditDays={logEditDays}
+      setLogEditDays={setLogEditDays}
+      autoClockoutTime={autoClockoutTime}
+      setAutoClockoutTime={setAutoClockoutTime}
+      expectedHours={expectedHours}
+      setExpectedHours={setExpectedHours}
+      utilLow={utilLow}
+      setUtilLow={setUtilLow}
+      utilHigh={utilHigh}
+      setUtilHigh={setUtilHigh}
+      savingSettings={savingSettings}
+      onSave={handleSaveSettings}
+    />
+  );
+  const startEditLog = (log: any) => {
+    setEditingLogId(log.id);
+    setEditProjectId(log.project_id);
+    setEditCategory(log.category);
+    setEditDescription(log.description || "");
+    setEditDescriptionTranslated(getFieldTranslation(log.translations, "description", language));
+    setComment(log.admin_comment || "");
+    setCommentTranslated(getFieldTranslation(log.translations, "admin_comment", language));
+    setEditLogOpen(true);
+  };
+  /** Admin screen: when the selected day's log is due for this person, in ms (same rule as isLogSubmissionLate). */
+  const logDeadline = (userId: string): number | null => {
+    const emp: any = employees.find((e: any) => e.id === userId);
+    const [start, end] = emp?.has_custom_shift ? [emp.shift_start, emp.shift_end] : [globalShiftStart, globalShiftEnd];
+    if (!end) return null;
+    const adjusted = getHourlyLeaveAdjustedLogDeadlineMs(selectedDate, start, end, dayLeaves.filter((l: any) => l.user_id === userId));
+    return adjusted ?? Date.parse(`${selectedDate}T${end.slice(0, 5)}:00+05:00`) + (LOG_SUBMISSION_GRACE_MINUTES + 1) * 60000;
+  };
+
   return (
-    <div data-fixed-header className="flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden">
+    <div data-fixed-header={adminUi ? undefined : true} className={adminUi ? "flex flex-col font-sans" : "flex flex-col flex-1 h-full min-h-0 gap-4 font-sans overflow-hidden"}>
+      {adminUi ? (
+        <>
+          <LogsView
+            rows={groupedRows}
+            loading={isLoading}
+            date={selectedDate}
+            setDate={setSelectedDate}
+            deadline={logDeadline}
+            isLate={(l) => !!l.submitted_at && (l.submitted_at.slice(0, 10) > l.log_date || new Date(l.submitted_at).getTime() >= (logDeadline(l.user_id) ?? Infinity))}
+            tab={adminTab}
+            setTab={setAdminTab}
+            onNames={setModalType}
+            onEdit={startEditLog}
+            onFlag={toggleFlag}
+            onLock={toggleLock}
+            onDelete={setDeleteId}
+            onExport={exportCSV}
+            sel={{ ids: selectedLogIds, set: setSelectedLogIds, del: () => setBulkDeleteLogOpen(true) }}
+          />
+          {summaryModal}
+          {adminTab === "rules" && logRules}
+        </>
+      ) : (<>
       <PageHeader
         title={t("logs:admin.title")}
         actions={
           <>
             <button
               type="button"
-              onClick={exportCSV}
+              onClick={() => exportCSV()}
               className="flex items-center gap-2 bg-white border border-black/[0.08] rounded-[10px] px-4 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] transition-colors shadow-sm"
             >
               <Download className="h-3.5 w-3.5 text-[#4B4B52]" />
@@ -545,13 +659,7 @@ export default function LogsAdminPage() {
             />
           </MetricGroup>
 
-          <LogsSummaryModal
-            modalType={modalType}
-            onClose={() => setModalType(null)}
-            selectedDate={selectedDate}
-            modalTitle={modalTitle}
-            modalData={modalData}
-          />
+          {summaryModal}
 
           <LogsFilterBar
             searchQ={searchQ}
@@ -581,14 +689,7 @@ export default function LogsAdminPage() {
               employees={employees}
               globalShiftEnd={globalShiftEnd}
               selectedDate={selectedDate}
-              onEditLog={(log) => {
-                setEditingLogId(log.id);
-                setEditProjectId(log.project_id);
-                setEditCategory(log.category);
-                setEditDescription(log.description || "");
-                setComment(log.admin_comment || "");
-                setEditLogOpen(true);
-              }}
+              onEditLog={startEditLog}
               toggleFlag={toggleFlag}
               toggleLock={toggleLock}
               onDeleteLog={(id) => setDeleteId(id)}
@@ -598,23 +699,11 @@ export default function LogsAdminPage() {
 
         {isAdmin && (
           <TabsContent value="rules" className="mt-0 flex-1 min-h-0 overflow-y-auto data-[state=inactive]:hidden">
-            <LogRulesTab
-              logEditDays={logEditDays}
-              setLogEditDays={setLogEditDays}
-              autoClockoutTime={autoClockoutTime}
-              setAutoClockoutTime={setAutoClockoutTime}
-              expectedHours={expectedHours}
-              setExpectedHours={setExpectedHours}
-              utilLow={utilLow}
-              setUtilLow={setUtilLow}
-              utilHigh={utilHigh}
-              setUtilHigh={setUtilHigh}
-              savingSettings={savingSettings}
-              onSave={handleSaveSettings}
-            />
+            {logRules}
           </TabsContent>
         )}
       </Tabs>
+      </>)}
 
       <EditLogModal
         open={editLogOpen}
@@ -632,8 +721,12 @@ export default function LogsAdminPage() {
         setEditCategory={setEditCategory}
         editDescription={editDescription}
         setEditDescription={setEditDescription}
+        editDescriptionTranslated={editDescriptionTranslated}
+        setEditDescriptionTranslated={setEditDescriptionTranslated}
         comment={comment}
         setComment={setComment}
+        commentTranslated={commentTranslated}
+        setCommentTranslated={setCommentTranslated}
         onSave={(logId) => handleEditLog(logId)}
       />
 

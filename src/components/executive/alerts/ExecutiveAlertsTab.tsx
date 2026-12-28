@@ -50,25 +50,23 @@ export function ExecutiveAlertsTab() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
+          <button
+            type="button"
             onClick={() => setIsRegistryOpen(true)}
-            className="text-xs h-7 gap-1.5"
+            className="zr-btn sm"
           >
-            <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+            <ShieldCheck className="h-3.5 w-3.5 text-[#ec581f]" />
             {t("executive:alerts.ruleRegistry", { count: formatNumber(12) })}
-          </Button>
+          </button>
 
-          <Button
-            variant="ghost"
-            size="sm"
+          <button
+            type="button"
             onClick={clearAllDismissed}
-            className="text-xs h-7 gap-1 text-muted-foreground hover:text-foreground"
+            className="zr-btn sm ghost"
           >
             <RotateCcw className="h-3 w-3" />
             {t("executive:alerts.resetDismissed")}
-          </Button>
+          </button>
         </div>
       </div>
 

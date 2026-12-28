@@ -3,19 +3,23 @@ import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DurationInput } from "@/components/ui/duration-input";
 import { Badge } from "@/components/ui/badge";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { ListPlus, Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff } from "lucide-react";
+import { ListPlus, Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff, Timer, ArrowRight } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
-import { cn, MISC_PROJECT_ID, getPlainTextLength } from "@/lib/utils";
+import { cn, getPlainTextLength } from "@/lib/utils";
 import { formatDate, formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
 import { CATEGORIES, isWithinLogEditWindow } from "@/utils/logDateUtils";
 import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLanguageMeta, getLocalizedText } from "@/lib/localizedContent";
+import { isTaskTimerEligibleRole } from "@/lib/taskTimer";
 import { PRIORITY_COLORS, getStatusDisplay, getStatusColor } from "@/lib/workflow";
 
 export interface LogSubmissionFormCardProps {
@@ -23,6 +27,8 @@ export interface LogSubmissionFormCardProps {
   projects: any[];
   editId: string | null;
   isLocked: boolean;
+  isTimerLocked?: boolean;
+  isManualEntryBlocked?: boolean;
   selectedDateApprovedLeave?: any;
   isOnApprovedLeaveForSelectedDate?: boolean;
   isApprovedLeaveDate?: (dateStr: string) => boolean;
@@ -47,6 +53,8 @@ export interface LogSubmissionFormCardProps {
   setSelectedOutcomeStatusId: (id: string) => void;
   dependencyWarning: string;
   descValue: string;
+  descTranslated?: string;
+  setDescTranslated?: (v: string) => void;
   selectedDate: string;
   totalHoursForSelectedDate: number;
   onAddLog: (data: any) => Promise<void>;
@@ -59,6 +67,8 @@ export function LogSubmissionFormCard({
   projects,
   editId,
   isLocked,
+  isTimerLocked = false,
+  isManualEntryBlocked = false,
   selectedDateApprovedLeave = null,
   isOnApprovedLeaveForSelectedDate = false,
   isApprovedLeaveDate,
@@ -83,6 +93,8 @@ export function LogSubmissionFormCard({
   setSelectedOutcomeStatusId,
   dependencyWarning,
   descValue,
+  descTranslated = "",
+  setDescTranslated,
   selectedDate,
   totalHoursForSelectedDate,
   onAddLog,
@@ -91,7 +103,10 @@ export function LogSubmissionFormCard({
 }: LogSubmissionFormCardProps) {
   const { t } = useTranslation(["logs", "common"]);
   const { profile } = useAuth();
-  const restrictLogs = profile?.restrict_logs !== false;
+  const { language } = useLanguage();
+  const activeMeta = getLanguageMeta(language);
+  const isTaskBasedMode = isTaskTimerEligibleRole(profile?.role) && profile?.task_timer_enabled !== false;
+  const restrictLogs = isTaskBasedMode || profile?.restrict_logs !== false;
   const resolvedWorkingDaysOfWeek = normalizeWorkingDaysOfWeek(workingDaysOfWeek, workingDays);
   const isFormDisabled = isLocked || isOnApprovedLeaveForSelectedDate || isSelectedDateNonWorkingDay;
   const hasNoProjects = (!projects || projects.length === 0) && profile?.role !== "admin";
@@ -119,6 +134,41 @@ export function LogSubmissionFormCard({
       }
     });
   };
+
+  if (isManualEntryBlocked) {
+    return (
+      <Card className="p-6 border-2 border-primary/5 shadow-lg bg-card/50 backdrop-blur-sm">
+        <div className="flex flex-col items-center text-center py-6 px-4 space-y-3">
+          <div className="w-11 h-11 rounded-xl bg-[#FDECE3] text-[#EB5A1E] flex items-center justify-center">
+            <Timer className="h-5 w-5" />
+          </div>
+          <div className="space-y-1 max-w-md">
+            <h2 className="text-base font-semibold text-foreground">
+              {t("common:taskTimer.manualBlockedTitle", {
+                defaultValue: "Task Based Logs Active",
+              })}
+            </h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              {t("common:taskTimer.manualBlockedDesc", {
+                defaultValue:
+                  "Manual hour entry is disabled for your account. Start a timer on one of your assigned tasks, then click Pause or Finish to log your recorded time.",
+              })}
+            </p>
+          </div>
+          <Button
+            type="button"
+            onClick={() => navigate("/projects")}
+            className="gap-1.5 bg-[#EB5A1E] text-white hover:bg-[#C64715] hover:text-white rounded-button"
+          >
+            <span>
+              {t("common:taskTimer.goToTasks", { defaultValue: "Go to My Tasks" })}
+            </span>
+            <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+          </Button>
+        </div>
+      </Card>
+    );
+  }
 
   return (
     <Card className="p-6 border-2 border-primary/5 shadow-lg bg-card/50 backdrop-blur-sm">
@@ -173,13 +223,14 @@ export function LogSubmissionFormCard({
                   </FormLabel>
                   <Select
                     onValueChange={(val) => {
+                      if (isTimerLocked) return;
                       field.onChange(val);
                       if (!val) {
                         form.setValue("task_id", null);
                       }
                     }}
                     value={field.value || ""}
-                    disabled={isFormDisabled}
+                    disabled={isFormDisabled || isTimerLocked}
                   >
                     <FormControl>
                       <SelectTrigger className="bg-background">
@@ -187,12 +238,17 @@ export function LogSubmissionFormCard({
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {projects.map((p: any) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.name}
-                        </SelectItem>
-                      ))}
-                      <SelectItem value={MISC_PROJECT_ID}>{t("logs:miscellaneous")}</SelectItem>
+                      {projects.length > 0 ? (
+                        projects.map((p: any) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {getLocalizedText(p.name, p.translations, "name", language)}
+                          </SelectItem>
+                        ))
+                      ) : (
+                        <div className="p-2 text-xs text-muted-foreground text-center">
+                          {t("logs:submit.form.noProjectsBanner")}
+                        </div>
+                      )}
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -232,19 +288,21 @@ export function LogSubmissionFormCard({
               name="hours"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    {t("logs:submit.form.durationHours")}
+                  <FormLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <span>{t("logs:submit.form.durationHours")}</span>
+                    {isTimerLocked && (
+                      <span className="inline-flex items-center gap-1 rounded bg-[#FDECE3] text-[#EB5A1E] px-1.5 py-0.5 text-[10px] font-semibold normal-case tracking-normal">
+                        <Lock className="h-2.5 w-2.5" />
+                        Locked
+                      </span>
+                    )}
                   </FormLabel>
                   <FormControl>
-                    <Input
-                      type="number"
-                      step="0.25"
-                      min="0.25"
-                      max={24}
-                      className="bg-background"
-                      {...field}
-                      onChange={(e) => field.onChange(Number(e.target.value))}
-                      disabled={isFormDisabled}
+                    <DurationInput
+                      value={Number(field.value) || 0}
+                      onChange={field.onChange}
+                      disabled={isFormDisabled || isTimerLocked}
+                      inputClassName="bg-background"
                     />
                   </FormControl>
                   <FormMessage />
@@ -269,7 +327,7 @@ export function LogSubmissionFormCard({
                             "w-full ps-3 text-start font-normal bg-background h-10",
                             !field.value && "text-muted-foreground"
                           )}
-                          disabled={isLocked}
+                          disabled={isLocked || isTimerLocked}
                         >
                           {field.value ? formatDate(parseISO(field.value), "PPP") : <span>{t("logs:submit.form.pickDate")}</span>}
                           <CalendarIcon className="ms-auto h-4 w-4 opacity-50" />
@@ -310,7 +368,7 @@ export function LogSubmissionFormCard({
             />
           </div>
 
-          {selectedProjectId && selectedProjectId !== MISC_PROJECT_ID && (
+          {selectedProjectId && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -330,15 +388,16 @@ export function LogSubmissionFormCard({
                   {tasksWithRemaining.map((task: any) => (
                     <div
                       key={task.id}
-                      className={`flex items-center justify-between p-2.5 border rounded-md cursor-pointer transition-colors ${form.watch("task_id") === task.id ? "border-primary bg-primary/5" : "hover:bg-muted/50"
+                      className={`flex items-center justify-between p-2.5 border rounded-md transition-colors ${isTimerLocked ? "cursor-not-allowed opacity-75" : "cursor-pointer"} ${form.watch("task_id") === task.id ? "border-primary bg-primary/5" : "hover:bg-muted/50"
                         }`}
-                      onClick={() =>
+                      onClick={() => {
+                        if (isTimerLocked) return;
                         form.setValue(
                           "task_id",
                           form.watch("task_id") === task.id ? null : task.id,
                           { shouldDirty: true, shouldValidate: true }
-                        )
-                      }
+                        );
+                      }}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
@@ -348,7 +407,9 @@ export function LogSubmissionFormCard({
                           {form.watch("task_id") === task.id && <div className="w-2 h-2 rounded-full bg-primary" />}
                         </div>
                         <span className="text-sm font-medium truncate">
-                          {task.parent?.title ? `${task.parent.title} / ${task.title}` : task.title}
+                          {task.parent?.title
+                            ? `${getLocalizedText(task.parent.title, task.parent.translations, "title", language)} / ${getLocalizedText(task.title, task.translations, "title", language)}`
+                            : getLocalizedText(task.title, task.translations, "title", language)}
                         </span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0 ms-2">
@@ -363,7 +424,7 @@ export function LogSubmissionFormCard({
                   ))}
 
                   {/* Other task option — only available when Require Assigned Tasks is disabled */}
-                  {!restrictLogs && (
+                  {!restrictLogs && !isTimerLocked && (
                     <div
                       key="other-task-option"
                       className={`flex items-center justify-between p-2.5 border rounded-md cursor-pointer transition-colors ${form.watch("task_id") === "other" ? "border-primary bg-primary/5" : "hover:bg-muted/50"
@@ -481,8 +542,8 @@ export function LogSubmissionFormCard({
                     <span className="text-muted-foreground">{t("logs:submit.form.willMovePrefix")}</span>{" "}
                     <span className="font-medium">
                       {selectedTask.parent?.title
-                        ? `${selectedTask.parent.title} / ${selectedTask.title}`
-                        : selectedTask.title}
+                        ? `${getLocalizedText(selectedTask.parent.title, selectedTask.parent.translations, "title", language)} / ${getLocalizedText(selectedTask.title, selectedTask.translations, "title", language)}`
+                        : getLocalizedText(selectedTask.title, selectedTask.translations, "title", language)}
                     </span>{" "}
                     <span className="text-muted-foreground">{t("logs:submit.form.willMoveSuffix")}</span>
                   </p>
@@ -522,7 +583,7 @@ export function LogSubmissionFormCard({
             </div>
           )}
 
-          {(selectedProjectId === MISC_PROJECT_ID || Boolean(form.watch("task_id"))) && (
+          {Boolean(form.watch("task_id")) && (
             <>
               <FormField
                 control={form.control}
@@ -533,26 +594,96 @@ export function LogSubmissionFormCard({
                       {t("logs:submit.form.description")}
                     </FormLabel>
                     <FormControl>
-                      <ClassicEditor
-                        value={field.value || ""}
-                        onChange={field.onChange}
-                        rows={3}
-                        variant="full"
-                        placeholder={t("logs:submit.form.descriptionPlaceholder")}
-                        disabled={isFormDisabled}
-                      />
+                      {language === "en" || !setDescTranslated ? (
+                        <ClassicEditor
+                          value={field.value || ""}
+                          onChange={field.onChange}
+                          rows={3}
+                          variant="full"
+                          placeholder={t("logs:submit.form.descriptionPlaceholder")}
+                          disabled={isFormDisabled}
+                        />
+                      ) : (
+                        <div className="space-y-2.5">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-1.5">
+                                <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                  EN
+                                </span>
+                                <span className="text-[11px] text-muted-foreground">
+                                  {t("common:localizedField.english")}
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 20 ? "text-destructive" : "text-muted-foreground"
+                                  }`}
+                              >
+                                {t("logs:submit.form.charsMin", {
+                                  count: formatNumber(getPlainTextLength(descValue)),
+                                  min: formatNumber(20),
+                                })}
+                              </span>
+                            </div>
+                            <div dir="ltr">
+                              <ClassicEditor
+                                value={field.value || ""}
+                                onChange={field.onChange}
+                                rows={3}
+                                variant="full"
+                                placeholder={t("logs:submit.form.descriptionPlaceholder")}
+                                disabled={isFormDisabled}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-1.5">
+                                <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                                  {activeMeta.shortCode}
+                                </span>
+                                <span className="text-[11px] text-muted-foreground">
+                                  {activeMeta.nativeName}
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[10px] font-mono ${getPlainTextLength(descTranslated) < 20 ? "text-destructive" : "text-muted-foreground"
+                                  }`}
+                              >
+                                {t("logs:submit.form.charsMin", {
+                                  count: formatNumber(getPlainTextLength(descTranslated)),
+                                  min: formatNumber(20),
+                                })}
+                              </span>
+                            </div>
+                            <div dir={activeMeta.dir}>
+                              <ClassicEditor
+                                value={descTranslated}
+                                onChange={setDescTranslated}
+                                rows={3}
+                                variant="full"
+                                placeholder={t("logs:submit.form.descriptionPlaceholder")}
+                                disabled={isFormDisabled}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </FormControl>
                     <div className="flex justify-between items-center px-1">
                       <FormMessage />
-                      <span
-                        className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 20 ? "text-destructive" : "text-muted-foreground"
-                          }`}
-                      >
-                        {t("logs:submit.form.charsMin", {
-                          count: formatNumber(getPlainTextLength(descValue)),
-                          min: formatNumber(20),
-                        })}
-                      </span>
+                      {(language === "en" || !setDescTranslated) && (
+                        <span
+                          className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 20 ? "text-destructive" : "text-muted-foreground"
+                            }`}
+                        >
+                          {t("logs:submit.form.charsMin", {
+                            count: formatNumber(getPlainTextLength(descValue)),
+                            min: formatNumber(20),
+                          })}
+                        </span>
+                      )}
                     </div>
                   </FormItem>
                 )}

@@ -1,0 +1,463 @@
+{
+  "alerts": {
+    "title": "Déclencheurs d'alertes automatisés et flux d'exceptions",
+    "subtitle": "Évaluation continue en arrière-plan de {{count}} déclencheurs d'effectifs, de SLA projet et de conformité",
+    "ruleRegistry": "Registre des règles ({{count}} règles)",
+    "resetDismissed": "Réinitialiser les alertes ignorées",
+    "activeFeed": "Flux actif ({{count}})",
+    "snoozed": "En pause ({{count}})",
+    "filterPlaceholder": "Filtrer les alertes...",
+    "severityPlaceholder": "Gravité",
+    "allSeverities": "Toutes les gravités",
+    "critical": "Critique",
+    "warning": "Avertissement",
+    "categoryPlaceholder": "Catégorie",
+    "allCategories": "Toutes les catégories",
+    "categories": {
+      "workforce": "Effectifs",
+      "project": "Projet",
+      "compliance": "Conformité",
+      "security": "Sécurité"
+    },
+    "evaluating": "Évaluation des règles d'alerte sur la base de données des effectifs en direct...",
+    "allHealthyTitle": "Toutes les métriques opérationnelles sont saines",
+    "noSnoozedTitle": "Aucune alerte en pause",
+    "emptyDesc": "Aucun dépassement de SLA actif ni goulot d'étranglement de capacité non traité détecté."
+  },
+  "clients": {
+    "concentrationRiskLabel": "Risque de concentration client :",
+    "concentrationRiskDesc": "Un ou plusieurs clients représentent plus de {{pct}} des heures enregistrées par l'entreprise. Une diversification est recommandée.",
+    "paretoThresholdBreached": "Seuil de Pareto dépassé",
+    "pareto": {
+      "question": "Quel est le degré de dépendance de notre organisation envers nos principaux comptes clients ?",
+      "title": "Concentration client et dépendance aux revenus (Vue Pareto)",
+      "subtitle": "Part du total des heures enregistrées par compte client par rapport au seuil de dépendance de {{pct}}",
+      "formula": "(Heures enregistrées client / Total des heures enregistrées entreprise) × 100",
+      "target": "Aucun client unique > {{pct}}",
+      "empty": "Aucune heure client enregistrée sur cette période",
+      "companyShare": "Part entreprise",
+      "maxCap": "Plafond max ({{pct}})",
+      "highConcentration": "Concentration > {{pct}}",
+      "balanced": "Équilibré"
+    },
+    "directory": {
+      "title": "Répertoire du portefeuille clients",
+      "subtitle": "Comptes clients actifs, total d'heures livrées et actions de collaboration ouvertes",
+      "clientsCount": "{{count}} clients",
+      "colClient": "Client",
+      "colClientAccount": "Compte client",
+      "colStatus": "Statut",
+      "colActiveProjects": "Projets actifs",
+      "colHoursLogged": "Heures enregistrées",
+      "colPortfolioShare": "Part du portefeuille",
+      "colPendingActions": "Actions en attente",
+      "colAction": "Action",
+      "empty": "Aucun client configuré dans la base de données.",
+      "openCount": "{{count}} ouverte(s)",
+      "viewAccount": "Voir le compte"
+    },
+    "kpiTargets": {
+      "title": "Objectifs KPI configurables et seuils RAG",
+      "subtitle": "Ajustez dynamiquement les bornes d'objectifs opérationnels sur l'ensemble des tableaux de bord",
+      "resetDefaults": "Réinitialiser par défaut",
+      "saveChanges": "Enregistrer les modifications",
+      "minUtilization": "Utilisation min. %",
+      "maxUtilization": "Utilisation max. %",
+      "billableTarget": "Objectif facturable %",
+      "targetGrossMargin": "Marge brute cible %",
+      "toastSaved": "Repères d'objectifs KPI mis à jour avec succès !",
+      "toastReset": "Objectifs réinitialisés aux valeurs SSoT par défaut."
+    }
+  },
+  "compliance": {
+    "cards": {
+      "autoClockOuts": "Déconnexions automatiques",
+      "autoClockOutsDesc": "Sessions fermées automatiquement à minuit",
+      "autoClockOutsTarget": "Objectif : {{count}} non acquittée(s)",
+      "policyMonitored": "Politique suivie",
+      "standupAdherence": "Assiduité aux stand-ups",
+      "standupAdherenceDesc": "Mises à jour quotidiennes soumises à l'heure",
+      "standupTarget": "Objectif : > {{pct}}",
+      "targetMet": "Objectif atteint",
+      "warning": "Avertissement",
+      "lateLogs": "Soumissions de journaux en retard",
+      "lateLogsDesc": "Soumis après la fin du poste",
+      "lateLogsTarget": "Objectif : < {{pct}} du total",
+      "audited": "Audité",
+      "securityAudit": "Statut de l'audit de sécurité",
+      "secure": "Sécurisé",
+      "securityDesc": "Aucun groupe d'attaques par force brute détecté",
+      "lockoutActive": "Fenêtre de verrouillage active",
+      "protected": "Protégé"
+    },
+    "logPunctuality": {
+      "question": "Avec quelle régularité les membres de l'équipe soumettent-ils leurs journaux à l'heure ou en retard ?",
+      "title": "Ponctualité et conformité des journaux quotidiens",
+      "subtitle": "Répartition des soumissions de journaux par rapport à l'échéance quotidienne",
+      "formula": "Nombre de journaux regroupés par indicateur de ponctualité de soumission",
+      "target": "> {{pct}} à l'heure",
+      "colStatus": "Statut",
+      "colLogs": "Journaux",
+      "onTime": "À l'heure",
+      "lateSubmission": "Soumission tardive",
+      "missed": "Manquant"
+    },
+    "workLocation": {
+      "question": "Le télétravail est-il utilisé en équilibre avec la politique de présence au bureau ?",
+      "title": "Répartition des lieux de travail (Sur site vs Télétravail)",
+      "subtitle": "Ratio cumulé de présence sur site par rapport aux jours de télétravail approuvés",
+      "formula": "Nombre(sur site) vs Nombre(télétravail) depuis la table des présences",
+      "target": "Conforme à la politique",
+      "colMode": "Mode",
+      "colSessions": "Sessions de présence",
+      "inOffice": "Au bureau / Sur site",
+      "remoteWfh": "Télétravail",
+      "empty": "Aucun relevé de présence trouvé"
+    },
+    "repeatLate": {
+      "title": "Retards répétés (Suivi de ponctualité)",
+      "subtitle": "Membres du personnel présentant des retards répétés au début du poste sur la période sélectionnée",
+      "flaggedCount": "{{count}} signalé(s)",
+      "colEmployee": "Employé",
+      "colDepartment": "Département",
+      "colLateDays": "Jours de retard",
+      "colCumulativeDelay": "Retard cumulé",
+      "colLastOccurrence": "Dernière occurrence",
+      "colStatus": "Statut",
+      "empty": "100 % de ponctualité : aucun retard répété enregistré sur cette période.",
+      "daysValue": "{{count}} jours",
+      "minsValue": "{{count}} min",
+      "chronic": "Chronique (≥ {{count}})",
+      "warning": "Avertissement"
+    }
+  },
+  "delivery": {
+    "cards": {
+      "daysShort": "{{value}} j",
+      "medianCycleTime": "Temps de cycle médian",
+      "medianCycleDesc": "Du démarrage à l'achèvement (durée en cours)",
+      "cycleTarget": "Objectif : < {{count}} jours",
+      "healthy": "Sain",
+      "medianLeadTime": "Délai de réalisation médian",
+      "medianLeadDesc": "Durée totale de la création à l'achèvement",
+      "leadTarget": "Objectif : < {{count}} jours",
+      "onTrack": "Dans les temps",
+      "reworkRate": "Taux de reprise et de réouverture",
+      "reworkDesc": "Tâches renvoyées depuis la QA ou la revue de code",
+      "reworkTarget": "Objectif : < {{pct}}",
+      "passing": "Conforme",
+      "attention": "Attention",
+      "goalsProgress": "Avancement des objectifs / OKR",
+      "goalsDesc": "{{completed}} sur {{total}} objectifs projet atteints",
+      "goalsTarget": "Objectif : > {{pct}}",
+      "aligned": "Aligné"
+    },
+    "throughput": {
+      "question": "Quel volume et quels types de travail les équipes livrent-elles semaine après semaine ?",
+      "title": "Débit hebdomadaire de livraison",
+      "subtitle": "Éléments de travail terminés empilés par catégorie",
+      "formula": "Nombre de tâches terminées par période de 7 jours",
+      "target": "Rythme stable ou croissant",
+      "colWeek": "Semaine",
+      "colFeatures": "Fonctionnalités",
+      "colBugs": "Bugs",
+      "colChores": "Maintenance",
+      "legendFeatures": "Fonctionnalités",
+      "legendBugs": "Bugs / Correctifs",
+      "legendChores": "Maintenance / Tâches",
+      "empty": "Aucune tâche terminée trouvée sur la période récente"
+    },
+    "wip": {
+      "question": "Où les tâches s'accumulent-elles dans le flux de travail ?",
+      "title": "Travail en cours (WIP) par étape",
+      "subtitle": "Inventaire actif par étape du flux comparé aux limites WIP recommandées",
+      "formula": "Nombre de tâches inachevées dans chaque statut",
+      "target": "Dans les limites WIP",
+      "colStage": "Étape",
+      "colActiveTasks": "Tâches actives",
+      "colWipLimit": "Limite WIP",
+      "colStatus": "Statut",
+      "overLimit": "Hors limite",
+      "healthy": "Sain",
+      "stages": {
+        "backlog": "Backlog",
+        "inProgress": "En cours",
+        "inReview": "En revue / QA",
+        "completed": "Terminé"
+      }
+    }
+  },
+  "overview": {
+    "exceptions": {
+      "title": "Requiert une attention immédiate",
+      "subtitle": "Risques opérationnels classés dépassant les seuils de SLA ou de capacité",
+      "flaggedCount": "{{count}} signalé(s)",
+      "allHealthy": "Toutes les métriques sont saines",
+      "allHealthyDesc": "Aucun projet actif en retard sur le calendrier de référence ni blocage critique de plus de 3 jours.",
+      "autoEvaluated": "Réévalué automatiquement toutes les {{seconds}} s",
+      "viewAllProjects": "Voir tous les projets",
+      "pastBaselineSubtitle": "Échéance de référence dépassée ({{date}})",
+      "blockedDaysSubtitle": "Bloqué depuis {{days}} jours sans résolution",
+      "metricDelayed": "En retard",
+      "metricStaleDays": "{{days}} j inactif"
+    },
+    "kpi": {
+      "formulaInfoAria": "Informations sur la formule",
+      "standardFormula": "Formule standard (SSoT) :",
+      "targetBenchmark": "Repère cible :",
+      "baseline": "Référence",
+      "targetMet": "Objectif atteint",
+      "offTarget": "Hors objectif",
+      "units": {
+        "staff": "employés",
+        "projects": "projets",
+        "tasks": "tâches",
+        "hrs": "h"
+      },
+      "cards": {
+        "active_employees": {
+          "title": "Effectif actif",
+          "target": "Effectif complet",
+          "formula": "Nombre de profils actifs correspondant aux filtres de département/rôle actuels",
+          "subValue": "{{total}} membres du personnel"
+        },
+        "company_utilization": {
+          "title": "Utilisation de l'entreprise",
+          "target": "75 % – 85 %",
+          "formula": "(Total des heures enregistrées / Capacité de travail nette) × 100",
+          "subValue": "{{logged}} enregistrées / {{capacity}} cap. nette"
+        },
+        "billable_utilization": {
+          "title": "Utilisation facturable",
+          "target": "65 % – 75 %",
+          "formula": "(Heures facturables enregistrées / Capacité de travail nette) × 100",
+          "subValue": "{{hours}} heures facturables"
+        },
+        "active_projects": {
+          "title": "Projets actifs",
+          "target": "Portefeuille",
+          "formula": "Nombre de projets non archivés au statut actif",
+          "subValue": "{{count}} dans les temps"
+        },
+        "projects_at_risk": {
+          "title": "Projets à risque",
+          "target": "< 15 % des actifs",
+          "formula": "Projets ayant dépassé leur date de fin de référence ou le budget d'heures alloué",
+          "subValue": "{{pct}} du portefeuille"
+        },
+        "today_attendance": {
+          "title": "Présence du jour",
+          "target": "> 90 %",
+          "formula": "(Employés pointés / Employés actifs) × 100 à la date PKT du jour",
+          "subValue": "{{present}} présents ({{onsite}} sur site, {{remote}} télétravail)"
+        },
+        "log_compliance": {
+          "title": "Conformité des journaux",
+          "target": "> 95 %",
+          "formula": "(Total des heures de journaux soumis / Heures de poste attendues) × 100",
+          "subValue": "{{hours}} soumises"
+        },
+        "on_time_delivery": {
+          "title": "Livraison à temps",
+          "target": "> 85 %",
+          "formula": "(Tâches terminées à ou avant l'échéance / Total des tâches terminées) × 100",
+          "subValue": "{{count}} tâches terminées"
+        },
+        "open_blockers": {
+          "title": "Blocages ouverts",
+          "target": "0 ancien (> 3 j)",
+          "formula": "Tâches signalées comme bloquées ; anciennes si l'âge du signalement ≥ 72 heures",
+          "subValue": "{{count}} ancien(s) (> 3 jours)"
+        },
+        "bench_hours": {
+          "title": "Heures d'intercontrat",
+          "target": "< 5 % de la cap. nette",
+          "formula": "Capacité de travail nette − Total des heures enregistrées",
+          "subValue": "{{pct}} de capacité non utilisée"
+        }
+      }
+    },
+    "charts": {
+      "portfolioHealth": {
+        "question": "Combien de projets actifs sont dans les temps par rapport aux projets en retard ?",
+        "title": "Santé du portefeuille de projets",
+        "subtitle": "Projets actifs évalués par rapport aux objectifs de planning de référence",
+        "formula": "(Projets sains / Total des projets actifs) × 100",
+        "target": "Objectif : < {{pct}} en retard",
+        "colStatus": "Statut",
+        "colProjects": "Projets",
+        "colShare": "Part",
+        "onTrack": "Dans les temps",
+        "atRiskDelayed": "À risque / En retard",
+        "empty": "Aucun projet actif trouvé"
+      },
+      "workMode": {
+        "question": "Où nos effectifs travaillent-ils aujourd'hui ?",
+        "title": "Répartition des modes de travail du jour",
+        "drilldownTitle": "Détail des modes de travail",
+        "subtitle": "Répartition des employés pointés par lieu de travail",
+        "formula": "Nombre(sur site) vs Nombre(télétravail) d'après les présences du jour",
+        "target": "Hybride équilibré",
+        "colMode": "Mode",
+        "colEmployees": "Employés",
+        "colShare": "Part",
+        "onsiteOffice": "Sur site / Bureau",
+        "remoteWfh": "Télétravail",
+        "empty": "Aucun employé pointé aujourd'hui"
+      },
+      "clientHours": {
+        "question": "Quels clients ou flux internes consomment le plus d'heures ?",
+        "title": "Heures enregistrées par client",
+        "drilldownTitle": "Répartition des heures par client",
+        "subtitle": "Total des heures facturées ou allouées sur la période sélectionnée",
+        "formula": "Somme(daily_logs.hours) regroupée par client",
+        "target": "Concentration diversifiée",
+        "colClientStream": "Client / Flux",
+        "colHours": "Heures",
+        "empty": "Aucun journal enregistré sur cette période",
+        "directInternal": "Direct / Interne"
+      }
+    }
+  },
+  "portfolio": {
+    "master": {
+      "title": "Registre principal du portefeuille de projets",
+      "subtitle": "Écarts de planning en temps réel, consommation budgétaire et risques de livraison actifs",
+      "searchPlaceholder": "Rechercher des projets ou des clients...",
+      "filterAll": "Tous ({{count}})",
+      "filterAtRisk": "À risque",
+      "filterDelayed": "En retard",
+      "colProjectClient": "Projet / Client",
+      "colBurnPct": "Consommation %",
+      "colProgress": "Avancement",
+      "colHoursBudget": "Heures enregistrées / Budget",
+      "colScheduleHealth": "Santé du planning",
+      "colBudgetHealth": "Santé budgétaire",
+      "colBlockers": "Blocages",
+      "colAction": "Action",
+      "empty": "Aucun projet ne correspond aux critères de filtre.",
+      "noLimit": "Sans limite",
+      "statusDelayed": "En retard",
+      "statusAtRisk": "À risque",
+      "statusHealthy": "Sain",
+      "overBudget": "Hors budget",
+      "onBudget": "Dans le budget",
+      "details": "Détails"
+    },
+    "visuals": {
+      "burnVsProgress": {
+        "question": "Les projets consomment-ils des heures plus vite qu'ils ne progressent ?",
+        "title": "Consommation % vs Avancement % (Trajectoire idéale)",
+        "subtitle": "Les points au-dessus de la diagonale livrent efficacement ; ceux en dessous consomment des heures sans avancement équivalent",
+        "formula": "Consommation % = (Enregistrées / Budget) × 100 vs Avancement % = (Tâches terminées / Total des tâches) × 100",
+        "target": "Sur ou au-dessus de la diagonale 1:1",
+        "colProject": "Projet",
+        "colBurn": "Consommation %",
+        "colProgress": "Avancement %",
+        "colRatio": "Ratio",
+        "xAxisLabel": "Consommation budgétaire %",
+        "yAxisLabel": "Avancement des tâches %",
+        "nameBurn": "Consommation",
+        "nameProgress": "Avancement",
+        "scatterName": "Projets"
+      },
+      "staffing": {
+        "question": "Les membres de l'équipe exécutent-ils au niveau d'allocation ETP prévu ?",
+        "title": "Dotation projet (ETP alloués vs ETP enregistrés)",
+        "subtitle": "Comparaison des engagements d'allocation d'équipe par rapport au rythme réel des heures enregistrées",
+        "formula": "ETP alloués = somme(allocation_%) / 100 vs ETP enregistrés = heures_enregistrées / 160 h",
+        "target": "Alignement ETP à ±15 %",
+        "colProject": "Projet",
+        "colAllocated": "ETP alloués",
+        "colLogged": "ETP enregistrés",
+        "unitFte": " ETP"
+      }
+    },
+    "profitability": {
+      "title": "Marges financières et rentabilité",
+      "subtitle": "Chiffre d'affaires vs coût de main-d'œuvre interne sur la base d'une facturation standard de {{rate}}/h",
+      "portfolioMargin": "Marge du portefeuille : {{pct}}",
+      "healthyTargetMet": "Objectif sain atteint",
+      "watchMargin": "Marge à surveiller",
+      "lowMargin": "Marge faible",
+      "totalRevenue": "Chiffre d'affaires total",
+      "laborCost": "Coût de main-d'œuvre",
+      "grossProfit": "Bénéfice brut",
+      "targetMargin": "Marge cible",
+      "targetMarginValue": "≥ {{pct}} SSoT",
+      "colProject": "Projet",
+      "colClient": "Client",
+      "colLogged": "Enregistré",
+      "colRevenue": "Chiffre d'affaires",
+      "colLaborCost": "Coût main-d'œuvre",
+      "colProfit": "Bénéfice",
+      "colMarginPct": "Marge %",
+      "colStatus": "Statut",
+      "bandHealthy": "Saine",
+      "bandWatch": "À surveiller",
+      "bandLow": "Marge faible"
+    }
+  },
+  "workforce": {
+    "bench": {
+      "title": "Rapport d'intercontrat (Disponibilité > {{pct}})",
+      "subtitle": "Personnel disposant d'une capacité non allouée importante sur le cycle en cours",
+      "availableMembers": "{{count}} membres disponibles",
+      "colEmployee": "Employé",
+      "colDepartment": "Département",
+      "colLoggedHours": "Heures enregistrées",
+      "colCapacity": "Capacité",
+      "colFreeCapacity": "Capacité libre",
+      "colStatus": "Statut",
+      "empty": "Affectation optimale : aucun membre en intercontrat (> {{pct}} de capacité libre).",
+      "available": "Disponible"
+    },
+    "departmentChart": {
+      "question": "Quels départements fonctionnent en dessous ou au-dessus de la capacité cible ?",
+      "title": "Taux d'utilisation par département",
+      "subtitle": "Pourcentage de la capacité de travail enregistrée par rapport à la référence standard de {{pct}}",
+      "formula": "(Heures enregistrées du département / Capacité nette du département) × 100",
+      "target": "Objectif : {{min}} – {{max}}",
+      "colDepartment": "Département",
+      "colHeadcount": "Effectif",
+      "colLogged": "Enregistré",
+      "colCapacity": "Capacité",
+      "colRate": "Taux",
+      "empty": "Aucune donnée départementale enregistrée",
+      "utilizationLabel": "Utilisation",
+      "targetRef": "Objectif ({{pct}})"
+    },
+    "overUnder": {
+      "overTitle": "Forte utilisation et suivi des heures supplémentaires (> {{pct}})",
+      "overSubtitle": "Charge soutenue présentant un risque d'épuisement ou de rotation du personnel",
+      "overEmpty": "Aucun employé ne dépasse le seuil d'utilisation de {{pct}}",
+      "underTitle": "Faible utilisation et intercontrat disponible (< {{pct}})",
+      "underSubtitle": "Capacité disponible prête pour une réaffectation sur projet",
+      "underEmpty": "Aucun employé sous le seuil d'utilisation de {{pct}}",
+      "staffCount": "{{count}} employés"
+    },
+    "skills": {
+      "title": "Dotation en compétences et analyse de redondance (SPOF)",
+      "subtitle": "Compétences critiques détenues par un seul expert et formations croisées recommandées",
+      "skillsTracked": "{{count}} compétences suivies",
+      "spofRisks": "{{count}} risques SPOF",
+      "redundancyMet": "Redondance opérationnelle des compétences assurée",
+      "redundancyMetDesc": "Chaque compétence requise dispose de deux praticiens ou plus au sein des équipes projet actives.",
+      "level": "Niveau {{level}}",
+      "soleExpert": "Expert unique :",
+      "recommendedCrossTrain": "Formation croisée recommandée :"
+    },
+    "histogram": {
+      "question": "Quelle proportion des membres de l'équipe est sur-utilisée ou sous-utilisée ?",
+      "title": "Histogramme de distribution de l'utilisation",
+      "subtitle": "Effectif regroupé en {{count}} catégories de charge de capacité",
+      "formula": "Nombre de membres actifs regroupés par tranche de taux d'utilisation",
+      "target": "Courbe en cloche centrée sur {{pct}}",
+      "colBand": "Tranche",
+      "colTeamMembers": "Membres de l'équipe",
+      "membersCount": "{{count}} membres",
+      "staffTooltip": "{{count}} employés",
+      "headcountLabel": "Effectif"
+    }
+  }
+}

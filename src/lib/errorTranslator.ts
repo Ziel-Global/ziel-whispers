@@ -1,10 +1,10 @@
-import i18n from "@/i18n";
-import { isArabicActive, toArabicDigits } from "@/lib/formatters";
+import i18n, { SupportedLanguage } from "@/i18n";
+import { getActiveLanguage, toArabicDigits } from "@/lib/formatters";
 import { toast } from "sonner";
 
 type ErrorPatternRule = {
   pattern: RegExp;
-  translate: (match: RegExpMatchArray) => string;
+  translate: (match: RegExpMatchArray, lang: SupportedLanguage) => string;
 };
 
 const ARABIC_CHAR_REGEX = /[\u0600-\u06FF]/;
@@ -34,7 +34,10 @@ const ERROR_PATTERN_RULES: ErrorPatternRule[] = [
   },
   {
     pattern: /password should be at least (\d+) characters/i,
-    translate: (m) => `يجب أن تتكون كلمة المرور من ${toArabicDigits(m[1], "ar")} أحرف على الأقل.`,
+    translate: (m, lang) =>
+      lang === "fr"
+        ? `Le mot de passe doit contenir au moins ${m[1]} caractères.`
+        : `يجب أن تتكون كلمة المرور من ${toArabicDigits(m[1], "ar")} أحرف على الأقل.`,
   },
   {
     pattern: /password.*(weak|short|requirements)/i,
@@ -103,23 +106,38 @@ const ERROR_PATTERN_RULES: ErrorPatternRule[] = [
   // Generic "Failed to <action>" patterns from frontend catch blocks
   {
     pattern: /^failed to (load|fetch)\s+(.+)$/i,
-    translate: () => "تعذر تحميل البيانات. يرجى المحاولة مرة أخرى.",
+    translate: (_m, lang) =>
+      lang === "fr"
+        ? "Impossible de charger les données. Veuillez réessayer."
+        : "تعذر تحميل البيانات. يرجى المحاولة مرة أخرى.",
   },
   {
     pattern: /^failed to (save|update)\s+(.+)$/i,
-    translate: () => "تعذر حفظ التغييرات. يرجى المحاولة مرة أخرى.",
+    translate: (_m, lang) =>
+      lang === "fr"
+        ? "Impossible d'enregistrer les modifications. Veuillez réessayer."
+        : "تعذر حفظ التغييرات. يرجى المحاولة مرة أخرى.",
   },
   {
     pattern: /^failed to (create|add)\s+(.+)$/i,
-    translate: () => "تعذر إنشاء السجل. يرجى المحاولة مرة أخرى.",
+    translate: (_m, lang) =>
+      lang === "fr"
+        ? "Impossible de créer l'enregistrement. Veuillez réessayer."
+        : "تعذر إنشاء السجل. يرجى المحاولة مرة أخرى.",
   },
   {
     pattern: /^failed to (delete|remove)\s+(.+)$/i,
-    translate: () => "تعذر حذف العنصر. يرجى المحاولة مرة أخرى.",
+    translate: (_m, lang) =>
+      lang === "fr"
+        ? "Impossible de supprimer l'élément. Veuillez réessayer."
+        : "تعذر حذف العنصر. يرجى المحاولة مرة أخرى.",
   },
   {
     pattern: /^failed to (submit|send)\s+(.+)$/i,
-    translate: () => "تعذر الإرسال. يرجى المحاولة مرة أخرى.",
+    translate: (_m, lang) =>
+      lang === "fr"
+        ? "Impossible d'envoyer la demande. Veuillez réessayer."
+        : "تعذر الإرسال. يرجى المحاولة مرة أخرى.",
   },
 ];
 
@@ -138,13 +156,14 @@ export function extractRawErrorMessage(error: unknown): string {
 }
 
 /**
- * Translates an API/backend/frontend error into Arabic ONLY when the app is in Arabic mode.
+ * Translates an API/backend/frontend error into Arabic or French when that language is active.
  * When in English mode, returns the original error message unchanged.
  */
 export function translateError(error: unknown, fallbackKey = "errors:generic"): string {
   const raw = extractRawErrorMessage(error).trim();
+  const active = getActiveLanguage();
 
-  if (!isArabicActive()) {
+  if (active === "en") {
     return raw || i18n.t(fallbackKey);
   }
 
@@ -153,15 +172,21 @@ export function translateError(error: unknown, fallbackKey = "errors:generic"): 
   }
 
   // Already translated to Arabic — ensure digits are Eastern Arabic
-  if (ARABIC_CHAR_REGEX.test(raw)) {
+  if (active === "ar" && ARABIC_CHAR_REGEX.test(raw)) {
     return toArabicDigits(raw, "ar");
   }
 
   for (const rule of ERROR_PATTERN_RULES) {
     const match = raw.match(rule.pattern);
     if (match) {
-      return rule.translate(match);
+      return rule.translate(match, active);
     }
+  }
+
+  // In French mode, unmatched strings may already be translated French messages from `t(...)`,
+  // so return `raw` unchanged rather than overwriting with a generic error.
+  if (active === "fr") {
+    return raw;
   }
 
   // Fallback for unmatched English API/system errors in Arabic mode
@@ -173,15 +198,15 @@ let isToastPatched = false;
 /**
  * Installs a lightweight interceptor on `sonner`'s `toast.error` so that any
  * raw API error string passed to `toast.error(...)` is automatically translated
- * to Arabic when the active language is Arabic (and untouched in English).
+ * when the active language is Arabic or French (and untouched in English).
  */
-export function installArabicToastErrorInterceptor() {
+export function installToastErrorInterceptor() {
   if (isToastPatched) return;
   isToastPatched = true;
 
   const originalError = toast.error.bind(toast);
   (toast as any).error = (message: any, data?: any) => {
-    if (!isArabicActive()) {
+    if (getActiveLanguage() === "en") {
       return originalError(message, data);
     }
     const nextMessage = typeof message === "string" ? translateError(message) : message;
@@ -192,3 +217,6 @@ export function installArabicToastErrorInterceptor() {
     return originalError(nextMessage, nextData);
   };
 }
+
+/** @deprecated Use installToastErrorInterceptor instead */
+export const installArabicToastErrorInterceptor = installToastErrorInterceptor;

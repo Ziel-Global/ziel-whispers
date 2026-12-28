@@ -16,6 +16,8 @@ import {
   calculateUtilizationPercentage,
 } from "@/lib/metrics";
 import { useKpiTargets } from "@/lib/kpiTargetConfig";
+import { toSlug } from "@/lib/utils";
+import { eachWeekOfInterval, endOfWeek, format, parseISO } from "date-fns";
 
 export interface DepartmentKpiItem {
   id: string;
@@ -36,6 +38,7 @@ export interface DepartmentMemberRow {
   avatarUrl: string | null;
   designation: string;
   loggedHours: number;
+  todayLoggedHours: number;
   netCapacity: number;
   utilizationRate: number;
   status: "balanced" | "over" | "under";
@@ -50,7 +53,7 @@ export interface DepartmentMemberRow {
 export function useDepartmentAnalyticsData() {
   const { t, i18n } = useTranslation("analytics");
   const { user } = useAuth();
-  const { filters, resolvedRange, setDepartment } = useAnalyticsFilters();
+  const { filters, resolvedRange, setDepartment, setPreset } = useAnalyticsFilters();
   const kpiTargets = useKpiTargets();
   const today = getPKTDateString();
   const { startDate, endDate } = resolvedRange;
@@ -601,6 +604,9 @@ export function useDepartmentAnalyticsData() {
     return deptMembers.map((member) => {
       const userLogs = scopedLogs.filter((l) => l.user_id === member.id);
       const logged = userLogs.reduce((acc, l) => acc + (Number(l.hours) || 0), 0);
+      const todayLogged = userLogs
+        .filter((l) => l.log_date === today)
+        .reduce((acc, l) => acc + (Number(l.hours) || 0), 0);
       const netCap = userCapacityMap.get(member.id)?.net || 0;
       const utilRate = Math.round(calculateUtilizationPercentage(logged, netCap));
 
@@ -614,6 +620,7 @@ export function useDepartmentAnalyticsData() {
         avatarUrl: member.avatar_url || null,
         designation: (member as any).designation || "Specialist",
         loggedHours: Math.round(logged * 10) / 10,
+        todayLoggedHours: Math.round(todayLogged * 10) / 10,
         netCapacity: Math.round(netCap),
         utilizationRate: utilRate,
         status: utilRate > 100 ? "over" : utilRate < 70 ? "under" : "balanced",
@@ -730,14 +737,103 @@ export function useDepartmentAnalyticsData() {
     return alerts;
   }, [rosterRows, scopedAttendance, kpiTargets.burnoutUtilizationPct, t, i18n.language]);
 
+  // Weekly Capacity vs Allocated Hours series (for Department Hub bar chart)
+  const weeklyCapacitySeries = useMemo(() => {
+    const startObj = parseISO(startDate);
+    const endObj = parseISO(endDate);
+    const weeks = eachWeekOfInterval(
+      { start: startObj, end: endObj },
+      { weekStartsOn: 1 }
+    ).slice(-6);
+
+    const memberCount = Math.max(0, deptMembers.length);
+    return weeks.map((ws, idx) => {
+      const rawEnd = endOfWeek(ws, { weekStartsOn: 1 });
+      const bStart = format(ws < startObj ? startObj : ws, "yyyy-MM-dd");
+      const bEnd = format(rawEnd > endObj ? endObj : rawEnd, "yyyy-MM-dd");
+
+      const workDays = calculateWorkingDaysInPeriod(
+        { start: bStart, end: bEnd },
+        { workingDaysPerWeek: defaultWorkingDays || 5, holidayDates: holidays }
+      );
+      const available = Math.round(memberCount * calculateGrossCapacity(workDays, shiftHours));
+      const allocated = Math.round(
+        scopedLogs
+          .filter((l) => l.log_date >= bStart && l.log_date <= bEnd)
+          .reduce((sum, l) => sum + (Number(l.hours) || 0), 0)
+      );
+
+      return {
+        label: `Week ${idx + 1}`,
+        available,
+        allocated,
+      };
+    });
+  }, [startDate, endDate, deptMembers.length, defaultWorkingDays, holidays, shiftHours, scopedLogs]);
+
+  // Project Hours Heatmap (Hours logged per employee × project)
+  const projectHoursHeatmap = useMemo(() => {
+    const projTotals = new Map<string, { id: string; name: string; slug: string; total: number }>();
+
+    scopedLogs.forEach((l) => {
+      const proj = (l as any).projects;
+      if (!proj?.id) return;
+      const cur = projTotals.get(proj.id) || {
+        id: proj.id,
+        name: proj.name || "Project",
+        slug: toSlug(proj.name || proj.id),
+        total: 0,
+      };
+      cur.total += Number(l.hours) || 0;
+      projTotals.set(proj.id, cur);
+    });
+
+    scopedMemberships.forEach((pm) => {
+      if (pm.projects?.id && !projTotals.has(pm.projects.id)) {
+        projTotals.set(pm.projects.id, {
+          id: pm.projects.id,
+          name: pm.projects.name,
+          slug: toSlug(pm.projects.name),
+          total: 0,
+        });
+      }
+    });
+
+    const projects = Array.from(projTotals.values())
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 7)
+      .map(({ id, name, slug }) => ({ id, name, slug }));
+
+    const rows = deptMembers.map((m) => {
+      const hoursByProject: Record<string, number> = {};
+      scopedLogs
+        .filter((l) => l.user_id === m.id && l.project_id)
+        .forEach((l) => {
+          hoursByProject[l.project_id!] =
+            (hoursByProject[l.project_id!] || 0) + (Number(l.hours) || 0);
+        });
+      return {
+        userId: m.id,
+        userName: m.full_name,
+        hoursByProject,
+      };
+    });
+
+    return { projects, rows };
+  }, [scopedLogs, scopedMemberships, deptMembers]);
+
   return {
     selectedDepartment: activeDepartment,
     setSelectedDepartment: setSelectedDept,
     availableDepartments,
+    preset: filters.preset,
+    setPreset,
     deptMembers,
     kpiCards,
     rosterRows,
     allocationMatrix,
+    projectHoursHeatmap,
+    weeklyCapacitySeries,
     categoryDistribution,
     departmentWatchlist,
     isLoading: isLoadingLogs,
@@ -747,6 +843,7 @@ export function useDepartmentAnalyticsData() {
       departmentNetCapacity,
       deptUtilization,
       logComplianceRate,
+      punctualityRate: onTimeRate,
     },
   };
 }

@@ -103,6 +103,29 @@ export default function TenantDetailPage() {
     },
   });
 
+  const frenchMutation = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!tenantId) throw new Error("Missing tenant ID");
+      const { error } = await (supabase as any).rpc("set_tenant_french_enabled", {
+        p_tenant_id: tenantId,
+        p_enabled: enabled,
+      });
+      if (error) throw error;
+    },
+    onSuccess: (_, enabled) => {
+      toast.success(
+        enabled
+          ? "French language enabled for this workspace"
+          : "French language disabled for this workspace"
+      );
+      queryClient.invalidateQueries({ queryKey: ["tenants-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["tenant-audit-logs", tenantId] });
+    },
+    onError: (err: any) => {
+      toast.error(err.message || "Failed to update French language setting");
+    },
+  });
+
   if (isLoading) {
     return (
       <div className="p-8 max-w-7xl mx-auto text-center text-sm text-muted-foreground">
@@ -168,6 +191,9 @@ export default function TenantDetailPage() {
             arabicEnabled={Boolean(tenant.arabic_enabled)}
             isSavingArabic={arabicMutation.isPending}
             onToggleArabic={(enabled) => arabicMutation.mutate(enabled)}
+            frenchEnabled={Boolean(tenant.french_enabled)}
+            isSavingFrench={frenchMutation.isPending}
+            onToggleFrench={(enabled) => frenchMutation.mutate(enabled)}
           />
           <TenantIdentityAndBrandingCard tenant={tenant} />
         </TabsContent>

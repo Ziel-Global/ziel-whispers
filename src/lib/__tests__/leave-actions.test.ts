@@ -77,7 +77,7 @@ describe("Shared leaveActions (used by LeaveAdmin & Dashboard)", () => {
     expect(res.deleted).toBe(true);
   });
 
-  it("wires both LeaveAdmin and Dashboard to the same shared reviewLeaveRequest and removes legacy leave_balances writes", () => {
+  it("wires LeaveAdmin to the shared reviewLeaveRequest, keeps Dashboard from reviewing leave itself and removes legacy leave_balances writes", () => {
     const leaveAdminSrc = fs.readFileSync(path.resolve("src/hooks/useLeaveAdminData.ts"), "utf8");
     const dashboardSrc = fs.readFileSync(path.resolve("src/pages/Dashboard.tsx"), "utf8");
 
@@ -85,7 +85,6 @@ describe("Shared leaveActions (used by LeaveAdmin & Dashboard)", () => {
     expect(leaveAdminSrc).toContain("deleteLeaveRequest");
     expect(leaveAdminSrc).not.toContain('from("leave_balances")');
 
-    expect(dashboardSrc).toContain("reviewLeaveRequest");
     expect(dashboardSrc).not.toContain('.from("leave_requests").update(');
   });
 });

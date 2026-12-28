@@ -1,467 +1,530 @@
-import { useState, useMemo, useRef, useEffect } from "react";
-import { useTranslation } from "react-i18next";
-import { formatDate, formatHours as formatLocalizedHours, formatNumber, formatPercent } from "@/lib/formatters";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight, Clock, FileText, MoreHorizontal } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/contexts/AuthContext";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { StatusBadge } from "@/components/ui/status-badge";
-import { MetricCard } from "@/components/ui/metric-card";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Download, Camera, Search, TrendingUp, Check, AlertCircle, Clock } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
-  format,
-  eachDayOfInterval,
-  startOfMonth,
-  endOfMonth,
-  subDays,
-  parseISO,
-  startOfWeek,
-  endOfWeek,
-  addDays,
-  max as maxDate,
-  min as minDate,
-} from "date-fns";
-import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkSettings";
-import { CATEGORIES } from "@/utils/logDateUtils";
-import html2canvas from "html2canvas";
-import { cn } from "@/lib/utils";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  ZrDataTable,
+  type ZrDataTableColumn,
+  type ZrDataTableFilter,
+} from "@/components/shared/ZrDataTable";
+import { getPKTDateString } from "@/hooks/useWorkSettings";
+import { useFilterDepartments } from "@/hooks/useDepartments";
 import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
-import {
-  humanizeCategory,
-  utilStatusFromPct,
-  utilStatusBadgeClass,
-  initialsFromName,
-  exportCSV,
-  exportPNG,
-  getWorkingDays,
-  smoothPath,
-  type UtilStatus,
-} from "./legacyReportHelpers";
+import { isWorkingDay } from "@/lib/workingDays";
+import { formatHours } from "@/lib/formatters";
+import { initialsFromName } from "./legacyReportHelpers";
+
+interface DailyLogEntry {
+  id: string;
+  hours: number;
+  projectName: string;
+  description: string;
+  category: string;
+  isLate: boolean;
+}
+
+interface DailyLogReportRow {
+  id: string;
+  userId: string;
+  name: string;
+  department: string;
+  date: string;
+  expected: number;
+  logged: number;
+  entries: DailyLogEntry[];
+  status: "Complete" | "Partial" | "Due later" | "Missed" | "On Leave";
+}
+
+function getStatusPillTone(status: DailyLogReportRow["status"]): string {
+  switch (status) {
+    case "Complete":
+      return "green";
+    case "Partial":
+      return "amber";
+    case "Due later":
+      return "blue";
+    case "Missed":
+      return "red";
+    case "On Leave":
+      return "purple";
+  }
+}
 
 export function DailyLogsReport() {
-  const { t } = useTranslation(["reports", "logs", "common"]);
-  const [startDate, setStartDate] = useState(format(startOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
-  const [endDate, setEndDate] = useState(getPKTDateString());
-  const [empFilter, setEmpFilter] = useState("all");
-  const [projectFilter, setProjectFilter] = useState("all");
-  const [categoryFilter, setCategoryFilter] = useState("all");
-  const [lateFilter, setLateFilter] = useState("all");
+  const todayPKT = getPKTDateString();
+  const [logDate, setLogDate] = useState<string>(todayPKT);
+  const [selectedRow, setSelectedRow] = useState<DailyLogReportRow | null>(null);
+  const { filterDepartments } = useFilterDepartments();
 
-  const { data: employees } = useQuery({
-    queryKey: ["dlr-emp"],
+  const { data: employees = [], isLoading: loadingUsers } = useQuery({
+    queryKey: ["zr-dlr-employees"],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("users")
-        .select("id, full_name, role, designation")
+        .select(
+          "id, full_name, department, role, designation, join_date, created_at, working_days, working_days_of_week"
+        )
         .eq("status", "active")
         .in("role", [...WORKFORCE_ROLES])
         .order("full_name");
+      if (error) throw error;
       return (data || []).filter((u: any) => isWorkforceMember(u));
     },
+    staleTime: 60_000,
   });
 
-  const { data: projects } = useQuery({
-    queryKey: ["dlr-projects"],
+  const { data: logs = [], isLoading: loadingLogs } = useQuery({
+    queryKey: ["zr-dlr-logs", logDate],
     queryFn: async () => {
-      const { data } = await supabase.from("projects").select("id, name").order("name");
+      const { data, error } = await supabase
+        .from("daily_logs")
+        .select(
+          "id, user_id, log_date, hours, description, category, is_late, projects(name)"
+        )
+        .eq("log_date", logDate)
+        .in("status", ["submitted", "approved"])
+        .order("created_at", { ascending: false });
+      if (error) throw error;
       return data || [];
     },
   });
 
-  const { data: logs } = useQuery({
-    queryKey: ["dlr-logs", startDate, endDate],
+  const { data: leaves = [] } = useQuery({
+    queryKey: ["zr-dlr-leaves", logDate],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("leave_requests")
+        .select("user_id, hours")
+        .eq("status", "approved")
+        .lte("start_date", logDate)
+        .gte("end_date", logDate);
+      if (error) return [];
+      return data || [];
+    },
+  });
+
+  const { data: cutoffSetting = "19:00" } = useQuery({
+    queryKey: ["zr-dlr-cutoff"],
     queryFn: async () => {
       const { data } = await supabase
-        .from("daily_logs")
-        .select("id, log_date, hours, category, is_late, user_id, project_id, users(full_name), projects(name)")
-        .gte("log_date", startDate)
-        .lte("log_date", endDate)
-        .in("status", ["submitted", "approved"])
-        .order("log_date", { ascending: false });
-      return data || [];
+        .from("system_settings")
+        .select("value")
+        .eq("key", "default_shift_end")
+        .maybeSingle();
+      return data?.value || "19:00";
     },
+    staleTime: 300_000,
   });
 
-  const filtered = useMemo(() => {
-    if (!logs) return [];
-    return logs.filter((l) => {
-      if (empFilter !== "all" && l.user_id !== empFilter) return false;
-      if (projectFilter !== "all" && l.project_id !== projectFilter) return false;
-      if (categoryFilter !== "all" && l.category !== categoryFilter) return false;
-      if (lateFilter === "yes" && !l.is_late) return false;
-      if (lateFilter === "no" && l.is_late) return false;
-      return true;
-    });
-  }, [logs, empFilter, projectFilter, categoryFilter, lateFilter]);
-
-  const kpis = useMemo(() => {
-    const count = filtered.length;
-    const totalHours = filtered.reduce((s, l) => s + Number(l.hours), 0);
-    const lateCount = filtered.filter((l) => l.is_late).length;
-    const latePct = count > 0 ? Math.round((lateCount / count) * 1000) / 10 : 0;
-    const avgPerLog = count > 0 ? Math.round((totalHours / count) * 10) / 10 : 0;
-    return { count, totalHours: Math.round(totalHours * 10) / 10, lateCount, latePct, avgPerLog };
-  }, [filtered]);
-
-  const categoryRows = useMemo(() => {
-    const map: Record<string, number> = {};
-    filtered.forEach((l) => {
-      const name = l.category || "other";
-      map[name] = (map[name] || 0) + Number(l.hours);
-    });
-    const total = Object.values(map).reduce((s, v) => s + v, 0) || 1;
-    return Object.entries(map)
-      .map(([rawKey, hours]) => ({
-        rawKey,
-        name: t(`logs:categories.${rawKey}`, { defaultValue: humanizeCategory(rawKey) }),
-        hours: Math.round(hours * 10) / 10,
-        pct: Math.round((hours / total) * 100),
-      }))
-      .sort((a, b) => b.hours - a.hours);
-  }, [filtered, t]);
-
-  const trendSeries = useMemo(() => {
-    if (startDate > endDate) return [] as { date: Date; dateStr: string; label: string; count: number }[];
-    const days = eachDayOfInterval({ start: parseISO(startDate), end: parseISO(endDate) });
-    const counts: Record<string, number> = {};
-    filtered.forEach((l) => {
-      counts[l.log_date] = (counts[l.log_date] || 0) + 1;
-    });
-    return days.map((d) => {
-      const dateStr = format(d, "yyyy-MM-dd");
-      return {
-        date: d,
-        dateStr,
-        label: formatDate(d, "MMM d"),
-        count: counts[dateStr] || 0,
-      };
-    });
-  }, [filtered, startDate, endDate]);
-
-  const trendYMax = useMemo(() => {
-    const m = Math.max(0, ...trendSeries.map((d) => d.count));
-    if (m <= 5) return 5;
-    if (m <= 10) return 10;
-    if (m <= 15) return 15;
-    return Math.ceil(m / 5) * 5;
-  }, [trendSeries]);
-
-  const trendPath = useMemo(() => {
-    if (trendSeries.length === 0) return "";
-    const x0 = 48;
-    const x1 = 680;
-    const y0 = 145;
-    const yTop = 25;
-    const span = Math.max(1, trendSeries.length - 1);
-    const yFor = (v: number) => y0 - (Math.min(trendYMax, Math.max(0, v)) / trendYMax) * (y0 - yTop);
-    return smoothPath(
-      trendSeries.map((d, i) => ({
-        x: x0 + ((x1 - x0) * i) / span,
-        y: yFor(d.count),
-      })),
-      1.5
+  const isPastCutoffToday = useMemo(() => {
+    const nowPKT = new Date(
+      new Date().toLocaleString("en-US", { timeZone: "Asia/Karachi" })
     );
-  }, [trendSeries, trendYMax]);
+    const [ch, cm] = String(cutoffSetting || "19:00")
+      .substring(0, 5)
+      .split(":")
+      .map(Number);
+    const cutoffMins = (Number.isNaN(ch) ? 19 : ch) * 60 + (Number.isNaN(cm) ? 0 : cm);
+    const currentMins = nowPKT.getHours() * 60 + nowPKT.getMinutes();
+    return currentMins >= cutoffMins;
+  }, [cutoffSetting]);
 
-  const trendTicks = useMemo(() => {
-    if (trendSeries.length === 0) return [];
-    const idxs = [
-      0,
-      Math.floor(trendSeries.length * 0.25),
-      Math.floor(trendSeries.length * 0.5),
-      Math.floor(trendSeries.length * 0.75),
-      trendSeries.length - 1,
-    ];
-    return [...new Set(idxs)].map((i) => ({ i, label: trendSeries[i].label }));
-  }, [trendSeries]);
+  const rows = useMemo<DailyLogReportRow[]>(() => {
+    const logsByUser = new Map<string, DailyLogEntry[]>();
+    for (const l of logs as any[]) {
+      if (!l.user_id) continue;
+      const list = logsByUser.get(l.user_id) || [];
+      list.push({
+        id: l.id,
+        hours: Number(l.hours || 0),
+        projectName: l.projects?.name || "Internal / General",
+        description: l.description || l.category || "Work log entry",
+        category: l.category || "other",
+        isLate: Boolean(l.is_late),
+      });
+      logsByUser.set(l.user_id, list);
+    }
+
+    const leaveByUser = new Map<string, { fullDay: boolean; hours: number }>();
+    for (const lv of leaves as any[]) {
+      if (!lv.user_id) continue;
+      if (!lv.hours) {
+        leaveByUser.set(lv.user_id, { fullDay: true, hours: 8 });
+      } else {
+        const prev = leaveByUser.get(lv.user_id);
+        leaveByUser.set(lv.user_id, {
+          fullDay: prev?.fullDay || false,
+          hours: (prev?.hours || 0) + Number(lv.hours || 0),
+        });
+      }
+    }
+
+    return employees
+      .filter((u: any) => {
+        const joinDate =
+          u.join_date || (u.created_at ? String(u.created_at).slice(0, 10) : null);
+        if (joinDate && logDate < joinDate) return false;
+        return true;
+      })
+      .map((u: any) => {
+        const userEntries = logsByUser.get(u.id) || [];
+        const logged =
+          Math.round(userEntries.reduce((sum, e) => sum + e.hours, 0) * 100) / 100;
+        const leaveInfo = leaveByUser.get(u.id);
+        const working = isWorkingDay(
+          logDate,
+          u.working_days_of_week,
+          u.working_days ?? 5
+        );
+
+        let expected = working ? 8 : 0;
+        if (leaveInfo?.fullDay) {
+          expected = 0;
+        } else if (leaveInfo && leaveInfo.hours > 0) {
+          expected = Math.max(0, expected - leaveInfo.hours);
+        }
+
+        let status: DailyLogReportRow["status"];
+        if (leaveInfo?.fullDay) {
+          status = "On Leave";
+        } else if (expected > 0 && logged >= expected) {
+          status = "Complete";
+        } else if (logged > 0) {
+          status = expected === 0 ? "Complete" : "Partial";
+        } else if (expected === 0) {
+          status = "Due later";
+        } else if (logDate > todayPKT || (logDate === todayPKT && !isPastCutoffToday)) {
+          status = "Due later";
+        } else {
+          status = "Missed";
+        }
+
+        return {
+          id: `${u.id}-${logDate}`,
+          userId: u.id,
+          name: u.full_name || "Unknown",
+          department: u.department || "General",
+          date: logDate,
+          expected,
+          logged,
+          entries: userEntries,
+          status,
+        };
+      });
+  }, [employees, logs, leaves, logDate, todayPKT, isPastCutoffToday]);
+
+  const deptOptions = useMemo(() => {
+    const set = new Set<string>(filterDepartments);
+    rows.forEach((r) => {
+      if (r.department) set.add(r.department);
+    });
+    return Array.from(set).sort();
+  }, [filterDepartments, rows]);
+
+  const columns: ZrDataTableColumn<DailyLogReportRow>[] = [
+    {
+      key: "name",
+      label: "Employee",
+      sortable: true,
+      sortValue: (r) => r.name,
+      exportValue: (r) => r.name,
+      render: (r) => (
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="zr-avatar sm">{initialsFromName(r.name)}</span>
+          <div className="min-w-0">
+            <div className="zr-main-cell truncate">{r.name}</div>
+            <div className="zr-cell-sub truncate">{r.department}</div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "date",
+      label: "Date",
+      sortable: true,
+      sortValue: (r) => r.date,
+      exportValue: (r) => r.date,
+      render: (r) => <span className="tabular-nums">{r.date}</span>,
+    },
+    {
+      key: "expected",
+      label: "Expected",
+      sortable: true,
+      sortValue: (r) => r.expected,
+      exportValue: (r) => formatHours(r.expected, 0),
+      render: (r) => <span className="tabular-nums">{formatHours(r.expected, 0)}</span>,
+    },
+    {
+      key: "logged",
+      label: "Logged",
+      sortable: true,
+      sortValue: (r) => r.logged,
+      exportValue: (r) => formatHours(r.logged),
+      render: (r) => (
+        <strong className="font-semibold text-[#222225] tabular-nums">
+          {formatHours(r.logged)}
+        </strong>
+      ),
+    },
+    {
+      key: "entries",
+      label: "Entries",
+      sortable: true,
+      sortValue: (r) => r.entries.length,
+      exportValue: (r) => r.entries.length,
+      render: (r) => (
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 text-[12px] font-medium text-[#ec581f] hover:underline"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedRow(r);
+          }}
+        >
+          <span>
+            {r.entries.length} {r.entries.length === 1 ? "entry" : "entries"}
+          </span>
+          <ChevronRight className="h-3.5 w-3.5" />
+        </button>
+      ),
+    },
+    {
+      key: "completion",
+      label: "Completion",
+      sortable: true,
+      sortValue: (r) =>
+        r.expected > 0 ? Math.min(100, Math.round((r.logged / r.expected) * 100)) : 0,
+      render: (r) => {
+        const pct =
+          r.expected > 0
+            ? Math.min(100, Math.round((r.logged / r.expected) * 100))
+            : r.logged > 0
+              ? 100
+              : 0;
+        const tone = r.expected > 0 && r.logged >= r.expected ? "green" : "";
+        return (
+          <div style={{ minWidth: 88, maxWidth: 120 }}>
+            <div className="zr-progress">
+              <i
+                className={tone}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortable: true,
+      sortValue: (r) => r.status,
+      exportValue: (r) => r.status,
+      render: (r) => (
+        <span className={`zr-pill ${getStatusPillTone(r.status)}`}>
+          <span className="zr-pill-dot" />
+          {r.status}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "",
+      render: (r) => (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            className="zr-icon-btn"
+            aria-label="View log entries"
+            title="View log entries"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedRow(r);
+            }}
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const filters: ZrDataTableFilter<DailyLogReportRow>[] = [
+    {
+      key: "status",
+      label: "Status",
+      allLabel: "All statuses",
+      options: ["Complete", "Partial", "Due later", "Missed", "On Leave"],
+      getValue: (r) => r.status,
+    },
+    {
+      key: "department",
+      label: "Department",
+      allLabel: "All departments",
+      options: deptOptions,
+      getValue: (r) => r.department,
+    },
+  ];
+
+  if (loadingUsers || loadingLogs) {
+    return <Skeleton className="h-[420px] rounded-xl" />;
+  }
 
   return (
-    <div className="space-y-3.5">
-      {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
-        {[
-          { label: t("reports:dailyLogs.kpis.logsSubmitted"), value: formatNumber(kpis.count), sub: t("reports:dailyLogs.kpis.selectedPeriod") },
-          { label: t("reports:dailyLogs.kpis.loggedHours"), value: formatLocalizedHours(kpis.totalHours), sub: t("reports:dailyLogs.kpis.acrossAllProjects") },
-          {
-            label: t("reports:dailyLogs.kpis.lateLogs"),
-            value: formatNumber(kpis.lateCount),
-            sub: t("reports:dailyLogs.kpis.pctOfSubmissions", { pct: formatPercent(kpis.latePct, 1) }),
-          },
-          {
-            label: t("reports:dailyLogs.kpis.avgDailyHours"),
-            value: formatLocalizedHours(kpis.avgPerLog),
-            sub: t("reports:dailyLogs.kpis.perSubmittedLog"),
-          },
-        ].map((k) => (
-          <MetricCard key={k.label} label={k.label} value={k.value} sub={k.sub} />
-        ))}
-      </div>
+    <>
+      <ZrDataTable
+        rows={rows}
+        columns={columns}
+        filters={filters}
+        searchPlaceholder="Search daily logs..."
+        searchPredicate={(r, q) =>
+          `${r.name} ${r.department} ${r.status} ${r.date}`
+            .toLowerCase()
+            .includes(q)
+        }
+        exportFilename={`Daily_Logs_${logDate}.csv`}
+        emptyTitle="No daily logs found"
+        emptySubtitle="No active workforce records match this date and filter."
+        onRowClick={(r) => setSelectedRow(r)}
+        toolbarExtra={
+          <input
+            type="date"
+            aria-label="Log date"
+            className="zr-select"
+            style={{ width: 146, paddingRight: 10 }}
+            value={logDate}
+            max={todayPKT}
+            onChange={(e) => {
+              if (e.target.value) setLogDate(e.target.value);
+            }}
+          />
+        }
+      />
 
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-2.5 min-w-0">
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:dailyLogs.filters.start")}</div>
-            <Input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px]"
-            />
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:dailyLogs.filters.end")}</div>
-            <Input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px]"
-            />
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:dailyLogs.filters.employee")}</div>
-            <Select value={empFilter} onValueChange={setEmpFilter}>
-              <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                <SelectValue placeholder={t("reports:dailyLogs.filters.allEmployees")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t("reports:dailyLogs.filters.allEmployees")}</SelectItem>
-                {employees?.map((e) => (
-                  <SelectItem key={e.id} value={e.id}>
-                    {e.full_name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:dailyLogs.filters.project")}</div>
-            <Select value={projectFilter} onValueChange={setProjectFilter}>
-              <SelectTrigger className="h-9 w-[200px] min-w-[200px] text-[12px]">
-                <SelectValue placeholder={t("reports:dailyLogs.filters.allProjects")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t("reports:dailyLogs.filters.allProjects")}</SelectItem>
-                {projects?.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:dailyLogs.filters.category")}</div>
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="h-9 w-[170px] min-w-[170px] text-[12px]">
-                <SelectValue placeholder={t("reports:dailyLogs.filters.allCategories")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t("reports:dailyLogs.filters.allCategories")}</SelectItem>
-                {CATEGORIES.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {t(`logs:categories.${c}`, { defaultValue: humanizeCategory(c) })}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:dailyLogs.filters.late")}</div>
-            <Select value={lateFilter} onValueChange={setLateFilter}>
-              <SelectTrigger className="h-9 w-[110px] min-w-[110px] text-[12px]">
-                <SelectValue placeholder={t("reports:dailyLogs.filters.all")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t("reports:dailyLogs.filters.all")}</SelectItem>
-                <SelectItem value="yes">{t("common:yes")}</SelectItem>
-                <SelectItem value="no">{t("common:no")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 text-[12px] shrink-0"
-          onClick={() =>
-            exportCSV(
-              filtered.map((l) => ({
-                Date: l.log_date,
-                Employee: (l.users as any)?.full_name,
-                Project: (l.projects as any)?.name || "—",
-                Category: l.category,
-                Hours: l.hours,
-                Late: l.is_late ? "Yes" : "No",
-              })),
-              "daily-logs.csv"
-            )
-          }
+      {/* Log Detail Slide-Over Drawer — Exact HTML logDetail() */}
+      <Sheet
+        open={!!selectedRow}
+        onOpenChange={(open) => {
+          if (!open) setSelectedRow(null);
+        }}
+      >
+        <SheetContent
+          side="right"
+          overlayClassName="zr-dialog-overlay"
+          className="zr-page w-full sm:max-w-[520px] p-0 flex flex-col bg-white border-l border-[#ebe7e4]"
         >
-          <Download className="h-3.5 w-3.5 me-1.5" />
-          {t("reports:dailyLogs.csvExport")}
-        </Button>
-      </div>
+          {selectedRow && (
+            <>
+              <SheetHeader className="px-6 py-4 border-b border-[#f0ece9] text-left">
+                <SheetTitle className="text-[16px] font-semibold text-[#222225]">
+                  Daily work log
+                </SheetTitle>
+                <SheetDescription className="text-[12px] text-[#737579]">
+                  Submitted entries for {selectedRow.date}
+                </SheetDescription>
+              </SheetHeader>
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
-          <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:dailyLogs.categoryChartTitle")}</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:dailyLogs.categoryChartSub")}</div>
-          </div>
-          <div className="text-[8px] text-[#9A9AA0] mb-2 ps-[120px]">
-            {t("reports:dailyLogs.categoryChartAxis")} <span className="rtl:inline-block rtl:rotate-180">→</span>
-          </div>
-          {categoryRows.length === 0 ? (
-            <p className="text-[12px] text-[#8B8B92] py-8 text-center">{t("reports:dailyLogs.noCategoryData")}</p>
-          ) : (
-            <div className="space-y-2.5">
-              {categoryRows.map((row, i) => (
-                <div key={row.rawKey} className="flex items-center gap-2.5">
-                  <div className="w-[110px] shrink-0 text-[11px] font-medium text-[#55555C] truncate" title={row.name}>
-                    {row.name}
+              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+                <div className="flex items-center gap-3 p-3.5 rounded-xl bg-[#faf9f8] border border-[#ebe7e4]">
+                  <span className="zr-avatar lg">
+                    {initialsFromName(selectedRow.name)}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-[14px] font-semibold text-[#222225] truncate">
+                      {selectedRow.name}
+                    </h3>
+                    <p className="text-[12px] text-[#737579] truncate">
+                      {selectedRow.department} · {selectedRow.date}
+                    </p>
                   </div>
-                  <div className="flex-1 h-2 rounded-full bg-[#F0F0F2] overflow-hidden min-w-0">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.min(100, row.pct)}%`,
-                        background: i === 1 ? "#EB5A1E" : "#17171A",
-                      }}
-                    />
-                  </div>
-                  <div className="w-10 text-end text-[11px] font-semibold text-[#333338]">{formatPercent(row.pct)}</div>
+                  <span className={`zr-pill ${getStatusPillTone(selectedRow.status)}`}>
+                    <span className="zr-pill-dot" />
+                    {selectedRow.status}
+                  </span>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
 
-        <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
-          <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:dailyLogs.trendChartTitle")}</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:dailyLogs.trendChartSub")}</div>
-          </div>
-          <div className="h-[180px]">
-            {trendSeries.length === 0 ? (
-              <p className="text-[12px] text-[#8B8B92] py-10 text-center">{t("reports:dailyLogs.noTrendData")}</p>
-            ) : (
-              <svg viewBox="0 0 700 180" preserveAspectRatio="none" className="w-full h-full overflow-visible">
-                <g stroke="#E8E8EB" strokeWidth="1">
-                  <line x1="48" y1="25" x2="680" y2="25" />
-                  <line x1="48" y1="62" x2="680" y2="62" />
-                  <line x1="48" y1="99" x2="680" y2="99" />
-                  <line x1="48" y1="136" x2="680" y2="136" />
-                </g>
-                <line x1="48" y1="20" x2="48" y2="145" stroke="#CFCFD5" strokeWidth="1" />
-                <line x1="48" y1="145" x2="680" y2="145" stroke="#CFCFD5" strokeWidth="1" />
-                <g fill="#A0A0A7" fontSize="9">
-                  <text x="40" y="139" textAnchor="end">{formatNumber(0)}</text>
-                  <text x="40" y="102" textAnchor="end">{formatNumber(Math.round(trendYMax / 3))}</text>
-                  <text x="40" y="65" textAnchor="end">{formatNumber(Math.round((trendYMax * 2) / 3))}</text>
-                  <text x="40" y="28" textAnchor="end">{formatNumber(trendYMax)}</text>
-                  {trendTicks.map((tk, idx) => {
-                    const x = 48 + ((680 - 48) * tk.i) / Math.max(1, trendSeries.length - 1);
-                    const anchor = idx === 0 ? "start" : idx === trendTicks.length - 1 ? "end" : "middle";
-                    return (
-                      <text key={tk.label + tk.i} x={x} y={162} textAnchor={anchor}>
-                        {tk.label}
-                      </text>
-                    );
-                  })}
-                </g>
-                <text
-                  x="14"
-                  y="88"
-                  fill="#A0A0A7"
-                  fontSize="9"
-                  transform="rotate(-90 14 88)"
-                  textAnchor="middle"
-                >
-                  {t("reports:dailyLogs.trendYAxis")}
-                </text>
-                {trendPath && (
-                  <path
-                    d={trendPath}
-                    fill="none"
-                    stroke="#EB5A1E"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                )}
-              </svg>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Data table */}
-      <div className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0">
-        <div className="overflow-x-auto">
-          <div className="min-w-[900px]">
-            <div
-              className={cn(filtered.length > 8 && "max-h-[470px] overflow-y-auto")}
-              style={{ scrollbarGutter: "stable" }}
-            >
-              <div
-                className="sticky top-0 z-10 grid items-center gap-3 bg-[#F8F7F6] border-b border-black/[0.07] min-h-[38px] px-[13px] text-[9px] font-bold text-[#A0A0A7] tracking-[0.055em]"
-                style={{ gridTemplateColumns: "120px minmax(170px,1fr) minmax(210px,1.3fr) 135px 80px 75px" }}
-              >
-                <div>{t("reports:dailyLogs.columns.date")}</div>
-                <div>{t("reports:dailyLogs.columns.employee")}</div>
-                <div>{t("reports:dailyLogs.columns.project")}</div>
-                <div>{t("reports:dailyLogs.columns.category")}</div>
-                <div className="text-center">{t("reports:dailyLogs.columns.hours")}</div>
-                <div className="text-center">{t("reports:dailyLogs.columns.late")}</div>
-              </div>
-              {filtered.length === 0 ? (
-                <div className="text-center text-[12px] text-[#8B8B92] py-8">{t("reports:dailyLogs.empty")}</div>
-              ) : (
-                filtered.map((l) => (
-                  <div
-                    key={l.id}
-                    className="grid items-center gap-3 min-h-[48px] px-[13px] py-2 border-b border-black/[0.05] last:border-b-0 text-[10.5px] text-[#4B4B52] hover:bg-[#FCFBFA]"
-                    style={{ gridTemplateColumns: "120px minmax(170px,1fr) minmax(210px,1.3fr) 135px 80px 75px" }}
-                  >
-                    <div>{formatDate(parseISO(l.log_date), "MMM d, yyyy")}</div>
-                    <div className="font-bold text-[#303035] whitespace-nowrap overflow-hidden text-ellipsis">
-                      {(l.users as any)?.full_name || "—"}
-                    </div>
-                    <div className="min-w-0 whitespace-nowrap overflow-hidden text-ellipsis">
-                      {(l.projects as any)?.name || "—"}
-                    </div>
-                    <div>
-                      <span className="inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold bg-[#F1F1F3] text-[#66666D] whitespace-nowrap">
-                        {t(`logs:categories.${l.category || "other"}`, { defaultValue: humanizeCategory(l.category || "other") })}
-                      </span>
-                    </div>
-                    <div className="text-center font-bold text-[#303035] tabular-nums">{formatLocalizedHours(Number(l.hours))}</div>
-                    <div className="flex justify-center">
-                      <span
-                        className={cn(
-                          "inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold whitespace-nowrap",
-                          l.is_late ? "bg-[#FDECEC] text-[#C23A3A]" : "bg-[#F1F1F3] text-[#66666D]"
-                        )}
-                      >
-                        {l.is_late ? t("common:yes") : t("common:no")}
-                      </span>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-3 rounded-xl border border-[#ebe7e4] bg-white">
+                    <div className="text-[11px] text-[#737579]">Expected</div>
+                    <div className="text-[18px] font-bold text-[#222225] mt-1 tabular-nums">
+                      {formatHours(selectedRow.expected, 0)}
                     </div>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+                  <div className="p-3 rounded-xl border border-[#ebe7e4] bg-white">
+                    <div className="text-[11px] text-[#737579]">Logged</div>
+                    <div className="text-[18px] font-bold text-[#222225] mt-1 tabular-nums">
+                      {formatHours(selectedRow.logged)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl border border-[#ebe7e4] bg-white">
+                    <div className="text-[11px] text-[#737579]">Outstanding</div>
+                    <div className="text-[18px] font-bold text-[#222225] mt-1 tabular-nums">
+                      {formatHours(Math.max(0, selectedRow.expected - selectedRow.logged))}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <h4 className="text-[13px] font-semibold text-[#222225] mb-2">
+                    Work entries
+                  </h4>
+                  {selectedRow.entries.length > 0 ? (
+                    <div className="divide-y divide-[#f2f0ee] border border-[#ebe7e4] rounded-xl px-3.5 bg-white">
+                      {selectedRow.entries.map((entry) => (
+                        <div key={entry.id} className="zr-list-row">
+                          <span className="zr-ico-box orange">
+                            <FileText className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <h4 className="truncate" title={entry.description}>
+                              {entry.description}
+                            </h4>
+                            <small className="block truncate">
+                              {entry.projectName}
+                              {entry.isLate ? " · Late submission" : ""}
+                            </small>
+                          </div>
+                          <strong className="text-[12.5px] font-semibold text-[#222225] tabular-nums">
+                            {formatHours(entry.hours)}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="py-10 text-center border border-[#ebe7e4] rounded-xl bg-[#faf9f8]">
+                      <Clock className="h-6 w-6 mx-auto text-[#9a9ca2] mb-2" />
+                      <p className="text-[13px] font-semibold text-[#222225]">
+                        No entries yet
+                      </p>
+                      <p className="text-[12px] text-[#737579] mt-0.5">
+                        No work entries have been submitted for this date.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-6 py-3.5 border-t border-[#f0ece9] flex justify-end gap-2 bg-white">
+                <button
+                  type="button"
+                  className="zr-btn"
+                  onClick={() => setSelectedRow(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }
-
-// ——— Leave Report ———

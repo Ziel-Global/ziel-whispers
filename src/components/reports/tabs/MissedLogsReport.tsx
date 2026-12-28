@@ -1,573 +1,591 @@
-import { useState, useMemo, useRef, useEffect } from "react";
-import { useTranslation } from "react-i18next";
-import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
-import { translateError } from "@/lib/errorTranslator";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/contexts/AuthContext";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { StatusBadge } from "@/components/ui/status-badge";
-import { MetricCard } from "@/components/ui/metric-card";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Download, Camera, Search, TrendingUp, Check, AlertCircle, Clock } from "lucide-react";
-import {
-  format,
-  eachDayOfInterval,
-  startOfMonth,
-  endOfMonth,
-  subDays,
-  parseISO,
-  startOfWeek,
-  endOfWeek,
-  addDays,
-  max as maxDate,
-  min as minDate,
-} from "date-fns";
-import { getPKTDateString, formatPKTTime, formatTime12h } from "@/hooks/useWorkSettings";
-import { CATEGORIES } from "@/utils/logDateUtils";
-import html2canvas from "html2canvas";
+import { format, parseISO } from "date-fns";
+import { Clock, Info, MessageSquare, Send } from "lucide-react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
-import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
-import { useFilterDepartments } from "@/hooks/useDepartments";
-import { isWorkingDay } from "@/lib/workingDays";
+import { supabase } from "@/integrations/supabase/client";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
-  humanizeCategory,
-  utilStatusFromPct,
-  utilStatusBadgeClass,
-  initialsFromName,
-  exportCSV,
-  exportPNG,
-  getWorkingDays,
-  smoothPath,
-  type UtilStatus,
-} from "./legacyReportHelpers";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  ZrDataTable,
+  type ZrDataTableColumn,
+  type ZrDataTableFilter,
+} from "@/components/shared/ZrDataTable";
+import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
+import { getPKTDateString } from "@/hooks/useWorkSettings";
+import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
+import {
+  getPreviousWorkingDayForSchedule,
+  isWorkingDay,
+} from "@/lib/workingDays";
+import { formatHours } from "@/lib/formatters";
+import { translateError } from "@/lib/errorTranslator";
+import { initialsFromName } from "./legacyReportHelpers";
+
+interface MissedLogRow {
+  id: string;
+  userId: string;
+  name: string;
+  department: string;
+  date: string;
+  loggedHours: number;
+  expectedHours: number;
+  status: "Missed" | "Partial";
+}
+
+function buildDefaultReminderMessage(row: MissedLogRow): string {
+  const formattedDate = format(parseISO(row.date), "MMM d, yyyy");
+  if (row.status === "Partial") {
+    return `You logged ${formatHours(row.loggedHours)} on ${formattedDate}. Please complete your outstanding daily work log.`;
+  }
+  return `Please submit your outstanding daily work log for ${formattedDate}.`;
+}
 
 export function MissedLogsReport() {
-  const { t } = useTranslation(["reports", "common"]);
-  const [startDate, setStartDate] = useState(format(startOfMonth(new Date(getPKTDateString())), "yyyy-MM-dd"));
-  const [endDate, setEndDate] = useState(getPKTDateString());
-  const [dept, setDept] = useState("all");
-  const { filterDepartments } = useFilterDepartments();
-  const [repeatFilter, setRepeatFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [remindingId, setRemindingId] = useState<string | null>(null);
+  const { resolvedRange } = useAnalyticsFilters();
+  const { startDate, endDate } = resolvedRange;
+  const todayPKT = getPKTDateString();
 
-  const todayStr = getPKTDateString();
+  const [selectedRow, setSelectedRow] = useState<MissedLogRow | null>(null);
+  const [nudgeOpen, setNudgeOpen] = useState(false);
+  const [nudgeRecipientId, setNudgeRecipientId] = useState<string>("");
+  const [nudgeDate, setNudgeDate] = useState<string>(todayPKT);
+  const [nudgeStatus, setNudgeStatus] = useState<"Missed" | "Partial">("Missed");
+  const [nudgeMessage, setNudgeMessage] = useState<string>(
+    "Please review your outstanding work logs and submit any missing entries."
+  );
+  const [isSending, setIsSending] = useState(false);
 
-  const { data: missed } = useQuery({
-    queryKey: ["missed-report", startDate, endDate],
+  const { data: missed = [], isLoading: loadingMissed } = useQuery({
+    queryKey: ["zr-missed-logs", startDate, endDate],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("missed_logs")
-        .select("*, users(full_name, department, role, status, designation, join_date, created_at, working_days, working_days_of_week)")
+        .select(
+          "id, user_id, log_date, users(full_name, department, role, status, designation, join_date, created_at, working_days, working_days_of_week)"
+        )
         .gte("log_date", startDate)
         .lte("log_date", endDate)
         .order("log_date", { ascending: false });
+      if (error) throw error;
       return data || [];
     },
   });
 
-  const { data: activeWorkforce = [] } = useQuery({
-    queryKey: ["missed-report-workforce"],
+  const { data: activeWorkforce = [], isLoading: loadingWorkforce } = useQuery({
+    queryKey: ["zr-missed-workforce"],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("users")
-        .select("id, full_name, department, role, designation, join_date, created_at, working_days")
+        .select(
+          "id, full_name, department, role, designation, join_date, created_at, working_days, working_days_of_week"
+        )
         .eq("status", "active")
-        .in("role", [...WORKFORCE_ROLES]);
+        .in("role", [...WORKFORCE_ROLES])
+        .order("full_name");
+      if (error) throw error;
       return (data || []).filter((u: any) => isWorkforceMember(u));
     },
+    staleTime: 60_000,
   });
 
-  const { data: leaves = [] } = useQuery({
-    queryKey: ["missed-report-leaves", startDate, endDate],
+  const { data: dailyLogs = [], isLoading: loadingLogs } = useQuery({
+    queryKey: ["zr-missed-daily-logs", startDate, endDate],
     queryFn: async () => {
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("user_id, start_date, end_date, hours")
-        .eq("status", "approved")
-        .lte("start_date", endDate)
-        .gte("end_date", startDate);
-      return data || [];
-    },
-  });
-
-  const { data: dailyLogs = [] } = useQuery({
-    queryKey: ["missed-report-logs", startDate, endDate],
-    queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("daily_logs")
         .select("user_id, log_date, hours")
         .gte("log_date", startDate)
         .lte("log_date", endDate)
         .in("status", ["submitted", "approved"]);
+      if (error) return [];
       return data || [];
     },
   });
 
-  const { data: cutoffSetting } = useQuery({
-    queryKey: ["missed-report-cutoff"],
+  const { data: leaves = [] } = useQuery({
+    queryKey: ["zr-missed-leaves", startDate, endDate],
     queryFn: async () => {
-      const { data } = await supabase
-        .from("system_settings")
-        .select("value")
-        .eq("key", "default_shift_end")
-        .maybeSingle();
-      return data?.value || "19:00";
+      const { data, error } = await supabase
+        .from("leave_requests")
+        .select("user_id, start_date, end_date, hours")
+        .eq("status", "approved")
+        .lte("start_date", endDate)
+        .gte("end_date", startDate);
+      if (error) return [];
+      return data || [];
     },
   });
 
-  const baseMissed = useMemo(() => {
-    if (!missed) return [];
-    return missed.filter((m) => {
-      const u = m.users as any;
-      if (!u || !u.full_name) return false;
-      if (u.status !== "active") return false;
-      if (!WORKFORCE_ROLES.includes(u.role) || !isWorkforceMember(u)) return false;
-
-      const userWd = u.working_days ?? 5;
-      if (!isWorkingDay(m.log_date, u.working_days_of_week, userWd)) return false;
-
-      const joinDate = u.join_date || (u.created_at ? u.created_at.split("T")[0] : null);
-      if (joinDate && m.log_date < joinDate) return false;
-
-      const dayLeave = leaves.find(
-        (l: any) =>
-          l.user_id === m.user_id && l.start_date <= m.log_date && l.end_date >= m.log_date
+  const rows = useMemo<MissedLogRow[]>(() => {
+    const hoursByUserDate = new Map<string, number>();
+    for (const l of dailyLogs as any[]) {
+      if (!l.user_id || !l.log_date) continue;
+      const key = `${l.user_id}:${l.log_date}`;
+      hoursByUserDate.set(
+        key,
+        (hoursByUserDate.get(key) || 0) + Number(l.hours || 0)
       );
-      if (dayLeave) {
-        if (!dayLeave.hours) return false;
-        const userLogsToday = dailyLogs.filter(
-          (l: any) => l.user_id === m.user_id && l.log_date === m.log_date
-        );
-        const loggedHoursToday = userLogsToday.reduce((sum, l: any) => sum + Number(l.hours), 0);
-        if (loggedHoursToday + (dayLeave.hours || 0) >= 8) return false;
+    }
+
+    const getLeaveFor = (userId: string, dateStr: string) => {
+      const matching = (leaves as any[]).filter(
+        (lv) =>
+          lv.user_id === userId &&
+          lv.start_date <= dateStr &&
+          lv.end_date >= dateStr
+      );
+      if (!matching.length) return null;
+      if (matching.some((lv) => !lv.hours)) {
+        return { fullDay: true, hours: 8 };
+      }
+      const totalHrs = matching.reduce((s, lv) => s + Number(lv.hours || 0), 0);
+      return { fullDay: false, hours: totalHrs };
+    };
+
+    const resultMap = new Map<string, MissedLogRow>();
+
+    for (const m of missed as any[]) {
+      const u = m.users;
+      if (!u || !u.full_name || u.status !== "active") continue;
+      if (!WORKFORCE_ROLES.includes(u.role) || !isWorkforceMember(u)) continue;
+      if (!isWorkingDay(m.log_date, u.working_days_of_week, u.working_days ?? 5)) {
+        continue;
       }
 
-      return true;
-    });
-  }, [missed, leaves, dailyLogs]);
+      const joinDate =
+        u.join_date || (u.created_at ? String(u.created_at).slice(0, 10) : null);
+      if (joinDate && m.log_date < joinDate) continue;
 
-  const missCountByUser = useMemo(() => {
-    const map: Record<string, number> = {};
-    baseMissed.forEach((m) => {
-      if (!m.user_id) return;
-      map[m.user_id] = (map[m.user_id] || 0) + 1;
-    });
-    return map;
-  }, [baseMissed]);
+      const lv = getLeaveFor(m.user_id, m.log_date);
+      if (lv?.fullDay) continue;
 
-  const filteredMissed = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return baseMissed.filter((m) => {
-      const userDept = (m.users as any)?.department || "Other";
-      if (dept !== "all" && userDept !== dept) return false;
-      const name = ((m.users as any)?.full_name || "").toLowerCase();
-      if (q && !name.includes(q)) return false;
-      const count = m.user_id ? missCountByUser[m.user_id] || 0 : 0;
-      if (repeatFilter === "1" && count !== 1) return false;
-      if (repeatFilter === "2+" && count < 2) return false;
-      if (repeatFilter === "3+" && count < 3) return false;
-      return true;
-    });
-  }, [baseMissed, dept, search, repeatFilter, missCountByUser]);
+      const expectedHours = Math.max(0, 8 - (lv?.hours || 0));
+      const loggedHours =
+        Math.round((hoursByUserDate.get(`${m.user_id}:${m.log_date}`) || 0) * 100) /
+        100;
+      if (loggedHours >= expectedHours) continue;
 
-  const kpis = useMemo(() => {
-    const detectedTodayCount = filteredMissed.filter((m) => m.log_date === todayStr).length;
-    const todayDow = parseISO(todayStr).getDay();
-    const loggedTodayUserIds = new Set(
-      dailyLogs.filter((l: any) => l.log_date === todayStr && l.user_id).map((l: any) => l.user_id)
+      const key = `${m.user_id}:${m.log_date}`;
+      resultMap.set(key, {
+        id: m.id,
+        userId: m.user_id,
+        name: u.full_name,
+        department: u.department || "General",
+        date: m.log_date,
+        loggedHours,
+        expectedHours,
+        status: loggedHours === 0 ? "Missed" : "Partial",
+      });
+    }
+
+    for (const u of activeWorkforce as any[]) {
+      const prev = getPreviousWorkingDayForSchedule(
+        todayPKT,
+        u.working_days_of_week,
+        u.working_days ?? 5
+      ).targetDateStr;
+      if (prev < startDate || prev > endDate) continue;
+
+      const joinDate =
+        u.join_date || (u.created_at ? String(u.created_at).slice(0, 10) : null);
+      if (joinDate && prev < joinDate) continue;
+
+      const lv = getLeaveFor(u.id, prev);
+      if (lv?.fullDay) continue;
+
+      const expectedHours = Math.max(0, 8 - (lv?.hours || 0));
+      const key = `${u.id}:${prev}`;
+      if (resultMap.has(key)) continue;
+
+      const loggedHours =
+        Math.round((hoursByUserDate.get(key) || 0) * 100) / 100;
+      if (loggedHours < expectedHours) {
+        resultMap.set(key, {
+          id: `prev-${u.id}-${prev}`,
+          userId: u.id,
+          name: u.full_name,
+          department: u.department || "General",
+          date: prev,
+          loggedHours,
+          expectedHours,
+          status: loggedHours === 0 ? "Missed" : "Partial",
+        });
+      }
+    }
+
+    return Array.from(resultMap.values()).sort(
+      (a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name)
     );
-    const liveUnloggedToday = activeWorkforce.filter((u: any) => {
-      const uDept = u.department || "Other";
-      if (dept !== "all" && uDept !== dept) return false;
-      const uWd = u.working_days ?? 5;
-      if (todayDow === 0 || (todayDow === 6 && uWd === 5)) return false;
-      const joinDate = u.join_date || (u.created_at ? u.created_at.split("T")[0] : null);
-      if (joinDate && joinDate > todayStr) return false;
-      const onFullLeaveToday = leaves.some(
-        (l: any) => l.user_id === u.id && !l.hours && l.start_date <= todayStr && l.end_date >= todayStr
-      );
-      if (onFullLeaveToday) return false;
-      return !loggedTodayUserIds.has(u.id);
-    }).length;
-    const todayCount = detectedTodayCount > 0 ? detectedTodayCount : liveUnloggedToday;
-    const todaySub =
-      detectedTodayCount > 0
-        ? t("reports:missedLogs.kpis.detectedAfterCutoff")
-        : "Not yet logged today (live)";
-    const monthStart = format(startOfMonth(parseISO(todayStr)), "yyyy-MM-dd");
-    const monthMisses = baseMissed.filter((m) => m.log_date >= monthStart && m.log_date <= todayStr);
-    const monthByUser: Record<string, number> = {};
-    monthMisses.forEach((m) => {
-      if (!m.user_id) return;
-      monthByUser[m.user_id] = (monthByUser[m.user_id] || 0) + 1;
-    });
-    const repeatMisses = Object.values(monthByUser).filter((c) => c > 1).length;
+  }, [missed, activeWorkforce, dailyLogs, leaves, todayPKT, startDate, endDate]);
 
-    const deptMap: Record<string, number> = {};
-    filteredMissed.forEach((m) => {
-      const d = (m.users as any)?.department || "Other";
-      deptMap[d] = (deptMap[d] || 0) + 1;
-    });
-    const topDept = Object.entries(deptMap).sort((a, b) => b[1] - a[1])[0];
+  const uniqueRecipients = useMemo(() => {
+    const map = new Map<string, { id: string; name: string }>();
+    for (const u of activeWorkforce as any[]) {
+      if (u.id && u.full_name) {
+        map.set(u.id, { id: u.id, name: u.full_name });
+      }
+    }
+    for (const r of rows) {
+      if (!map.has(r.userId)) {
+        map.set(r.userId, { id: r.userId, name: r.name });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [activeWorkforce, rows]);
 
-    const cutoffRaw = (cutoffSetting || "19:00").substring(0, 5);
-    const [ch, cm] = cutoffRaw.split(":").map(Number);
-    const cutoffDisplay =
-      !Number.isNaN(ch)
-        ? `${ch % 12 || 12}:${String(cm || 0).padStart(2, "0")}`
-        : formatTime12h(cutoffRaw);
+  const openReminderModal = (row: MissedLogRow) => {
+    setNudgeRecipientId(row.userId);
+    setNudgeDate(row.date);
+    setNudgeStatus(row.status);
+    setNudgeMessage(buildDefaultReminderMessage(row));
+    setNudgeOpen(true);
+  };
 
-    return {
-      todayCount,
-      todaySub,
-      repeatMisses,
-      topDeptName: topDept?.[0] || "—",
-      topDeptCount: topDept?.[1] || 0,
-      cutoffDisplay: toArabicDigits(cutoffDisplay),
-    };
-  }, [filteredMissed, baseMissed, todayStr, cutoffSetting, activeWorkforce, dailyLogs, leaves, dept, t]);
+  const handleConfirmReminder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nudgeRecipientId || !nudgeMessage.trim()) return;
 
-  const deptRows = useMemo(() => {
-    const map: Record<string, number> = {};
-    filteredMissed.forEach((m) => {
-      const d = (m.users as any)?.department || "Other";
-      map[d] = (map[d] || 0) + 1;
-    });
-    const max = Math.max(1, ...Object.values(map));
-    return Object.entries(map)
-      .map(([name, value]) => ({
-        name,
-        value,
-        pct: Math.round((value / max) * 100),
-      }))
-      .sort((a, b) => b.value - a.value);
-  }, [filteredMissed]);
+    const recipientName =
+      uniqueRecipients.find((r) => r.id === nudgeRecipientId)?.name ||
+      "employee";
 
-  const trend7 = useMemo(() => {
-    const end = parseISO(endDate);
-    const start = subDays(end, 6);
-    const days = eachDayOfInterval({ start, end });
-    const counts: Record<string, number> = {};
-    // Use baseMissed for trend so dept filter doesn't empty the week chart oddly — actually use filtered for consistency with filters
-    filteredMissed.forEach((m) => {
-      counts[m.log_date] = (counts[m.log_date] || 0) + 1;
-    });
-    return days.map((d) => {
-      const dateStr = format(d, "yyyy-MM-dd");
-      return { date: d, dateStr, label: formatDate(d, "MMM d"), count: counts[dateStr] || 0 };
-    });
-  }, [filteredMissed, endDate]);
-
-  const trendYMax = useMemo(() => {
-    const m = Math.max(0, ...trend7.map((d) => d.count));
-    if (m <= 3) return 3;
-    if (m <= 6) return 6;
-    if (m <= 9) return 9;
-    return Math.ceil(m / 3) * 3;
-  }, [trend7]);
-
-  const sendReminder = async (m: (typeof filteredMissed)[0]) => {
-    if (!m.user_id) return;
-    setRemindingId(m.id);
+    setIsSending(true);
     try {
       const { error } = await supabase.from("notifications").insert({
-        user_id: m.user_id,
+        user_id: nudgeRecipientId,
         type: "missed_log_reminder",
         channel: "in_app",
         metadata: {
-          title: "Missed daily log reminder",
-          message: `Please submit your daily log for ${format(parseISO(m.log_date), "MMM d, yyyy")}.`,
-          log_date: m.log_date,
+          title:
+            nudgeStatus === "Partial"
+              ? "Partial daily log reminder"
+              : "Missed daily log reminder",
+          message: nudgeMessage.trim(),
+          log_date: nudgeDate,
         },
         read: false,
       });
       if (error) throw error;
-      toast.success(t("reports:missedLogs.reminderQueued"));
-    } catch (e: any) {
-      toast.error(translateError(e) || t("reports:missedLogs.reminderFailed"));
+      toast.success(`Reminder sent to ${recipientName}`);
+      setNudgeOpen(false);
+    } catch (err: any) {
+      toast.error(translateError(err) || "Failed to send reminder");
     } finally {
-      setRemindingId(null);
+      setIsSending(false);
     }
   };
 
+  const columns: ZrDataTableColumn<MissedLogRow>[] = [
+    {
+      key: "name",
+      label: "Employee",
+      sortable: true,
+      sortValue: (r) => r.name,
+      exportValue: (r) => r.name,
+      render: (r) => (
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="zr-avatar sm">{initialsFromName(r.name)}</span>
+          <div className="min-w-0">
+            <div className="zr-main-cell truncate">{r.name}</div>
+            <div className="zr-cell-sub truncate">{r.department}</div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "date",
+      label: "Log date",
+      sortable: true,
+      sortValue: (r) => r.date,
+      exportValue: (r) => r.date,
+      render: (r) => <span className="tabular-nums">{r.date}</span>,
+    },
+    {
+      key: "loggedHours",
+      label: "Logged",
+      sortable: true,
+      sortValue: (r) => r.loggedHours,
+      exportValue: (r) => formatHours(r.loggedHours),
+      render: (r) => (
+        <span className="tabular-nums font-medium text-[#222225]">
+          {formatHours(r.loggedHours)}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortable: true,
+      sortValue: (r) => r.status,
+      exportValue: (r) => r.status,
+      render: (r) => (
+        <span className={`zr-pill ${r.status === "Missed" ? "red" : "amber"}`}>
+          <span className="zr-pill-dot" />
+          {r.status}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "",
+      render: (r) => (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            className="zr-btn sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              openReminderModal(r);
+            }}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            Remind
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const filters: ZrDataTableFilter<MissedLogRow>[] = [
+    {
+      key: "status",
+      label: "Status",
+      allLabel: "All statuses",
+      options: ["Missed", "Partial"],
+      getValue: (r) => r.status,
+    },
+  ];
+
+  if (loadingMissed || loadingWorkforce || loadingLogs) {
+    return <Skeleton className="h-[400px] rounded-xl" />;
+  }
+
   return (
-    <div className="space-y-3.5">
-      {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
-        {[
-          { label: t("reports:missedLogs.kpis.missedToday"), value: formatNumber(kpis.todayCount), sub: kpis.todaySub },
-          { label: t("reports:missedLogs.kpis.repeatMisses"), value: formatNumber(kpis.repeatMisses), sub: t("reports:missedLogs.kpis.moreThanOnce") },
-          {
-            label: kpis.topDeptName === "—" ? t("reports:missedLogs.kpis.topDepartment") : kpis.topDeptName,
-            value: formatNumber(kpis.topDeptCount),
-            sub: t("reports:missedLogs.kpis.largestAffected"),
-          },
-          { label: t("reports:missedLogs.kpis.cutoff"), value: kpis.cutoffDisplay, sub: t("reports:missedLogs.kpis.defaultCutoff") },
-        ].map((k) => (
-          <MetricCard key={k.label} label={k.label} value={k.value} sub={k.sub} />
-        ))}
-      </div>
+    <>
+      <ZrDataTable
+        rows={rows}
+        columns={columns}
+        filters={filters}
+        searchPlaceholder="Search missed or partial logs..."
+        searchPredicate={(r, q) =>
+          `${r.name} ${r.department} ${r.date} ${r.status}`
+            .toLowerCase()
+            .includes(q)
+        }
+        exportFilename={`Missed_Logs_${startDate}_to_${endDate}.csv`}
+        emptyTitle="No missed or partial logs"
+        emptySubtitle="All active workforce members met their expected log hours in this period."
+        onRowClick={(r) => setSelectedRow(r)}
+      />
 
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-2.5 min-w-0">
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.start")}</div>
-            <Input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px]"
-            />
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.end")}</div>
-            <Input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 w-[180px] min-w-[180px] text-[12px]"
-            />
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.department")}</div>
-            <Select value={dept} onValueChange={setDept}>
-              <SelectTrigger className="h-9 w-[180px] min-w-[180px] text-[12px]">
-                <SelectValue placeholder={t("reports:missedLogs.filters.allDepartments")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t("reports:missedLogs.filters.allDepartments")}</SelectItem>
-                {filterDepartments.map((d) => (
-                  <SelectItem key={d} value={d}>
-                    {d}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.repeatMisses")}</div>
-            <Select value={repeatFilter} onValueChange={setRepeatFilter}>
-              <SelectTrigger className="h-9 w-[160px] min-w-[160px] text-[12px]">
-                <SelectValue placeholder={t("reports:missedLogs.filters.allEmployees")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t("reports:missedLogs.filters.allEmployees")}</SelectItem>
-                <SelectItem value="1">{t("reports:missedLogs.filters.oneMiss")}</SelectItem>
-                <SelectItem value="2+">{t("reports:missedLogs.filters.twoPlusMisses")}</SelectItem>
-                <SelectItem value="3+">{t("reports:missedLogs.filters.threePlusMisses")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-[#A0A0A7] mb-1 uppercase tracking-wide">{t("reports:missedLogs.filters.searchEmployee")}</div>
-            <div className="relative">
-              <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8B8B92]" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t("reports:missedLogs.filters.searchPlaceholder")}
-                className="h-9 w-[220px] min-w-[220px] ps-8 text-[12px]"
-              />
-            </div>
-          </div>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 text-[12px] shrink-0"
-          onClick={() =>
-            exportCSV(
-              filteredMissed.map((m) => ({
-                Employee: (m.users as any)?.full_name,
-                Department: (m.users as any)?.department || "",
-                Date: m.log_date,
-                Detected: m.detected_at,
-                Misses: m.user_id ? missCountByUser[m.user_id] || 1 : 1,
-              })),
-              "missed-logs.csv"
-            )
-          }
+      {/* Row Detail Drawer */}
+      <Sheet
+        open={!!selectedRow}
+        onOpenChange={(open) => {
+          if (!open) setSelectedRow(null);
+        }}
+      >
+        <SheetContent
+          side="right"
+          overlayClassName="zr-dialog-overlay"
+          className="zr-page w-full sm:max-w-[460px] p-0 flex flex-col bg-white border-l border-[#ebe7e4]"
         >
-          <Download className="h-3.5 w-3.5 me-1.5" />
-          {t("reports:missedLogs.csvExport")}
-        </Button>
-      </div>
+          {selectedRow && (
+            <>
+              <SheetHeader className="px-6 py-4 border-b border-[#f0ece9] text-left">
+                <SheetTitle className="text-[16px] font-semibold text-[#222225]">
+                  Daily work log
+                </SheetTitle>
+                <SheetDescription className="text-[12px] text-[#737579]">
+                  Compliance status for {selectedRow.date}
+                </SheetDescription>
+              </SheetHeader>
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
-          <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:missedLogs.byDeptTitle")}</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:missedLogs.byDeptSub")}</div>
-          </div>
-          <div className="text-[8px] text-[#9A9AA0] mb-2 ps-[120px]">
-            {t("reports:missedLogs.byDeptAxis")} <span className="rtl:inline-block rtl:rotate-180">→</span>
-          </div>
-          {deptRows.length === 0 ? (
-            <p className="text-[12px] text-[#8B8B92] py-8 text-center">{t("reports:missedLogs.noDeptData")}</p>
-          ) : (
-            <div className="space-y-2.5">
-              {deptRows.map((row) => (
-                <div key={row.name} className="flex items-center gap-2.5">
-                  <div className="w-[110px] shrink-0 text-[11px] font-medium text-[#55555C] truncate" title={row.name}>
-                    {row.name}
+              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+                <div className="flex items-center gap-3 p-3.5 rounded-xl bg-[#faf9f8] border border-[#ebe7e4]">
+                  <span className="zr-avatar lg">
+                    {initialsFromName(selectedRow.name)}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-[14px] font-semibold text-[#222225] truncate">
+                      {selectedRow.name}
+                    </h3>
+                    <p className="text-[12px] text-[#737579] truncate">
+                      {selectedRow.department} · {selectedRow.date}
+                    </p>
                   </div>
-                  <div className="flex-1 h-2 rounded-full bg-[#F0F0F2] overflow-hidden min-w-0">
-                    <div
-                      className="h-full rounded-full bg-[#EB5A1E]"
-                      style={{ width: `${Math.min(100, row.pct)}%` }}
-                    />
-                  </div>
-                  <div className="w-10 text-end text-[11px] font-semibold text-[#333338]">{formatNumber(row.value)}</div>
+                  <span
+                    className={`zr-pill ${
+                      selectedRow.status === "Missed" ? "red" : "amber"
+                    }`}
+                  >
+                    <span className="zr-pill-dot" />
+                    {selectedRow.status}
+                  </span>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
 
-        <div className="bg-white border border-black/[0.075] rounded-xl p-4 min-w-0">
-          <div className="mb-3">
-            <div className="text-[13px] font-bold text-[#17171A]">{t("reports:missedLogs.trendTitle")}</div>
-            <div className="text-[10px] text-[#96969D] mt-0.5">{t("reports:missedLogs.trendSub")}</div>
-          </div>
-          <div className="h-[180px]">
-            <svg viewBox="0 0 700 180" preserveAspectRatio="none" className="w-full h-full overflow-visible">
-              <g stroke="#E8E8EB" strokeWidth="1">
-                <line x1="48" y1="25" x2="680" y2="25" />
-                <line x1="48" y1="62" x2="680" y2="62" />
-                <line x1="48" y1="99" x2="680" y2="99" />
-                <line x1="48" y1="136" x2="680" y2="136" />
-              </g>
-              <line x1="48" y1="20" x2="48" y2="145" stroke="#CFCFD5" strokeWidth="1" />
-              <line x1="48" y1="145" x2="680" y2="145" stroke="#CFCFD5" strokeWidth="1" />
-              <g fill="#A0A0A7" fontSize="9">
-                <text x="40" y="139" textAnchor="end">{formatNumber(0)}</text>
-                <text x="40" y="102" textAnchor="end">{formatNumber(Math.round(trendYMax / 3))}</text>
-                <text x="40" y="65" textAnchor="end">{formatNumber(Math.round((trendYMax * 2) / 3))}</text>
-                <text x="40" y="28" textAnchor="end">{formatNumber(trendYMax)}</text>
-              </g>
-              <text
-                x="14"
-                y="88"
-                fill="#A0A0A7"
-                fontSize="9"
-                transform="rotate(-90 14 88)"
-                textAnchor="middle"
-              >
-                {t("reports:missedLogs.trendAxis")}
-              </text>
-              {(() => {
-                const n = trend7.length;
-                const x0 = 55;
-                const x1 = 625;
-                const y0 = 145;
-                const yTop = 25;
-                const span = Math.max(1, n - 1);
-                const yFor = (v: number) =>
-                  y0 - (Math.min(trendYMax, Math.max(0, v)) / trendYMax) * (y0 - yTop);
-                const pts = trend7.map((d, i) => ({
-                  x: x0 + ((x1 - x0) * i) / span,
-                  y: yFor(d.count),
-                  label: d.label,
-                }));
-                const path = pts
-                  .map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-                  .join(" ");
-                return (
-                  <>
-                    {pts.map((p) => (
-                      <text key={p.label} x={p.x} y={162} textAnchor="middle" fill="#A0A0A7" fontSize="9">
-                        {p.label}
-                      </text>
-                    ))}
-                    {path && (
-                      <path d={path} fill="none" stroke="#EB5A1E" strokeWidth="2.5" strokeLinejoin="round" />
-                    )}
-                    <g fill="#EB5A1E">
-                      {pts.map((p) => (
-                        <circle key={"c" + p.label} cx={p.x} cy={p.y} r={4} />
-                      ))}
-                    </g>
-                  </>
-                );
-              })()}
-            </svg>
-          </div>
-        </div>
-      </div>
-
-      {/* Data table */}
-      <div className="bg-white border border-black/[0.075] rounded-[13px] overflow-hidden min-w-0">
-        <div className="overflow-x-auto">
-          <div className="min-w-[900px]">
-            <div
-              className={cn(filteredMissed.length > 8 && "max-h-[470px] overflow-y-auto")}
-              style={{ scrollbarGutter: "stable" }}
-            >
-              <div
-                className="sticky top-0 z-10 grid items-center gap-3 bg-[#F8F7F6] border-b border-black/[0.07] min-h-[38px] px-[13px] text-[9px] font-bold text-[#A0A0A7] tracking-[0.055em]"
-                style={{ gridTemplateColumns: "minmax(180px,1fr) 140px 125px 110px 120px 120px" }}
-              >
-                <div>{t("reports:missedLogs.columns.employee")}</div>
-                <div>{t("reports:missedLogs.columns.department")}</div>
-                <div>{t("reports:missedLogs.columns.date")}</div>
-                <div>{t("reports:missedLogs.columns.detected")}</div>
-                <div className="text-center">{t("reports:missedLogs.columns.misses")}</div>
-                <div className="text-center">{t("reports:missedLogs.columns.action")}</div>
-              </div>
-              {filteredMissed.length === 0 ? (
-                <div className="text-center text-[12px] text-[#8B8B92] py-8">{t("reports:missedLogs.empty")}</div>
-              ) : (
-                filteredMissed.map((m) => {
-                  const missCount = m.user_id ? missCountByUser[m.user_id] || 1 : 1;
-                  return (
-                    <div
-                      key={m.id}
-                      className="grid items-center gap-3 min-h-[48px] px-[13px] py-2 border-b border-black/[0.05] last:border-b-0 text-[10.5px] text-[#4B4B52] hover:bg-[#FCFBFA]"
-                      style={{ gridTemplateColumns: "minmax(180px,1fr) 140px 125px 110px 120px 120px" }}
-                    >
-                      <div className="font-bold text-[#303035] whitespace-nowrap overflow-hidden text-ellipsis">
-                        {(m.users as any)?.full_name || "—"}
-                      </div>
-                      <div className="min-w-0 whitespace-nowrap overflow-hidden text-ellipsis">
-                        {(m.users as any)?.department || "—"}
-                      </div>
-                      <div>{formatDate(parseISO(m.log_date), "MMM d, yyyy")}</div>
-                      <div className="text-[#8B8B92]">{toArabicDigits(formatPKTTime(m.detected_at))}</div>
-                      <div className="flex justify-center">
-                        <span className="inline-flex items-center justify-center min-h-[22px] px-2 rounded-full text-[8.5px] font-bold bg-[#FDF3E3] text-[#A9720B] whitespace-nowrap">
-                          {missCount === 1
-                            ? t("reports:missedLogs.missSingular", { count: formatNumber(missCount) })
-                            : t("reports:missedLogs.missPlural", { count: formatNumber(missCount) })}
-                        </span>
-                      </div>
-                      <div className="flex justify-center">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-[30px] px-2.5 text-[9px] font-semibold"
-                          disabled={!m.user_id || remindingId === m.id}
-                          onClick={() => sendReminder(m)}
-                        >
-                          {remindingId === m.id ? "…" : t("reports:missedLogs.remind")}
-                        </Button>
-                      </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-3 rounded-xl border border-[#ebe7e4] bg-white">
+                    <div className="text-[11px] text-[#737579]">Expected</div>
+                    <div className="text-[18px] font-bold text-[#222225] mt-1 tabular-nums">
+                      {formatHours(selectedRow.expectedHours, 0)}
                     </div>
-                  );
-                })
-              )}
+                  </div>
+                  <div className="p-3 rounded-xl border border-[#ebe7e4] bg-white">
+                    <div className="text-[11px] text-[#737579]">Logged</div>
+                    <div className="text-[18px] font-bold text-[#222225] mt-1 tabular-nums">
+                      {formatHours(selectedRow.loggedHours)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl border border-[#ebe7e4] bg-white">
+                    <div className="text-[11px] text-[#737579]">Outstanding</div>
+                    <div className="text-[18px] font-bold text-[#222225] mt-1 tabular-nums">
+                      {formatHours(
+                        Math.max(
+                          0,
+                          selectedRow.expectedHours - selectedRow.loggedHours
+                        )
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="py-8 text-center border border-[#ebe7e4] rounded-xl bg-[#faf9f8]">
+                  <Clock className="h-6 w-6 mx-auto text-[#9a9ca2] mb-2" />
+                  <p className="text-[13px] font-semibold text-[#222225]">
+                    {selectedRow.status === "Missed"
+                      ? "No work log submitted"
+                      : "Partial work log recorded"}
+                  </p>
+                  <p className="text-[12px] text-[#737579] mt-0.5 px-4">
+                    Review and send an in-app reminder so {selectedRow.name} can complete
+                    their log for {selectedRow.date}.
+                  </p>
+                </div>
+              </div>
+
+              <div className="px-6 py-3.5 border-t border-[#f0ece9] flex justify-end gap-2 bg-white">
+                <button
+                  type="button"
+                  className="zr-btn"
+                  onClick={() => setSelectedRow(null)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="zr-btn primary"
+                  onClick={() => {
+                    const row = selectedRow;
+                    setSelectedRow(null);
+                    openReminderModal(row);
+                  }}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  Remind
+                </button>
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* Remind Modal — Exact HTML nudgeForm() */}
+      <Dialog open={nudgeOpen} onOpenChange={setNudgeOpen}>
+        <DialogContent
+          overlayClassName="zr-dialog-overlay"
+          className="zr-page max-w-lg w-[92vw] p-0 overflow-hidden bg-white border border-[#ebe7e4]"
+        >
+          <DialogHeader className="px-5 py-4 border-b border-[#e9e8e5] text-left">
+            <DialogTitle className="text-[16px] font-semibold text-[#1a1b1e]">
+              Preview team reminder
+            </DialogTitle>
+            <DialogDescription className="text-[12px] text-[#737579]">
+              Review recipient and message before sending an in-app log reminder.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleConfirmReminder}>
+            <div className="px-5 py-4 space-y-3.5">
+              <div className="zr-field">
+                <label htmlFor="zr-missed-recipient">
+                  Recipient <span className="text-[#ec581f]">*</span>
+                </label>
+                <select
+                  id="zr-missed-recipient"
+                  className="zr-select w-full"
+                  value={nudgeRecipientId}
+                  onChange={(e) => setNudgeRecipientId(e.target.value)}
+                  disabled={isSending}
+                  required
+                >
+                  {uniqueRecipients.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="zr-field">
+                <label htmlFor="zr-missed-message">
+                  Message <span className="text-[#ec581f]">*</span>
+                </label>
+                <textarea
+                  id="zr-missed-message"
+                  rows={4}
+                  className="zr-input w-full py-2"
+                  style={{ height: "auto", minHeight: 88, resize: "vertical" }}
+                  value={nudgeMessage}
+                  onChange={(e) => setNudgeMessage(e.target.value)}
+                  disabled={isSending}
+                  required
+                />
+              </div>
+
+              <div className="flex items-center gap-2 rounded-lg border border-[#e9e8e5] bg-[#f8f7f5] px-3 py-2 text-[11.5px] text-[#67676d]">
+                <Info className="h-3.5 w-3.5 shrink-0 text-[#ec581f]" />
+                <span>
+                  This will send an in-app notification to the selected employee.
+                </span>
+              </div>
             </div>
-          </div>
-        </div>
-      </div>
-    </div>
+
+            <div className="px-5 py-3 border-t border-[#e9e8e5] flex items-center justify-end gap-2 bg-[#fbfaf8]">
+              <button
+                type="button"
+                className="zr-btn"
+                onClick={() => setNudgeOpen(false)}
+                disabled={isSending}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="zr-btn primary"
+                disabled={isSending || !nudgeRecipientId || !nudgeMessage.trim()}
+              >
+                <Send className="h-3.5 w-3.5" />
+                {isSending ? "Sending..." : "Send reminder"}
+              </button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

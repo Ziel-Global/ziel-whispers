@@ -311,7 +311,7 @@ export function useLeaveAdminData() {
     return wfhRequests.filter((r: any) => r.status === wfhStatusFilter);
   }, [wfhRequests, wfhStatusFilter]);
 
-  const handleWfhAction = async (id: string, type: "approve" | "reject", userId: string) => {
+  const handleWfhAction = async (id: string, type: "approve" | "reject", userId: string): Promise<boolean> => {
     try {
       const newStatus = type === "approve" ? "approved" : "rejected";
       const { error } = await supabase.from("remote_work_requests").update({
@@ -362,15 +362,18 @@ export function useLeaveAdminData() {
       toast.success(`Work From Home request ${type}d`);
       await queryClient.refetchQueries({ queryKey: ["admin-wfh-requests"], type: "all" });
       await queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" });
+      return true;
     } catch (err: any) {
       toast.error(err.message);
+      return false;
     }
   };
 
-  const handleAction = async () => {
-    if (!actionModal) return;
-    const { type, request } = actionModal;
-    if (type === "reject" && !adminComment.trim()) { toast.error("Rejection reason is required"); return; }
+  /** True when the decision was saved. */
+  const handleAction = async (modal = actionModal): Promise<boolean> => {
+    if (!modal) return false;
+    const { type, request } = modal;
+    if (type === "reject" && !adminComment.trim()) { toast.error("Rejection reason is required"); return false; }
 
     setProcessing(true);
     try {
@@ -391,7 +394,8 @@ export function useLeaveAdminData() {
         queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] }),
         queryClient.invalidateQueries({ queryKey: ["my-half-day-hours"] }),
       ]);
-    } catch (err: any) { toast.error(err.message); }
+      return true;
+    } catch (err: any) { toast.error(err.message); return false; }
     finally { setProcessing(false); }
   };
 

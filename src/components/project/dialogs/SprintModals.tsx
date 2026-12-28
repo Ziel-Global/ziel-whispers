@@ -12,6 +12,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Search, X } from "lucide-react";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { getLocalizedText } from "@/lib/localizedContent";
+import { LocalizedInput } from "@/components/ui/localized-field";
+import { Btn, Drawer, tx, useAdminUi } from "@/components/admin/kit";
 
 export interface SprintModalsProps {
   addSprintOpen: boolean; setAddSprintOpen: (open: boolean) => void;
@@ -19,6 +23,7 @@ export interface SprintModalsProps {
   sprintTasksOpen: boolean; setSprintTasksOpen: (open: boolean) => void;
   selectedSprint: any;
   sprintName: string; setSprintName: (v: string) => void;
+  sprintNameLoc?: string; setSprintNameLoc?: (v: string) => void;
   sprintStartDate: string; setSprintStartDate: (v: string) => void;
   sprintEndDate: string; setSprintEndDate: (v: string) => void;
   sprintPhaseId: string; setSprintPhaseId: (v: string) => void;
@@ -26,6 +31,7 @@ export interface SprintModalsProps {
   sprintTaskSearch: string; setSprintTaskSearch: (v: string) => void;
   editSprintId: string | null; setEditSprintId: (v: string | null) => void;
   editSprintName: string; setEditSprintName: (v: string) => void;
+  editSprintNameLoc?: string; setEditSprintNameLoc?: (v: string) => void;
   editSprintStartDate: string; setEditSprintStartDate: (v: string) => void;
   editSprintEndDate: string; setEditSprintEndDate: (v: string) => void;
   editSprintStatus: string; setEditSprintStatus: (v: string) => void;
@@ -45,6 +51,9 @@ export interface SprintModalsProps {
 
 export function SprintModals(props: SprintModalsProps) {
   const { t } = useTranslation(["projectModals", "common"]);
+  const { language } = useLanguage();
+  const adminUi = useAdminUi();
+  const closeNewSprint = () => { props.setAddSprintOpen(false); props.setSprintTaskIds([]); };
   const statusColor = (statusId: string | null) => {
     if (!statusId) return "";
     return getStatusColor(props.workflowStatuses || [], statusId);
@@ -57,10 +66,13 @@ export function SprintModals(props: SprintModalsProps) {
     editSprintOpen, setEditSprintOpen,
     sprintTasksOpen, setSprintTasksOpen,
     selectedSprint, sprintName, setSprintName,
+    sprintNameLoc, setSprintNameLoc,
     sprintStartDate, setSprintStartDate, sprintEndDate, setSprintEndDate,
     sprintPhaseId, setSprintPhaseId, sprintTaskIds, setSprintTaskIds,
     editSprintId, setEditSprintId,
-    editSprintName, setEditSprintName, editSprintStartDate, setEditSprintStartDate,
+    editSprintName, setEditSprintName,
+    editSprintNameLoc, setEditSprintNameLoc,
+    editSprintStartDate, setEditSprintStartDate,
     editSprintEndDate, setEditSprintEndDate, editSprintStatus, setEditSprintStatus,
     editSprintPhaseId, setEditSprintPhaseId, editSprintTaskIds, setEditSprintTaskIds,
     createSprint, handleEditSprintSave, tasks, phases,
@@ -71,7 +83,7 @@ export function SprintModals(props: SprintModalsProps) {
     <>
       <Dialog open={sprintTasksOpen} onOpenChange={setSprintTasksOpen}>
         <DialogContent>
-          <DialogHeader><DialogTitle>{t("sprint.tasksTitle", { name: selectedSprint?.name || "" })}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("sprint.tasksTitle", { name: getLocalizedText(selectedSprint?.name, selectedSprint?.translations, "name", language) })}</DialogTitle></DialogHeader>
           {(() => {
             const sprintTasks = (tasks || []).filter((task: any) => task.sprint_id === selectedSprint?.id);
             if (sprintTasks.length === 0) return <p className="text-sm text-muted-foreground py-4">{t("sprint.noTasks")}</p>;
@@ -80,7 +92,7 @@ export function SprintModals(props: SprintModalsProps) {
                 {sprintTasks.map((task: any) => (
                   <div key={task.id} className="flex items-center justify-between p-3 border rounded-md">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-sm font-medium">{task.title}</span>
+                      <span className="text-sm font-medium">{getLocalizedText(task.title, task.translations, "title", language)}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <Badge className={statusColor(task.status_id) || ""}>{getStatusDisplay(workflowStatuses || [], task.status_id).name}</Badge>
@@ -97,13 +109,49 @@ export function SprintModals(props: SprintModalsProps) {
       </Dialog>
 
       {/* Add Sprint Dialog */}
-      <Dialog open={addSprintOpen} onOpenChange={(open) => { setAddSprintOpen(open); if (!open) { setSprintTaskIds([]); } }}>
+      {adminUi && addSprintOpen && (
+        <Drawer center t="New sprint" onClose={closeNewSprint} foot={<><Btn l="Cancel" on={closeNewSprint} /><button type="submit" form="new-sprint" className="btn primary">{tx("Create sprint")}</button></>}>
+          <form id="new-sprint" className="form-grid" onSubmit={createSprint}>
+            <div className="field">
+              <label htmlFor="sprint-name">{tx("Sprint name")} <span className="required">*</span></label>
+              <LocalizedInput id="sprint-name" value={sprintName} onChange={setSprintName} translatedValue={sprintNameLoc ?? ""} onTranslatedChange={setSprintNameLoc ?? (() => {})} required />
+            </div>
+            <div className="field">
+              <label htmlFor="sprint-phase">{tx("Phase")}</label>
+              <select id="sprint-phase" className="select" value={sprintPhaseId} onChange={(e) => setSprintPhaseId(e.target.value)}>
+                <option value="">{tx("No phase")}</option>
+                {(phases || []).map((p: any) => <option key={p.id} value={p.id}>{getLocalizedText(p.title, p.translations, "title", language)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="sprint-start">{tx("Start date")} <span className="required">*</span></label>
+              <input id="sprint-start" type="date" value={sprintStartDate} onChange={(e) => setSprintStartDate(e.target.value)} required max={sprintEndDate || undefined} />
+            </div>
+            <div className="field">
+              <label htmlFor="sprint-end">{tx("End date")} <span className="required">*</span></label>
+              <input id="sprint-end" type="date" value={sprintEndDate} onChange={(e) => setSprintEndDate(e.target.value)} required min={sprintStartDate || undefined} />
+            </div>
+          </form>
+        </Drawer>
+      )}
+      <Dialog open={addSprintOpen && !adminUi} onOpenChange={(open) => { setAddSprintOpen(open); if (!open) { setSprintTaskIds([]); } }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{t("sprint.addTitle")}</DialogTitle></DialogHeader>
           <form onSubmit={createSprint} className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("sprint.sprintName")}</label>
-              <Input value={sprintName} onChange={(e) => setSprintName(e.target.value)} placeholder={t("sprint.sprintNamePlaceholder")} required />
+              {setSprintNameLoc ? (
+                <LocalizedInput
+                  value={sprintName}
+                  onChange={setSprintName}
+                  translatedValue={sprintNameLoc ?? ""}
+                  onTranslatedChange={setSprintNameLoc}
+                  placeholder={t("sprint.sprintNamePlaceholder")}
+                  required
+                />
+              ) : (
+                <Input value={sprintName} onChange={(e) => setSprintName(e.target.value)} placeholder={t("sprint.sprintNamePlaceholder")} required />
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("sprint.phase")}</label>
@@ -111,7 +159,7 @@ export function SprintModals(props: SprintModalsProps) {
                 <SelectTrigger><SelectValue placeholder={t("sprint.selectPhase")} /></SelectTrigger>
                 <SelectContent>
                   {(phases || []).map((p: any) => (
-                    <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
+                    <SelectItem key={p.id} value={p.id}>{getLocalizedText(p.title, p.translations, "title", language)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -132,7 +180,7 @@ export function SprintModals(props: SprintModalsProps) {
                     const task = (tasks || []).find((tk: any) => tk.id === tid);
                     return task ? (
                       <Badge key={tid} variant="secondary" className="text-xs gap-1">
-                        {task.title}
+                        {getLocalizedText(task.title, task.translations, "title", language)}
                         <button type="button" onClick={() => setSprintTaskIds((prev) => prev.filter((id) => id !== tid))} className="ms-0.5 hover:text-destructive">
                           <X className="h-3 w-3" />
                         </button>
@@ -167,7 +215,7 @@ export function SprintModals(props: SprintModalsProps) {
                               className="flex items-center gap-2"
                             >
                               <Checkbox checked={isSelected} disabled={disabled} className="pointer-events-none" />
-                              <TruncatedTitle text={task.title} className="flex-1 truncate font-medium" />
+                              <TruncatedTitle text={getLocalizedText(task.title, task.translations, "title", language)} className="flex-1 truncate font-medium" />
                               <Badge variant="secondary" className="text-[10px] shrink-0">{task.users?.full_name || t("common.unassigned")}</Badge>
                               <Badge className={`text-[10px] shrink-0 ${statusColor(task.status_id) || ""}`}>{getStatusDisplay(workflowStatuses || [], task.status_id).name}</Badge>
                               {isAssignedToSprint && <span className="text-[10px] text-amber-600 shrink-0 whitespace-nowrap">{t("sprint.inSprint", { sprint: sprintMap[task.sprint_id] || t("sprint.defaultSprint") })}</span>}
@@ -192,7 +240,18 @@ export function SprintModals(props: SprintModalsProps) {
           <form onSubmit={handleEditSprintSave} className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("sprint.sprintName")}</label>
-              <Input value={editSprintName} onChange={(e) => setEditSprintName(e.target.value)} placeholder={t("sprint.editSprintNamePlaceholder")} required />
+              {setEditSprintNameLoc ? (
+                <LocalizedInput
+                  value={editSprintName}
+                  onChange={setEditSprintName}
+                  translatedValue={editSprintNameLoc ?? ""}
+                  onTranslatedChange={setEditSprintNameLoc}
+                  placeholder={t("sprint.editSprintNamePlaceholder")}
+                  required
+                />
+              ) : (
+                <Input value={editSprintName} onChange={(e) => setEditSprintName(e.target.value)} placeholder={t("sprint.editSprintNamePlaceholder")} required />
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("sprint.phaseRequired")}</label>
@@ -200,7 +259,7 @@ export function SprintModals(props: SprintModalsProps) {
                 <SelectTrigger><SelectValue placeholder={t("sprint.selectPhase")} /></SelectTrigger>
                 <SelectContent>
                   {(phases || []).map((p: any) => (
-                    <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
+                    <SelectItem key={p.id} value={p.id}>{getLocalizedText(p.title, p.translations, "title", language)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -221,7 +280,7 @@ export function SprintModals(props: SprintModalsProps) {
                     const task = (tasks || []).find((tk: any) => tk.id === tid);
                     return task ? (
                       <Badge key={tid} variant="secondary" className="text-xs gap-1">
-                        {task.title}
+                        {getLocalizedText(task.title, task.translations, "title", language)}
                         <button type="button" onClick={() => setEditSprintTaskIds((prev) => prev.filter((id) => id !== tid))} className="ms-0.5 hover:text-destructive">
                           <X className="h-3 w-3" />
                         </button>
@@ -256,7 +315,7 @@ export function SprintModals(props: SprintModalsProps) {
                               className="flex items-center gap-2"
                             >
                               <Checkbox checked={isSelected} disabled={disabled} className="pointer-events-none" />
-                              <TruncatedTitle text={task.title} className="flex-1 truncate font-medium" />
+                              <TruncatedTitle text={getLocalizedText(task.title, task.translations, "title", language)} className="flex-1 truncate font-medium" />
                               <Badge variant="secondary" className="text-[10px] shrink-0">{task.users?.full_name || t("common.unassigned")}</Badge>
                               <Badge className={`text-[10px] shrink-0 ${statusColor(task.status_id) || ""}`}>{getStatusDisplay(workflowStatuses || [], task.status_id).name}</Badge>
                               {isAssignedToOtherSprint && <span className="text-[10px] text-amber-600 shrink-0 whitespace-nowrap">{t("sprint.inSprint", { sprint: sprintMap[task.sprint_id] || t("sprint.defaultSprint") })}</span>}

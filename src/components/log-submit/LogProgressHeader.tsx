@@ -29,10 +29,10 @@ export function LogProgressHeader({
   remainingHoursForTarget,
 }: LogProgressHeaderProps) {
   const { t } = useTranslation("logs");
-  const { isArabic } = useLanguage();
+  const { isArabic, isFrench } = useLanguage();
 
   const todayFormatted = toArabicDigits(
-    new Intl.DateTimeFormat(isArabic ? "ar-EG" : "en-US", {
+    new Intl.DateTimeFormat(isArabic ? "ar-EG" : isFrench ? "fr-FR" : "en-US", {
       timeZone: "Asia/Karachi",
       weekday: "long",
       month: "long",

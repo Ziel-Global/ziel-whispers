@@ -5,12 +5,20 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  buildTranslationsPayload,
+  getFieldTranslation,
+  validateLocalizedField,
+} from "@/lib/localizedContent";
 import { useWorkSettings, getPKTDateString, formatPKTTime } from "@/hooks/useWorkSettings";
 import { addDaysToDateStr, getActiveHourlyLeave, getFullDayLeaveForDate } from "@/lib/hourlyLeave";
 import { useServerClock } from "@/hooks/useServerClock";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { getAvatarUrl, MISC_PROJECT_ID } from "@/lib/utils";
+import i18n from "@/i18n";
+import { fetchCapacityFullDates, formatFullDates } from "@/lib/leaveCapacity";
+import { formatHours, getAvatarUrl, MISC_PROJECT_ID } from "@/lib/utils";
 import {
   countWorkingDaysInRange,
   DEFAULT_WORKING_DAYS_COUNT,
@@ -52,8 +60,10 @@ export const clientEditSchema = z.object({
   project_ids: z.array(z.string()).optional(),
 });
 
-export function useEmployeeProfileData(id: string | undefined) {
+export function useEmployeeProfileData(id: string | undefined, onSaved?: () => void) {
   const { profile: myProfile } = useAuth();
+  const { language } = useLanguage();
+  const [fullNameTranslated, setFullNameTranslated] = useState("");
   const queryClient = useQueryClient();
   const { expectedDailyHours } = useWorkSettings();
 
@@ -86,6 +96,7 @@ export function useEmployeeProfileData(id: string | undefined) {
   // Feature 2 — Access Controls
   const [employeeRemoteAccess, setEmployeeRemoteAccess] = useState(false);
   const [employeeRestrictLogs, setEmployeeRestrictLogs] = useState(true);
+  const [employeeTaskTimerEnabled, setEmployeeTaskTimerEnabled] = useState(true);
   const [employeeRemoteAccessFrom, setEmployeeRemoteAccessFrom] = useState("");
   const [employeeRemoteAccessTo, setEmployeeRemoteAccessTo] = useState("");
   const [employeeIsOnLeave, setEmployeeIsOnLeave] = useState(false);
@@ -239,8 +250,9 @@ export function useEmployeeProfileData(id: string | undefined) {
         role: employee.role || "client member",
         project_ids: clientProjectIds || [],
       });
+      setFullNameTranslated(getFieldTranslation((employee as any).translations, "full_name", language));
     }
-  }, [employee, clientProjectIds, isClientMember, clientEditForm]);
+  }, [employee, clientProjectIds, isClientMember, clientEditForm, language]);
 
   // Logged Hours tab — month boundaries
   const [lhYear, lhMonth] = loggedHoursMonth.split("-").map(Number);
@@ -476,13 +488,15 @@ export function useEmployeeProfileData(id: string | undefined) {
       setLogEditDays(employee.log_edit_days?.toString() ?? "");
       setEmployeeRemoteAccess(employee.remote_access ?? false);
       setEmployeeRestrictLogs((employee as any).restrict_logs ?? true);
+      setEmployeeTaskTimerEnabled((employee as any).task_timer_enabled ?? true);
       setEmployeeRemoteAccessFrom(getPKTDateString());
       setEmployeeRemoteAccessTo(getPKTDateString());
       setEmployeeIsOnLeave(employee.is_on_leave ?? isOnLeaveToday);
       setEmployeeIsOnLeaveFrom(employee.is_on_leave_from ?? "");
       setEmployeeIsOnLeaveTo(employee.is_on_leave_to ?? "");
+      setFullNameTranslated(getFieldTranslation((employee as any).translations, "full_name", language));
     }
-  }, [employee, form, isOnLeaveToday]);
+  }, [employee, form, isOnLeaveToday, language]);
 
   const avatarUrl = getAvatarUrl(employee?.avatar_url);
   const canEdit = isAdmin;
@@ -500,8 +514,21 @@ export function useEmployeeProfileData(id: string | undefined) {
       }
       const hasCustomShift = data.shift_start !== globalShiftStart || data.shift_end !== globalShiftEnd;
 
+      const fullNameCheck = validateLocalizedField(data.full_name, fullNameTranslated, language, {
+        required: true,
+      });
+      if (!fullNameCheck.valid) {
+        toast.error(fullNameCheck.error);
+        setSaving(false);
+        return;
+      }
+      const nextTranslations = buildTranslationsPayload((employee as any).translations, language, {
+        full_name: fullNameTranslated,
+      });
+
       const { error } = await supabase.from("users").update({
         full_name: data.full_name,
+        translations: nextTranslations,
         phone: data.phone || null,
         designation: data.designation,
         department: data.department,
@@ -535,6 +562,7 @@ export function useEmployeeProfileData(id: string | undefined) {
       });
 
       toast.success("Profile updated");
+      onSaved?.();
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       queryClient.invalidateQueries({ queryKey: ["all-employees"] });
@@ -560,10 +588,21 @@ export function useEmployeeProfileData(id: string | undefined) {
 
   const saveClientMemberProfile = async (data: z.infer<typeof clientEditSchema>) => {
     if (!employee) return;
+    const fullNameCheck = validateLocalizedField(data.full_name, fullNameTranslated, language, {
+      required: true,
+    });
+    if (!fullNameCheck.valid) {
+      toast.error(fullNameCheck.error);
+      return;
+    }
+    const nextTranslations = buildTranslationsPayload((employee as any).translations, language, {
+      full_name: fullNameTranslated,
+    });
     setSaving(true);
     try {
       const { error } = await supabase.from("users").update({
         full_name: data.full_name,
+        translations: nextTranslations,
         email: data.email,
         phone: data.phone || null,
         join_date: data.join_date,
@@ -655,6 +694,7 @@ export function useEmployeeProfileData(id: string | undefined) {
       });
 
       toast.success("Client Member profile updated");
+      onSaved?.();
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       queryClient.invalidateQueries({ queryKey: ["all-employees"] });
@@ -831,9 +871,12 @@ export function useEmployeeProfileData(id: string | undefined) {
 
     setSavingAccessControls(true);
     try {
+      const isTimerEligible = ["employee", "project_manager", "hr_manager"].includes(employee.role);
+      const prevTaskTimerEnabled = (employee as any).task_timer_enabled ?? true;
       const { error } = await supabase.from("users").update({
         remote_access: employeeRemoteAccess,
         ...(["employee", "project_manager", "hr_manager", "manager"].includes(employee.role) ? { restrict_logs: employeeRestrictLogs } : {}),
+        ...(isTimerEligible ? { task_timer_enabled: employeeTaskTimerEnabled } : {}),
         remote_access_from: employeeRemoteAccess ? employeeRemoteAccessFrom : null,
         remote_access_to: employeeRemoteAccess ? employeeRemoteAccessTo : null,
         remote_access_bulk: null,
@@ -842,6 +885,21 @@ export function useEmployeeProfileData(id: string | undefined) {
         is_on_leave_to: employeeIsOnLeave ? employeeIsOnLeaveTo : null,
       } as any).eq("id", employee.id);
       if (error) throw error;
+
+      if (isTimerEligible && prevTaskTimerEnabled !== employeeTaskTimerEnabled && myProfile?.id) {
+        await supabase.from("audit_logs").insert({
+          actor_id: myProfile.id,
+          action: "user.task_timer_enabled_changed",
+          target_entity: "users",
+          target_id: employee.id,
+          metadata: {
+            previous_task_timer_enabled: prevTaskTimerEnabled,
+            new_task_timer_enabled: employeeTaskTimerEnabled,
+            previous_logging_mode: prevTaskTimerEnabled ? "task_based" : "manual",
+            new_logging_mode: employeeTaskTimerEnabled ? "task_based" : "manual",
+          },
+        } as any);
+      }
 
       if (employeeIsOnLeave && employeeIsOnLeaveFrom && employeeIsOnLeaveTo) {
         const empDaysOfWeek = normalizeWorkingDaysOfWeek(
@@ -894,6 +952,12 @@ export function useEmployeeProfileData(id: string | undefined) {
       }
 
       toast.success("Access controls updated and leave synced");
+
+      // Admin grant overrides the daily leave limit; warn if the dates were already full
+      if (employeeIsOnLeave && employeeIsOnLeaveFrom && employeeIsOnLeaveTo) {
+        const full = await fetchCapacityFullDates("leave", employeeIsOnLeaveFrom, employeeIsOnLeaveTo, employee.id);
+        if (full.length) toast.warning(i18n.t("leave:capacity.adminOverride", { dates: formatFullDates(full) }));
+      }
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["my-leave-requests"] });
       queryClient.invalidateQueries({ queryKey: ["my-used-leave-days"] });
@@ -909,7 +973,7 @@ export function useEmployeeProfileData(id: string | undefined) {
   const exportWorkLogs = () => {
     const header = "Date,Project,Category,Hours,Description,Submitted At\n";
     const rows = workLogs.map((l: any) =>
-      `"${l.log_date}","${l.projects?.name || ""}","${l.category}",${l.hours},"${l.description?.replace(/"/g, '""')}","${format(new Date(l.submitted_at), "h:mm a")}"`
+      `"${l.log_date}","${l.projects?.name || ""}","${l.category}","${formatHours(Number(l.hours || 0))}","${l.description?.replace(/"/g, '""')}","${format(new Date(l.submitted_at), "h:mm a")}"`
     ).join("\n");
     const blob = new Blob([header + rows], { type: "text/csv" });
     const a = document.createElement("a");
@@ -1000,6 +1064,8 @@ export function useEmployeeProfileData(id: string | undefined) {
     setEmployeeRemoteAccess,
     employeeRestrictLogs,
     setEmployeeRestrictLogs,
+    employeeTaskTimerEnabled,
+    setEmployeeTaskTimerEnabled,
     employeeRemoteAccessFrom,
     setEmployeeRemoteAccessFrom,
     employeeRemoteAccessTo,
@@ -1014,6 +1080,8 @@ export function useEmployeeProfileData(id: string | undefined) {
     handleSaveAccessControls,
     form,
     onSubmit,
+    fullNameTranslated,
+    setFullNameTranslated,
     canEdit,
     adminNewPassword,
     setAdminNewPassword,

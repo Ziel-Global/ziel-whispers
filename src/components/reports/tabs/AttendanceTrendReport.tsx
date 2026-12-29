@@ -5,8 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ZrDonutChart, ZrLineChart } from "@/components/shared/ZrCharts";
 import { useAuth } from "@/contexts/AuthContext";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
-import { supabase } from "@/integrations/supabase/client";
-import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
+import { analyticsApi } from "@/lib/api/analytics";
 
 export function AttendanceTrendReport() {
   const { user, tenant } = useAuth();
@@ -16,48 +15,17 @@ export function AttendanceTrendReport() {
     [todayPKT]
   );
 
-  const { data: employees = [], isLoading: loadingUsers } = useQuery({
-    queryKey: ["report-att-trend-users", tenant?.id],
+  const { data: trendBundle, isLoading } = useQuery({
+    queryKey: ["report-att-trend", tenant?.id, startPKT, todayPKT],
     enabled: !!user?.id,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, full_name, role, status")
-        .eq("status", "active")
-        .in("role", [...WORKFORCE_ROLES]);
-      if (error) throw error;
-      return (data || []).filter((u) => isWorkforceMember(u));
-    },
+    queryFn: async () => analyticsApi.getAttendanceTrendReport(startPKT, todayPKT),
   });
 
-  const { data: attendance = [], isLoading: loadingAtt } = useQuery({
-    queryKey: ["report-att-trend-rows", tenant?.id, startPKT, todayPKT],
-    enabled: !!user?.id,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("user_id, date, clock_in")
-        .gte("date", startPKT)
-        .lte("date", todayPKT);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  const { data: todayLeaves = [] } = useQuery({
-    queryKey: ["report-att-trend-leaves", tenant?.id, todayPKT],
-    enabled: !!user?.id,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("user_id")
-        .eq("status", "approved")
-        .lte("start_date", todayPKT)
-        .gte("end_date", todayPKT);
-      if (error) return [];
-      return data || [];
-    },
-  });
+  const loadingUsers = isLoading;
+  const loadingAtt = isLoading;
+  const employees = trendBundle?.employees || [];
+  const attendance = trendBundle?.attendance || [];
+  const todayLeaves = trendBundle?.todayLeaves || [];
 
   const { labels, dailyRates, presentToday, onLeaveToday, absentToday } =
     useMemo(() => {

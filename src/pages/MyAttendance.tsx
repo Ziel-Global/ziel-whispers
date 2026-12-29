@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { attendanceApi } from "@/lib/api/attendance";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
@@ -64,114 +64,42 @@ export default function MyAttendancePage() {
   const [earlyClockOutInfo, setEarlyClockOutInfo] = useState<{ isEarly: boolean; remainingText: string } | null>(null);
   const today = getPKTDateString();
 
-  // Check for any open (unclosed) attendance session
-  const { data: openSession, isLoading: isLoadingOpen } = useQuery({
-    queryKey: ["attendance-open-session", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("attendance")
-        .select("*")
-        .eq("user_id", user!.id)
-        .is("clock_out", null)
-        .not("clock_in", "is", null)
-        .order("clock_in", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      return data;
-    },
+  // Aggregated today attendance status, open session, holiday, leaves, and WFH check
+  const { data: todayBundle, isLoading: isLoadingTodayBundle } = useQuery({
+    queryKey: ["attendance-today", user?.id, today],
+    queryFn: async () => attendanceApi.getMyToday(today),
     enabled: !!user?.id,
     staleTime: 30000,
     refetchInterval: 30000,
   });
 
-  // Today's attendance sessions (ordered earliest-first; supports multiple sessions per day)
-  const { data: todayRecords = [], isLoading: isLoadingToday } = useQuery({
-    queryKey: ["attendance-today", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("attendance")
-        .select("*")
-        .eq("user_id", user!.id)
-        .eq("date", today)
-        .order("clock_in", { ascending: true });
-      return data || [];
-    },
-    enabled: !!user?.id,
-    staleTime: 30000,
-  });
+  const isLoadingOpen = isLoadingTodayBundle;
+  const isLoadingToday = isLoadingTodayBundle;
+  const isLoadingTodayLeave = isLoadingTodayBundle;
+  const openSession = todayBundle?.openSession ?? null;
+  const todayRecords = todayBundle?.todayRecords ?? [];
+  const isTodayHoliday = todayBundle?.isTodayHoliday ?? false;
+  const todayApprovedLeaves = (todayBundle?.todayApprovedLeaves ?? []) as any[];
+  const hasApprovedWfh = todayBundle?.hasApprovedWfh ?? false;
 
   const todayFirstRecord = todayRecords[0] ?? null;
   const todayRecord = todayRecords[todayRecords.length - 1] ?? null;
   const todayLateRecord = todayRecords.find((r: any) => r.is_late) ?? null;
 
-  // Check if today is a tenant holiday (for pre-clock-in late warning consistency)
-  const { data: isTodayHoliday = false } = useQuery({
-    queryKey: ["today-holiday", today],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("holidays")
-        .select("id")
-        .eq("date", today)
-        .limit(1);
-      return (data?.length ?? 0) > 0;
-    },
-    enabled: !!user?.id,
-    staleTime: 300000,
-  });
-
-  // Monthly attendance
+  // Aggregated monthly attendance, logs, leaves, and WFH
   const monthStart = format(startOfMonth(calMonth), "yyyy-MM-dd");
   const monthEnd = format(endOfMonth(calMonth), "yyyy-MM-dd");
-  const { data: monthRecords = [] } = useQuery({
-    queryKey: ["attendance-month", user?.id, monthStart],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("attendance")
-        .select("*")
-        .eq("user_id", user!.id)
-        .gte("date", monthStart)
-        .lte("date", monthEnd);
-      return data || [];
-    },
-    enabled: !!user?.id,
-  });
-
-  // Monthly logs for log status indicators
-  const { data: monthLogs = [] } = useQuery({
-    queryKey: ["my-month-logs", user?.id, monthStart],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("daily_logs")
-        .select("log_date, is_late, hours, submitted_at")
-        .eq("user_id", user!.id)
-        .eq("status", "submitted")
-        .gte("log_date", monthStart)
-        .lte("log_date", monthEnd);
-      return data || [];
-    },
-    staleTime: 30000,
-    enabled: !!user?.id && features.logs,
-  });
-
-  // Today's approved leaves check (includes +/-1 day for overnight hourly leave windows)
-  const { data: todayApprovedLeaves = [], isLoading: isLoadingTodayLeave } = useQuery({
-    queryKey: ["my-approved-leave-today", user?.id, today],
-    queryFn: async () => {
-      const minD = addDaysToDateStr(today, -1);
-      const maxD = addDaysToDateStr(today, 1);
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)")
-        .eq("user_id", user!.id)
-        .eq("status", "approved")
-        .lte("start_date", maxD)
-        .gte("end_date", minD);
-      return (data || []) as any[];
-    },
+  const { data: monthBundle } = useQuery({
+    queryKey: ["attendance-month", user?.id, monthStart, features.logs],
+    queryFn: async () => attendanceApi.getMyMonth(monthStart, monthEnd, features.logs),
     enabled: !!user?.id,
     staleTime: 30000,
-    refetchInterval: 30000,
   });
+
+  const monthRecords = monthBundle?.monthRecords ?? [];
+  const monthLogs = monthBundle?.monthLogs ?? [];
+  const monthLeaves = monthBundle?.monthLeaves ?? [];
+  const monthWfh = monthBundle?.monthWfh ?? [];
 
   const { serverNowMs } = useServerClock(todayApprovedLeaves);
   const activeFullDayLeave = useMemo(
@@ -188,65 +116,16 @@ export default function MyAttendancePage() {
     [todayApprovedLeaves, today]
   );
 
-  // Monthly approved leave requests
-  const { data: monthLeaves = [] } = useQuery({
-    queryKey: ["my-month-leaves", user?.id, monthStart],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("*, leave_types(name)")
-        .eq("user_id", user!.id)
-        .eq("status", "approved")
-        .or(`start_date.lte.${monthEnd},end_date.gte.${monthStart}`);
-      return data || [];
-    },
-    enabled: !!user?.id,
-  });
-
   const getLeaveForDay = (d: Date) => {
     const dateStr = format(d, "yyyy-MM-dd");
     return monthLeaves.find((l: any) => dateStr >= l.start_date && dateStr <= l.end_date);
   };
-
-  // Monthly approved remote work requests
-  const { data: monthWfh = [] } = useQuery({
-    queryKey: ["my-wfh-requests", user?.id, "month", monthStart],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("remote_work_requests")
-        .select("*")
-        .eq("user_id", user!.id)
-        .eq("status", "approved")
-        .lte("start_date", monthEnd)
-        .gte("end_date", monthStart);
-      return data || [];
-    },
-    enabled: !!user?.id,
-  });
 
   const getWfhForDay = (d: Date) => {
     const dateStr = format(d, "yyyy-MM-dd");
     return monthWfh.find((w: any) => dateStr >= w.start_date && dateStr <= w.end_date);
   };
 
-  // Check if there is an approved WFH request for today
-  const { data: todayWfh } = useQuery({
-    queryKey: ["my-wfh-today", user?.id, today],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("remote_work_requests")
-        .select("id")
-        .eq("user_id", user!.id)
-        .eq("status", "approved")
-        .lte("start_date", today)
-        .gte("end_date", today)
-        .maybeSingle();
-      return data;
-    },
-    enabled: !!user?.id,
-  });
-
-  const hasApprovedWfh = !!todayWfh;
   const hasRemoteAccess = profile?.remote_access ?? false;
   const remoteAccessFrom = profile?.remote_access_from ?? null;
   const remoteAccessTo = profile?.remote_access_to ?? null;
@@ -276,13 +155,8 @@ export default function MyAttendancePage() {
     queryFn: async () => {
       if (!selectedDay) return [];
       const dateStr = format(selectedDay, "yyyy-MM-dd");
-      const { data } = await supabase
-        .from("daily_logs")
-        .select("*, projects(name)")
-        .eq("user_id", user!.id)
-        .eq("log_date", dateStr)
-        .eq("status", "submitted");
-      return data || [];
+      const res = await attendanceApi.getMyDayLogs(dateStr);
+      return res.logs;
     },
     staleTime: 30000,
     enabled: !!user?.id && !!selectedDay,
@@ -471,30 +345,17 @@ export default function MyAttendancePage() {
       const notesTranslations = buildTranslationsPayload(null, language, {
         notes: notesTranslated,
       });
-      const { error } = await supabase.from("attendance").insert({
-        user_id: user!.id,
+      await attendanceApi.clockIn({
         date: today,
         clock_in: getPKTISOString(),
         work_mode: workMode,
         notes: notes || null,
         translations: notesTranslations,
         log_reminder_time: reminderTime,
-      } as any);
-      if (error) throw error;
+        ip_address: verifiedIpRef.current,
+      });
       setNotes("");
       setNotesTranslated("");
-      await supabase.from("audit_logs").insert({
-        actor_id: user!.id,
-        action: "attendance.clocked_in",
-        target_entity: "attendance",
-        metadata: {
-          clock_in: getPKTISOString(),
-          work_mode: workMode,
-          notes: notes || null,
-          date: today,
-          ...(verifiedIpRef.current ? { ip_address: verifiedIpRef.current } : {}),
-        },
-      });
       toast.success(t("my.toasts.clockedIn"));
       queryClient.invalidateQueries({ queryKey: ["attendance-today"] });
       queryClient.invalidateQueries({ queryKey: ["attendance-month"] });
@@ -608,19 +469,9 @@ export default function MyAttendancePage() {
     setLoading(true);
     setClockOutConfirmOpen(false);
     try {
-      const { error } = await supabase.from("attendance")
-        .update({ clock_out: getPKTISOString() })
-        .eq("id", openSession.id);
-      if (error) throw error;
-      await supabase.from("audit_logs").insert({
-        actor_id: user!.id,
-        action: "attendance.clocked_out",
-        target_entity: "attendance",
-        target_id: openSession.id,
-        metadata: {
-          clock_out: getPKTISOString(),
-          date: today,
-        },
+      await attendanceApi.clockOut(openSession.id, {
+        clock_out: getPKTISOString(),
+        date: today,
       });
       toast.success(t("my.toasts.clockedOut"));
       queryClient.invalidateQueries({ queryKey: ["attendance-today"] });

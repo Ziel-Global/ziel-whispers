@@ -4,18 +4,15 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Save } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/contexts/AuthContext";
+import { leavesApi } from "@/lib/api/leaves";
 import { translateError } from "@/lib/errorTranslator";
 import { CAPACITY_SETTING_KEYS, type CapacityKind } from "@/lib/leaveCapacity";
 
 type Rule = { enabled: boolean; max: string };
 const KINDS: CapacityKind[] = ["leave", "remote"];
-const ALL_KEYS = KINDS.flatMap((k) => [CAPACITY_SETTING_KEYS[k].enabled, CAPACITY_SETTING_KEYS[k].max]);
 
 export function LeaveCapacitySettingsCard() {
   const { t } = useTranslation(["leave", "common"]);
-  const { profile } = useAuth();
   const queryClient = useQueryClient();
   const [rules, setRules] = useState<Record<CapacityKind, Rule>>({
     leave: { enabled: false, max: "1" },
@@ -26,8 +23,8 @@ export function LeaveCapacitySettingsCard() {
   const { data: stored } = useQuery({
     queryKey: ["capacity-settings"],
     queryFn: async () => {
-      const { data } = await supabase.from("system_settings").select("key, value").in("key", ALL_KEYS);
-      return Object.fromEntries((data || []).map((s) => [s.key, s.value])) as Record<string, string>;
+      const res = await leavesApi.getCapacitySettings();
+      return res.settings;
     },
   });
 
@@ -53,19 +50,7 @@ export function LeaveCapacitySettingsCard() {
     }
     setSaving(true);
     try {
-      const tenantId = profile?.tenant_id || "00000000-0000-0000-0000-000000000001";
-      const rows = KINDS.flatMap((k) => [
-        { tenant_id: tenantId, key: CAPACITY_SETTING_KEYS[k].enabled, value: String(rules[k].enabled), updated_by: profile?.id },
-        { tenant_id: tenantId, key: CAPACITY_SETTING_KEYS[k].max, value: String(Number(rules[k].max) || 1), updated_by: profile?.id },
-      ]);
-      const { error } = await supabase.from("system_settings").upsert(rows, { onConflict: "tenant_id,key" });
-      if (error) throw error;
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "settings.capacity_limits_updated",
-        target_entity: "system_settings",
-        metadata: rules,
-      });
+      await leavesApi.updateCapacitySettings(rules);
       queryClient.invalidateQueries({ queryKey: ["capacity-settings"] });
       queryClient.invalidateQueries({ queryKey: ["system-settings"] });
       queryClient.invalidateQueries({ queryKey: ["capacity-full-dates"] });

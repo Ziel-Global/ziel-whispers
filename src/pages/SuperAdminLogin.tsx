@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
+import { authApi, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,6 +35,7 @@ export default function SuperAdminLoginPage() {
   const [timeLeft, setTimeLeft] = useState(600); // 10 minutes in seconds
 
   const navigate = useNavigate();
+  const { hydrateSession, signOut } = useAuth();
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const cooldownRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -74,14 +76,14 @@ export default function SuperAdminLoginPage() {
     }
   }, [resendCooldown]);
 
-  // The server makes the code and emails it (same email as before). Returns false on failure.
   const sendOtpEmail = async (): Promise<boolean> => {
-    const { data, error } = await supabase.functions.invoke("ssa-send-code", { body: {} });
-    if (error || !data?.ok) {
-      toast.error(data?.error || "Could not send the verification code. Please try again.");
+    try {
+      await authApi.ssaResendOtp();
+      return true;
+    } catch (err: any) {
+      toast.error(err?.message || "Could not send the verification code. Please try again.");
       return false;
     }
-    return true;
   };
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
@@ -101,63 +103,16 @@ export default function SuperAdminLoginPage() {
     setLoading(true);
 
     try {
-      // 1. Lockout check
-      const { data: lockData } = await supabase.functions.invoke("log-login-attempt", {
-        body: { action: "check", email },
+      const res = await authApi.ssaLogin(email.trim(), password);
+      await hydrateSession(res.session, {
+        user: res.user,
+        platform_role: res.platform_role,
       });
-
-      if (lockData?.locked) {
-        toast.error("Your account has been locked due to too many failed attempts. Please try again in 15 minutes.");
-        setLoading(false);
-        return;
-      }
-
-      // 2. Validate credentials
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-
-      if (error) {
-        await supabase.functions.invoke("log-login-attempt", {
-          body: { action: "record", email, success: false },
-        });
-        toast.error(error.message);
-        setLoading(false);
-        return;
-      }
-
-      if (!data.user) {
-        toast.error("Authentication failed");
-        setLoading(false);
-        return;
-      }
-
-      // 3. Confirm Platform Super Admin Role
-      const { data: ssaData, error: ssaErr } = await (supabase as any)
-        .from("platform_roles")
-        .select("role")
-        .eq("user_id", data.user.id)
-        .maybeSingle();
-
-      if (ssaErr || !ssaData?.role) {
-        await supabase.functions.invoke("log-login-attempt", {
-          body: { action: "record", email, success: false },
-        });
-        await supabase.auth.signOut();
-        toast.error("Access Denied: This account is not a registered Platform Super Admin.");
-        setLoading(false);
-        return;
-      }
-
-      // 4. Server generates and emails the 6-digit code
-      if (!(await sendOtpEmail())) {
-        await supabase.auth.signOut();
-        setLoading(false);
-        return;
-      }
 
       setPendingOtp({
         expiresAt: Date.now() + 10 * 60 * 1000,
-        user: data.user,
-        role: ssaData.role,
+        user: res.user,
+        role: res.platform_role || "",
         attempts: 0,
       });
 
@@ -167,7 +122,7 @@ export default function SuperAdminLoginPage() {
       toast.success("Verification code sent to your email");
     } catch (err: any) {
       console.error("Super Admin Login error:", err);
-      toast.error(err.message || "An unexpected error occurred");
+      toast.error(err?.message || "An unexpected error occurred");
     } finally {
       setLoading(false);
     }
@@ -195,47 +150,22 @@ export default function SuperAdminLoginPage() {
 
     setLoading(true);
 
-    // The server checks the code (and counts attempts).
-    const { data: verifyData, error: verifyError } = await supabase.functions.invoke("ssa-verify-code", {
-      body: { code: otp.trim() },
-    });
-    if (verifyError || !verifyData?.ok) {
-      const message = verifyData?.error || "Could not verify the code. Please try again.";
-      if (verifyData?.restart) {
+    try {
+      await authApi.ssaVerifyOtp(otp.trim());
+      sessionStorage.setItem("ziel_ssa_otp_verified", "true");
+      toast.success("Verification successful");
+      navigate("/super-admin/dashboard", { replace: true });
+    } catch (err: any) {
+      const message = err?.message || "Could not verify the code. Please try again.";
+      if (err instanceof ApiError && err.code === "OTP_RESTART_REQUIRED") {
         toast.error(message);
-        await supabase.auth.signOut();
+        await signOut();
         setPendingOtp(null);
         setOtp("");
         setStep("credentials");
       } else {
         setOtpError(message);
       }
-      setLoading(false);
-      return;
-    }
-
-    try {
-      // Mark OTP verified in session storage
-      sessionStorage.setItem("ziel_ssa_otp_verified", "true");
-
-      // Record successful login in audit log
-      await supabase.functions.invoke("log-login-attempt", {
-        body: { action: "record", email, success: true },
-      });
-
-      await supabase.from("audit_logs").insert({
-        actor_id: pendingOtp.user.id,
-        action: "session.login",
-        target_entity: "users",
-        target_id: pendingOtp.user.id,
-        metadata: { portal: "super-admin", role: pendingOtp.role, mfa: "email_otp", verified: true },
-      });
-
-      toast.success("Verification successful");
-      navigate("/super-admin/dashboard", { replace: true });
-    } catch (err: any) {
-      console.error("OTP verification error:", err);
-      toast.error(err.message || "Failed to finalize verification");
     } finally {
       setLoading(false);
     }
@@ -269,7 +199,7 @@ export default function SuperAdminLoginPage() {
   };
 
   const handleBackToCredentials = async () => {
-    await supabase.auth.signOut();
+    await signOut();
     sessionStorage.removeItem("ziel_ssa_otp_verified");
     setPendingOtp(null);
     setOtp("");

@@ -3,7 +3,8 @@ import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
+import { commsApi } from "@/lib/api/comms";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useSidebar } from "@/components/ui/sidebar";
@@ -34,26 +35,18 @@ export const isNewLook = (path: string) => path === "/" || /^\/(dashboard|employ
 export function AdminSidebar() {
   const s = useShell(), nav = useNavigate(), { pathname } = useLocation(), { user, profile, tenant, branding } = useAuth(), signOut = useSignOut(), groups = useNav(), features = useTenantFeatures(), { unreadCount } = useNotifications();
   const name = loc(profile) || "Admin", org = tenant?.name || branding?.appName || tx("Organisation");
-  const { data: pending = 0 } = useQuery({
-    queryKey: ["pending-leave-count"],
-    queryFn: async () => {
-      const r = await Promise.all((["leave_requests", "remote_work_requests"] as const).map((x) => supabase.from(x).select("id", { count: "exact", head: true }).eq("status", "pending")));
-      r.forEach((x) => { if (x.error) throw x.error; });
-      return r.reduce((n, x) => n + (x.count || 0), 0);
-    },
-    enabled: features.leave,
+  const { data: badges } = useQuery({
+    queryKey: ["pending-leave-count", "unread-announcements", user?.id, features.leave, features.announcements],
+    queryFn: async () =>
+      commsApi.getSidebarBadges({
+        includePendingLeave: features.leave,
+        includeAnnouncements: !!user?.id && features.announcements,
+      }),
+    enabled: features.leave || (!!user?.id && features.announcements),
     refetchInterval: 30000,
   });
-  const { data: news = 0 } = useQuery({
-    queryKey: ["unread-announcements", user?.id],
-    queryFn: async () => {
-      const [{ data: all }, { data: read }] = await Promise.all([supabase.from("announcements").select("id").lte("publish_at", new Date().toISOString()), supabase.from("announcement_reads").select("announcement_id").eq("user_id", user!.id)]);
-      const seen = new Set((read || []).map((r) => r.announcement_id));
-      return (all || []).filter((a) => !seen.has(a.id)).length;
-    },
-    enabled: !!user?.id && features.announcements,
-    refetchInterval: 60000,
-  });
+  const pending = badges?.pendingLeaveCount || 0;
+  const news = badges?.unreadAnnouncements || 0;
   const badge: Record<string, number> = { "/leave/requests": pending, "/announcements": news, "/notifications": unreadCount };
   const go = (u: string) => { nav(u); s.setOpenMobile(false); };
   return (
@@ -77,12 +70,12 @@ export function AdminSidebar() {
 function useDirectory() {
   const { profile } = useAuth(), f = useTenantFeatures();
   const { data } = useQuery({
-    queryKey: ["admin-directory", profile?.tenant_id],
-    queryFn: async () => {
-      const read = async (table: "users" | "projects" | "clients", name: string) => { const { data, error } = await supabase.from(table).select(`id, ${name}, translations` as any).order(name); if (error) throw error; return (data || []) as any[]; };
-      const [users, projects, clients] = await Promise.all([read("users", "full_name"), f.projects ? read("projects", "name") : [], f.clients ? read("clients", "name") : []]);
-      return { users, projects, clients };
-    },
+    queryKey: ["admin-directory", profile?.tenant_id, f.projects, f.clients],
+    queryFn: async () =>
+      analyticsApi.getAdminDirectory({
+        includeProjects: f.projects,
+        includeClients: f.clients,
+      }),
     staleTime: 60000,
   });
   return data || { users: [], projects: [], clients: [] };

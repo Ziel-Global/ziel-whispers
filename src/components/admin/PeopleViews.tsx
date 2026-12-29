@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { attendanceApi } from "@/lib/api/attendance";
 import i18n from "@/i18n";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useDepartments } from "@/hooks/useDepartments";
@@ -23,7 +23,7 @@ export function UsersView({ staff, clients, loading, tab, setTab, onImport, onSt
   const { data: modes = {} } = useQuery({
     queryKey: ["admin-modes-latest"],
     // shortcut: reads the newest 1000 clock-ins, move to a per-user query when a tenant has hundreds of users
-    queryFn: async () => { const { data, error } = await supabase.from("attendance").select("user_id, work_mode").not("work_mode", "is", null).order("date", { ascending: false }).limit(1000); if (error) throw error; return Object.fromEntries((data || []).reverse().map((a) => [a.user_id, a.work_mode])) as Record<string, string>; },
+    queryFn: async () => { const res = await attendanceApi.getLatestWorkModes(); return res.modes; },
   });
   const act = (u: any) => <Dots l="User actions" items={[{ i: "user", l: "Open profile", on: () => nav(`/employees/${u.id}`) }, { i: "edit", l: "Edit employee", on: () => forms.open("user", u.id) }, ...(u.id === me ? [] : [{ i: "shield", l: ["active", "pending"].includes(u.status) ? "Deactivate" : "Activate", on: () => onStatus(u) }])]} />;
   const name = { h: "Name", v: (u: any) => `${loc(u)} ${u.email}`, c: (u: any) => <Person n={loc(u)} src={u.avatar_url} sub={u.email} /> }, status = { h: "Status", v: (u: any) => tx(cap(u.status)), c: (u: any) => <Pill l={cap(u.status)} /> };
@@ -50,7 +50,7 @@ export function AttendanceView({ users, records, loading, date, setDate, onExpor
   const people = usePeople(), f = useTenantFeatures(), { getDepartmentLabel } = useDepartments(), { language } = useLanguage();
   const { data: leave = [] } = useQuery({
     queryKey: ["admin-full-leaves", date],
-    queryFn: async () => { const { data, error } = await supabase.from("leave_requests").select("user_id").eq("status", "approved").is("hours", null).lte("start_date", date).gte("end_date", date); if (error) throw error; return (data || []).map((l) => l.user_id); },
+    queryFn: async () => { const res = await attendanceApi.getAdminDay(date); return res.fullDayLeaveUserIds; },
     enabled: f.leave && !!date,
   });
   const seen = new Set(records.map((r) => r.user_id)), rows = [...records, ...users.filter((u) => !seen.has(u.id)).map((u) => ({ id: "absent-" + u.id, user_id: u.id, users: u, date, clock_in: null, clock_out: null }))];

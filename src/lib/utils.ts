@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { supabase } from "@/integrations/supabase/client";
+import { storageApi } from "@/lib/api/storage";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -38,10 +38,9 @@ export function toSlug(name: string): string {
 
 export function getAvatarUrl(path: string | null | undefined) {
   if (!path) return undefined;
-  if (path.startsWith("http")) return path;
+  if (path.startsWith("http") || path.startsWith("/api/")) return path;
 
-  const { data } = supabase.storage.from("avatars").getPublicUrl(path);
-  return `${data.publicUrl}?t=${avatarCacheBuster}`;
+  return `${storageApi.getMediaUrl("avatars", path)}?t=${avatarCacheBuster}`;
 }
 
 export const MISC_PROJECT_ID = "__misc__";

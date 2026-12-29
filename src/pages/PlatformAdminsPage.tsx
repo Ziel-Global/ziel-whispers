@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { platformApi } from "@/lib/api/platform";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -52,25 +52,8 @@ export default function PlatformAdminsPage() {
   } = useQuery<PlatformRoleItem[]>({
     queryKey: ["platform-admins-list"],
     queryFn: async () => {
-      const { data: rolesData, error: rolesErr } = await (supabase as any)
-        .from("platform_roles")
-        .select("id, user_id, role, created_at, granted_by");
-
-      if (rolesErr) throw rolesErr;
-      if (!rolesData || rolesData.length === 0) return [];
-
-      const userIds = rolesData.map((r: any) => r.user_id);
-      const { data: usersData } = await supabase
-        .from("users")
-        .select("id, email, full_name")
-        .in("id", userIds);
-
-      const userMap = new Map((usersData || []).map((u) => [u.id, u]));
-
-      return rolesData.map((r: any) => ({
-        ...r,
-        user: userMap.get(r.user_id),
-      }));
+      const res = await platformApi.listPlatformAdmins();
+      return (res.admins || []) as PlatformRoleItem[];
     },
     enabled: isSSA,
   });
@@ -78,10 +61,7 @@ export default function PlatformAdminsPage() {
   // Revoke SSA Mutation
   const revokeMutation = useMutation({
     mutationFn: async (userId: string) => {
-      const { error } = await (supabase as any).rpc("revoke_platform_role", {
-        p_user_id: userId,
-      });
-      if (error) throw error;
+      await platformApi.revokePlatformRole(userId);
     },
     onSuccess: () => {
       toast.success("Platform admin privileges revoked");

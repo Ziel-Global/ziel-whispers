@@ -1,6 +1,14 @@
 {
   "rewrites": [
     {
+      "source": "/api/:fn/:path*",
+      "destination": "https://goutpygixoxkgbrfmkey.supabase.co/functions/v1/:fn/:path*"
+    },
+    {
+      "source": "/api/:fn",
+      "destination": "https://goutpygixoxkgbrfmkey.supabase.co/functions/v1/:fn"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

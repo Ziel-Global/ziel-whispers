@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { logsApi } from "@/lib/api/logs";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getPKTDateString, useWorkSettings } from "@/hooks/useWorkSettings";
@@ -54,121 +54,42 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
   const workSettings = useWorkSettings();
   const todayPKT = getPKTDateString();
 
-  // Lightweight 30s tick so live running sessions update in hours+minutes
+  // Fetch all team activity datasets in a single aggregated API call
+  const activityQuery = useQuery({
+    queryKey: ["team-activity-all", tenant?.id, todayPKT],
+    queryFn: async () => logsApi.getTeamActivity(todayPKT),
+    enabled: !!user?.id,
+    staleTime: 10000,
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
+  });
+
+  // Tick every 1s while any timer is actively running so live timers stay synced across all users;
+  // fall back to a lightweight 30s tick when no timer is running.
+  const hasRunningTimer = useMemo(
+    () => (activityQuery.data?.timers ?? []).some((t: any) => t.status === "running"),
+    [activityQuery.data?.timers]
+  );
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 30000);
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), hasRunningTimer ? 1000 : 30000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [hasRunningTimer]);
 
   const range = useMemo(
     () => getPeriodRange(filters.period, todayPKT, filters.from, filters.to),
     [filters.period, todayPKT, filters.from, filters.to]
   );
 
-  // Fetch core datasets in parallel via React Query
-  const usersQuery = useQuery({
-    queryKey: ["team-activity-users", tenant?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select(
-          "id, full_name, department, designation, role, status, reports_to, avatar_url, working_days, working_days_of_week, translations"
-        )
-        .eq("status", "active")
-        .order("full_name", { ascending: true });
-      if (error) throw error;
-      return data ?? [];
-    },
-    enabled: !!user?.id,
-    staleTime: 60000,
-  });
-
-  const projectsQuery = useQuery({
-    queryKey: ["team-activity-projects", tenant?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("id, name, client_id, status, translations, clients(id, name)")
-        .order("name", { ascending: true });
-      if (error) throw error;
-      return data ?? [];
-    },
-    enabled: !!user?.id,
-    staleTime: 60000,
-  });
-
-  const tasksQuery = useQuery({
-    queryKey: ["team-activity-tasks", tenant?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("tasks")
-        .select(
-          "id, title, project_id, assigned_to, status_id, estimated_hours, due_date, started_at, created_at, is_flagged, translations, workflow_statuses(id, name, category, color), task_blockers(id, status)"
-        );
-      if (error) throw error;
-      return data ?? [];
-    },
-    enabled: !!user?.id,
-    staleTime: 30000,
-  });
-
-  const logsQuery = useQuery({
-    queryKey: ["team-activity-logs", tenant?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select(
-          "id, user_id, project_id, task_id, hours, log_date, status, description, submitted_at, created_at, translations"
-        )
-        .eq("status", "submitted")
-        .order("log_date", { ascending: false });
-      if (error) throw error;
-      return data ?? [];
-    },
-    enabled: !!user?.id,
-    staleTime: 30000,
-  });
-
-  const timersQuery = useQuery({
-    queryKey: ["team-activity-timers", tenant?.id],
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("task_timer_sessions")
-        .select(
-          "id, user_id, project_id, task_id, work_date, status, started_at, last_resumed_at, ended_at, accumulated_seconds, daily_log_id, logged_hours, logged_at, pause_reason"
-        )
-        .order("started_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as any[];
-    },
-    enabled: !!user?.id,
-    staleTime: 15000,
-    refetchInterval: 30000,
-  });
-
-  const attendanceTodayQuery = useQuery({
-    queryKey: ["team-activity-attendance", tenant?.id, todayPKT],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("user_id, clock_in, clock_out, work_mode, is_late")
-        .eq("date", todayPKT);
-      if (error) throw error;
-      return data ?? [];
-    },
-    enabled: !!user?.id,
-    staleTime: 60000,
-  });
-
   // Normalize users, projects, tasks, and combined deduplicated sessions
   const normalized = useMemo(() => {
-    const rawUsers = usersQuery.data ?? [];
-    const rawProjects = projectsQuery.data ?? [];
-    const rawTasks = tasksQuery.data ?? [];
-    const rawLogs = logsQuery.data ?? [];
-    const rawTimers = timersQuery.data ?? [];
-    const rawAttendance = attendanceTodayQuery.data ?? [];
+    const rawUsers = activityQuery.data?.users ?? [];
+    const rawProjects = activityQuery.data?.projects ?? [];
+    const rawTasks = activityQuery.data?.tasks ?? [];
+    const rawLogs = activityQuery.data?.logs ?? [];
+    const rawTimers = activityQuery.data?.timers ?? [];
+    const rawAttendance = activityQuery.data?.attendance ?? [];
 
     const attendanceByUser = new Map<string, string>();
     rawAttendance.forEach((a: any) => {
@@ -284,6 +205,10 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       if (durationMinutes <= 0) return;
 
       const linkedTimer = timerByLogId.get(log.id);
+      const durationSeconds =
+        linkedTimer && Number(linkedTimer.accumulated_seconds || 0) > 0
+          ? Math.max(0, Math.floor(Number(linkedTimer.accumulated_seconds)))
+          : Math.max(0, Math.round(Number(log.hours || 0) * 3600));
       let startAt: number | null = null;
       let endAt: number | null = null;
       let source: ActivitySession["source"] = "log";
@@ -326,7 +251,9 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
         startAt,
         endAt,
         durationMinutes,
+        durationSeconds,
         running: false,
+        isDraft: false,
         statusLabel: "Logged",
         description: desc,
       };
@@ -334,11 +261,11 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       allSessions.push(...splitSessionAcrossPKTDays(session, nowMs));
     });
 
-    // 2. Add unlogged timer sessions (running, paused, completed without a submitted log)
+    // 2. Add unlogged and draft-logged timer sessions (running, paused, completed, or linked to an unsubmitted draft)
     const submittedLogIds = new Set(rawLogs.map((l: any) => l.id));
     rawTimers.forEach((ts: any) => {
       if (ts.daily_log_id && submittedLogIds.has(ts.daily_log_id)) return;
-      if (ts.status === "logged" && ts.daily_log_id) return;
+      if (ts.status === "logged" && !ts.daily_log_id) return;
 
       const u = userMap.get(ts.user_id);
       if (!u) return;
@@ -346,19 +273,31 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       const proj = ts.project_id ? projectMap.get(ts.project_id) ?? null : null;
 
       const isRunning = ts.status === "running";
+      const isDraftLogged = ts.status === "logged" && Boolean(ts.daily_log_id);
       const startMs = ts.started_at ? Date.parse(ts.started_at) : null;
       const resumedMs = ts.last_resumed_at ? Date.parse(ts.last_resumed_at) : startMs;
       const liveDeltaSec =
         isRunning && resumedMs != null ? Math.max(0, Math.floor((nowMs - resumedMs) / 1000)) : 0;
-      const totalSec = Math.max(0, Number(ts.accumulated_seconds || 0) + liveDeltaSec);
+      const totalSec = Math.max(0, Math.floor(Number(ts.accumulated_seconds || 0) + liveDeltaSec));
+      const durationSeconds = isRunning
+        ? totalSec
+        : totalSec > 0
+        ? totalSec
+        : isDraftLogged && ts.logged_hours != null
+        ? Math.max(60, Math.round(Number(ts.logged_hours) * 3600))
+        : 0;
       const durationMinutes = isRunning
         ? Math.max(0, Math.floor(totalSec / 60))
+        : isDraftLogged && ts.logged_hours != null
+        ? Math.max(1, Math.round(Number(ts.logged_hours) * 60))
         : Math.max(1, Math.round(totalSec / 60));
 
       const endMs = isRunning
         ? nowMs
         : ts.ended_at
         ? Date.parse(ts.ended_at)
+        : ts.logged_at
+        ? Date.parse(ts.logged_at)
         : startMs != null
         ? startMs + totalSec * 1000
         : null;
@@ -370,6 +309,8 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
           ? "Paused"
           : ts.status === "completed"
           ? "Completed (unlogged)"
+          : isDraftLogged
+          ? "Draft logged"
           : "Logged";
 
       const session: ActivitySession = {
@@ -385,10 +326,14 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
         startAt: startMs,
         endAt: endMs,
         durationMinutes,
+        durationSeconds,
         running: isRunning,
+        isDraft: isDraftLogged,
         statusLabel,
         description: isRunning
           ? "Live running task session"
+          : isDraftLogged
+          ? "Task timer session (draft log pending submission)"
           : `Task timer session (${statusLabel.toLowerCase()})`,
       };
 
@@ -414,12 +359,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       },
     };
   }, [
-    usersQuery.data,
-    projectsQuery.data,
-    tasksQuery.data,
-    logsQuery.data,
-    timersQuery.data,
-    attendanceTodayQuery.data,
+    activityQuery.data,
     language,
     nowMs,
     todayPKT,
@@ -434,12 +374,14 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
     // Build per-task lifetime records & totals
     const taskRecordsMap = new Map<string, ActivitySession[]>();
     const taskTotalMinutes = new Map<string, number>();
+    const taskTotalSeconds = new Map<string, number>();
     normalized.allSessions.forEach((s) => {
       if (!s.taskId) return;
       const list = taskRecordsMap.get(s.taskId) ?? [];
       list.push(s);
       taskRecordsMap.set(s.taskId, list);
       taskTotalMinutes.set(s.taskId, (taskTotalMinutes.get(s.taskId) ?? 0) + s.durationMinutes);
+      taskTotalSeconds.set(s.taskId, (taskTotalSeconds.get(s.taskId) ?? 0) + (s.durationSeconds ?? s.durationMinutes * 60));
     });
 
     // Build per-task flags & age
@@ -524,6 +466,10 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
         const periodRecords = withinRange(allRecords);
         const periodMinutes = periodRecords.reduce((sum, r) => sum + r.durationMinutes, 0);
         const lastDate = allRecords.reduce((acc, r) => (r.date > acc ? r.date : acc), "");
+        const lastEndAt = allRecords.reduce(
+          (acc, r) => Math.max(acc, r.endAt ?? r.startAt ?? 0),
+          0
+        );
         const noLog =
           userTasks.some((t) => isTaskActive(t) && t.assigned_to === u.id) &&
           periodRecords.length === 0;
@@ -535,6 +481,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
           periodRecords,
           periodMinutes,
           lastDate,
+          lastEndAt,
           noLog,
           isRunning: periodRecords.some((r) => r.running),
         };
@@ -580,6 +527,10 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
           const periodRecords = withinRange(allRecords);
           const periodMinutes = periodRecords.reduce((sum, r) => sum + r.durationMinutes, 0);
           const lastDate = allRecords.reduce((acc, r) => (r.date > acc ? r.date : acc), "");
+          const lastEndAt = allRecords.reduce(
+            (acc, r) => Math.max(acc, r.endAt ?? r.startAt ?? 0),
+            0
+          );
           return {
             ...g,
             tasks: gt,
@@ -587,6 +538,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
             periodRecords,
             periodMinutes,
             lastDate,
+            lastEndAt,
             isRunning: periodRecords.some((r) => r.running),
           };
         })
@@ -600,6 +552,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       return (
         Number(b.isRunning) - Number(a.isRunning) ||
         Number(b.periodRecords.length > 0) - Number(a.periodRecords.length > 0) ||
+        b.lastEndAt - a.lastEndAt ||
         b.lastDate.localeCompare(a.lastDate) ||
         b.periodMinutes - a.periodMinutes
       );
@@ -662,6 +615,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       totalMinutes,
       runningSessions,
       taskTotalMinutes,
+      taskTotalSeconds,
       taskRecordsMap,
       taskPeriodRecordsMap,
       taskFlagsMap,
@@ -682,12 +636,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
   const getProjectById = (projectId: string) =>
     normalized.projects.find((p) => p.id === projectId) ?? null;
 
-  const isLoading =
-    usersQuery.isLoading ||
-    projectsQuery.isLoading ||
-    tasksQuery.isLoading ||
-    logsQuery.isLoading ||
-    timersQuery.isLoading;
+  const isLoading = activityQuery.isLoading;
 
   return {
     computed,

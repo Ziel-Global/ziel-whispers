@@ -1,9 +1,57 @@
 project_id = "goutpygixoxkgbrfmkey"
 
+# Legacy server functions
 [functions.send-email]
 verify_jwt = false
 
 [functions.send-log-reminder]
 verify_jwt = false
+
 [functions.sso-send-code]
+verify_jwt = false
+
+# Domain-grouped REST API Edge Functions
+# Gateway JWT verification is disabled so Hono handles CORS preflight and
+# custom auth/error envelopes cleanly; every protected route strictly validates
+# the Bearer JWT via `_shared/auth.ts` (`requireAuth`).
+[functions.api-auth]
+verify_jwt = false
+
+[functions.api-storage]
+verify_jwt = false
+
+[functions.api-settings]
+verify_jwt = false
+
+[functions.api-comms]
+verify_jwt = false
+
+[functions.api-logs]
+verify_jwt = false
+
+[functions.api-attendance]
+verify_jwt = false
+
+[functions.api-leaves]
+verify_jwt = false
+
+[functions.api-workflows]
+verify_jwt = false
+
+[functions.api-clients]
+verify_jwt = false
+
+[functions.api-projects]
+verify_jwt = false
+
+[functions.api-tasks]
+verify_jwt = false
+
+[functions.api-employees]
+verify_jwt = false
+
+[functions.api-analytics]
+verify_jwt = false
+
+[functions.api-platform]
 verify_jwt = false

@@ -1,9 +1,10 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { clientsApi } from "@/lib/api/clients";
+import { projectsApi } from "@/lib/api/projects";
+import { tasksApi } from "@/lib/api/tasks";
 import { useAuth } from "@/contexts/AuthContext";
-import { toSlug } from "@/lib/utils";
 import {
   getStatusColor,
   getDoneStatusIds,
@@ -29,9 +30,8 @@ export function useProjectDetailData() {
   const { data: resolvedId } = useQuery({
     queryKey: ["resolve-project-slug", slug],
     queryFn: async () => {
-      const { data } = await supabase.from("projects").select("id, name");
-      const match = (data || []).find((p: any) => toSlug(p.name) === slug || p.id === slug);
-      return match?.id || null;
+      const res = await projectsApi.resolveSlug(slug!);
+      return res.project?.id || null;
     },
     enabled: !!slug,
   });
@@ -42,13 +42,8 @@ export function useProjectDetailData() {
   const { data: project, isLoading } = useQuery({
     queryKey: ["project", id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("*, clients(id, name)")
-        .eq("id", id!)
-        .single();
-      if (error) throw error;
-      return data;
+      const res = await tasksApi.getProjectDetail(id!);
+      return res.project;
     },
     enabled: !!id,
   });
@@ -61,48 +56,15 @@ export function useProjectDetailData() {
     }
   }, [profile?.role, isLoading, project, navigate]);
 
-  // 3. Project members
-  const { data: members } = useQuery({
+  // 3. Project members + current user's role on this project
+  const { data: membersBundle } = useQuery({
     queryKey: ["project-members", id],
-    queryFn: async () => {
-      const [membersResult, logsResult] = await Promise.all([
-        (supabase as any).rpc("get_project_members", { p_project_id: id! }),
-        supabase
-          .from("daily_logs")
-          .select("user_id, hours")
-          .eq("project_id", id!)
-          .in("status", ["submitted", "approved"]),
-      ]);
-      if (membersResult.error) throw membersResult.error;
-      const membersData = (membersResult.data || []).map((m: any) => ({
-        id: m.id,
-        project_id: m.project_id,
-        user_id: m.user_id,
-        project_role_id: m.project_role_id,
-        allocation_percentage: m.allocation_percentage,
-        assigned_at: m.assigned_at,
-        removed_at: m.removed_at,
-        notified: m.notified,
-        users: m.user_id
-          ? {
-              id: m.user_id,
-              full_name: m.full_name,
-              designation: m.designation,
-              avatar_url: m.avatar_url,
-              role: m.user_role,
-            }
-          : null,
-        project_roles: m.project_role_name ? { name: m.project_role_name } : null,
-      }));
-      const logsData = logsResult.data || [];
-      const hoursByUser: Record<string, number> = {};
-      logsData.forEach((l: any) => {
-        hoursByUser[l.user_id] = (hoursByUser[l.user_id] || 0) + Number(l.hours || 0);
-      });
-      return membersData.map((m: any) => ({ ...m, _hoursSpent: hoursByUser[m.user_id] || 0 }));
-    },
+    queryFn: async () => tasksApi.getProjectMembers(id!),
     enabled: !!id,
   });
+
+  const members = membersBundle?.members;
+  const currentUserProjectRoleId = membersBundle?.currentUserProjectRoleId ?? null;
 
   const isPlatformUserDesignation = (des?: string | null) => {
     if (!des) return false;
@@ -131,78 +93,41 @@ export function useProjectDetailData() {
     [members]
   );
 
-  // 4. All Employees (for admin assignment)
-  const { data: allEmployees } = useQuery({
+  // 4 & 5. All Employees + Employee active projects map (for admin assignment)
+  const { data: adminAssignees } = useQuery({
     queryKey: ["all-employees"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("users")
-        .select("id, full_name, designation")
-        .eq("status", "active")
-        .neq("role", "admin")
-        .order("full_name");
-      return (data || []).filter((u: any) => !isPlatformUserDesignation(u.designation));
-    },
+    queryFn: async () => tasksApi.getAdminAssignees(),
     enabled: isAdmin,
   });
 
-  // 5. Employee active projects map
-  const { data: employeeProjects } = useQuery({
-    queryKey: ["employee-projects"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("project_members")
-        .select("user_id, projects(name)")
-        .is("removed_at", null);
-      const map: Record<string, string[]> = {};
-      data?.forEach((m: any) => {
-        if (!m.user_id) return;
-        if (!map[m.user_id]) map[m.user_id] = [];
-        if (m.projects?.name) map[m.user_id].push(m.projects.name);
-      });
-      return map;
-    },
-    enabled: isAdmin,
-  });
+  const allEmployees = adminAssignees?.allEmployees;
+  const employeeProjects = adminAssignees?.employeeProjects;
 
   // 6. Daily logs
   const { data: logs } = useQuery({
     queryKey: ["project-logs", id],
     queryFn: async () => {
-      const { data } = await supabase
-        .from("daily_logs")
-        .select("*, users(full_name), tasks(title)")
-        .eq("project_id", id!)
-        .in("status", ["submitted", "approved"])
-        .order("log_date", { ascending: false });
-      return data || [];
+      const res = await tasksApi.getProjectLogs(id!);
+      return res.logs || [];
     },
     enabled: !!id,
   });
 
-  // 7. Project tasks
-  const { data: tasks } = useQuery({
+  // 7. Project tasks + schedule snapshots (15s polling replaces legacy Realtime channel)
+  const { data: tasksBundle } = useQuery({
     queryKey: ["project-tasks", id],
-    queryFn: async () => {
-      const { data: rawTasks } = await supabase
-        .from("tasks")
-        .select("*, users:assigned_to(full_name), blockers:task_blockers(id, status)")
-        .eq("project_id", id!)
-        .order("created_at", { ascending: false });
-
-      if (!rawTasks) return [];
-
-      return rawTasks.map((t: any) => {
-        const hasOpenBlocker = (t.blockers || []).some((b: any) => b.status === "open");
-        return {
-          ...t,
-          is_flagged: t.is_flagged || hasOpenBlocker,
-        };
-      });
-    },
+    queryFn: async () => tasksApi.getProjectTasks(id!),
     enabled: !!id,
-    refetchInterval: 30000,
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
   });
+
+  const tasks = tasksBundle?.tasks;
+  const scheduleSnapshots = tasksBundle?.scheduleSnapshots || [];
+
+  const criticalTaskIds = useMemo(() => {
+    return new Set(scheduleSnapshots.filter((s: any) => s.is_critical).map((s: any) => s.task_id));
+  }, [scheduleSnapshots]);
 
   // Auto-open task modal when taskId is present in searchParams
   useEffect(() => {
@@ -222,30 +147,22 @@ export function useProjectDetailData() {
   const { data: phases = [] } = useQuery({
     queryKey: ["project-phases", id],
     queryFn: async () => {
-      const { data } = await supabase
-        .from("project_phases")
-        .select("*")
-        .eq("project_id", id!)
-        .order("sort_order", { ascending: true });
-      return data || [];
+      const res = await tasksApi.getProjectPhases(id!);
+      return res.phases || [];
     },
     enabled: !!id,
   });
 
-  // 9. Workflow statuses & transitions
-  const { data: workflowStatuses } = useQuery({
+  // 9. Workflow template, statuses & transitions
+  const { data: workflowBundle } = useQuery({
     queryKey: ["project-workflow", id],
-    queryFn: async () => {
-      if (!project?.workflow_template_id) return [];
-      const { data } = await supabase
-        .from("workflow_statuses")
-        .select("*")
-        .eq("workflow_template_id", project.workflow_template_id)
-        .order("sort_order", { ascending: true });
-      return data || [];
-    },
+    queryFn: async () => tasksApi.getProjectWorkflow(id!),
     enabled: !!id && !!project?.workflow_template_id,
   });
+
+  const workflowStatuses = workflowBundle?.workflowStatuses;
+  const workflowTransitions = workflowBundle?.workflowTransitions;
+  const workflowTemplate = workflowBundle?.workflowTemplate ?? null;
 
   const doneStatusIds = useMemo(() => getDoneStatusIds(workflowStatuses || []), [workflowStatuses]);
   const initialStatus = useMemo(() => getInitialStatus(workflowStatuses || []), [workflowStatuses]);
@@ -254,49 +171,6 @@ export function useProjectDetailData() {
     [workflowStatuses]
   );
 
-  const { data: workflowTransitions } = useQuery({
-    queryKey: ["project-workflow-transitions", id],
-    queryFn: async () => {
-      if (!project?.workflow_template_id) return [];
-      const { data } = await supabase
-        .from("workflow_transitions")
-        .select("*")
-        .eq("workflow_template_id", project.workflow_template_id);
-      return data || [];
-    },
-    enabled: !!id && !!project?.workflow_template_id,
-  });
-
-  const { data: workflowTemplate } = useQuery({
-    queryKey: ["project-workflow-template", id],
-    queryFn: async () => {
-      if (!project?.workflow_template_id) return null;
-      const { data } = await supabase
-        .from("workflow_templates")
-        .select("id, name")
-        .eq("id", project.workflow_template_id)
-        .single();
-      return data;
-    },
-    enabled: !!id && !!project?.workflow_template_id,
-  });
-
-  const { data: currentUserProjectRoleId } = useQuery({
-    queryKey: ["current-user-project-role", id, profile?.id],
-    queryFn: async () => {
-      if (!profile?.id || !id) return null;
-      const { data } = await supabase
-        .from("project_members")
-        .select("project_role_id")
-        .eq("project_id", id)
-        .eq("user_id", profile.id)
-        .is("removed_at", null)
-        .maybeSingle();
-      return data?.project_role_id ?? null;
-    },
-    enabled: !!id && !!profile?.id,
-  });
-
   // 10. Active task view queries
   const activeViewId = viewTaskData?.id;
 
@@ -304,12 +178,8 @@ export function useProjectDetailData() {
     queryKey: ["task-comments-view", activeViewId],
     queryFn: async () => {
       if (!activeViewId) return [];
-      const { data } = await supabase
-        .from("task_comments")
-        .select("*, author:users!task_comments_author_id_fkey(full_name)")
-        .eq("task_id", activeViewId)
-        .order("created_at", { ascending: true });
-      return data || [];
+      const res = await tasksApi.listComments(activeViewId);
+      return res.comments || [];
     },
     enabled: !!activeViewId,
   });
@@ -318,104 +188,50 @@ export function useProjectDetailData() {
     queryKey: ["task-blockers-view", activeViewId],
     queryFn: async () => {
       if (!activeViewId) return [];
-      const { data } = await supabase
-        .from("task_blockers")
-        .select("*, raiser:users!task_blockers_raised_by_fkey(full_name), resolver:users!task_blockers_resolved_by_fkey(full_name)")
-        .eq("task_id", activeViewId)
-        .order("raised_at", { ascending: false });
-      return data || [];
+      const res = await tasksApi.listBlockers(activeViewId);
+      return res.blockers || [];
     },
     enabled: !!activeViewId,
-    refetchInterval: 3000,
+    refetchInterval: 5000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: viewDeps = [], isLoading: viewDepsLoading } = useQuery({
     queryKey: ["task-deps-view", activeViewId],
     queryFn: async () => {
       if (!activeViewId) return [];
-      const { data } = await supabase
-        .from("task_dependencies")
-        .select("*, depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, title)")
-        .eq("task_id", activeViewId);
-      return data || [];
+      const res = await tasksApi.listDependencies(activeViewId);
+      return res.dependencies || [];
     },
     enabled: !!activeViewId,
   });
-
-  // 11. Schedule snapshots / Critical path
-  const { data: scheduleSnapshots = [] } = useQuery({
-    queryKey: ["task-schedule-snapshots", id],
-    queryFn: async () => {
-      if (!id) return [];
-      const { data } = await supabase
-        .from("task_schedule_snapshots")
-        .select("task_id, is_critical")
-        .in("task_id", (tasks || []).map((t: any) => t.id))
-        .order("snapshot_date", { ascending: false });
-      return data || [];
-    },
-    enabled: !!id && (tasks || []).length > 0,
-  });
-
-  const criticalTaskIds = useMemo(() => {
-    return new Set(scheduleSnapshots.filter((s: any) => s.is_critical).map((s: any) => s.task_id));
-  }, [scheduleSnapshots]);
 
   // 12. Roles, health & settings
   const { data: projectRoles = [] } = useQuery({
     queryKey: ["project-roles", id],
     queryFn: async () => {
       if (!id) return [];
-      const { data } = await supabase
-        .from("project_roles")
-        .select("id, name")
-        .eq("project_id", id)
-        .order("name");
-      return data || [];
+      const res = await projectsApi.listRoles(id);
+      return res.roles || [];
     },
     enabled: !!id,
   });
 
-  const { data: latestHealth } = useQuery({
+  const { data: healthBundle } = useQuery({
     queryKey: ["project-health-latest", id],
-    queryFn: async () => {
-      if (!id) return null;
-      const { data } = await supabase
-        .from("project_health_snapshots")
-        .select("*")
-        .eq("project_id", id)
-        .order("snapshot_date", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      return data || null;
-    },
+    queryFn: async () => tasksApi.getProjectHealth(id!),
     enabled: !!id,
   });
 
-  const { data: healthTrend = [] } = useQuery({
-    queryKey: ["project-health-trend", id],
-    queryFn: async () => {
-      if (!id) return [];
-      const { data } = await supabase
-        .from("project_health_snapshots")
-        .select("*")
-        .eq("project_id", id)
-        .order("snapshot_date", { ascending: true });
-      return data || [];
-    },
-    enabled: !!id,
-  });
+  const latestHealth = healthBundle?.latestHealth ?? null;
+  const healthTrend = healthBundle?.healthTrend || [];
 
   const { data: projectSettings } = useQuery({
     queryKey: ["project-settings", id],
     queryFn: async () => {
       if (!id) return null;
-      const { data } = await supabase
-        .from("project_settings")
-        .select("*")
-        .eq("project_id", id)
-        .single();
-      return data || null;
+      const res = await tasksApi.getProjectSettings(id);
+      return res.settings ?? null;
     },
     enabled: !!id,
   });
@@ -425,139 +241,74 @@ export function useProjectDetailData() {
     queryKey: ["project-status-updates", id],
     queryFn: async () => {
       if (!id) return [];
-      const { data } = await supabase
-        .from("project_status_updates")
-        .select("*, author:users!project_status_updates_author_id_fkey(full_name)")
-        .eq("project_id", id)
-        .order("created_at", { ascending: false });
-      return data || [];
+      const res = await tasksApi.getProjectStatusUpdates(id);
+      return res.statusUpdates || [];
     },
     enabled: !!id,
   });
 
-  // 14. Action items & messaging
+  // 14. Action items, blockers, automations & messaging (polling replaces Realtime)
   const { data: actionItems = [] } = useQuery({
     queryKey: ["project-action-items", id],
     queryFn: async () => {
       if (!id) return [];
-      const { data, error } = await supabase
-        .from("client_action_items")
-        .select("id, title, description, status, priority, assigned_to, blocker_id, project_id, requested_by, visible_to_client, due_date, completed_at, created_at, resolved_by, blockers:task_blockers(id, status, description, task_id), requested_by_user:users!client_action_items_requested_by_fkey(full_name), assigned_to_user:users!client_action_items_assigned_to_fkey(full_name), resolver:users!client_action_items_resolved_by_fkey(full_name)")
-        .eq("project_id", id)
-        .order("created_at", { ascending: false });
-      if (error) console.error("Action items query error:", error.message);
-      return data || [];
+      const res = await clientsApi.listActionItems(id);
+      return res.actionItems;
     },
     enabled: !!id,
-    refetchInterval: 30000,
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: actionItemMessages = [] } = useQuery({
     queryKey: ["action-item-messages", expandedActionItemId],
     queryFn: async () => {
       if (!expandedActionItemId) return [];
-      const { data } = await supabase
-        .from("client_action_item_messages")
-        .select("*, sender:users(full_name, role)")
-        .eq("action_item_id", expandedActionItemId)
-        .order("created_at", { ascending: true });
-      return data || [];
+      const res = await clientsApi.listActionItemMessages(expandedActionItemId);
+      return res.messages;
     },
     enabled: !!expandedActionItemId,
+    refetchInterval: 10000,
+    refetchOnWindowFocus: true,
   });
 
-  const { data: eligibleBlockers = [] } = useQuery({
-    queryKey: ["eligible-blockers", id],
-    queryFn: async () => {
-      if (!id) return [];
-      const { data, error } = await supabase
-        .from("task_blockers")
-        .select("id, description")
-        .eq("project_id", id)
-        .eq("status", "open")
-        .eq("client_visible", true);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: !!id && isAdmin,
+  const { data: blockersBundle } = useQuery({
+    queryKey: ["project-blockers-all", id],
+    queryFn: async () => tasksApi.getProjectBlockers(id!),
+    enabled: !!id,
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
   });
+
+  const projectBlockers = blockersBundle?.projectBlockers || [];
+  const eligibleBlockers = isAdmin ? blockersBundle?.eligibleBlockers || [] : [];
 
   const { data: portalMessages = [] } = useQuery({
     queryKey: ["project-portal-messages", id],
     queryFn: async () => {
       if (!id) return [];
-      const { data } = await supabase
-        .from("client_portal_messages")
-        .select("*")
-        .eq("project_id", id)
-        .eq("active", true)
-        .order("created_at", { ascending: false });
-      return data || [];
+      const res = await clientsApi.listPortalMessages(id);
+      return res.messages;
     },
     enabled: !!id,
   });
 
-  const { data: automationRules = [] } = useQuery({
+  const { data: automationsBundle } = useQuery({
     queryKey: ["project-automation-rules", id],
-    queryFn: async () => {
-      if (!id) return [];
-      const { data } = await supabase
-        .from("automation_rules")
-        .select("*")
-        .eq("project_id", id)
-        .order("priority", { ascending: false });
-      return data || [];
-    },
+    queryFn: async () => tasksApi.getProjectAutomations(id!),
     enabled: !!id,
   });
 
-  const { data: automationRuleRuns = [] } = useQuery({
-    queryKey: ["project-automation-rule-runs", id],
-    queryFn: async () => {
-      if (!id) return [];
-      const { data: rules } = await supabase
-        .from("automation_rules")
-        .select("id")
-        .eq("project_id", id);
-      const ruleIds = (rules || []).map((r: any) => r.id);
-      if (ruleIds.length === 0) return [];
-      const { data } = await (supabase as any)
-        .from("automation_rule_runs")
-        .select("id, result, triggered_at, error_message, automation_rule_id, automation_rules(name)")
-        .in("automation_rule_id", ruleIds)
-        .order("triggered_at", { ascending: false })
-        .limit(100);
-      return data || [];
-    },
-    enabled: !!id && isAdmin,
-  });
-
-  const { data: projectBlockers = [] } = useQuery({
-    queryKey: ["project-blockers-all", id],
-    queryFn: async () => {
-      if (!id) return [];
-      const { data } = await supabase
-        .from("task_blockers")
-        .select("*, raiser:users!task_blockers_raised_by_fkey(full_name), linked_action_items:client_action_items(id, title, status)")
-        .eq("project_id", id)
-        .order("raised_at", { ascending: false });
-      return data || [];
-    },
-    enabled: !!id,
-    refetchInterval: 30000,
-  });
+  const automationRules = automationsBundle?.automationRules || [];
+  const automationRuleRuns = isAdmin ? automationsBundle?.automationRuleRuns || [] : [];
 
   // 15. Sprints & memoized summaries
   const { data: sprints = [] } = useQuery({
     queryKey: ["project-sprints", id],
     queryFn: async () => {
       if (!id) return [];
-      const { data } = await supabase
-        .from("sprints")
-        .select("*")
-        .eq("project_id", id)
-        .order("start_date", { ascending: false });
-      return data || [];
+      const res = await tasksApi.getProjectSprints(id);
+      return res.sprints || [];
     },
     enabled: !!id,
   });
@@ -572,7 +323,9 @@ export function useProjectDetailData() {
 
   const sprintMap = useMemo(() => {
     const m: Record<string, string> = {};
-    (sprints || []).forEach((s: any) => { m[s.id] = s.name; });
+    (sprints || []).forEach((s: any) => {
+      m[s.id] = s.name;
+    });
     return m;
   }, [sprints]);
 
@@ -603,65 +356,6 @@ export function useProjectDetailData() {
     });
     return progress;
   }, [phases, sprints]);
-
-  // Real-time subscriptions
-  useEffect(() => {
-    if (!expandedActionItemId) return;
-    const channel = supabase
-      .channel("action-item-msgs-" + expandedActionItemId)
-      .on("postgres_changes", {
-        event: "INSERT",
-        schema: "public",
-        table: "client_action_item_messages",
-        filter: `action_item_id=eq.${expandedActionItemId}`,
-      }, () => {
-        queryClient.invalidateQueries({ queryKey: ["action-item-messages", expandedActionItemId] });
-      })
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [expandedActionItemId, queryClient]);
-
-  useEffect(() => {
-    if (!id) return;
-    const channel = supabase
-      .channel(`project-realtime-${id}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "task_blockers", filter: `project_id=eq.${id}` },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
-          queryClient.invalidateQueries({ queryKey: ["project-blockers", id] });
-          queryClient.invalidateQueries({ queryKey: ["project-blockers-all", id] });
-          queryClient.invalidateQueries({ queryKey: ["client-sidebar-nav-counts", id] });
-          queryClient.invalidateQueries({ queryKey: ["project-action-items", id] });
-          if (viewTaskData?.id) {
-            queryClient.invalidateQueries({ queryKey: ["task-blockers-view", viewTaskData.id] });
-          }
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "tasks", filter: `project_id=eq.${id}` },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
-          if (viewTaskData?.id) {
-            queryClient.invalidateQueries({ queryKey: ["task-blockers-view", viewTaskData.id] });
-          }
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "client_action_items", filter: `project_id=eq.${id}` },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["project-action-items", id] });
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [id, viewTaskData?.id, queryClient]);
 
   return {
     slug,

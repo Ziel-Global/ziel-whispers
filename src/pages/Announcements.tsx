@@ -39,7 +39,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { mergeDepartmentOptions, useDepartments } from "@/hooks/useDepartments";
-import { supabase } from "@/integrations/supabase/client";
+import { commsApi } from "@/lib/api";
 import { translateError } from "@/lib/errorTranslator";
 import { formatDate, formatNumber, formatPercent } from "@/lib/formatters";
 import {
@@ -99,30 +99,13 @@ export default function AnnouncementsPage() {
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  const { data: announcements = [], isLoading } = useQuery({
+  const { data: announcementsData, isLoading } = useQuery({
     queryKey: ["announcements"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("announcements")
-        .select("*, announcement_reads(read_at, dismissed, user_id)")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data || [];
-    },
+    queryFn: async () => commsApi.listAnnouncements(),
   });
 
-  const { data: activeUsers = [] } = useQuery({
-    queryKey: ["announcements-active-users"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("users")
-        .select("id, department")
-        .eq("status", "active")
-        .neq("role", "admin");
-      return data || [];
-    },
-    enabled: isAdmin,
-  });
+  const announcements = announcementsData?.announcements ?? [];
+  const activeUsers = announcementsData?.activeUsers ?? [];
 
   const { departmentNames, getDepartmentLabel } = useDepartments();
   const filterDepartments = useMemo(
@@ -143,9 +126,7 @@ export default function AnnouncementsPage() {
         return !reads?.some((r: any) => r.user_id === user.id);
       });
       if (!unread.length) return;
-      await supabase
-        .from("announcement_reads")
-        .insert(unread.map((a: any) => ({ announcement_id: a.id, user_id: user.id })));
+      await commsApi.markAnnouncementsRead(unread.map((a: any) => a.id));
       queryClient.invalidateQueries({ queryKey: ["unread-announcements"] });
     };
     markUnread();
@@ -315,31 +296,10 @@ export default function AnnouncementsPage() {
       };
 
       if (editId) {
-        const { error } = await supabase
-          .from("announcements")
-          .update(payload as any)
-          .eq("id", editId);
-        if (error) throw error;
-        await supabase.from("audit_logs").insert({
-          actor_id: profile?.id,
-          action: "announcement.updated",
-          target_entity: "announcements",
-          target_id: editId,
-        });
+        await commsApi.updateAnnouncement(editId, payload);
         toast.success(t("communication:announcements.toasts.updated"));
       } else {
-        const { data: inserted, error } = await supabase
-          .from("announcements")
-          .insert({ ...payload, created_by: user!.id } as any)
-          .select("id")
-          .single();
-        if (error) throw error;
-        await supabase.from("audit_logs").insert({
-          actor_id: profile?.id,
-          action: "announcement.created",
-          target_entity: "announcements",
-          target_id: inserted.id,
-        });
+        await commsApi.createAnnouncement(payload);
         toast.success(t("communication:announcements.toasts.published"));
       }
 
@@ -355,20 +315,14 @@ export default function AnnouncementsPage() {
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const { error } = await supabase.from("announcements").delete().eq("id", deleteId);
-    if (error) {
-      toast.error(translateError(error));
-      return;
+    try {
+      await commsApi.deleteAnnouncement(deleteId);
+      toast.success(t("communication:announcements.toasts.deleted"));
+      setDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ["announcements"] });
+    } catch (err: any) {
+      toast.error(translateError(err));
     }
-    await supabase.from("audit_logs").insert({
-      actor_id: profile?.id,
-      action: "announcement.deleted",
-      target_entity: "announcements",
-      target_id: deleteId,
-    });
-    toast.success(t("communication:announcements.toasts.deleted"));
-    setDeleteId(null);
-    queryClient.invalidateQueries({ queryKey: ["announcements"] });
   };
 
   const columns = useMemo<ZrDataTableColumn<AnnouncementTableRow>[]>(

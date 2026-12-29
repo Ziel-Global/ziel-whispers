@@ -20,11 +20,11 @@ import {
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { supabase } from "@/integrations/supabase/client";
+import { logsApi } from "@/lib/api/logs";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { MISC_PROJECT_ID, formatDecimal, getPlainTextLength } from "@/lib/utils";
-import { declareStageOutcome, getAllowedTransitions, getStatusDisplay } from "@/lib/workflow";
+import { getAllowedTransitions, getStatusDisplay } from "@/lib/workflow";
 import { getUnfinishedDependencies, isDependencyWarnTarget } from "@/lib/dependencies";
 import { getMinDateStr, getPreviousWorkingDay, isWithinLogEditWindow } from "@/utils/logDateUtils";
 import { isWorkingDay, normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
@@ -81,22 +81,8 @@ export function useLogSubmitData() {
     queryFn: async () => {
       if (!user?.id) return null;
       if (!timerSessionId && !isTaskBasedMode) return null;
-
-      let query = (supabase as any)
-        .from("task_timer_sessions")
-        .select("*, tasks(id, title, translations), projects(id, name, translations)")
-        .eq("user_id", user.id)
-        .in("status", ["paused", "completed"]);
-
-      if (timerSessionId) {
-        query = query.eq("id", timerSessionId);
-      } else {
-        query = query.order("updated_at", { ascending: false }).limit(1);
-      }
-
-      const { data, error } = await query.maybeSingle();
-      if (error || !data) return null;
-      return data as TaskTimerSession;
+      const res = await logsApi.getPendingTimer(timerSessionId);
+      return res.session;
     },
     enabled: !!user?.id && (!!timerSessionId || isTaskBasedMode),
     staleTime: 10_000,
@@ -112,70 +98,25 @@ export function useLogSubmitData() {
     }
   };
 
-  // 1. Fetch draft logs from database (and attach any linked task timer session for edit locking)
-  const { data: allPendingLogs = [] } = useQuery({
-    queryKey: ["my-draft-logs", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("daily_logs")
-        .select("*, projects(name), tasks(title)")
-        .eq("user_id", user!.id)
-        .eq("status", "draft")
-        .order("created_at", { ascending: true });
-      const drafts = (data || []) as any[];
-      if (drafts.length === 0) return [];
-
-      const draftIds = drafts.map((d) => d.id);
-      const { data: linkedTimers } = await (supabase as any)
-        .from("task_timer_sessions")
-        .select("id, daily_log_id, project_id, task_id, accumulated_seconds, logged_hours")
-        .eq("user_id", user!.id)
-        .in("daily_log_id", draftIds);
-
-      const timerByDraftId: Record<string, any> = {};
-      (linkedTimers || []).forEach((ts: any) => {
-        if (ts.daily_log_id) timerByDraftId[ts.daily_log_id] = ts;
-      });
-
-      return drafts.map((d) => ({
-        ...d,
-        _timer_session: timerByDraftId[d.id] || null,
-      }));
-    },
-    enabled: !!user?.id,
-  });
-
-  // 3. Per-employee log edit days override
-  const { data: perEmployeeLogEditDays } = useQuery({
-    queryKey: ["my-log-edit-days", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase.from("users").select("log_edit_days").eq("id", user!.id).single();
-      return data?.log_edit_days ?? null;
-    },
-    enabled: !!user?.id,
-  });
-
-  const effectiveLogEditDays = perEmployeeLogEditDays ?? 1;
   const minDate = getMinDateStr(10);
 
-  // 3b. Approved leave requests overlapping the editable date range (+1 day for overnight)
-  const { data: approvedLeaves = [] } = useQuery({
-    queryKey: ["my-approved-leaves-range", user?.id, minDate, today],
-    queryFn: async () => {
-      const maxD = addDaysToDateStr(today, 1);
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)")
-        .eq("user_id", user!.id)
-        .eq("status", "approved")
-        .gte("end_date", minDate)
-        .lte("start_date", maxD);
-      return (data || []) as any[];
-    },
+  // 1-4 & 6. Aggregated Log Submit context (drafts, log_edit_days, approved leaves, recent totals, projects)
+  const { data: submitContext, isFetched: submitContextFetched } = useQuery({
+    queryKey: ["my-draft-logs", user?.id, minDate, today],
+    queryFn: async () => logsApi.getSubmitContext(minDate, today),
     enabled: !!user?.id,
-    staleTime: 30000,
-    refetchInterval: 30000,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
   });
+
+  const allPendingLogs = submitContext?.drafts ?? [];
+  const perEmployeeLogEditDays = submitContext ? submitContext.perEmployeeLogEditDays : undefined;
+  const approvedLeaves = submitContext?.approvedLeaves ?? [];
+  const logsTotals = submitContext?.logsTotals ?? {};
+  const logsTotalsFetched = submitContextFetched;
+  const projects = submitContext?.projects ?? [];
+
+  const effectiveLogEditDays = perEmployeeLogEditDays ?? 1;
 
   const { serverNowMs } = useServerClock(approvedLeaves);
 
@@ -189,27 +130,6 @@ export function useLogSubmitData() {
 
   const getDailyCapForDate = (dateStr: string) =>
     getDailyRegularLogCap(approvedLeaves, dateStr, shiftStart, resolvedShiftEnd, breakMinutes);
-
-  // 4. Log totals for recent range
-  const { data: logsTotals = {}, isFetched: logsTotalsFetched } = useQuery({
-    queryKey: ["my-logs-totals-range", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("daily_logs")
-        .select("log_date, hours")
-        .eq("user_id", user!.id)
-        .eq("status", "submitted")
-        .gte("log_date", minDate);
-
-      const totals: Record<string, number> = {};
-      data?.forEach((l: any) => {
-        totals[l.log_date] = (totals[l.log_date] || 0) + Number(l.hours);
-      });
-      return totals;
-    },
-    staleTime: 30000,
-    enabled: !!user?.id,
-  });
 
   // Default to the previous working day (same one the missing-log alert checks) while it has
   // nothing submitted. Once anything is submitted for it, the page defaults to today
@@ -270,23 +190,6 @@ export function useLogSubmitData() {
     path: ["task_id"],
   });
 
-  // 6. User projects query
-  const { data: projects = [] } = useQuery({
-    queryKey: ["my-projects", user?.id],
-    queryFn: async () => {
-      const { data: memberships } = await supabase
-        .from("project_members")
-        .select("project_id, projects(id, name, status)")
-        .eq("user_id", user!.id)
-        .is("removed_at", null);
-      return (memberships || [])
-        .map((m: any) => m.projects)
-        .filter((p: any) => p && p.status === "active")
-        .sort((a: any, b: any) => a.name.localeCompare(b.name));
-    },
-    enabled: !!user?.id,
-  });
-
   const form = useForm({
     resolver: zodResolver(schema),
     defaultValues: { project_id: "", category: "", hours: 1, description: "", log_date: today, task_id: null },
@@ -294,19 +197,32 @@ export function useLogSubmitData() {
 
   const appliedMissedDate = useRef(false);
   useEffect(() => {
-    if (!missedDate || appliedMissedDate.current || editId) return;
+    if (
+      isTaskBasedMode ||
+      activeTimerSession ||
+      timerSessionId ||
+      !missedDate ||
+      appliedMissedDate.current ||
+      editId
+    ) {
+      return;
+    }
     appliedMissedDate.current = true;
     if (form.getValues("log_date") === today) form.setValue("log_date", missedDate);
-  }, [missedDate, editId, today, form]);
+  }, [isTaskBasedMode, activeTimerSession, timerSessionId, missedDate, editId, today, form]);
 
   const descValue = form.watch("description");
   const selectedDate = form.watch("log_date");
   const selectedProjectId = form.watch("project_id");
 
-  // Only drafts for the selected date are shown and submitted.
+  // In Task Based Logs mode, the date picker is hidden when idle/running, so keep all
+  // unsubmitted drafts visible rather than hiding them behind a date filter.
   const pendingLogs = useMemo(
-    () => allPendingLogs.filter((l: any) => l.log_date === selectedDate),
-    [allPendingLogs, selectedDate]
+    () =>
+      isTaskBasedMode
+        ? allPendingLogs
+        : allPendingLogs.filter((l: any) => l.log_date === selectedDate),
+    [allPendingLogs, selectedDate, isTaskBasedMode]
   );
   useEffect(() => setSelectedDraftIds(new Set()), [selectedDate]);
 
@@ -323,65 +239,16 @@ export function useLogSubmitData() {
     queryKey: ["logsubmit-declared-moves", declaredTaskIds.join(",")],
     queryFn: async () => {
       if (declaredTaskIds.length === 0) return [];
-      const { data: tasks } = await supabase
-        .from("tasks")
-        .select("id, title, status_id, projects(workflow_template_id)")
-        .in("id", declaredTaskIds);
-      const templateIds = [...new Set((tasks || []).map((t: any) => t.projects?.workflow_template_id).filter(Boolean))] as string[];
-      const { data: statuses } = templateIds.length > 0
-        ? await supabase.from("workflow_statuses").select("id, name, color").in("workflow_template_id", templateIds)
-        : { data: [] as any[] };
       const targetByTask: Record<string, string> = {};
       pendingLogs.forEach((l: any) => {
-        if (l.declared_outcome_status_id && l.task_id && !targetByTask[l.task_id]) targetByTask[l.task_id] = l.declared_outcome_status_id;
+        if (l.declared_outcome_status_id && l.task_id && !targetByTask[l.task_id]) {
+          targetByTask[l.task_id] = l.declared_outcome_status_id;
+        }
       });
-      return (tasks || []).map((t: any) => ({
-        taskId: t.id,
-        title: t.title,
-        fromStatusId: t.status_id,
-        toStatusId: targetByTask[t.id] || "",
-        statuses: statuses || [],
-      }));
+      const res = await logsApi.getDeclaredMoves(declaredTaskIds, targetByTask);
+      return res.moves;
     },
     enabled: declaredTaskIds.length > 0,
-  });
-
-
-  // 7. Workflow statuses query
-  const { data: workflowStatuses } = useQuery({
-    queryKey: ["logsubmit-workflow", selectedProjectId],
-    queryFn: async () => {
-      const { data: proj } = await supabase
-        .from("projects")
-        .select("workflow_template_id")
-        .eq("id", selectedProjectId!)
-        .single();
-      if (!proj?.workflow_template_id) return null;
-      const [statusesRes, transitionsRes] = await Promise.all([
-        supabase.from("workflow_statuses").select("*").eq("workflow_template_id", proj.workflow_template_id),
-        supabase.from("workflow_transitions").select("*").eq("workflow_template_id", proj.workflow_template_id),
-      ]);
-      transitionsRef.current = transitionsRes.data || [];
-      return statusesRes.data || [];
-    },
-    enabled: !!selectedProjectId && selectedProjectId !== MISC_PROJECT_ID,
-  });
-
-  // 8. User project role query
-  const { data: logSubmitUserRoleId } = useQuery({
-    queryKey: ["logsubmit-user-project-role", selectedProjectId, user?.id],
-    queryFn: async () => {
-      if (!user?.id || !selectedProjectId) return null;
-      const { data } = await supabase
-        .from("project_members")
-        .select("project_role_id")
-        .eq("project_id", selectedProjectId)
-        .eq("user_id", user.id)
-        .is("removed_at", null)
-        .maybeSingle();
-      return data?.project_role_id ?? null;
-    },
-    enabled: !!user?.id && !!selectedProjectId && selectedProjectId !== MISC_PROJECT_ID,
   });
 
   const isLogSubmitSystemAdmin = profile?.role === "admin" || profile?.role === "project_manager";
@@ -401,136 +268,39 @@ export function useLogSubmitData() {
     ? (Number(editingTimerSession.logged_hours) || roundSecondsToLogHours(editingTimerSession.accumulated_seconds))
     : null;
 
-  // 9. Available tasks query
-  const { data: availableTasks = [] } = useQuery({
-    queryKey: ["my-project-tasks", selectedProjectId, user?.id, workflowStatuses, editingTaskId],
+  // 7-9. Aggregated Project Context (workflow statuses, transitions, user project role, available tasks)
+  const effectiveContextTaskId = editingTaskId || activeTimerSession?.task_id || null;
+  const projectCtxEnabled = !!selectedProjectId && selectedProjectId !== MISC_PROJECT_ID && !!user?.id;
+  const {
+    data: projectCtx,
+    isLoading: isLoadingProjectTasks,
+    isFetched: isProjectTasksFetched,
+  } = useQuery({
+    queryKey: ["my-project-tasks", selectedProjectId, user?.id, effectiveContextTaskId],
     queryFn: async () => {
-      const doneStatusIds = (workflowStatuses || [])
-        .filter((s: any) => s.category === "done")
-        .map((s: any) => s.id);
-
-      const inProgressStatusIds = new Set(
-        (workflowStatuses || [])
-          .filter((s: any) => s.category === "in_progress")
-          .map((s: any) => s.id)
-      );
-
-      // Check sprints for this project to find active sprint(s)
-      const { data: sprintsData, error: sprintsError } = await supabase
-        .from("sprints")
-        .select("id, status")
-        .eq("project_id", selectedProjectId!);
-
-      if (sprintsError) {
-        console.error("my-project-tasks sprints", sprintsError);
-      }
-
-      const activeSprintIds = new Set(
-        (sprintsData || [])
-          .filter((s: any) => s.status === "active")
-          .map((s: any) => s.id)
-      );
-      const hasActiveSprint = activeSprintIds.size > 0;
-
-      // Do not embed parent via PostgREST (PGRST200 / schema-cache issues).
-      // Fetch assigned tasks, then load parent titles in a second query (RLS allows
-      // reading parents when the user is assigned to a child).
-      let query = supabase
-        .from("tasks")
-        .select("id, title, priority, estimated_hours, status, status_id, is_flagged, parent_id, sprint_id")
-        .eq("project_id", selectedProjectId!)
-        .eq("assigned_to", user!.id)
-        .order("title");
-
-      if (doneStatusIds.length > 0 && !editingTaskId) {
-        query = query.not("status_id", "in", `(${doneStatusIds.join(",")})`);
-      }
-
-      const { data: tasks, error: tasksError } = await query;
-      if (tasksError) {
-        console.error("my-project-tasks", tasksError);
-        toast.error(tasksError.message || "Failed to load tasks");
-        return [];
-      }
-      if (!tasks) return [];
-
-      const filteredTasks = tasks.filter((t: any) => {
-        const isEditingThisTask = Boolean(editingTaskId && t.id === editingTaskId);
-        if (!isEditingThisTask) {
-          if (t.status_id && doneStatusIds.includes(t.status_id)) return false;
-          if (t.status && ["completed", "done"].includes(String(t.status).toLowerCase())) return false;
-        }
-
-        // If an active sprint exists for this project:
-        // Show tasks in the active sprint + any tasks in progress (Option B / Union)
-        if (hasActiveSprint) {
-          const inActiveSprint = t.sprint_id && activeSprintIds.has(t.sprint_id);
-          const inProgress = (t.status_id && inProgressStatusIds.has(t.status_id)) ||
-            String(t.status || "").toLowerCase() === "in_progress";
-
-          return inActiveSprint || inProgress || isEditingThisTask;
-        }
-
-        // When no active sprint exists: show all assigned tasks (non-done, plus editing task)
-        return true;
-      });
-
-      if (filteredTasks.length === 0) return [];
-
-      const parentIds = [
-        ...new Set(
-          filteredTasks.map((t: any) => t.parent_id).filter((id: string | null): id is string => !!id)
-        ),
-      ];
-      const parentTitleById: Record<string, string> = {};
-      if (parentIds.length > 0) {
-        const { data: parents, error: parentsError } = await supabase
-          .from("tasks")
-          .select("id, title")
-          .in("id", parentIds);
-        if (parentsError) {
-          console.error("my-project-tasks parents", parentsError);
-        } else {
-          (parents || []).forEach((p: any) => {
-            parentTitleById[p.id] = p.title;
-          });
-        }
-      }
-
-      const taskIds = filteredTasks.map((t: any) => t.id);
-      const { data: logs } = await supabase
-        .from("daily_logs")
-        .select("task_id, hours")
-        .in("task_id", taskIds)
-        .neq("status", "draft");
-      const loggedMap: Record<string, number> = {};
-      (logs || []).forEach((l: any) => {
-        loggedMap[l.task_id] = (loggedMap[l.task_id] || 0) + Number(l.hours || 0);
-      });
-      return filteredTasks.map((t: any) => ({
-        ...t,
-        parent: t.parent_id && parentTitleById[t.parent_id]
-          ? { title: parentTitleById[t.parent_id] }
-          : null,
-        logged_hours: loggedMap[t.id] || 0,
-      }));
+      const res = await logsApi.getSubmitProjectContext(selectedProjectId!, effectiveContextTaskId);
+      transitionsRef.current = res.transitions || [];
+      return res;
     },
-    enabled: !!selectedProjectId && selectedProjectId !== MISC_PROJECT_ID && !!user?.id && workflowStatuses !== undefined,
+    enabled: projectCtxEnabled,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
+
+  const isLoadingTasks =
+    projectCtxEnabled && (isLoadingProjectTasks || (!isProjectTasksFetched && !projectCtx));
+
+  const workflowStatuses = projectCtx?.workflowStatuses;
+  const logSubmitUserRoleId = projectCtx?.userProjectRoleId ?? null;
+  const availableTasks = projectCtx?.availableTasks ?? [];
 
   // 10. Date logs query for currently selected date
   const { data: dateLogs = [] } = useQuery({
     queryKey: ["my-logs-date", user?.id, selectedDate],
     queryFn: async () => {
       if (!selectedDate) return [];
-      const { data } = await supabase
-        .from("daily_logs")
-        .select("*, projects(name)")
-        .eq("user_id", user!.id)
-        .eq("log_date", selectedDate)
-        .eq("status", "submitted")
-        .order("created_at", { ascending: false });
-      return data || [];
+      const res = await logsApi.getSubmittedDateLogs(selectedDate);
+      return res.logs;
     },
     enabled: !!user?.id && !!selectedDate,
   });
@@ -746,9 +516,10 @@ export function useLogSubmitData() {
       const finalTaskId = resolvedTaskIdRaw;
       const cleanProjectId = resolvedProjectId;
 
+      let savedDraftId: string | null = null;
       if (editId) {
         const hoursStatusId = isOther ? (declaredTarget || null) : (selectedTask?.status_id || null);
-        const { error } = await supabase.from("daily_logs").update({
+        await logsApi.updateDraft(editId, {
           project_id: cleanProjectId,
           category: data.category,
           hours: enforcedHours,
@@ -758,50 +529,28 @@ export function useLogSubmitData() {
           hours_status_id: hoursStatusId,
           declared_transition_to: declaredTarget || null,
           declared_outcome_status_id: declaredTarget || null,
-        }).eq("id", editId).eq("status", "draft");
-        if (error) throw error;
+        });
+        savedDraftId = editId;
         setEditId(null);
         toast.success("Log updated");
       } else {
         const hoursStatusId = isOther ? (declaredTarget || null) : (selectedTask?.status_id || null);
-        const { data: insertedLog, error } = await supabase
-          .from("daily_logs")
-          .insert({
-            user_id: user!.id,
-            project_id: cleanProjectId,
-            category: data.category,
-            hours: enforcedHours,
-            description: data.description,
-            log_date: data.log_date,
-            status: "draft",
-            is_late: false,
-            is_overtime: markAsOvertime,
-            task_id: finalTaskId,
-            hours_status_id: hoursStatusId,
-            declared_transition_to: declaredTarget || null,
-            declared_outcome_status_id: declaredTarget || null,
-          })
-          .select("id")
-          .single();
-        if (error) throw error;
+        const insertedLog = await logsApi.createDraft({
+          project_id: cleanProjectId,
+          category: data.category,
+          hours: enforcedHours,
+          description: data.description,
+          log_date: data.log_date,
+          is_overtime: markAsOvertime,
+          task_id: finalTaskId,
+          hours_status_id: hoursStatusId,
+          declared_transition_to: declaredTarget || null,
+          declared_outcome_status_id: declaredTarget || null,
+          timer_session_id: activeTimerSession?.id || undefined,
+        });
+        savedDraftId = insertedLog.id;
 
-        // Link & archive active Task Timer session if this draft was pre-filled from a timer
-        if (activeTimerSession && insertedLog?.id) {
-          const { error: timerErr } = await (supabase.rpc as any)("mark_task_timer_session_logged", {
-            p_session_id: activeTimerSession.id,
-            p_daily_log_id: insertedLog.id,
-            p_logged_hours: enforcedHours,
-          });
-          if (timerErr) {
-            console.error("Failed to mark timer session logged:", timerErr);
-            // Roll back the orphaned draft so the user never ends up with an unlinked draft
-            await supabase
-              .from("daily_logs")
-              .delete()
-              .eq("id", insertedLog.id)
-              .eq("status", "draft");
-            throw timerErr;
-          }
+        if (activeTimerSession) {
           queryClient.invalidateQueries({ queryKey: [TASK_TIMERS_QUERY_KEY, user?.id] });
           queryClient.invalidateQueries({ queryKey: ["log-submit-timer-session", user?.id] });
           clearTimerPrefill();
@@ -812,8 +561,10 @@ export function useLogSubmitData() {
       form.reset({ ...form.getValues(), hours: 1, description: "", task_id: null });
       setDeclareOutcome(false);
       setSelectedOutcomeStatusId("");
+      return savedDraftId;
     } catch (err: any) {
       toast.error(err.message);
+      return null;
     }
   };
 
@@ -839,7 +590,14 @@ export function useLogSubmitData() {
     setSelectedOutcomeStatusId("");
     prefilledTimerIdRef.current = null;
     outcomePrefilledTimerIdRef.current = null;
-    form.reset({ project_id: "", category: "", hours: 1, description: "", log_date: defaultDate, task_id: null });
+    form.reset({
+      project_id: "",
+      category: "",
+      hours: 1,
+      description: "",
+      log_date: isTaskBasedMode ? today : defaultDate,
+      task_id: null,
+    });
   };
 
   const removePendingLog = async (logId: string) => {
@@ -848,8 +606,7 @@ export function useLogSubmitData() {
       return;
     }
     try {
-      const { error } = await supabase.from("daily_logs").delete().eq("id", logId).eq("status", "draft");
-      if (error) throw error;
+      await logsApi.deleteDraft(logId);
       if (editId === logId) cancelEdit();
       prefilledTimerIdRef.current = null;
       outcomePrefilledTimerIdRef.current = null;
@@ -868,16 +625,19 @@ export function useLogSubmitData() {
     }
     const ids = Array.from(selectedDraftIds);
     if (!ids.length) return;
-    const { error } = await supabase.from("daily_logs").delete().in("id", ids).eq("status", "draft");
-    if (error) { toast.error(error.message); return; }
-    toast.success(`${ids.length} draft log${ids.length > 1 ? "s" : ""} deleted`);
-    setSelectedDraftIds(new Set());
-    setBulkDeleteDraftOpen(false);
-    prefilledTimerIdRef.current = null;
-    outcomePrefilledTimerIdRef.current = null;
-    queryClient.invalidateQueries({ queryKey: ["my-draft-logs"] });
-    queryClient.invalidateQueries({ queryKey: [TASK_TIMERS_QUERY_KEY, user?.id] });
-    queryClient.invalidateQueries({ queryKey: ["log-submit-timer-session", user?.id] });
+    try {
+      await logsApi.bulkDeleteDrafts(ids);
+      toast.success(`${ids.length} draft log${ids.length > 1 ? "s" : ""} deleted`);
+      setSelectedDraftIds(new Set());
+      setBulkDeleteDraftOpen(false);
+      prefilledTimerIdRef.current = null;
+      outcomePrefilledTimerIdRef.current = null;
+      queryClient.invalidateQueries({ queryKey: ["my-draft-logs"] });
+      queryClient.invalidateQueries({ queryKey: [TASK_TIMERS_QUERY_KEY, user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["log-submit-timer-session", user?.id] });
+    } catch (err: any) {
+      toast.error(err.message);
+    }
   };
 
   const handleSubmitAll = async () => {
@@ -945,146 +705,20 @@ export function useLogSubmitData() {
         }
       }
 
-      const createdOtherTasks: Record<string, { taskId: string; statusId: string | null }> = {};
-      const otherProjectLogs = pendingLogs.filter(
-        (l: any) => l.project_id && !l.task_id && (l.declared_outcome_status_id || l.declared_transition_to)
-      );
-      if (otherProjectLogs.length > 0) {
-        await Promise.all(
-          otherProjectLogs.map(async (log: any) => {
-            const targetStatusId = log.declared_outcome_status_id || log.declared_transition_to || log.hours_status_id || null;
-            let rpcData: any;
-            let rpcError: any;
+      const submitRes = await logsApi.submitDrafts({
+        items: pendingLogs.map((log: any) => ({
+          id: log.id,
+          is_late: isLateForDate(log.log_date),
+          is_overtime: overtimeFlags[log.id] || false,
+        })),
+        submitted_at: nowPKTStr,
+        today_str: todayStr,
+      });
 
-            // 1. Try 3-parameter RPC (includes selected workflow status_id)
-            const res3 = await supabase.rpc(
-              "create_task_for_other_log" as any,
-              {
-                p_project_id: log.project_id,
-                p_description: log.description || "",
-                p_status_id: targetStatusId,
-              }
-            );
-
-            if (res3.error && (res3.error.code === "PGRST202" || res3.error.message?.includes("schema cache"))) {
-              // 2. Graceful fallback if database schema cache has not yet reloaded the 3-parameter function
-              const res2 = await supabase.rpc(
-                "create_task_for_other_log" as any,
-                {
-                  p_project_id: log.project_id,
-                  p_description: log.description || "",
-                }
-              );
-              rpcData = res2.data;
-              rpcError = res2.error;
-            } else {
-              rpcData = res3.data;
-              rpcError = res3.error;
-            }
-
-            if (rpcError) throw rpcError;
-            const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
-            if (row?.task_id) {
-              createdOtherTasks[log.id] = {
-                taskId: row.task_id,
-                statusId: row.status_id || null,
-              };
-            }
-          })
-        );
-      }
-
-      const touchedTaskIds = [...new Set(
-        pendingLogs.filter((l: any) => l.task_id).map((l: any) => l.task_id)
-      )] as string[];
-      const taskStatusMap: Record<string, string | null> = {};
-      if (touchedTaskIds.length > 0) {
-        const { data: taskStatuses } = await supabase
-          .from("tasks")
-          .select("id, status_id")
-          .in("id", touchedTaskIds);
-        (taskStatuses || []).forEach((t: any) => { taskStatusMap[t.id] = t.status_id; });
-      }
-
-      await Promise.all(
-        pendingLogs.map(async (log: any) => {
-          const createdTask = createdOtherTasks[log.id];
-          const resolvedTaskId = createdTask ? createdTask.taskId : (log.task_id || null);
-          const activeStatusId = createdTask
-            ? createdTask.statusId
-            : (log.task_id ? (taskStatusMap[log.task_id] || null) : null);
-          const transitionTarget = log.declared_transition_to || log.declared_outcome_status_id || null;
-
-          const { error } = await supabase.from("daily_logs").update({
-            status: "submitted",
-            is_late: isLateForDate(log.log_date),
-            is_overtime: overtimeFlags[log.id] || false,
-            submitted_at: nowPKTStr,
-            task_id: resolvedTaskId,
-            status_id: activeStatusId,
-            hours_status_id: log.hours_status_id || activeStatusId,
-            declared_transition_to: transitionTarget,
-          }).eq("id", log.id).eq("status", "draft");
-          if (error) throw error;
-        })
-      );
-
-      const outcomeErrors: string[] = [];
-      const declaredByTask: Record<string, string> = {};
-      for (const log of pendingLogs) {
-        if (log.declared_outcome_status_id && log.task_id && !declaredByTask[log.task_id]) {
-          declaredByTask[log.task_id] = log.declared_outcome_status_id;
-        }
-      }
-      await Promise.all(
-        Object.entries(declaredByTask).map(async ([taskId, toStatusId]) => {
-          const { error } = await declareStageOutcome(taskId, toStatusId, "admin");
-          if (error) outcomeErrors.push(error.message);
-        })
-      );
+      const outcomeErrors = submitRes.outcomeErrors || [];
+      const clockedOut = submitRes.clockedOut;
       const movedTasks = declaredMoves.filter((m: any) => m.toStatusId);
       const outcomeApplied = movedTasks.length > 0 && outcomeErrors.length === 0;
-
-      const hasTodayLogs = pendingLogs.some((log: any) => log.log_date === todayStr);
-
-      const { data: openSession } = await supabase
-        .from("attendance")
-        .select("*")
-        .eq("user_id", user!.id)
-        .is("clock_out", null)
-        .not("clock_in", "is", null)
-        .order("clock_in", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      let clockedOut = false;
-      if (openSession && hasTodayLogs && openSession.date === todayStr) {
-        const { error: clockOutError } = await supabase
-          .from("attendance")
-          .update({ clock_out: nowPKTStr })
-          .eq("id", openSession.id);
-        if (clockOutError) throw clockOutError;
-
-        await supabase.from("audit_logs").insert({
-          actor_id: user!.id,
-          action: "attendance.clocked_out",
-          target_entity: "attendance",
-          target_id: openSession.id,
-          metadata: {
-            clock_out: nowPKTStr,
-            date: openSession.date,
-            trigger: "log_submission",
-          },
-        });
-        clockedOut = true;
-      }
-
-      await supabase.from("audit_logs").insert({
-        actor_id: user!.id,
-        action: "log.bulk_submitted",
-        target_entity: "daily_logs",
-        metadata: { count: pendingLogs.length }
-      });
 
       setDeclareOutcome(false);
       setSelectedOutcomeStatusId("");
@@ -1100,8 +734,15 @@ export function useLogSubmitData() {
         toast.success(`${baseMsg} successfully`);
       }
 
-      // Submitting the missed day unlocks today; any other date keeps the missed day as default.
-      form.reset({ project_id: "", category: "", hours: 1, description: "", log_date: selectedDate === missedDate ? today : defaultDate, task_id: null });
+      // Submitting the missed day unlocks today; in Task Based Logs mode always stay on today.
+      form.reset({
+        project_id: "",
+        category: "",
+        hours: 1,
+        description: "",
+        log_date: isTaskBasedMode ? today : selectedDate === missedDate ? today : defaultDate,
+        task_id: null,
+      });
       queryClient.invalidateQueries({ queryKey: ["my-draft-logs"] });
       await queryClient.invalidateQueries({ queryKey: ["my-logs-date"] });
       await queryClient.invalidateQueries({ queryKey: ["my-logs"] });
@@ -1186,6 +827,7 @@ export function useLogSubmitData() {
     totalHoursForSelectedDate,
     logsAreAllForToday,
     tasksWithRemaining,
+    isLoadingTasks,
     selectedTask,
     allowedTransitions,
     isLocked,

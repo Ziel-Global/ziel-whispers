@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { ListPlus, Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff, Timer, ArrowRight } from "lucide-react";
+import { ListPlus, Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff, Timer, ArrowRight, Loader2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -44,6 +44,7 @@ export interface LogSubmissionFormCardProps {
   logsTotals: Record<string, number>;
   selectedProjectId: string;
   tasksWithRemaining: any[];
+  isLoadingTasks?: boolean;
   selectedTask: any;
   workflowStatuses: any[] | null;
   allowedTransitions: any[];
@@ -84,6 +85,7 @@ export function LogSubmissionFormCard({
   logsTotals,
   selectedProjectId,
   tasksWithRemaining,
+  isLoadingTasks = false,
   selectedTask,
   workflowStatuses,
   allowedTransitions,
@@ -376,7 +378,14 @@ export function LogSubmissionFormCard({
                 </span>
               </div>
 
-              {restrictLogs && tasksWithRemaining.length === 0 ? (
+              {isLoadingTasks ? (
+                <div className="p-4 rounded-xl border border-border bg-muted/30 flex items-center gap-3 text-muted-foreground">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  <p className="text-sm font-medium">
+                    {t("logs:submit.form.loadingTasks")}
+                  </p>
+                </div>
+              ) : restrictLogs && tasksWithRemaining.length === 0 ? (
                 <div className="bg-amber-50 dark:bg-amber-950/20 p-4 rounded-xl border border-amber-200 dark:border-amber-800 flex items-center gap-3 text-amber-800 dark:text-amber-200">
                   <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
                   <p className="text-sm font-medium">

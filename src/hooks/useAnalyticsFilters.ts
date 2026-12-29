@@ -1,7 +1,7 @@
 import { useMemo, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import {
   AnalyticsFilterState,
   DateRangePreset,
@@ -48,74 +48,18 @@ export function useAnalyticsFilters() {
     [filters, setSearchParams]
   );
 
-  // 4. Fetch cascading filter options
-  // Clients
-  const { data: clients = [] } = useQuery({
-    queryKey: ["analytics-filter-clients"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("clients")
-        .select("id, name")
-        .order("name", { ascending: true });
-      return data || [];
-    },
+  // 4. Fetch cascading filter options in a single cached call
+  const { data: filterOptions } = useQuery({
+    queryKey: ["analytics-filter-options"],
+    queryFn: async () => analyticsApi.getAnalyticsFilters(),
     staleTime: 60000,
   });
 
-  // Projects
-  const { data: allProjects = [] } = useQuery({
-    queryKey: ["analytics-filter-projects"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("projects")
-        .select("id, name, client_id, status")
-        .neq("status", "archived")
-        .order("name", { ascending: true });
-      return data || [];
-    },
-    staleTime: 60000,
-  });
-
-  // Sprints
-  const { data: allSprints = [] } = useQuery({
-    queryKey: ["analytics-filter-sprints"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("sprints")
-        .select("id, name, project_id, status")
-        .order("start_date", { ascending: false });
-      return data || [];
-    },
-    staleTime: 60000,
-  });
-
-  // Tenant Dynamic Departments (synced with Settings -> Global Settings -> Departments)
-  const { data: tenantDepartments = [] } = useQuery({
-    queryKey: ["analytics-filter-departments"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("departments" as any)
-        .select("name")
-        .order("name", { ascending: true });
-      if (error) return [];
-      return (data || []).map((d: any) => String(d.name).trim()).filter(Boolean);
-    },
-    staleTime: 60000,
-  });
-
-  // Employees & Departments
-  const { data: allEmployees = [] } = useQuery({
-    queryKey: ["analytics-filter-employees"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("users")
-        .select("id, full_name, department, designation, role, avatar_url")
-        .is("left_at", null)
-        .order("full_name", { ascending: true });
-      return data || [];
-    },
-    staleTime: 60000,
-  });
+  const clients = filterOptions?.clients || [];
+  const allProjects = filterOptions?.projects || [];
+  const allSprints = filterOptions?.sprints || [];
+  const tenantDepartments = filterOptions?.tenantDepartments || [];
+  const allEmployees = filterOptions?.allEmployees || [];
 
   // 5. Compute cascading options
   const projects = useMemo(() => {

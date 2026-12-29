@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { formatDate, formatHours, formatNumber, formatPercent } from "@/lib/formatters";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { useWorkSettings, getPKTDateString } from "@/hooks/useWorkSettings";
 import { useAnalyticsFilters, ResolvedDateRange } from "@/hooks/useAnalyticsFilters";
@@ -69,144 +69,40 @@ export function useExecutiveAnalyticsData() {
 
   const { startDate, endDate, comparisonStartDate, comparisonEndDate } = resolvedRange;
 
-  // 1. Fetch Users (employees and managers only — exclude admins, platform admins, and clients)
-  const { data: users = [], isLoading: isLoadingUsers } = useQuery({
-    queryKey: ["executive-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, full_name, email, role, designation, department, join_date, status, avatar_url, shift_start, shift_end, has_custom_shift, working_days")
-        .in("role", [...WORKFORCE_ROLES])
-        .order("full_name");
-      if (error) throw error;
-      return (data || []).filter((u) => isWorkforceMember(u));
-    },
+  // Aggregated Executive Analytics Overview
+  const { data: execData, isLoading: isLoadingExec } = useQuery({
+    queryKey: [
+      "executive-overview",
+      startDate,
+      endDate,
+      today,
+      filters.projectId,
+      filters.comparison !== "none" ? comparisonStartDate : null,
+      filters.comparison !== "none" ? comparisonEndDate : null,
+    ],
+    queryFn: async () =>
+      analyticsApi.getExecutiveOverview({
+        startDate,
+        endDate,
+        today,
+        projectId: filters.projectId,
+        comparisonStartDate: filters.comparison !== "none" ? comparisonStartDate : null,
+        comparisonEndDate: filters.comparison !== "none" ? comparisonEndDate : null,
+      }),
   });
 
-  // 1b. Fetch Company Holidays in Period (Blueprint 1.4)
-  const { data: holidays = [] } = useQuery({
-    queryKey: ["executive-holidays", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("holidays" as any)
-        .select("date")
-        .gte("date", startDate)
-        .lte("date", endDate);
-      if (error) return [];
-      return (data || []).map((h: any) => String(h.date).slice(0, 10));
-    },
-  });
-
-  // 2. Fetch Projects and Sprints
-  const { data: projects = [], isLoading: isLoadingProjects } = useQuery({
-    queryKey: ["executive-projects"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("id, name, status, budget_hours, baseline_end_date, client_id, is_billable, billing_type, clients(name)")
-        .order("name");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 3. Fetch Primary Period Daily Logs
-  const { data: currentLogs = [], isLoading: isLoadingLogs } = useQuery({
-    queryKey: ["executive-logs", startDate, endDate, filters.projectId],
-    queryFn: async () => {
-      let query = supabase
-        .from("daily_logs")
-        .select("id, user_id, project_id, task_id, log_date, hours, category, status, submitted_at, users(department), projects(client_id, is_billable, name, clients(name))")
-        .gte("log_date", startDate)
-        .lte("log_date", endDate)
-        .in("status", ["submitted", "approved"]);
-
-      if (filters.projectId) query = query.eq("project_id", filters.projectId);
-
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 4. Fetch Comparison Period Daily Logs (if comparison enabled)
-  const { data: comparisonLogs = [] } = useQuery({
-    queryKey: ["executive-logs-compare", comparisonStartDate, comparisonEndDate, filters.projectId],
-    queryFn: async () => {
-      if (!comparisonStartDate || !comparisonEndDate || filters.comparison === "none") return [];
-      let query = supabase
-        .from("daily_logs")
-        .select("id, user_id, project_id, task_id, log_date, hours, status, projects(client_id, is_billable)")
-        .gte("log_date", comparisonStartDate)
-        .lte("log_date", comparisonEndDate)
-        .in("status", ["submitted", "approved"]);
-
-      if (filters.projectId) query = query.eq("project_id", filters.projectId);
-
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: !!comparisonStartDate && !!comparisonEndDate && filters.comparison !== "none",
-  });
-
-  // 5. Fetch Attendance for Current Period
-  const { data: attendanceRecords = [] } = useQuery({
-    queryKey: ["executive-attendance", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("id, user_id, date, clock_in, clock_out, work_mode, minutes_late, auto_clocked_out")
-        .gte("date", startDate)
-        .lte("date", endDate);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 6. Fetch Today Attendance
-  const { data: todayAttendance = [] } = useQuery({
-    queryKey: ["executive-today-attendance", today],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("id, user_id, clock_in, clock_out, work_mode")
-        .eq("date", today);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 7. Fetch Approved Leaves in Current Period
-  const { data: leaveRequests = [] } = useQuery({
-    queryKey: ["executive-leaves", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("id, user_id, start_date, end_date, hours, days_count, status")
-        .eq("status", "approved")
-        .lte("start_date", endDate)
-        .gte("end_date", startDate);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 8. Fetch Tasks in Scope (for On-Time Delivery, Sprint mapping, and Blockers)
-  const { data: tasks = [] } = useQuery({
-    queryKey: ["executive-tasks", filters.projectId],
-    queryFn: async () => {
-      let query = supabase
-        .from("tasks")
-        .select("id, title, project_id, sprint_id, assigned_to, status, status_id, due_date, completed_at, is_flagged, created_at, workflow_statuses:status_id(name, category)");
-
-      if (filters.projectId) query = query.eq("project_id", filters.projectId);
-
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
-    },
-  });
+  const isLoadingUsers = isLoadingExec;
+  const isLoadingProjects = isLoadingExec;
+  const isLoadingLogs = isLoadingExec;
+  const users = execData?.users || [];
+  const holidays = execData?.holidays || [];
+  const projects = execData?.projects || [];
+  const currentLogs = execData?.currentLogs || [];
+  const comparisonLogs = execData?.comparisonLogs || [];
+  const attendanceRecords = execData?.attendanceRecords || [];
+  const todayAttendance = execData?.todayAttendance || [];
+  const leaveRequests = execData?.leaveRequests || [];
+  const tasks = execData?.tasks || [];
 
   // Filter scoped users based on department / role / userId
   const scopedUsers = useMemo(() => {

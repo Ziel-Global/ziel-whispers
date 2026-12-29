@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { attendanceApi } from "@/lib/api/attendance";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "sonner";
@@ -61,63 +61,15 @@ export default function AttendanceAdminPage() {
   const [saving, setSaving] = useState(false);
   const [waiveTarget, setWaiveTarget] = useState<LateWaiveTarget | null>(null);
 
-  const ALLOWED_ATTENDANCE_ROLES = ["employee", "hr_manager", "project_manager"];
-
-  const { data: records = [], isLoading } = useQuery({
+  const { data: dayBundle, isLoading } = useQuery({
     queryKey: ["admin-attendance", selectedDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("*, users!attendance_user_id_fkey(full_name, department, email, role, is_oversight, shift_start, has_custom_shift)")
-        .eq("date", selectedDate)
-        .order("clock_in", { ascending: true });
-      if (error) throw error;
-      return (data || []).filter((r: any) => ALLOWED_ATTENDANCE_ROLES.includes(r.users?.role));
-    },
+    queryFn: async () => attendanceApi.getAdminDay(selectedDate),
   });
 
-  const { data: openSessions = [] } = useQuery({
-    queryKey: ["admin-open-sessions"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("*, users!attendance_user_id_fkey(full_name, department, role, is_oversight)")
-        .is("clock_out", null)
-        .not("clock_in", "is", null)
-        .order("clock_in", { ascending: true });
-      if (error) throw error;
-      return (data || []).filter((s: any) => ALLOWED_ATTENDANCE_ROLES.includes(s.users?.role));
-    },
-  });
-
-  const { data: activeUsers = [] } = useQuery({
-    queryKey: ["admin-active-users", selectedDate],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("users")
-        .select("id, full_name, department, role, is_oversight, shift_start, has_custom_shift")
-        .eq("status", "active")
-        .in("role", ALLOWED_ATTENDANCE_ROLES)
-        .lte("join_date", selectedDate);
-      return data || [];
-    },
-  });
-
-  // Active late waivers for this date, keyed by attendance id (empty if the feature isn't installed)
-  const { data: waivers = {} as Record<string, any> } = useQuery({
-    queryKey: ["admin-late-waivers", profile?.tenant_id, selectedDate],
-    queryFn: async () => {
-      let q = (supabase.from as any)("late_waivers")
-        .select("attendance_id, reason, note, waived_at, waiver:users!late_waivers_waived_by_fkey(full_name)")
-        .eq("attendance_date", selectedDate)
-        .is("unwaived_at", null);
-      if (profile?.tenant_id) q = q.eq("tenant_id", profile.tenant_id);
-      const { data, error } = await q;
-      if (error) return {};
-      return Object.fromEntries((data || []).map((w: any) => [w.attendance_id, w]));
-    },
-    enabled: isPrivileged,
-  });
+  const records = dayBundle?.records ?? [];
+  const openSessions = dayBundle?.openSessions ?? [];
+  const activeUsers = dayBundle?.activeUsers ?? [];
+  const waivers: Record<string, any> = dayBundle?.waivers ?? {};
 
   // Enabled late-deduction periods for the current tenant (hide Waive on pre-enablement dates)
   const { data: latePeriods = [] } = useQuery({
@@ -254,29 +206,14 @@ export default function AttendanceAdminPage() {
       });
 
       // Database triggers are the single source of truth for is_late, minutes_late, and hours_late.
-      const { error } = await supabase.from("attendance").update({
+      await attendanceApi.updateAdminRecord(editRecord.id, {
         clock_in: clockIn,
         clock_out: clockOut,
         work_mode: editWorkMode,
         notes: editNotes || null,
         translations: translationsPayload,
-        edited_by: user!.id,
-      } as any).eq("id", editRecord.id);
-      if (error) throw error;
-
-      await supabase.from("audit_logs").insert({
-        actor_id: user!.id,
-        action: "attendance.edited",
-        target_entity: "attendance",
-        target_id: editRecord.id,
-        metadata: {
-          employee: editRecord.users?.full_name || editRecord.user_id,
-          date: editRecord.date,
-          new_clock_in: clockIn,
-          new_clock_out: clockOut || null,
-          work_mode: editWorkMode,
-          notes: editNotes || null,
-        },
+        employee_label: editRecord.users?.full_name || editRecord.user_id,
+        date: editRecord.date,
       });
 
       toast.success(t("attendance:admin.editDialog.updated"));

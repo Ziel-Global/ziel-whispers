@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { projectsApi } from "@/lib/api/projects";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { toSlug, hasRichContent, stripHtml } from "@/lib/utils";
@@ -71,21 +71,13 @@ export default function ProjectNewPage({ onClose }: { onClose?: () => void }) {
     [t]
   );
 
-  const { data: clients = [] } = useQuery({
-    queryKey: ["clients-active"],
-    queryFn: async () => {
-      const { data } = await supabase.from("clients").select("id, name, translations").eq("status", "active").order("name");
-      return data || [];
-    },
+  const { data: createOptions } = useQuery({
+    queryKey: ["project-create-options"],
+    queryFn: async () => projectsApi.getCreateOptions(),
   });
 
-  const { data: templates = [] } = useQuery({
-    queryKey: ["workflow-templates-list"],
-    queryFn: async () => {
-      const { data } = await supabase.from("workflow_templates").select("id, name, translations").order("name");
-      return data || [];
-    },
-  });
+  const clients = createOptions?.clients ?? [];
+  const templates = createOptions?.templates ?? [];
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -132,33 +124,19 @@ export default function ProjectNewPage({ onClose }: { onClose?: () => void }) {
         description: hasRichContent(descriptionLoc) ? descriptionLoc : "",
       });
 
-      const { data: project, error } = await supabase
-        .from("projects")
-        .insert({
-          name: data.name.trim(),
-          description: hasRichContent(data.description || "") ? data.description : null,
-          client_id: data.client_id,
-          start_date: data.start_date,
-          end_date: data.end_date || null,
-          baseline_end_date: data.baseline_end_date || data.end_date || null,
-          budget_hours: budgetVal !== null && !isNaN(budgetVal) ? budgetVal : null,
-          billing_type: data.billing_type,
-          is_billable: data.is_billable,
-          document_link: data.document_link || null,
-          workflow_template_id: data.workflow_template_id,
-          created_by: profile?.id,
-          translations,
-        } as any)
-        .select("id")
-        .single();
-
-      if (error) throw error;
-
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "project.created",
-        target_entity: "projects",
-        target_id: project.id,
+      await projectsApi.create({
+        name: data.name.trim(),
+        description: hasRichContent(data.description || "") ? data.description : null,
+        client_id: data.client_id,
+        start_date: data.start_date,
+        end_date: data.end_date || null,
+        baseline_end_date: data.baseline_end_date || data.end_date || null,
+        budget_hours: budgetVal !== null && !isNaN(budgetVal) ? budgetVal : null,
+        billing_type: data.billing_type,
+        is_billable: data.is_billable,
+        document_link: data.document_link || null,
+        workflow_template_id: data.workflow_template_id,
+        translations,
       });
 
       toast.success(t("projects:create.createdToast"));

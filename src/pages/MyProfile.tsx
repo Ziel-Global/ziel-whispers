@@ -2,7 +2,9 @@ import { useState, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import { supabase } from "@/integrations/supabase/client";
+import { ApiError } from "@/lib/api/client";
+import { employeesApi } from "@/lib/api/employees";
+import { storageApi } from "@/lib/api/storage";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
@@ -71,9 +73,8 @@ export default function MyProfilePage() {
   const { data: employee } = useQuery({
     queryKey: ["employee", user?.id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("users").select("*").eq("id", user!.id).single();
-      if (error) throw error;
-      return data;
+      const res = await employeesApi.getMe();
+      return res.employee;
     },
     enabled: !!user?.id,
   });
@@ -98,17 +99,17 @@ export default function MyProfilePage() {
     setPhoneError("");
     setSaving(true);
     try {
-      const { error } = await supabase.from("users").update({
-        phone: normalizedPhone || null,
-      }).eq("id", employee.id);
-      if (error) throw error;
+      let avatarPath: string | undefined;
       if (avatarFile) {
-        const ext = avatarFile.name.split(".").pop();
-        const path = `${employee.id}/avatar.${ext}`;
-        await supabase.storage.from("avatars").upload(path, avatarFile, { upsert: true });
-        await supabase.from("users").update({ avatar_url: path }).eq("id", employee.id);
+        const uploaded = await storageApi.upload(avatarFile, "avatar", {
+          targetUserId: employee.id,
+        });
+        avatarPath = uploaded.path;
       }
-      await supabase.from("audit_logs").insert({ actor_id: user!.id, action: "user.profile_updated", target_entity: "users", target_id: employee.id });
+      await employeesApi.updateMe({
+        phone: normalizedPhone || null,
+        ...(avatarPath ? { avatar_url: avatarPath } : {}),
+      });
       toast.success(t("profile:editable.profileUpdated"));
       queryClient.invalidateQueries({ queryKey: ["employee", user?.id] });
     } catch (err: any) { toast.error(translateError(err)); }
@@ -131,16 +132,16 @@ export default function MyProfilePage() {
     setPwErrors({});
     setChangingPw(true);
     try {
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email: employee!.email, password: currentPassword });
-      if (signInError) { toast.error(t("profile:password.currentIncorrect")); setChangingPw(false); return; }
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) throw error;
-      await supabase.from("users").update({ must_change_password: false }).eq("id", employee!.id);
-      await supabase.from("audit_logs").insert({ actor_id: user!.id, action: "user.password_changed", target_entity: "users", target_id: employee!.id });
+      await employeesApi.changeMyPassword(currentPassword, newPassword);
       toast.success(t("profile:password.changedSuccess"));
       setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");
-    } catch (err: any) { toast.error(translateError(err)); }
-    finally { setChangingPw(false); }
+    } catch (err: any) {
+      if (err instanceof ApiError && err.code === "INVALID_CURRENT_PASSWORD") {
+        toast.error(t("profile:password.currentIncorrect"));
+      } else {
+        toast.error(translateError(err));
+      }
+    } finally { setChangingPw(false); }
   };
 
   if (!employee || !user) return <div className="flex items-center justify-center py-12 text-muted-foreground">{t("common:loading")}</div>;

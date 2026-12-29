@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import {
@@ -40,112 +40,24 @@ export function useComplianceAndClientData() {
   const today = getPKTDateString();
   const { startDate, endDate } = resolvedRange;
 
-  // 1. Fetch Users
-  const { data: users = [], isLoading: isLoadingUsers } = useQuery({
-    queryKey: ["compliance-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, full_name, email, department, role, status, avatar_url")
-        .eq("status", "active")
-        .order("full_name");
-      if (error) throw error;
-      return data || [];
-    },
+  // Aggregated Compliance & Client Portfolio Overview
+  const { data: complianceBundle, isLoading: isLoadingCompliance } = useQuery({
+    queryKey: ["compliance-overview", startDate, endDate],
+    queryFn: async () => analyticsApi.getComplianceOverview(startDate, endDate),
   });
 
-  // 2. Fetch Attendance for Period
-  const { data: attendanceRecords = [], isLoading: isLoadingAttendance } = useQuery({
-    queryKey: ["compliance-attendance", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("id, user_id, date, clock_in, clock_out, minutes_late, auto_clocked_out, work_mode, edited_by")
-        .gte("date", startDate)
-        .lte("date", endDate);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 3. Fetch Daily Logs for Compliance
-  const { data: dailyLogs = [], isLoading: isLoadingLogs } = useQuery({
-    queryKey: ["compliance-logs", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, user_id, project_id, log_date, hours, status, is_late, is_missed, submitted_at, projects (client_id, is_billable)")
-        .gte("log_date", startDate)
-        .lte("log_date", endDate);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 4. Fetch Clients & Active Projects
-  const { data: clients = [], isLoading: isLoadingClients } = useQuery({
-    queryKey: ["compliance-clients"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("clients")
-        .select("id, name, status, contact_name, contact_email, industry")
-        .order("name");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  const { data: projects = [] } = useQuery({
-    queryKey: ["compliance-projects"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("id, name, client_id, status");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 5. Fetch Client Action Items
-  const { data: clientActionItems = [] } = useQuery({
-    queryKey: ["compliance-client-action-items"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("client_action_items")
-        .select("id, project_id, title, status, due_date, created_at, projects (client_id)")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 6. Fetch Standup Submissions
-  const { data: standups = [] } = useQuery({
-    queryKey: ["compliance-standups", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("daily_standups")
-        .select("user_id, date, is_done")
-        .gte("date", startDate)
-        .lte("date", endDate);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 7. Fetch Security / Login Attempts
-  const { data: loginAttempts = [] } = useQuery({
-    queryKey: ["compliance-logins"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("login_attempts")
-        .select("id, email, success, attempted_at, ip_address")
-        .order("attempted_at", { ascending: false })
-        .limit(20);
-      if (error) throw error;
-      return data || [];
-    },
-  });
+  const isLoadingUsers = isLoadingCompliance;
+  const isLoadingAttendance = isLoadingCompliance;
+  const isLoadingLogs = isLoadingCompliance;
+  const isLoadingClients = isLoadingCompliance;
+  const users = complianceBundle?.users || [];
+  const attendanceRecords = complianceBundle?.attendanceRecords || [];
+  const dailyLogs = complianceBundle?.dailyLogs || [];
+  const clients = complianceBundle?.clients || [];
+  const projects = complianceBundle?.projects || [];
+  const clientActionItems = complianceBundle?.clientActionItems || [];
+  const standups = complianceBundle?.standups || [];
+  const loginAttempts = complianceBundle?.loginAttempts || [];
 
   // ─── SCOPING (Global Filter Bar) ─────────────────────────────────────────────
 

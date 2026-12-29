@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff, Timer, ArrowRight } from "lucide-react";
+import { Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff, Timer, ArrowRight, Loader2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -38,6 +38,7 @@ export function EmployeeLogEntryCard({
   logsTotals,
   selectedProjectId,
   tasksWithRemaining,
+  isLoadingTasks = false,
   selectedTask,
   workflowStatuses,
   allowedTransitions,
@@ -309,7 +310,14 @@ export function EmployeeLogEntryCard({
                 {t("logs:submit.form.taskRequired")}
               </span>
 
-              {restrictLogs && tasksWithRemaining.length === 0 ? (
+              {isLoadingTasks ? (
+                <div className="p-3.5 rounded-[10px] border border-[#ebebeb] dark:border-border bg-[#f9f9f8] dark:bg-muted/30 flex items-center gap-2.5 text-[#66666d] dark:text-muted-foreground">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  <p className="text-[12.5px] font-medium">
+                    {t("logs:submit.form.loadingTasks")}
+                  </p>
+                </div>
+              ) : restrictLogs && tasksWithRemaining.length === 0 ? (
                 <div className="bg-amber-50 dark:bg-amber-950/20 p-3.5 rounded-[10px] border border-amber-200 dark:border-amber-800 flex items-center gap-2.5 text-amber-800 dark:text-amber-200">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                   <p className="text-[12.5px] font-medium">

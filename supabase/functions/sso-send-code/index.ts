@@ -33,10 +33,14 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: false, error: "Please enter a valid email address" });
     }
 
+    const internalSecret = Deno.env.get("INTERNAL_API_SECRET");
     const adminClient = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-      { auth: { autoRefreshToken: false, persistSession: false } },
+      {
+        auth: { autoRefreshToken: false, persistSession: false },
+        ...(internalSecret ? { global: { headers: { "x-internal-api-secret": internalSecret } } } : {}),
+      },
     );
 
     // 1. Must be a registered (invited) user whose account is active.

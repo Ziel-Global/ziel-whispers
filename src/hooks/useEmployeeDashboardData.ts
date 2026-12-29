@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString, isAttendanceLate } from "@/hooks/useWorkSettings";
 import { isWorkingDay } from "@/lib/workingDays";
@@ -69,69 +69,52 @@ export function useEmployeeDashboardData() {
     [now]
   );
 
-  // 1. Fetch Company Holidays for current year
-  const { data: holidays = [] } = useQuery({
-    queryKey: ["employee-holidays", now.getFullYear()],
-    queryFn: async () => {
-      const yearStart = `${now.getFullYear()}-01-01`;
-      const yearEnd = `${now.getFullYear()}-12-31`;
-      const { data, error } = await supabase
-        .from("holidays")
-        .select("date, name")
-        .gte("date", yearStart)
-        .lte("date", yearEnd);
-      if (error) {
-        console.warn("Could not fetch holidays:", error);
-        return [];
-      }
-      return data || [];
-    },
-  });
+  const currentLeaveYear = useMemo(() => getCurrentLeaveYear(), []);
+  const yesterdayStr = useMemo(() => format(subDays(now, 1), "yyyy-MM-dd"), [now]);
 
-  const holidayDateStrings = useMemo(
-    () => holidays.map((h) => h.date),
-    [holidays]
-  );
-
-  // 2. Fetch Today's Attendance Record
-  const { data: todayAttendance, isLoading: loadingAttendance } = useQuery({
-    queryKey: ["employee-attendance-today", userId, today],
-    queryFn: async () => {
-      if (!userId) return null;
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("date", today)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (error) throw error;
-      return data;
-    },
+  // Aggregated Employee Dashboard Hub
+  const { data: hub, isLoading: loadingAttendance } = useQuery({
+    queryKey: ["employee-dashboard-hub", userId, today, monthStartStr, currentLeaveYear.startYear],
+    queryFn: async () =>
+      analyticsApi.getEmployeeDashboardHub({
+        today,
+        yesterday: yesterdayStr,
+        monthStart: monthStartStr,
+        monthEnd: monthEndStr,
+        year: now.getFullYear(),
+        leaveYearStart: currentLeaveYear.start,
+        leaveYearEnd: currentLeaveYear.end,
+      }),
     enabled: !!userId,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
 
-  // 2b. Fetch Today's Approved Leaves (+/-1 day for overnight hourly windows)
-  const { data: todayApprovedLeaves = [] } = useQuery({
+  const holidays = hub?.holidays || [];
+  const holidayDateStrings = useMemo(() => holidays.map((h) => h.date), [holidays]);
+  const todayAttendance = hub?.todayAttendance ?? null;
+  const monthAttendance = hub?.monthAttendance || [];
+  const todayStandup = hub?.todayStandup ?? null;
+  const todayLogs = hub?.todayLogs || [];
+  const monthLogs = hub?.monthLogs || [];
+  const myTasks = hub?.myTasks || [];
+  const myProjects = hub?.myProjects || [];
+  const hasTeammates = hub?.hasTeammates ?? false;
+  const approvedLeavesMonth = hub?.approvedLeavesMonth || [];
+  const unacknowledgedAutoClockout = hub?.unacknowledgedAutoClockout ?? null;
+
+  // Live 30s poll for Today's Approved Leaves (+/-1 day for overnight hourly windows)
+  const { data: polledTodayLeaves } = useQuery({
     queryKey: ["employee-approved-leave-today", userId, today],
     queryFn: async () => {
-      if (!userId) return [];
-      const minD = addDaysToDateStr(today, -1);
-      const maxD = addDaysToDateStr(today, 1);
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)")
-        .eq("user_id", userId)
-        .eq("status", "approved")
-        .lte("start_date", maxD)
-        .gte("end_date", minD);
-      if (error) throw error;
-      return (data || []) as any[];
+      const res = await analyticsApi.getEmployeeTodayLeaves(today);
+      return (res.leaves || []) as any[];
     },
     enabled: !!userId,
     refetchInterval: 30000,
   });
+
+  const todayApprovedLeaves = polledTodayLeaves ?? hub?.todayApprovedLeaves ?? [];
 
   const { serverNowMs } = useServerClock(todayApprovedLeaves);
   const todayApprovedLeave = useMemo(() => {
@@ -146,221 +129,38 @@ export function useEmployeeDashboardData() {
     [todayApprovedLeaves, today, shiftStart, shiftEnd, breakMinutes]
   );
 
-  // 3. Fetch Month's Attendance Records
-  const { data: monthAttendance = [] } = useQuery({
-    queryKey: ["employee-attendance-month", userId, monthStartStr],
+  const { data: lateDeductionDays = 0 } = useQuery({
+    queryKey: ["employee-late-deduction-days", userId, currentLeaveYear.startYear],
     queryFn: async () => {
-      if (!userId) return [];
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("date, clock_in, clock_out, is_late, minutes_late, work_mode")
-        .eq("user_id", userId)
-        .gte("date", monthStartStr)
-        .lte("date", monthEndStr);
-      if (error) throw error;
-      return data || [];
+      if (!userId) return 0;
+      return (await fetchLateDeductionDays(currentLeaveYear.startYear, userId))[userId] || 0;
     },
     enabled: !!userId,
   });
 
-  // 4. Fetch Today's Daily Standup Record
-  const { data: todayStandup } = useQuery({
-    queryKey: ["employee-standup-today", userId, today],
-    queryFn: async () => {
-      if (!userId) return null;
-      const { data, error } = await supabase
-        .from("daily_standups")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("date", today)
-        .maybeSingle();
-      if (error) throw error;
-      return data;
-    },
-    enabled: !!userId,
-  });
-
-  // 5. Fetch Daily Work Logs (Draft + Submitted for Today, Submitted for Month)
-  const { data: todayLogs = [] } = useQuery({
-    queryKey: ["employee-logs-today", userId, today],
-    queryFn: async () => {
-      if (!userId) return [];
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("*, projects(name)")
-        .eq("user_id", userId)
-        .eq("log_date", today);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: !!userId,
-  });
-
-  const { data: monthLogs = [] } = useQuery({
-    queryKey: ["employee-logs-month", userId, monthStartStr],
-    queryFn: async () => {
-      if (!userId) return [];
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, hours, category, log_date, project_id, task_id, is_late, status, submitted_at, projects(name)")
-        .eq("user_id", userId)
-        .gte("log_date", monthStartStr)
-        .lte("log_date", monthEndStr)
-        .eq("status", "submitted");
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: !!userId,
-  });
-
-  // 6. Fetch User Tasks & Collaborations
-  const { data: myTasks = [] } = useQuery({
-    queryKey: ["employee-my-tasks", userId],
-    queryFn: async () => {
-      if (!userId) return [];
-      // Primary assignee tasks
-      const { data, error } = await supabase
-        .from("tasks")
-        .select("id, title, priority, due_date, estimated_hours, created_at, completed_at, status_id, project_id, is_flagged, projects(name), workflow_statuses(id, name, category, color)")
-        .eq("assigned_to", userId);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: !!userId,
-  });
-
-  // 7. Fetch Project Memberships & Allocations
-  const { data: myProjects = [] } = useQuery({
-    queryKey: ["employee-my-projects", userId],
-    queryFn: async () => {
-      if (!userId) return [];
-      const { data, error } = await supabase
-        .from("project_members")
-        .select("id, allocation_percentage, project_id, project_roles(name), projects(id, name, status, start_date, end_date, clients(name))")
-        .eq("user_id", userId)
-        .is("removed_at", null);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: !!userId,
-  });
-
-  const projectIds = useMemo(
-    () => myProjects.map((p: any) => p.project_id).filter(Boolean),
-    [myProjects]
-  );
-
-  // Check if employee has teammates across active projects (determines solo vs team workflow)
-  const { data: hasTeammates = false } = useQuery({
-    queryKey: ["employee-has-teammates", userId, projectIds],
-    queryFn: async () => {
-      if (!userId || projectIds.length === 0) return false;
-      const { count, error } = await supabase
-        .from("project_members")
-        .select("id", { count: "exact", head: true })
-        .in("project_id", projectIds)
-        .neq("user_id", userId)
-        .is("removed_at", null);
-      if (error) return false;
-      return (count || 0) > 0;
-    },
-    enabled: !!userId && projectIds.length > 0,
-  });
-
-  // 8. Fetch Leave Balances & Approved Leaves this Month
-  const { data: approvedLeavesMonth = [] } = useQuery({
-    queryKey: ["employee-leaves-month", userId, monthStartStr],
-    queryFn: async () => {
-      if (!userId) return [];
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("id, days_count, hours, start_date, end_date, leave_types(name)")
-        .eq("user_id", userId)
-        .eq("status", "approved")
-        .lte("start_date", monthEndStr)
-        .gte("end_date", monthStartStr);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: !!userId,
-  });
-
-  const currentLeaveYear = useMemo(() => getCurrentLeaveYear(), []);
-
-  const { data: leaveBalances = [] } = useQuery({
-    queryKey: ["employee-leave-balances", userId, currentLeaveYear.startYear, annualLeaveEntitlement, tenantWorkingDayMinutes],
-    queryFn: async () => {
-      if (!userId) return [];
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("days_count, hours")
-        .eq("user_id", userId)
-        .eq("status", "approved")
-        .gte("start_date", currentLeaveYear.start)
-        .lte("start_date", currentLeaveYear.end);
-      if (error) throw error;
-      const daySum = (data || []).reduce((sum, r) => sum + (Number(r.days_count) || 0), 0);
-      const hourSum = (data || []).reduce((sum, r) => sum + (Number(r.hours) || 0), 0);
-      const lateDays = (await fetchLateDeductionDays(currentLeaveYear.startYear, userId))[userId] || 0;
-      const used = daySum + convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).days + lateDays;
-      return [{ allocated: annualLeaveEntitlement, used }];
-    },
-    enabled: !!userId,
-  });
-
-  // 9. Fetch Unacknowledged Auto Clock-Out
-  const { data: unacknowledgedAutoClockout } = useQuery({
-    queryKey: ["employee-auto-clockout-ack", userId],
-    queryFn: async () => {
-      if (!userId) return null;
-      const yesterdayStr = format(subDays(now, 1), "yyyy-MM-dd");
-      const { data: att } = await supabase
-        .from("attendance")
-        .select("id, date")
-        .eq("user_id", userId)
-        .eq("date", yesterdayStr)
-        .eq("auto_clocked_out", true)
-        .order("clock_in", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (!att) return null;
-
-      const { data: ack } = await supabase
-        .from("auto_clockout_acks")
-        .select("id")
-        .eq("attendance_id", att.id)
-        .maybeSingle();
-
-      return ack ? null : att;
-    },
-    enabled: !!userId,
-  });
+  const leaveBalances = useMemo(() => {
+    if (!userId || !hub) return [];
+    const data = hub.leaveYearRequests || [];
+    const daySum = data.reduce((sum, r) => sum + (Number(r.days_count) || 0), 0);
+    const hourSum = data.reduce((sum, r) => sum + (Number(r.hours) || 0), 0);
+    const used =
+      daySum + convertHourlyLeaveToDays(hourSum, tenantWorkingDayMinutes).days + lateDeductionDays;
+    return [{ allocated: annualLeaveEntitlement, used }];
+  }, [userId, hub, tenantWorkingDayMinutes, lateDeductionDays, annualLeaveEntitlement]);
 
   // Standup Toggle Mutation
   const standupMutation = useMutation({
     mutationFn: async () => {
       if (!userId) return;
-      const { error } = await supabase.from("daily_standups").upsert(
-        {
-          user_id: userId,
-          date: today,
-          is_done: true,
-        },
-        { onConflict: "user_id, date" }
-      );
-      if (error) throw error;
+      await analyticsApi.markStandupDone(today);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["employee-dashboard-hub", userId] });
       queryClient.invalidateQueries({ queryKey: ["employee-standup-today", userId, today] });
       toast.success("Standup completed for today!");
     },
     onError: (err: any) => {
-      if (err.code === "42501" || err.message?.includes("row-level security")) {
-        toast.error("Database permission error: Please run the 20271028000000_daily_standups_employee_rls.sql migration in Supabase SQL editor.");
-      } else {
-        toast.error(err.message || "Failed to mark standup");
-      }
+      toast.error(err.message || "Failed to mark standup");
     },
   });
 
@@ -368,13 +168,10 @@ export function useEmployeeDashboardData() {
   const acknowledgeAutoClockoutMutation = useMutation({
     mutationFn: async (attendanceId: string) => {
       if (!userId) return;
-      const { error } = await supabase.from("auto_clockout_acks").insert({
-        user_id: userId,
-        attendance_id: attendanceId,
-      });
-      if (error) throw error;
+      await analyticsApi.acknowledgeAutoClockout(attendanceId);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["employee-dashboard-hub", userId] });
       queryClient.invalidateQueries({ queryKey: ["employee-auto-clockout-ack", userId] });
       toast.success("Auto clock-out acknowledged.");
     },

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { logsApi } from "@/lib/api/logs";
 import { useAuth } from "@/contexts/AuthContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -39,18 +39,8 @@ export function MissingLogAlert() {
         return { totalLogged: expectedDailyHours, expectedHours: expectedDailyHours }; // Suppress alert
       }
 
-      // 1. Check approved leaves for targetDateStr (+/-1 day for overnight hourly leaves)
-      const minD = addDaysToDateStr(targetDateStr, -1);
-      const maxD = addDaysToDateStr(targetDateStr, 1);
-      const { data: leaves } = await supabase
-        .from("leave_requests")
-        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status")
-        .eq("user_id", user!.id)
-        .eq("status", "approved")
-        .lte("start_date", maxD)
-        .gte("end_date", minD);
-
-      const leaveList = (leaves || []) as any[];
+      const res = await logsApi.checkMissingLogs(targetDateStr);
+      const leaveList = (res.leaves || []) as any[];
       if (getFullDayLeaveForDate(leaveList, targetDateStr)) {
         return { totalLogged: expectedDailyHours, expectedHours: expectedDailyHours };
       }
@@ -58,17 +48,7 @@ export function MissingLogAlert() {
       const cap = getDailyRegularLogCap(leaveList, targetDateStr, shiftStart, shiftEnd, breakMinutes);
       const expectedHours = cap ? cap.maxRegularHours : expectedDailyHours;
 
-      // 2. Get logs for the target day
-      const { data: logs } = await supabase
-        .from("daily_logs")
-        .select("hours")
-        .eq("user_id", user!.id)
-        .eq("log_date", targetDateStr)
-        .eq("status", "submitted");
-
-      const totalLogged = (logs || []).reduce((sum, log) => sum + Number(log.hours), 0);
-
-      return { totalLogged, expectedHours };
+      return { totalLogged: res.totalLogged, expectedHours };
     },
     staleTime: 30000,
     enabled: !!user?.id && !!profile && profile.role !== "admin" && !isNonWorkingToday,

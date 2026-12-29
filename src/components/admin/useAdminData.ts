@@ -1,27 +1,19 @@
 // Read-only data shared by the admin screens.
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { useAuth } from "@/contexts/AuthContext";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
-
-/** Reads every row, past the API's 1000-row cap. `q` must build a fresh query each time. */
-export async function fetchAll<T = any>(q: () => any): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await q().order("id").range(from, from + 999);
-    if (error) throw error;
-    rows.push(...(data || []));
-    if (!data || data.length < 1000) return rows;
-  }
-}
 
 /** Everyone in the company, by id: names, departments and pictures for tables and cards. */
 export function usePeople() {
   const { profile } = useAuth();
   const { data } = useQuery({
     queryKey: ["admin-people", profile?.tenant_id],
-    queryFn: () => fetchAll(() => supabase.from("users").select("id, full_name, translations, department, designation, role, status, join_date, avatar_url" as any)),
+    queryFn: async () => {
+      const res = await analyticsApi.getAdminPeople();
+      return res.people || [];
+    },
     enabled: profile?.role === "admin",
     staleTime: 60000,
   });
@@ -46,15 +38,7 @@ export function useProjectMetrics(enabled = true) {
   const { profile } = useAuth();
   const { data } = useQuery({
     queryKey: ["admin-project-metrics", profile?.tenant_id],
-    queryFn: async () => {
-      const [projects, members, tasks, statuses] = await Promise.all([
-        fetchAll(() => supabase.from("projects").select("id, name, status, client_id, translations, end_date, created_at" as any)),
-        fetchAll(() => supabase.from("project_members").select("id, project_id, user_id, project_roles(name)").is("removed_at", null)),
-        fetchAll(() => supabase.from("tasks").select("id, project_id, status_id, completed_at, due_date")),
-        fetchAll(() => supabase.from("workflow_statuses").select("id, category")),
-      ]);
-      return { projects, members, tasks, statuses };
-    },
+    queryFn: async () => analyticsApi.getAdminProjectMetrics(),
     enabled: enabled && profile?.role === "admin",
     staleTime: 30000,
   });

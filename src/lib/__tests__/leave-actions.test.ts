@@ -1,79 +1,102 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "fs";
 import path from "path";
-
-const mockRpc = vi.fn();
-const mockInvoke = vi.fn();
-
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    rpc: (...args: any[]) => mockRpc(...args),
-    functions: {
-      invoke: (...args: any[]) => mockInvoke(...args),
-    },
-  },
-}));
-
 import { reviewLeaveRequest, deleteLeaveRequest } from "@/lib/leaveActions";
+import { setStoredTokens, clearStoredTokens } from "@/lib/api/client";
 
 describe("Shared leaveActions (used by LeaveAdmin & Dashboard)", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockInvoke.mockResolvedValue({ data: null, error: null });
+    vi.restoreAllMocks();
+    clearStoredTokens();
+    setStoredTokens({
+      access_token: "test-jwt",
+      refresh_token: "test-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    });
   });
 
-  it("blocks rejection when comment is empty or whitespace without calling DB", async () => {
+  it("blocks rejection when comment is empty or whitespace without calling API", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
     await expect(
       reviewLeaveRequest({ requestId: "req-1", action: "reject", adminComment: "   " })
     ).rejects.toThrow("Rejection reason is required");
-    expect(mockRpc).not.toHaveBeenCalled();
-    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("approves via review_leave_request RPC and triggers email notification", async () => {
-    mockRpc.mockResolvedValue({
-      data: { id: "req-1", status: "approved", user_id: "u-1", used_days_after: 2, entitlement: 12, balance_exhausted: false },
-      error: null,
-    });
+  it("approves via api-leaves review endpoint and returns review result", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            result: {
+              id: "req-1",
+              status: "approved",
+              user_id: "u-1",
+              used_days_after: 2,
+              entitlement: 12,
+              balance_exhausted: false,
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
 
     const res = await reviewLeaveRequest({ requestId: "req-1", action: "approve", adminComment: "OK" });
 
-    expect(mockRpc).toHaveBeenCalledWith("review_leave_request", {
-      p_request_id: "req-1",
-      p_action: "approve",
-      p_admin_comment: "OK",
-    });
-    expect(mockInvoke).toHaveBeenCalledWith("send-request-notification", {
-      body: expect.objectContaining({
-        type: "leave",
-        action: "approved",
-        request_id: "req-1",
-        admin_comment: "OK",
-      }),
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/api-leaves/requests/req-1/review");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toMatchObject({
+      action: "approve",
+      admin_comment: "OK",
     });
     expect(res.status).toBe("approved");
   });
 
-  it("propagates DB balance/tenant error and does not send email", async () => {
-    mockRpc.mockResolvedValue({
-      data: null,
-      error: { message: "Cannot approve — employee has 0 leave days remaining" },
-    });
+  it("propagates API balance/tenant error", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          error: {
+            code: "BUSINESS_RULE_VIOLATION",
+            message: "Cannot approve — employee has 0 leave days remaining",
+          },
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
 
     await expect(
       reviewLeaveRequest({ requestId: "req-2", action: "approve" })
     ).rejects.toThrow("0 leave days remaining");
-    expect(mockInvoke).not.toHaveBeenCalled();
   });
 
-  it("cancels/deletes via delete_leave_request RPC", async () => {
-    mockRpc.mockResolvedValue({
-      data: { deleted: true, id: "req-3", action: "leave.deleted" },
-      error: null,
-    });
+  it("cancels/deletes via api-leaves DELETE endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            result: { deleted: true, id: "req-3", action: "leave.deleted" },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
 
     const res = await deleteLeaveRequest("req-3");
-    expect(mockRpc).toHaveBeenCalledWith("delete_leave_request", { p_request_id: "req-3" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/api-leaves/requests/req-3");
+    expect(init.method).toBe("DELETE");
     expect(res.deleted).toBe(true);
   });
 

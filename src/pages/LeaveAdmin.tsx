@@ -2,7 +2,6 @@ import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { buildTranslationsPayload, validateLocalizedField } from "@/lib/localizedContent";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -46,18 +45,13 @@ export default function LeaveAdminPage() {
     }
 
     const commentTrans = adminCommentTranslated;
-    if (!(await data.handleAction(modal))) return false;
-
-    if (language !== "en" && commentTrans.trim()) {
-      const translationsPayload = buildTranslationsPayload(request?.translations, language, {
-        admin_comment: commentTrans,
-      });
-      await supabase
-        .from("leave_requests")
-        .update({ translations: translationsPayload } as any)
-        .eq("id", request.id);
-      await queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" });
-    }
+    const translationsPayload =
+      language !== "en" && commentTrans.trim()
+        ? buildTranslationsPayload(request?.translations, language, {
+            admin_comment: commentTrans,
+          })
+        : undefined;
+    if (!(await data.handleAction(modal, translationsPayload))) return false;
     setAdminCommentTranslated("");
     return true;
   };

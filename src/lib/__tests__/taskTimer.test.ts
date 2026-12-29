@@ -9,6 +9,7 @@ import {
   hoursAndMinutesToDecimal,
   parseDurationToDecimalHours,
   computeElapsedSeconds,
+  computeCumulativeTimerDisplay,
   formatTimerDuration,
 } from "../taskTimer";
 import { formatHours } from "../formatters";
@@ -137,6 +138,64 @@ describe("taskTimer & duration utilities", () => {
       expect(isResumablePausedSession({ status: "paused", is_resumable: true })).toBe(false);
       expect(isResumablePausedSession({ status: "running", is_resumable: false })).toBe(false);
       expect(isResumablePausedSession(null)).toBe(false);
+    });
+  });
+
+  describe("computeCumulativeTimerDisplay (Option A seamless resume)", () => {
+    it("continues smoothly from previously logged seconds when resumed without double-counting", () => {
+      // 1. Paused & logged (30m = 1800s): priorLoggedSeconds already includes this logged session
+      expect(
+        computeCumulativeTimerDisplay({
+          session: {
+            status: "logged",
+            is_resumable: true,
+            accumulated_seconds: 1800,
+            last_resumed_at: null,
+            started_at: "2026-12-22T05:00:00Z",
+          },
+          priorLoggedSeconds: 1800,
+          serverNowMs: Date.parse("2026-12-22T06:00:00Z"),
+        })
+      ).toEqual({ priorSeconds: 1800, segmentSeconds: 0, totalSeconds: 1800 });
+
+      // 2. Resumed running segment (new row at 0s, running for 45s) -> displays 30m 45s total, 45s current session
+      expect(
+        computeCumulativeTimerDisplay({
+          session: {
+            status: "running",
+            is_resumable: false,
+            accumulated_seconds: 0,
+            last_resumed_at: "2026-12-22T06:00:00Z",
+            started_at: "2026-12-22T06:00:00Z",
+          },
+          priorLoggedSeconds: 1800,
+          serverNowMs: Date.parse("2026-12-22T06:00:45Z"),
+        })
+      ).toEqual({ priorSeconds: 1800, segmentSeconds: 45, totalSeconds: 1845 });
+
+      // 3. Paused or finished 2nd segment (600s) -> displays 40m total, 10m current segment to log
+      expect(
+        computeCumulativeTimerDisplay({
+          session: {
+            status: "completed",
+            is_resumable: false,
+            accumulated_seconds: 600,
+            last_resumed_at: null,
+            started_at: "2026-12-22T06:00:00Z",
+          },
+          priorLoggedSeconds: 1800,
+          serverNowMs: Date.parse("2026-12-22T06:15:00Z"),
+        })
+      ).toEqual({ priorSeconds: 1800, segmentSeconds: 600, totalSeconds: 2400 });
+
+      // 4. Idle task with prior logged time -> displays prior total, 0 segment
+      expect(
+        computeCumulativeTimerDisplay({
+          session: null,
+          priorLoggedSeconds: 900,
+          serverNowMs: Date.parse("2026-12-22T06:15:00Z"),
+        })
+      ).toEqual({ priorSeconds: 900, segmentSeconds: 0, totalSeconds: 900 });
     });
   });
 });

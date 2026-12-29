@@ -3,7 +3,8 @@ import { useState, useEffect, useMemo } from "react"
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { employeesApi } from "@/lib/api/employees";
+import { settingsApi } from "@/lib/api/settings";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { formatNumber, toArabicDigits } from "@/lib/formatters";
@@ -56,10 +57,8 @@ export default function EmployeesPage() {
   const { data: settings } = useQuery({
     queryKey: ["system-settings"],
     queryFn: async () => {
-      const { data } = await supabase.from("system_settings").select("key, value");
-      const map: Record<string, string> = {};
-      (data || []).forEach((s) => { map[s.key] = s.value; });
-      return map;
+      const res = await settingsApi.getSystemSettings();
+      return res.settings || {};
     },
   });
 
@@ -76,24 +75,12 @@ export default function EmployeesPage() {
   const handleSaveGlobalSettings = async () => {
     setSavingSettings(true);
     try {
-      const entries = [
-        { key: "default_shift_start", value: shiftStart },
-        { key: "default_shift_end", value: shiftEnd },
-        { key: "late_grace_minutes", value: gracePeriod },
-        { key: "reminder_offset_minutes", value: reminderOffset },
-        { key: "annual_leave_entitlement", value: leaveEntitlement },
-      ];
-      const tenantId = profile?.tenant_id || "00000000-0000-0000-0000-000000000001";
-      for (const entry of entries) {
-        await supabase.from("system_settings").upsert(
-          { ...entry, tenant_id: tenantId, updated_by: profile?.id },
-          { onConflict: "tenant_id,key" }
-        );
-      }
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "settings.global_shift_updated",
-        target_entity: "system_settings",
+      await settingsApi.updateSystemSettings({
+        default_shift_start: shiftStart,
+        default_shift_end: shiftEnd,
+        late_grace_minutes: gracePeriod,
+        reminder_offset_minutes: reminderOffset,
+        annual_leave_entitlement: leaveEntitlement,
       });
       queryClient.invalidateQueries({ queryKey: ["system-settings"] });
       queryClient.invalidateQueries({ queryKey: ["system-settings-global"] });
@@ -106,13 +93,7 @@ export default function EmployeesPage() {
   const updateStatus = async () => {
     setSavingStatus(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const { data, error } = await supabase.functions.invoke("manage-user", {
-        body: { action: turnOff ? "deactivate" : "reactivate", user_id: statusUser.id },
-        headers: { Authorization: `Bearer ${session?.access_token}` },
-      });
-      if (error) throw error;
-      if (!data?.ok) throw new Error(data?.error || "Failed to update the user status");
+      await employeesApi.setStatus(statusUser.id, turnOff ? "deactivate" : "reactivate");
       toast.success(tx("User status updated"));
       setStatusUser(null);
       for (const key of [["employees"], ["employee", statusUser.id], ["admin-people"]]) queryClient.invalidateQueries({ queryKey: key });
@@ -121,17 +102,12 @@ export default function EmployeesPage() {
   };
 
   const deleteUserRecord = async (userId: string): Promise<boolean> => {
-    // 1. Try fast PostgreSQL RPC execution (executes in ~50ms)
-    const { error: rpcErr } = await supabase.rpc("delete_user_complete" as any, { target_user_id: userId });
-    if (!rpcErr) return true;
-
-    // 2. Fallback to Edge Function invocation
-    const { data: { session } } = await supabase.auth.getSession();
-    const res = await supabase.functions.invoke("manage-user", {
-      body: { action: "delete", user_id: userId },
-      headers: { Authorization: `Bearer ${session?.access_token}` },
-    }) as any;
-    return !!res?.data?.ok;
+    try {
+      const res = await employeesApi.deleteUser(userId);
+      return !!res.deleted;
+    } catch {
+      return false;
+    }
   };
 
   const handleBulkDeleteEmployees = async () => {
@@ -173,29 +149,17 @@ export default function EmployeesPage() {
     finally { setDeleting(false); }
   };
 
-  const { data: employees = [], isLoading } = useQuery({
-    queryKey: ["employees"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("*")
-        .order("full_name", { ascending: true });
-      if (error) throw error;
-      return data;
-    },
+  const { data: directory, isLoading } = useQuery({
+    queryKey: ["employees", isSSA],
+    queryFn: async () => employeesApi.getDirectory(),
   });
 
-  const { data: platformAdminIds = new Set<string>() } = useQuery({
-    queryKey: ["platform-admin-user-ids"],
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("platform_roles")
-        .select("user_id");
-      if (error || !data) return new Set<string>();
-      return new Set<string>(data.map((r: { user_id: string }) => r.user_id));
-    },
-    enabled: isSSA,
-  });
+  const employees = directory?.employees || [];
+  const platformAdminIds = useMemo(
+    () => new Set<string>(directory?.platformAdminIds || []),
+    [directory?.platformAdminIds]
+  );
+  const clientsOf = directory?.clientsOf || {};
 
   const isPlatformUserDesignation = (des?: string | null) => {
     if (!des) return false;
@@ -245,23 +209,6 @@ export default function EmployeesPage() {
       ),
     [employees, platformAdminIds]
   );
-
-  const { data: clientsOf = {} } = useQuery({
-    queryKey: ["client-members-project-map"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("project_members")
-        .select("user_id, projects(clients(*))")
-        .is("removed_at", null);
-      if (error) throw error;
-      const map: Record<string, any[]> = {};
-      (data || []).forEach((row: any) => {
-        const client = row.projects?.clients, list = (map[row.user_id] ||= []);
-        if (client && !list.some((c) => c.id === client.id)) list.push(client);
-      });
-      return map;
-    },
-  });
 
 
   return (

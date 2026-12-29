@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import {
@@ -38,61 +38,42 @@ export function useSkillMetricsData(options?: { userId?: string; projectId?: str
   const { data: allSkills = [], isLoading: loadingSkills } = useQuery<Skill[]>({
     queryKey: ["skills-dictionary"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("skills" as any)
-        .select("*")
-        .order("name");
-      if (error || !data || data.length === 0) {
+      try {
+        const res = await analyticsApi.getSkillsDictionary();
+        if (!res.skills || res.skills.length === 0) return SEED_SKILLS;
+        return res.skills as Skill[];
+      } catch {
         return SEED_SKILLS;
       }
-      return data as Skill[];
     },
   });
 
-  // 2. Employee Skills Query (for a specific employee)
-  const { data: employeeSkills = [], isLoading: loadingEmployeeSkills } = useQuery<EmployeeSkill[]>({
+  // 2 & 4. Employee Skills + Skill Evaluations Query (for a specific employee)
+  const { data: employeeSkillBundle, isLoading: loadingEmployeeSkills } = useQuery({
     queryKey: ["employee-skills", userId],
     queryFn: async () => {
-      if (!userId) return [];
-      const { data, error } = await supabase
-        .from("employee_skills" as any)
-        .select("*, skills(*)")
-        .eq("user_id", userId);
-      if (error || !data) return [];
-      return data as EmployeeSkill[];
+      if (!userId) return { employeeSkills: [] as EmployeeSkill[], skillEvaluations: [] as SkillEvaluation[] };
+      const res = await analyticsApi.getEmployeeSkills(userId);
+      return {
+        employeeSkills: (res.employeeSkills || []) as EmployeeSkill[],
+        skillEvaluations: (res.skillEvaluations || []) as SkillEvaluation[],
+      };
     },
     enabled: !!userId,
   });
+
+  const employeeSkills = employeeSkillBundle?.employeeSkills || [];
+  const skillEvaluations = employeeSkillBundle?.skillEvaluations || [];
 
   // 3. Project Skill Requirements Query (for a specific project)
   const { data: projectRequirements = [], isLoading: loadingProjectRequirements } = useQuery<ProjectSkillRequirement[]>({
     queryKey: ["project-skill-requirements", projectId],
     queryFn: async () => {
       if (!projectId) return [];
-      const { data, error } = await supabase
-        .from("project_skill_requirements" as any)
-        .select("*, skills(*)")
-        .eq("project_id", projectId);
-      if (error || !data) return [];
-      return data as ProjectSkillRequirement[];
+      const res = await analyticsApi.getProjectSkillRequirements(projectId);
+      return (res.projectRequirements || []) as ProjectSkillRequirement[];
     },
     enabled: !!projectId,
-  });
-
-  // 4. Skill Evaluations Query (for an employee)
-  const { data: skillEvaluations = [] } = useQuery<SkillEvaluation[]>({
-    queryKey: ["skill-evaluations", userId],
-    queryFn: async () => {
-      if (!userId) return [];
-      const { data, error } = await supabase
-        .from("skill_evaluations" as any)
-        .select("*, skills(*), evaluator:users!skill_evaluations_evaluator_id_fkey(full_name)")
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false });
-      if (error || !data) return [];
-      return data as SkillEvaluation[];
-    },
-    enabled: !!userId,
   });
 
   // 5. All Active Employees & Project Memberships (for Smart Recommendation Engine)
@@ -101,25 +82,10 @@ export function useSkillMetricsData(options?: { userId?: string; projectId?: str
     queryFn: async () => {
       if (!projectId || projectRequirements.length === 0) return [];
 
-      // Fetch active employees
-      const { data: employees } = await supabase
-        .from("users")
-        .select("id, full_name, email, role, department, avatar_url")
-        .eq("status", "active")
-        .neq("role", "client member");
+      const { employees, allEmployeeSkills: allEmpSkills, activeMemberships } =
+        await analyticsApi.getRecommendationsSource();
 
       if (!employees || employees.length === 0) return [];
-
-      // Fetch all employee skills
-      const { data: allEmpSkills } = await supabase
-        .from("employee_skills" as any)
-        .select("user_id, skill_id, proficiency_level, skills(*)");
-
-      // Fetch active project memberships to calculate bandwidth
-      const { data: activeMemberships } = await supabase
-        .from("project_members")
-        .select("user_id, project_id")
-        .is("removed_at", null);
 
       const empSkillsMap: Record<string, Record<string, { level: ProficiencyLevel; skill: Skill }>> = {};
       (allEmpSkills || []).forEach((es: any) => {
@@ -214,12 +180,11 @@ export function useSkillMetricsData(options?: { userId?: string; projectId?: str
 
   const addSkillToDictionary = async (name: string, category: SkillCategory, description?: string) => {
     try {
-      const { error } = await supabase.from("skills" as any).insert({
+      await analyticsApi.addSkillToDictionary({
         name: name.trim(),
         category,
         description: description?.trim() || null,
       });
-      if (error) throw error;
       toast.success(`Skill "${name}" added to dictionary.`);
       queryClient.invalidateQueries({ queryKey: ["skills-dictionary"] });
     } catch (err: any) {
@@ -229,51 +194,17 @@ export function useSkillMetricsData(options?: { userId?: string; projectId?: str
 
   const updateEmployeeSkill = async (targetUserId: string, skillId: string, level: ProficiencyLevel) => {
     try {
-      let validSkillId = skillId;
-      if (skillId.startsWith("sk-")) {
-        const seed = SEED_SKILLS.find((s) => s.id === skillId);
-        if (seed) {
-          const { data: existingSkill } = await supabase
-            .from("skills" as any)
-            .select("id")
-            .eq("name", seed.name)
-            .maybeSingle();
-
-          if (existingSkill?.id) {
-            validSkillId = existingSkill.id;
-          } else {
-            const { data: newSkill, error: seedErr } = await supabase
-              .from("skills" as any)
-              .insert({ name: seed.name, category: seed.category, description: seed.description })
-              .select("id")
-              .single();
-            if (seedErr) throw seedErr;
-            validSkillId = newSkill.id;
-          }
-        }
-      }
-
-      const { error } = await supabase.from("employee_skills" as any).upsert(
-        {
-          user_id: targetUserId,
-          skill_id: validSkillId,
-          proficiency_level: level,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id,skill_id" }
-      );
-      if (error) {
-        if (error.message.includes("schema cache") || error.code === "42P01") {
-          toast.error("Database table 'employee_skills' not found. Please run the SQL migration script in your Supabase SQL Editor.", { duration: 7000 });
-          return;
-        }
-        throw error;
-      }
+      const seed = skillId.startsWith("sk-") ? SEED_SKILLS.find((s) => s.id === skillId) : null;
+      const res = await analyticsApi.upsertEmployeeSkill(targetUserId, {
+        skill_id: skillId,
+        proficiency_level: level,
+        seed: seed ? { name: seed.name, category: seed.category, description: seed.description } : null,
+      });
       toast.success("Skill proficiency updated.");
       queryClient.invalidateQueries({ queryKey: ["employee-skills", targetUserId] });
       queryClient.invalidateQueries({ queryKey: ["skills-dictionary"] });
       queryClient.invalidateQueries({ queryKey: ["resource-recommendations"] });
-      return validSkillId;
+      return res.skillId;
     } catch (err: any) {
       toast.error(err.message || "Failed to update skill.");
     }
@@ -281,12 +212,7 @@ export function useSkillMetricsData(options?: { userId?: string; projectId?: str
 
   const removeEmployeeSkill = async (targetUserId: string, skillId: string) => {
     try {
-      const { error } = await supabase
-        .from("employee_skills" as any)
-        .delete()
-        .eq("user_id", targetUserId)
-        .eq("skill_id", skillId);
-      if (error) throw error;
+      await analyticsApi.removeEmployeeSkill(targetUserId, skillId);
       toast.success("Skill removed.");
       queryClient.invalidateQueries({ queryKey: ["employee-skills", targetUserId] });
       queryClient.invalidateQueries({ queryKey: ["resource-recommendations"] });
@@ -297,45 +223,12 @@ export function useSkillMetricsData(options?: { userId?: string; projectId?: str
 
   const addProjectRequirement = async (targetProjectId: string, skillId: string, requiredLevel: ProficiencyLevel) => {
     try {
-      let validSkillId = skillId;
-      if (skillId.startsWith("sk-")) {
-        const seed = SEED_SKILLS.find((s) => s.id === skillId);
-        if (seed) {
-          const { data: existingSkill } = await supabase
-            .from("skills" as any)
-            .select("id")
-            .eq("name", seed.name)
-            .maybeSingle();
-
-          if (existingSkill?.id) {
-            validSkillId = existingSkill.id;
-          } else {
-            const { data: newSkill, error: seedErr } = await supabase
-              .from("skills" as any)
-              .insert({ name: seed.name, category: seed.category, description: seed.description })
-              .select("id")
-              .single();
-            if (seedErr) throw seedErr;
-            validSkillId = newSkill.id;
-          }
-        }
-      }
-
-      const { error } = await supabase.from("project_skill_requirements" as any).upsert(
-        {
-          project_id: targetProjectId,
-          skill_id: validSkillId,
-          required_proficiency_level: requiredLevel,
-        },
-        { onConflict: "project_id,skill_id" }
-      );
-      if (error) {
-        if (error.message.includes("schema cache") || error.code === "42P01") {
-          toast.error("Database table 'project_skill_requirements' not found. Please run the SQL migration script in your Supabase SQL Editor.", { duration: 7000 });
-          return;
-        }
-        throw error;
-      }
+      const seed = skillId.startsWith("sk-") ? SEED_SKILLS.find((s) => s.id === skillId) : null;
+      await analyticsApi.upsertProjectSkillRequirement(targetProjectId, {
+        skill_id: skillId,
+        required_proficiency_level: requiredLevel,
+        seed: seed ? { name: seed.name, category: seed.category, description: seed.description } : null,
+      });
       toast.success("Project skill requirement added.");
       queryClient.invalidateQueries({ queryKey: ["project-skill-requirements", targetProjectId] });
       queryClient.invalidateQueries({ queryKey: ["skills-dictionary"] });
@@ -347,12 +240,7 @@ export function useSkillMetricsData(options?: { userId?: string; projectId?: str
 
   const removeProjectRequirement = async (targetProjectId: string, skillId: string) => {
     try {
-      const { error } = await supabase
-        .from("project_skill_requirements" as any)
-        .delete()
-        .eq("project_id", targetProjectId)
-        .eq("skill_id", skillId);
-      if (error) throw error;
+      await analyticsApi.removeProjectSkillRequirement(targetProjectId, skillId);
       toast.success("Skill requirement removed.");
       queryClient.invalidateQueries({ queryKey: ["project-skill-requirements", targetProjectId] });
       queryClient.invalidateQueries({ queryKey: ["resource-recommendations"] });
@@ -363,15 +251,13 @@ export function useSkillMetricsData(options?: { userId?: string; projectId?: str
 
   const submitEvaluation = async (targetUserId: string, skillId: string, score: ProficiencyLevel, comments?: string) => {
     try {
-      const { error } = await supabase.from("skill_evaluations" as any).insert({
-        user_id: targetUserId,
+      await analyticsApi.submitSkillEvaluation(targetUserId, {
         skill_id: skillId,
-        evaluator_id: myProfile?.id,
         score,
         comments: comments?.trim() || null,
       });
-      if (error) throw error;
       toast.success("Skill evaluation submitted.");
+      queryClient.invalidateQueries({ queryKey: ["employee-skills", targetUserId] });
       queryClient.invalidateQueries({ queryKey: ["skill-evaluations", targetUserId] });
     } catch (err: any) {
       toast.error(err.message || "Failed to submit evaluation.");

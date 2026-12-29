@@ -13,7 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import {
   Sheet,
   SheetContent,
@@ -125,26 +125,10 @@ export function ReportGeneratorModal({
     queryKey: ["zr-report-preview", startDate, endDate, department],
     enabled: isOpen && step === "preview",
     queryFn: async () => {
-      const [{ data: usersData, error: uErr }, { data: logsData, error: lErr }] =
-        await Promise.all([
-          supabase
-            .from("users")
-            .select(
-              "id, full_name, department, role, designation, join_date, created_at, working_days, working_days_of_week"
-            )
-            .eq("status", "active")
-            .in("role", [...WORKFORCE_ROLES])
-            .order("full_name"),
-          supabase
-            .from("daily_logs")
-            .select("user_id, hours")
-            .gte("log_date", startDate)
-            .lte("log_date", endDate)
-            .in("status", ["submitted", "approved"]),
-        ]);
-
-      if (uErr) throw uErr;
-      if (lErr) throw lErr;
+      const { users: usersData, logs: logsData } = await analyticsApi.getReportPreview(
+        startDate,
+        endDate
+      );
 
       const hoursByUser = new Map<string, number>();
       for (const l of (logsData || []) as any[]) {
@@ -156,7 +140,6 @@ export function ReportGeneratorModal({
       }
 
       const activeUsers = (usersData || []).filter((u: any) => {
-        if (!isWorkforceMember(u)) return false;
         const uDept = u.department || "General";
         if (department !== "All departments" && uDept !== department) {
           return false;

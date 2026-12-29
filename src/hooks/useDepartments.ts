@@ -1,9 +1,9 @@
 import { useMemo, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText, type TranslationsMap } from "@/lib/localizedContent";
+import { settingsApi } from "@/lib/api";
 
 export const DEPARTMENTS_QUERY_KEY = ["tenant-departments"] as const;
 
@@ -30,13 +30,8 @@ export function useDepartments() {
     enabled: !!user,
     staleTime: 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("departments")
-        .select("id, name, tenant_id, created_by, created_at, updated_at, translations" as any)
-        .order("name", { ascending: true });
-
-      if (error) throw error;
-      return (data ?? []) as unknown as DepartmentRecord[];
+      const res = await settingsApi.listDepartments();
+      return res.departments;
     },
   });
 
@@ -124,13 +119,8 @@ export function useFilterDepartments() {
     enabled: !!user,
     staleTime: 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("department");
-      if (error) throw error;
-      return (data ?? [])
-        .map((row) => row.department)
-        .filter((d): d is string => Boolean(d && d.trim()));
+      const res = await settingsApi.listDepartments({ includeLegacyNames: true });
+      return res.legacyDepartments ?? [];
     },
   });
 

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -23,44 +23,14 @@ export default function FinancialsDashboardPage() {
   const [billRateMap] = useState<Map<string, number>>(new Map());
   const [costRateMap] = useState<Map<string, number>>(new Map());
 
-  // 1. Fetch Projects
-  const { data: projects = [] } = useQuery({
-    queryKey: ["financials-projects"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("id, name, is_billable, billing_type, budget_hours, client_id, clients (name)")
-        .order("name");
-      if (error) throw error;
-      return data || [];
-    },
+  const { data: financialsData } = useQuery({
+    queryKey: ["financials-overview"],
+    queryFn: async () => analyticsApi.getFinancialsOverview({ includeApproved: false }),
   });
 
-  // 2. Fetch Daily Logs
-  const { data: logs = [] } = useQuery({
-    queryKey: ["financials-logs"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, user_id, project_id, hours")
-        .eq("status", "submitted");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 3. Fetch Users
-  const { data: users = [] } = useQuery({
-    queryKey: ["financials-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, full_name, role, department, designation")
-        .eq("status", "active");
-      if (error) throw error;
-      return data || [];
-    },
-  });
+  const projects = financialsData?.projects || [];
+  const logs = financialsData?.logs || [];
+  const users = financialsData?.users || [];
 
   // Initialize cost rates map
   const activeCostRates = useMemo(() => {

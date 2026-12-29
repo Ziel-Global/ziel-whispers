@@ -95,7 +95,9 @@ export interface ActivitySession {
   startAt: number | null; // epoch ms
   endAt: number | null; // epoch ms
   durationMinutes: number;
+  durationSeconds: number;
   running: boolean;
+  isDraft?: boolean;
   statusLabel: string;
   description: string;
 }
@@ -116,6 +118,7 @@ export interface EmployeeActivityGroup {
   periodRecords: ActivitySession[];
   periodMinutes: number;
   lastDate: string;
+  lastEndAt: number;
   noLog: boolean;
   isRunning: boolean;
 }
@@ -143,6 +146,7 @@ export interface TeamActivityComputed {
   totalMinutes: number;
   runningSessions: ActivitySession[];
   taskTotalMinutes: Map<string, number>;
+  taskTotalSeconds: Map<string, number>;
   taskRecordsMap: Map<string, ActivitySession[]>;
   taskPeriodRecordsMap: Map<string, ActivitySession[]>;
   taskFlagsMap: Map<string, TaskFlags>;

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Clock, FileText, MoreHorizontal } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
@@ -64,65 +64,17 @@ export function DailyLogsReport() {
   const [selectedRow, setSelectedRow] = useState<DailyLogReportRow | null>(null);
   const { filterDepartments } = useFilterDepartments();
 
-  const { data: employees = [], isLoading: loadingUsers } = useQuery({
-    queryKey: ["zr-dlr-employees"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select(
-          "id, full_name, department, role, designation, join_date, created_at, working_days, working_days_of_week"
-        )
-        .eq("status", "active")
-        .in("role", [...WORKFORCE_ROLES])
-        .order("full_name");
-      if (error) throw error;
-      return (data || []).filter((u: any) => isWorkforceMember(u));
-    },
-    staleTime: 60_000,
+  const { data: reportBundle, isLoading: loadingReport } = useQuery({
+    queryKey: ["zr-dlr-report", logDate],
+    queryFn: async () => analyticsApi.getDailyLogsReport(logDate),
   });
 
-  const { data: logs = [], isLoading: loadingLogs } = useQuery({
-    queryKey: ["zr-dlr-logs", logDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select(
-          "id, user_id, log_date, hours, description, category, is_late, projects(name)"
-        )
-        .eq("log_date", logDate)
-        .in("status", ["submitted", "approved"])
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  const { data: leaves = [] } = useQuery({
-    queryKey: ["zr-dlr-leaves", logDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("user_id, hours")
-        .eq("status", "approved")
-        .lte("start_date", logDate)
-        .gte("end_date", logDate);
-      if (error) return [];
-      return data || [];
-    },
-  });
-
-  const { data: cutoffSetting = "19:00" } = useQuery({
-    queryKey: ["zr-dlr-cutoff"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("system_settings")
-        .select("value")
-        .eq("key", "default_shift_end")
-        .maybeSingle();
-      return data?.value || "19:00";
-    },
-    staleTime: 300_000,
-  });
+  const loadingUsers = loadingReport;
+  const loadingLogs = loadingReport;
+  const employees = reportBundle?.employees || [];
+  const logs = reportBundle?.logs || [];
+  const leaves = reportBundle?.leaves || [];
+  const cutoffSetting = reportBundle?.cutoffSetting || "19:00";
 
   const isPastCutoffToday = useMemo(() => {
     const nowPKT = new Date(

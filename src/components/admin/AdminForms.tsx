@@ -3,7 +3,8 @@ import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { employeesApi } from "@/lib/api/employees";
+import { tasksApi } from "@/lib/api/tasks";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { AdminAddLogDialog } from "@/components/AdminAddLogDialog";
@@ -20,7 +21,7 @@ import { translateError } from "@/lib/errorTranslator";
 import { buildTranslationsPayload, validateLocalizedField } from "@/lib/localizedContent";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { hasRichContent } from "@/lib/utils";
-import { getInitialStatus, isClientRole } from "@/lib/workflow";
+import { getInitialStatus } from "@/lib/workflow";
 import EmployeeNewPage from "@/pages/EmployeeNew";
 import ProjectNewPage from "@/pages/ProjectNew";
 import { loc, tx, useForms } from "./kit";
@@ -69,12 +70,23 @@ function NewTaskForm({ project, status, close }: Close & { project: string; /** 
   const { data } = useQuery({
     queryKey: ["new-task-options", id],
     queryFn: async () => {
-      const p = await supabase.from("projects").select("id, name, workflow_template_id").eq("id", id).single();
-      if (p.error) throw p.error;
-      const template = p.data.workflow_template_id;
-      const [members, sprints, phases, statuses] = await Promise.all([(supabase as any).rpc("get_project_members", { p_project_id: id }), supabase.from("sprints").select("*").eq("project_id", id).order("start_date", { ascending: false }), supabase.from("project_phases").select("*").eq("project_id", id).order("sort_order", { ascending: true }), template ? supabase.from("workflow_statuses").select("*").eq("workflow_template_id", template).order("sort_order", { ascending: true }) : { data: [], error: null }]);
-      for (const r of [members, sprints, phases, statuses]) if (r.error) throw r.error;
-      return { project: p.data, sprints: sprints.data || [], phases: phases.data || [], statuses: statuses.data || [], members: (members.data || []).map((m: any) => ({ user_id: m.user_id, users: { id: m.user_id, full_name: m.full_name, role: m.user_role } })) };
+      const [detailRes, membersRes, sprintsRes, phasesRes, workflowRes] = await Promise.all([
+        tasksApi.getProjectDetail(id),
+        tasksApi.getProjectMembers(id),
+        tasksApi.getProjectSprints(id),
+        tasksApi.getProjectPhases(id),
+        tasksApi.getProjectWorkflow(id),
+      ]);
+      return {
+        project: detailRes.project,
+        sprints: sprintsRes.sprints || [],
+        phases: phasesRes.phases || [],
+        statuses: workflowRes.workflowStatuses || [],
+        members: (membersRes.members || []).map((m: any) => ({
+          user_id: m.user_id,
+          users: m.users,
+        })),
+      };
     },
     enabled: !!id,
   });
@@ -112,7 +124,10 @@ function NewTaskForm({ project, status, close }: Close & { project: string; /** 
 function NewLogForm({ user, date, close }: Close & { user: string; date: string }) {
   const { data } = useQuery({
     queryKey: ["admin-log-form-users"],
-    queryFn: async () => { const { data, error } = await supabase.from("users").select("id, full_name, role, overtime_enabled, working_days, working_days_of_week").eq("status", "active").neq("role", "admin").order("full_name"); if (error) throw error; return (data || []).filter((u: any) => !isClientRole(u)); },
+    queryFn: async () => {
+      const res = await employeesApi.getLogEligibleEmployees();
+      return res.employees || [];
+    },
   });
   return <AdminAddLogDialog employees={data || []} preset={{ user, date, onClose: close }} />;
 }

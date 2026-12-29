@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { tasksApi } from "@/lib/api/tasks";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTaskCollaborators } from "@/hooks/useTaskCollaborators";
@@ -38,12 +38,8 @@ export function TaskPage({ task: t, tasks, statuses, transitions, sprints, phase
   const { data: past } = useQuery({
     queryKey: ["task-history", t.id],
     queryFn: async () => {
-      const [h, u] = await Promise.all([
-        supabase.from("task_status_history").select("id, from_status_id, to_status_id, changed_at, changed_by_type, users:users!task_status_history_changed_by_fkey(full_name)").eq("task_id", t.id).order("changed_at", { ascending: false }),
-        t.created_by ? supabase.from("users").select("full_name").eq("id", t.created_by).maybeSingle() : { data: null, error: null },
-      ]);
-      if (h.error) throw h.error;
-      return { history: (h.data || []) as any[], owner: (u.data as any)?.full_name as string | undefined };
+      const res = await tasksApi.getHistory(t.id, t.created_by || undefined);
+      return { history: (res.history || []) as any[], owner: res.creatorName ?? undefined };
     },
   });
 

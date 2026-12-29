@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { leavesApi } from "@/lib/api/leaves";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,12 +30,8 @@ export function CompanyHolidaysCard() {
   const { data: holidays = [], isLoading } = useQuery({
     queryKey: ["company-holidays-admin"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("holidays")
-        .select("id, date, name, region, translations" as any)
-        .order("date", { ascending: true });
-      if (error) throw error;
-      return (data || []) as any[];
+      const res = await leavesApi.listHolidays();
+      return res.holidays;
     },
   });
 
@@ -59,12 +55,11 @@ export function CompanyHolidaysCard() {
       const translations = buildTranslationsPayload(null, language, {
         name: holidayNameTranslated,
       });
-      const { error } = await supabase.from("holidays").insert({
+      await leavesApi.createHoliday({
         date: holidayDate,
         name: holidayName.trim(),
         translations,
-      } as any);
-      if (error) throw error;
+      });
 
       toast.success(t("admin.settings.holidayAdded"));
       setHolidayDate("");
@@ -80,8 +75,7 @@ export function CompanyHolidaysCard() {
 
   const handleDeleteHoliday = async (id: string, name: string) => {
     try {
-      const { error } = await supabase.from("holidays").delete().eq("id", id);
-      if (error) throw error;
+      await leavesApi.deleteHoliday(id);
       toast.success(t("admin.settings.holidayRemoved", { name }));
       queryClient.invalidateQueries({ queryKey: ["company-holidays-admin"] });
     } catch (err: any) {

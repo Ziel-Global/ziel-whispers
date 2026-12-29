@@ -4,7 +4,7 @@ import { parseCSVLine } from "@/lib/utils";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { supabase } from "@/integrations/supabase/client";
+import { projectsApi } from "@/lib/api/projects";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Download, Upload } from "lucide-react";
@@ -104,27 +104,15 @@ export function ProjectCSVImportDialog({ open, onOpenChange }: { open: boolean; 
     
     for (const row of valid) {
       try {
-        const { data: project, error } = await supabase.from("projects").insert({
+        await projectsApi.create({
           name: row.name,
           description: row.description || null,
           start_date: row.start_date,
           end_date: row.end_date || null,
           status: row.status,
-          created_by: profile?.id,
-        }).select("id").single();
-        
-        if (error) {
-          failed++;
-          failedList.push({ name: row.name, reason: translateError(error) });
-        } else {
-          await supabase.from("audit_logs").insert({ 
-            actor_id: profile?.id, 
-            action: "project.created_via_csv", 
-            target_entity: "projects", 
-            target_id: project.id 
-          });
-          success++;
-        }
+          via_csv: true,
+        });
+        success++;
       } catch (err: any) {
         failed++;
         failedList.push({ name: row.name, reason: translateError(err) });

@@ -152,7 +152,7 @@ export function splitSessionAcrossPKTDays(
   const end = session.running ? nowMs : session.endAt ?? session.startAt;
   const start = session.startAt;
   if (end <= start) {
-    return session.running ? [{ ...session, durationMinutes: 0 }] : [];
+    return session.running ? [{ ...session, durationMinutes: 0, durationSeconds: session.durationSeconds ?? 0 }] : [];
   }
   const startDay = toPKTDateString(start);
   const endDay = toPKTDateString(end);
@@ -166,7 +166,7 @@ export function splitSessionAcrossPKTDays(
     ];
   }
 
-  // Span across PKT day boundaries proportionally to durationMinutes
+  // Span across PKT day boundaries proportionally to durationMinutes / durationSeconds
   const totalSpanMs = Math.max(1, end - start);
   const parts: ActivitySession[] = [];
   let cursor = start;
@@ -177,6 +177,7 @@ export function splitSessionAcrossPKTDays(
     const stop = Math.min(end, nextMidnight);
     const fraction = (stop - cursor) / totalSpanMs;
     const partMins = Math.round(session.durationMinutes * fraction);
+    const partSecs = Math.round((session.durationSeconds ?? session.durationMinutes * 60) * fraction);
     parts.push({
       ...session,
       id: `${session.id}:${d}`,
@@ -184,6 +185,7 @@ export function splitSessionAcrossPKTDays(
       startAt: cursor,
       endAt: stop,
       durationMinutes: partMins,
+      durationSeconds: partSecs,
       running: session.running && stop === end,
     });
     cursor = stop;

@@ -17,8 +17,10 @@ function getSupabase() {
   const url = Deno.env.get("SUPABASE_URL");
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !key) return null;
+  const internalSecret = Deno.env.get("INTERNAL_API_SECRET");
   return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
+    ...(internalSecret ? { global: { headers: { "x-internal-api-secret": internalSecret } } } : {}),
   });
 }
 

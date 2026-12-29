@@ -5,7 +5,7 @@ import { addDays, format, startOfWeek } from "date-fns";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { projectsApi } from "@/lib/api/projects";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -179,7 +179,7 @@ export function BoardView({ id, tasks, statuses, phases, logs, onAdd, onView, on
   logs.forEach((l) => l.task_id && spent.set(l.task_id, (spent.get(l.task_id) || 0) + Number(l.hours || 0)));
   const { data: comments } = useQuery({
     queryKey: ["project-comment-counts", id],
-    queryFn: async () => { const { data, error } = await supabase.from("tasks").select("id, task_comments(count)").eq("project_id", id); if (error) throw error; return new Map((data as any[]).map((t) => [t.id, t.task_comments?.[0]?.count || 0])); },
+    queryFn: async () => { const res = await projectsApi.getCommentCounts(id); return new Map(Object.entries(res.counts)); },
   });
   const drop = (statusId: string) => { setOver(""); setDrag(null); if (drag && drag.status_id !== statusId) onMove(drag, statusId); };
   return (
@@ -209,9 +209,12 @@ function useConfirm() {
 export function PlanningView({ id, slug, phases, sprints, tasks, statuses, on }: Work & { id: string; slug?: string; on: { phase: () => void; sprint: () => void; phaseTasks: (p: any) => void; sprintTasks: (s: any) => void; editSprint: (s: any) => void; deleteSprint: (id: string) => void; sprints: () => void } }) {
   const nav = useNavigate(), qc = useQueryClient(), { t } = useTranslation(["projectDetail", "common"]), [ask, dialog] = useConfirm(), done = doneSet(statuses);
   const removePhase = (p: any) => ask({ title: t("phases.deleteTitle"), text: t("phases.deleteDesc"), label: t("phases.deletePhase"), run: async () => {
-    const { error } = await supabase.from("project_phases").delete().eq("id", p.id);
-    if (error) { toast.error(translateError(error)); return; }
-    toast.success(t("phases.deletedToast")); qc.invalidateQueries({ queryKey: ["project-phases", id] });
+    try {
+      await projectsApi.deletePhase(p.id);
+      toast.success(t("phases.deletedToast")); qc.invalidateQueries({ queryKey: ["project-phases", id] });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    }
   } });
   return (
     <div className="z1"><div className="grid2">
@@ -229,10 +232,12 @@ export function PlanningView({ id, slug, phases, sprints, tasks, statuses, on }:
 export function ProjectPeopleView({ project, team, clients, on }: { project: any; team: any[]; clients: any[]; on: { member: () => void; client: () => void } }) {
   const nav = useNavigate(), qc = useQueryClient(), { profile } = useAuth(), { t } = useTranslation(["projectDetail", "common"]), pm = useProjectMetrics(), [ask, dialog] = useConfirm(), lead = pm.get(project.id).manager?.id;
   const remove = (m: any, client: boolean) => ask({ title: t(client ? "resources.removeClientTitle" : "resources.removeTeamTitle"), text: t(client ? "resources.removeClientDesc" : "resources.removeTeamDesc"), label: t("resources.remove"), run: async () => {
-    const { error } = await supabase.from("project_members").update({ removed_at: new Date().toISOString() }).eq("id", m.id);
-    if (error) { toast.error(translateError(error)); return; }
-    await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "project.member_removed", target_entity: "project_members", target_id: project.id, metadata: { user_id: m.user_id } });
-    toast.success(t("resources.removedToast")); qc.invalidateQueries({ queryKey: ["project-members", project.id] }); qc.invalidateQueries({ queryKey: ["admin-project-metrics"] });
+    try {
+      await projectsApi.removeMember(project.id, m.id, m.user_id);
+      toast.success(t("resources.removedToast")); qc.invalidateQueries({ queryKey: ["project-members", project.id] }); qc.invalidateQueries({ queryKey: ["admin-project-metrics"] });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    }
   } });
   return (
     <div className="z1"><div className="grid2">

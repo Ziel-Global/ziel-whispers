@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { AnalyticsBreadcrumbs, BreadcrumbSegment } from "@/components/analytics/AnalyticsBreadcrumbs";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -28,59 +28,21 @@ export default function SkillsStaffingDashboardPage() {
   // 1. Fetch Skills Dictionary
   const { allSkills } = useSkillMetricsData();
 
-  // 2. Fetch Projects
-  const { data: projects = [] } = useQuery({
-    queryKey: ["skills-staffing-projects"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("id, name, status")
-        .eq("status", "active")
-        .order("name");
-      if (error) throw error;
-      return data || [];
-    },
+  // 2-5. Fetch Staffing Overview (projects, users, employee skills, requirements)
+  const { data: staffingOverview } = useQuery({
+    queryKey: ["skills-staffing-overview"],
+    queryFn: async () => analyticsApi.getStaffingOverview(),
   });
 
+  const projects = staffingOverview?.projects || [];
   const activeProjectId = selectedProjectId || projects[0]?.id || "";
-
-  // 3. Fetch Users
-  const { data: users = [] } = useQuery({
-    queryKey: ["skills-staffing-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, full_name, email, role, department, designation, status, avatar_url")
-        .eq("status", "active")
-        .order("full_name");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 4. Fetch Employee Skills
-  const { data: employeeSkills = [] } = useQuery({
-    queryKey: ["skills-staffing-emp-skills"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("employee_skills" as any)
-        .select("user_id, skill_id, proficiency_level");
-      if (error || !data) return [];
-      return data as { user_id: string; skill_id: string; proficiency_level: number }[];
-    },
-  });
-
-  // 5. Fetch Project Requirements
-  const { data: projectRequirements = [] } = useQuery({
-    queryKey: ["skills-staffing-reqs"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("project_skill_requirements" as any)
-        .select("project_id, skill_id, required_proficiency_level, projects (name)");
-      if (error || !data) return [];
-      return data as any[];
-    },
-  });
+  const users = staffingOverview?.users || [];
+  const employeeSkills = (staffingOverview?.employeeSkills || []) as {
+    user_id: string;
+    skill_id: string;
+    proficiency_level: number;
+  }[];
+  const projectRequirements = staffingOverview?.projectRequirements || [];
 
   // 6. Detect SPOF Alerts
   const spofAlerts: SpofSkillAlert[] = useMemo(() => {

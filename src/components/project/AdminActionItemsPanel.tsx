@@ -5,7 +5,7 @@ import { CheckCircle2, ChevronDown, ChevronRight, Plus, Send } from "lucide-reac
 import { toast } from "sonner";
 import { translateError } from "@/lib/errorTranslator";
 import { formatDate } from "@/lib/formatters";
-import { supabase } from "@/integrations/supabase/client";
+import { clientsApi } from "@/lib/api/clients";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -106,34 +106,33 @@ export function AdminActionItemsPanel({
     const itemTitle = createTitle.trim();
     const translations = buildTranslationsPayload(null, language, { title: createTitleTranslated });
     setCreating(true);
-    const { error } = await supabase.from("client_action_items").insert({
-      project_id: id,
-      title: itemTitle,
-      translations,
-      status: "pending",
-      priority: "medium",
-      requested_by: profile.id,
-      visible_to_client: true,
-    } as any);
-    setCreating(false);
-    if (error) {
-      toast.error(translateError(error));
-      return;
-    }
-    toast.success(t("actionItems.createdToast"));
-    setCreateTitle("");
-    setCreateTitleTranslated("");
-    setShowCreate(false);
-    queryClient.invalidateQueries({ queryKey: ["project-action-items", id] });
+    try {
+      await clientsApi.createActionItem(id, {
+        title: itemTitle,
+        translations,
+        status: "pending",
+        priority: "medium",
+        visible_to_client: true,
+      });
+      toast.success(t("actionItems.createdToast"));
+      setCreateTitle("");
+      setCreateTitleTranslated("");
+      setShowCreate(false);
+      queryClient.invalidateQueries({ queryKey: ["project-action-items", id] });
 
-    await createProjectRelatedNotifications({
-      createdByUserId: profile.id,
-      projectId: id,
-      type: "action_item_created",
-      title: "Action Item Created",
-      message: `${profile.full_name || "A user"} created action item "${itemTitle}"`,
-      recipientUserIds: [],
-    });
+      await createProjectRelatedNotifications({
+        createdByUserId: profile.id,
+        projectId: id,
+        type: "action_item_created",
+        title: "Action Item Created",
+        message: `${profile.full_name || "A user"} created action item "${itemTitle}"`,
+        recipientUserIds: [],
+      });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (

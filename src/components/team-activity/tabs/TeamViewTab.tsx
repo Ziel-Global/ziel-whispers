@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { ChevronRight } from "lucide-react";
+import { formatTimerDuration } from "@/lib/taskTimer";
 import type { ActivitySort, TeamActivityComputed } from "../types";
 import { formatMinutesHM, getLatestSession } from "../utils";
 import {
@@ -92,9 +93,25 @@ export function TeamViewTab({
                     .filter((r) => r.taskId === primaryTask.id)
                     .reduce((sum, r) => sum + r.durationMinutes, 0)
                 : 0;
+              const primaryRunningSession = primaryTask
+                ? g.periodRecords.find((r) => r.taskId === primaryTask.id && r.running) ??
+                  primaryTaskAll.find((r) => r.running)
+                : g.periodRecords.find((r) => r.running);
+              const groupPeriodSecs = g.periodRecords.reduce(
+                (sum, r) => sum + (r.durationSeconds ?? r.durationMinutes * 60),
+                0
+              );
+              const hasDraftLogged =
+                !g.isRunning &&
+                g.periodRecords.length > 0 &&
+                g.periodRecords.every((r) => r.isDraft);
 
-              const statusLabel = g.isRunning
+              const statusLabel = g.isRunning && primaryRunningSession
+                ? `Working now · ${formatTimerDuration(primaryRunningSession.durationSeconds)}`
+                : g.isRunning
                 ? "Working now"
+                : hasDraftLogged
+                ? "Draft logged"
                 : g.periodRecords.length > 0
                 ? "Recorded work"
                 : g.noLog
@@ -104,9 +121,9 @@ export function TeamViewTab({
                 : "No assigned work";
 
               const statusTone: "green" | "amber" | "neutral" =
-                g.isRunning || g.periodRecords.length > 0
+                g.isRunning || (g.periodRecords.length > 0 && !hasDraftLogged)
                   ? "green"
-                  : g.noLog
+                  : hasDraftLogged || g.noLog
                   ? "amber"
                   : "neutral";
 
@@ -163,7 +180,13 @@ export function TeamViewTab({
                     </td>
 
                     <td className="ac-number">
-                      <strong>{formatMinutesHM(g.periodMinutes)}</strong>
+                      {g.isRunning && primaryRunningSession ? (
+                        <strong className="ac-live-number font-mono text-[#15803d]">
+                          {formatTimerDuration(groupPeriodSecs || primaryRunningSession.durationSeconds)}
+                        </strong>
+                      ) : (
+                        <strong>{formatMinutesHM(g.periodMinutes)}</strong>
+                      )}
                       <small className="ac-muted">
                         {g.periodRecords.length}{" "}
                         {g.periodRecords.length === 1 ? "session" : "sessions"}
@@ -180,6 +203,12 @@ export function TeamViewTab({
                         <EffortBar
                           loggedMinutes={computed.taskTotalMinutes.get(primaryTask.id) ?? 0}
                           estimateHours={primaryTask.estimated_hours}
+                          liveTotalSeconds={
+                            primaryRunningSession
+                              ? computed.taskTotalSeconds.get(primaryTask.id) ?? 0
+                              : undefined
+                          }
+                          liveSessionSeconds={primaryRunningSession?.durationSeconds}
                         />
                       ) : (
                         "—"
@@ -230,8 +259,16 @@ export function TeamViewTab({
                         (sum, r) => sum + r.durationMinutes,
                         0
                       );
+                      const tPeriodSecs = tPeriodRecords.reduce(
+                        (sum, r) => sum + (r.durationSeconds ?? r.durationMinutes * 60),
+                        0
+                      );
                       const tAllRecords = g.allRecords.filter((r) => r.taskId === task.id);
-                      const tRunning = tPeriodRecords.some((r) => r.running);
+                      const tRunningSession =
+                        tPeriodRecords.find((r) => r.running) ??
+                        tAllRecords.find((r) => r.running);
+                      const tRunning = Boolean(tRunningSession);
+                      const tHasDraft = !tRunning && tPeriodRecords.some((r) => r.isDraft);
                       const flags = computed.taskFlagsMap.get(task.id);
 
                       return (
@@ -244,11 +281,23 @@ export function TeamViewTab({
                           <td>
                             <TaskLinkCell task={task} onOpenTask={onOpenTask} />
                           </td>
-                          <td className="ac-number">{formatMinutesHM(tPeriodMins)}</td>
+                          <td className="ac-number">
+                            {tRunning && tRunningSession ? (
+                              <strong className="ac-live-number font-mono text-[#15803d]">
+                                {formatTimerDuration(tPeriodSecs || tRunningSession.durationSeconds)}
+                              </strong>
+                            ) : (
+                              formatMinutesHM(tPeriodMins)
+                            )}
+                          </td>
                           <td>
                             <EffortBar
                               loggedMinutes={computed.taskTotalMinutes.get(task.id) ?? 0}
                               estimateHours={task.estimated_hours}
+                              liveTotalSeconds={
+                                tRunning ? computed.taskTotalSeconds.get(task.id) ?? 0 : undefined
+                              }
+                              liveSessionSeconds={tRunningSession?.durationSeconds}
                             />
                           </td>
                           <td>
@@ -262,8 +311,14 @@ export function TeamViewTab({
                           </td>
                           <td>
                             <StatusPill
-                              label={tRunning ? "Working now" : task.statusName}
-                              tone={tRunning ? "green" : "neutral"}
+                              label={
+                                tRunning && tRunningSession
+                                  ? `Working now · ${formatTimerDuration(tRunningSession.durationSeconds)}`
+                                  : tHasDraft
+                                  ? "Draft logged"
+                                  : task.statusName
+                              }
+                              tone={tRunning ? "green" : tHasDraft ? "amber" : "neutral"}
                             />
                             {flags?.over && (
                               <small className="ac-over">Over estimate</small>

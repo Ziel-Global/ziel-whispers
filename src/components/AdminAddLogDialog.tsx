@@ -1,8 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
-import { declareStageOutcome } from "@/lib/workflow";
+import { logsApi } from "@/lib/api/logs";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -111,15 +110,8 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
     queryKey: ["user-projects", selectedUserId],
     queryFn: async () => {
       if (!selectedUserId) return [];
-      const { data } = await supabase
-        .from("project_members")
-        .select("project_id, projects(id, name, status)")
-        .eq("user_id", selectedUserId)
-        .is("removed_at", null);
-      return (data || [])
-        .map((m: any) => m.projects)
-        .filter((p: any) => p && p.status === "active")
-        .sort((a: any, b: any) => a.name.localeCompare(b.name));
+      const res = await logsApi.getAdminUserProjects(selectedUserId);
+      return res.projects;
     },
     enabled: !!selectedUserId,
   });
@@ -178,19 +170,6 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
         return;
       }
 
-      let isOvertime = false;
-      if (isOvertimeEnabled) {
-        const { data: existingLogs } = await supabase
-          .from("daily_logs")
-          .select("hours")
-          .eq("user_id", data.user_id)
-          .eq("log_date", data.log_date);
-        const existingTotal = (existingLogs || []).reduce((sum, l) => sum + Number(l.hours), 0);
-        if (existingTotal + data.hours > 8) {
-          isOvertime = true;
-        }
-      }
-
       const finalTaskId = selectedTask?.id || null;
       const activeStatusId = selectedTask?.status_id || null;
       const declaredTarget =
@@ -198,48 +177,24 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
           ? selectedOutcomeStatusId || (allowedTransitions.length === 1 ? allowedTransitions[0].id : null)
           : null;
 
-      const { error } = await supabase.from("daily_logs").insert({
+      const res = await logsApi.createAdminLog({
         user_id: data.user_id,
         project_id: data.project_id,
         task_id: finalTaskId,
         status_id: activeStatusId,
-        hours_status_id: activeStatusId,
-        declared_transition_to: declaredTarget,
         declared_outcome_status_id: declaredTarget,
         category: data.category,
         hours: data.hours,
         description: data.description || "",
         log_date: data.log_date,
-        status: "submitted",
-        is_late: false,
-        is_overtime: isOvertime,
-      } as any);
-
-      if (error) throw error;
-
-      // Advance task stage via validated RPC if admin ticked "Change Task Status"
-      if (declaredTarget && finalTaskId) {
-        const { error: outcomeError } = await declareStageOutcome(finalTaskId, declaredTarget, "admin");
-        if (outcomeError) {
-          toast.warning(
-            t("logs:admin.addModal.toasts.statusUpdateFailed", { message: translateError(outcomeError) })
-          );
-        }
-      }
-
-      await supabase.from("audit_logs").insert({
-        actor_id: currentUser?.id,
-        action: "log.admin_added",
-        target_entity: "daily_logs",
-        target_id: data.user_id,
-        metadata: {
-          log_date: data.log_date,
-          hours: data.hours,
-          added_for_user: data.user_id,
-          task_id: finalTaskId,
-          declared_outcome_status_id: declaredTarget,
-        },
+        overtime_enabled: isOvertimeEnabled,
       });
+
+      if (res.outcomeError) {
+        toast.warning(
+          t("logs:admin.addModal.toasts.statusUpdateFailed", { message: translateError({ message: res.outcomeError }) })
+        );
+      }
 
       toast.success(t("logs:admin.addModal.toasts.addedSuccess"));
       setOpen(false);

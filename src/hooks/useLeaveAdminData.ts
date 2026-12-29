@@ -1,12 +1,12 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { leavesApi } from "@/lib/api/leaves";
+import { settingsApi } from "@/lib/api/settings";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMonths } from "date-fns";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { getLeaveTypeName, getCurrentLeaveYear, getLeaveYearRange } from "@/lib/utils";
-import { getAdminManagerIds } from "@/lib/notification-helpers";
 import { reviewLeaveRequest, deleteLeaveRequest } from "@/lib/leaveActions";
 import { getTenantWorkingDayMinutes, convertHourlyLeaveToDays } from "@/lib/hourlyLeave";
 import { fetchLateDeductionDays } from "@/lib/lateDeductions";
@@ -54,10 +54,8 @@ export function useLeaveAdminData() {
   const { data: settings } = useQuery({
     queryKey: ["system-settings"],
     queryFn: async () => {
-      const { data } = await supabase.from("system_settings").select("key, value");
-      const map: Record<string, string> = {};
-      (data || []).forEach((s) => { map[s.key] = s.value; });
-      return map;
+      const res = await settingsApi.getSystemSettings();
+      return res.settings;
     },
   });
 
@@ -70,17 +68,7 @@ export function useLeaveAdminData() {
   const handleSaveEntitlement = async () => {
     setSavingEntitlement(true);
     try {
-      const tenantId = profile?.tenant_id || "00000000-0000-0000-0000-000000000001";
-      await supabase.from("system_settings").upsert(
-        { tenant_id: tenantId, key: "annual_leave_entitlement", value: annualEntitlement, updated_by: profile?.id },
-        { onConflict: "tenant_id,key" }
-      );
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "settings.leave_entitlement_updated",
-        target_entity: "system_settings",
-        metadata: { annual_leave_entitlement: annualEntitlement },
-      });
+      await leavesApi.updateEntitlement(annualEntitlement);
       queryClient.invalidateQueries({ queryKey: ["system-settings"] });
       toast.success("Annual leave entitlement updated");
     } catch (err: any) { toast.error(err.message); }
@@ -92,25 +80,11 @@ export function useLeaveAdminData() {
     const to = bulkRemoteTo || bulkRemoteFrom;
     setBulkRemoteSubmitting(true);
     try {
-      const { error } = await supabase.from("users")
-        .update({
-          remote_access: true,
-          remote_access_from: bulkRemoteFrom,
-          remote_access_to: to,
-          remote_access_bulk: true,
-        } as any)
-        .neq("role", "admin")
-        .not("remote_access", "is", true);
-      if (error) throw error;
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "remote_access.bulk_enabled",
-        target_entity: "users",
-        metadata: { from: bulkRemoteFrom, to },
-      });
+      await leavesApi.bulkEnableRemote(bulkRemoteFrom, to);
       toast.success("Remote access enabled for all non-admin users");
       setShowBulkEnableConfirm(false);
       queryClient.invalidateQueries({ queryKey: ["admin-all-employees"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-leave-requests"] });
     } catch (err: any) { toast.error(err.message); }
     finally { setBulkRemoteSubmitting(false); }
   };
@@ -118,38 +92,26 @@ export function useLeaveAdminData() {
   const handleBulkDisable = async () => {
     setBulkRemoteSubmitting(true);
     try {
-      const { error } = await supabase.from("users")
-        .update({
-          remote_access: false,
-          remote_access_from: null,
-          remote_access_to: null,
-          remote_access_bulk: null,
-        } as any)
-        .neq("role", "admin")
-        .eq("remote_access_bulk", true);
-      if (error) throw error;
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "remote_access.bulk_disabled",
-        target_entity: "users",
-      });
+      await leavesApi.bulkDisableRemote();
       toast.success("Bulk remote access disabled for all non-admin users");
       setShowBulkDisableConfirm(false);
       queryClient.invalidateQueries({ queryKey: ["admin-all-employees"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-leave-requests"] });
     } catch (err: any) { toast.error(err.message); }
     finally { setBulkRemoteSubmitting(false); }
   };
 
-  // 2. Fetch leave requests
-  const { data: requests = [] } = useQuery({
-    queryKey: ["admin-leave-requests"],
-    queryFn: async () => {
-      const { data } = await supabase.from("leave_requests")
-        .select("*, leave_types(name), users!leave_requests_user_id_fkey(full_name, department, email, is_oversight)")
-        .order("created_at", { ascending: false });
-      return data || [];
-    },
+  // 2-5. Aggregated Admin Leave Overview (leave requests, WFH requests, leave types, active employees, approved in year)
+  const selectedYearRange = useMemo(() => getLeaveYearRange(selectedYear), [selectedYear]);
+  const { data: adminOverview } = useQuery({
+    queryKey: ["admin-leave-requests", selectedYear],
+    queryFn: async () => leavesApi.getAdminOverview(selectedYearRange.start, selectedYearRange.end),
   });
+
+  const requests = adminOverview?.requests ?? [];
+  const wfhRequests = adminOverview?.wfhRequests ?? [];
+  const leaveTypes = adminOverview?.leaveTypes ?? [];
+  const allEmployees = adminOverview?.allEmployees ?? [];
 
   const filtered = useMemo(() => {
     const yearRange = getLeaveYearRange(selectedYear);
@@ -163,76 +125,36 @@ export function useLeaveAdminData() {
     });
   }, [requests, statusFilter, selectedYear, leaveTypeFilter, submittedDate]);
 
-  // 3. Fetch remote work requests
-  const { data: wfhRequests = [] } = useQuery({
-    queryKey: ["admin-wfh-requests"],
-    queryFn: async () => {
-      const { data } = await supabase.from("remote_work_requests")
-        .select("*, users!remote_work_requests_user_id_fkey(full_name, designation, is_oversight), reviewer:users!remote_work_requests_reviewed_by_fkey(full_name)")
-        .order("created_at", { ascending: false });
-      return data || [];
-    },
-  });
-
-  // 4. Fetch leave types
-  const { data: leaveTypes = [] } = useQuery({
-    queryKey: ["leave-types"],
-    queryFn: async () => {
-      const { data } = await supabase.from("leave_types").select("*").order("name");
-      return data || [];
-    },
-  });
-
-  // 5. Fetch all active non-admin employees
-  const { data: allEmployees = [] } = useQuery({
-    queryKey: ["admin-all-employees"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("users")
-        .select("id, full_name")
-        .eq("status", "active")
-        .neq("role", "admin")
-        .order("full_name");
-      return data || [];
-    },
-  });
-
   const tenantWorkingDayMinutes = useMemo(
     () => getTenantWorkingDayMinutes(settings?.default_shift_start, settings?.default_shift_end),
     [settings?.default_shift_start, settings?.default_shift_end]
   );
 
-  // 6. Fetch employee usage
-  const { data: employeeUsage = {} as Record<string, { used: number; total: number }> } = useQuery({
-    queryKey: ["admin-employee-usage", selectedYear, tenantWorkingDayMinutes],
-    queryFn: async () => {
-      const yearRange = getLeaveYearRange(selectedYear);
-      const { data: approved } = await supabase
-        .from("leave_requests")
-        .select("user_id, days_count, hours")
-        .eq("status", "approved")
-        .gte("start_date", yearRange.start)
-        .lte("start_date", yearRange.end);
-      const usage: Record<string, { used: number; total: number; halfDayHours: number }> = {};
-      (approved || []).forEach((r: any) => {
-        if (!usage[r.user_id]) usage[r.user_id] = { used: 0, total: Number(annualEntitlement) || 12, halfDayHours: 0 };
-        usage[r.user_id].used += r.days_count;
-        usage[r.user_id].halfDayHours += Number(r.hours || 0);
-      });
-      for (const id of Object.keys(usage)) {
-        usage[id].used += convertHourlyLeaveToDays(usage[id].halfDayHours, tenantWorkingDayMinutes).days;
-        delete usage[id].halfDayHours;
-      }
-      // Leave days deducted for late arrivals draw from the same pool
-      const lateDays = await fetchLateDeductionDays(selectedYear);
-      for (const [id, days] of Object.entries(lateDays)) {
-        if (!usage[id]) usage[id] = { used: 0, total: Number(annualEntitlement) || 12, halfDayHours: 0 };
-        usage[id].used += days;
-      }
-      return usage;
-    },
-    enabled: !!annualEntitlement,
+  // 6. Late deduction days for selected year
+  const { data: lateDaysByUser = {} as Record<string, number> } = useQuery({
+    queryKey: ["admin-employee-usage", selectedYear],
+    queryFn: () => fetchLateDeductionDays(selectedYear),
   });
+
+  const employeeUsage = useMemo(() => {
+    const approved = adminOverview?.approvedInYear ?? [];
+    const usage: Record<string, { used: number; total: number; halfDayHours?: number }> = {};
+    const ent = Number(annualEntitlement) || 12;
+    approved.forEach((r: any) => {
+      if (!usage[r.user_id]) usage[r.user_id] = { used: 0, total: ent, halfDayHours: 0 };
+      usage[r.user_id].used += r.days_count;
+      usage[r.user_id].halfDayHours = (usage[r.user_id].halfDayHours || 0) + Number(r.hours || 0);
+    });
+    for (const id of Object.keys(usage)) {
+      usage[id].used += convertHourlyLeaveToDays(usage[id].halfDayHours || 0, tenantWorkingDayMinutes).days;
+      delete usage[id].halfDayHours;
+    }
+    for (const [id, days] of Object.entries(lateDaysByUser)) {
+      if (!usage[id]) usage[id] = { used: 0, total: ent };
+      usage[id].used += days;
+    }
+    return usage as Record<string, { used: number; total: number }>;
+  }, [adminOverview?.approvedInYear, annualEntitlement, tenantWorkingDayMinutes, lateDaysByUser]);
 
   const today = getPKTDateString();
   const currentMonth = today.substring(0, 7);
@@ -313,53 +235,15 @@ export function useLeaveAdminData() {
 
   const handleWfhAction = async (id: string, type: "approve" | "reject", userId: string): Promise<boolean> => {
     try {
-      const newStatus = type === "approve" ? "approved" : "rejected";
-      const { error } = await supabase.from("remote_work_requests").update({
-        status: newStatus,
-        reviewed_by: user!.id,
-        reviewed_at: new Date().toISOString(),
-      }).eq("id", id);
-      if (error) throw error;
-
-      await supabase.from("audit_logs").insert({
-        actor_id: user!.id,
-        action: type === "approve" ? "wfh.approved" : "wfh.rejected",
-        target_entity: "remote_work_requests",
-        target_id: id,
-        metadata: { employee_id: userId, action: newStatus },
-      });
-
-      await supabase.from("notifications").insert({
+      await leavesApi.reviewWfhRequest(id, {
+        action: type,
         user_id: userId,
-        type: `remote_work.${newStatus}`,
-        channel: "in_app",
-        metadata: { title: "Remote Work Request Updated", message: `Your remote work request was ${newStatus}` },
-        read: false,
+        reviewer_name: profile?.full_name || "HR/Admin",
+        app_url: window.location.origin,
       });
-
-      // Also notify Admins if an HR Manager (or another admin) reviewed the request
-      const adminIds = await getAdminManagerIds(user!.id);
-      const otherAdminIds = adminIds.filter((aid) => aid !== userId);
-      if (otherAdminIds.length > 0) {
-        await supabase.from("notifications").insert(
-          otherAdminIds.map((aid) => ({
-            user_id: aid,
-            type: `remote_work.${newStatus}`,
-            channel: "in_app",
-            metadata: {
-              title: `Remote Work Request ${newStatus === "approved" ? "Approved" : "Rejected"}`,
-              message: `${profile?.full_name || "HR/Admin"} ${newStatus} a remote work request`,
-            },
-            read: false,
-          }))
-        );
-      }
-
-      supabase.functions.invoke("send-request-notification", {
-        body: { type: "wfh", action: newStatus, request_id: id, app_url: window.location.origin },
-      }).catch(() => {});
 
       toast.success(`Work From Home request ${type}d`);
+      await queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" });
       await queryClient.refetchQueries({ queryKey: ["admin-wfh-requests"], type: "all" });
       await queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" });
       return true;
@@ -370,7 +254,7 @@ export function useLeaveAdminData() {
   };
 
   /** True when the decision was saved. */
-  const handleAction = async (modal = actionModal): Promise<boolean> => {
+  const handleAction = async (modal = actionModal, translationsPayload?: any): Promise<boolean> => {
     if (!modal) return false;
     const { type, request } = modal;
     if (type === "reject" && !adminComment.trim()) { toast.error("Rejection reason is required"); return false; }
@@ -381,6 +265,7 @@ export function useLeaveAdminData() {
         requestId: request.id,
         action: type,
         adminComment,
+        translations: translationsPayload,
       });
 
       toast.success(`Leave request ${type}d`);
@@ -424,16 +309,17 @@ export function useLeaveAdminData() {
   const handleWfhDelete = async () => {
     if (!wfhDeleteId) return;
     setWfhDeleting(true);
-    const { error } = await supabase.from("remote_work_requests").delete().eq("id", wfhDeleteId);
-    setWfhDeleting(false);
-    if (error) {
-      toast.error(error.message);
-    } else {
-      await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "wfh.deleted", target_entity: "remote_work_requests", target_id: wfhDeleteId });
+    try {
+      await leavesApi.deleteWfhRequest(wfhDeleteId);
       toast.success("Remote work request deleted");
       setWfhDeleteId(null);
+      await queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" });
       await queryClient.refetchQueries({ queryKey: ["admin-wfh-requests"], type: "all" });
       await queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" });
+    } catch (error: any) {
+      toast.error(error.message);
+    } finally {
+      setWfhDeleting(false);
     }
   };
 
@@ -465,17 +351,19 @@ export function useLeaveAdminData() {
     const ids = Array.from(selectedWfhIds);
     if (!ids.length) return;
     setWfhDeleting(true);
-    const { error } = await supabase.from("remote_work_requests").delete().in("id", ids);
-    setWfhDeleting(false);
-    if (error) { toast.error(error.message); return; }
-    for (const id of ids) {
-      await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "wfh.deleted", target_entity: "remote_work_requests", target_id: id });
+    try {
+      await leavesApi.bulkDeleteWfhRequests(ids);
+      toast.success(`${ids.length} remote work request${ids.length > 1 ? "s" : ""} deleted`);
+      setSelectedWfhIds(new Set());
+      setBulkDeleteWfhOpen(false);
+      await queryClient.refetchQueries({ queryKey: ["admin-leave-requests"], type: "all" });
+      await queryClient.refetchQueries({ queryKey: ["admin-wfh-requests"], type: "all" });
+      await queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" });
+    } catch (error: any) {
+      toast.error(error.message);
+    } finally {
+      setWfhDeleting(false);
     }
-    toast.success(`${ids.length} remote work request${ids.length > 1 ? "s" : ""} deleted`);
-    setSelectedWfhIds(new Set());
-    setBulkDeleteWfhOpen(false);
-    await queryClient.refetchQueries({ queryKey: ["admin-wfh-requests"], type: "all" });
-    await queryClient.refetchQueries({ queryKey: ["pending-leave-count"], type: "all" });
   };
 
   const monthStart = startOfMonth(calMonth);

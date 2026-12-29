@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { detectSpofSkills } from "@/lib/spofEngine";
 import { useSkillMetricsData } from "@/hooks/useSkillMetricsData";
 import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
@@ -15,43 +15,22 @@ export function SkillsStaffingSection() {
   const { allSkills } = useSkillMetricsData();
   const { filters } = useAnalyticsFilters();
 
-  // Fetch Users
-  const { data: users = [] } = useQuery({
-    queryKey: ["skills-sec-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, full_name, role, department, designation, status")
-        .eq("status", "active")
-        .order("full_name");
-      if (error) throw error;
-      return data || [];
-    },
+  const { data: staffingOverview } = useQuery({
+    queryKey: ["skills-staffing-overview"],
+    queryFn: async () => analyticsApi.getStaffingOverview(),
   });
 
-  // Fetch Employee Skills
-  const { data: employeeSkills = [] } = useQuery({
-    queryKey: ["skills-sec-emp-skills"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("employee_skills" as any)
-        .select("user_id, skill_id, proficiency_level");
-      if (error || !data) return [];
-      return data as { user_id: string; skill_id: string; proficiency_level: number }[];
-    },
-  });
-
-  // Fetch Project Skill Requirements
-  const { data: projectRequirements = [] } = useQuery({
-    queryKey: ["skills-sec-proj-reqs"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("project_skill_requirements" as any)
-        .select("project_id, skill_id, projects(name)");
-      if (error || !data) return [];
-      return data as { project_id: string; skill_id: string; projects?: { name: string } }[];
-    },
-  });
+  const users = staffingOverview?.users || [];
+  const employeeSkills = (staffingOverview?.employeeSkills || []) as {
+    user_id: string;
+    skill_id: string;
+    proficiency_level: number;
+  }[];
+  const projectRequirements = (staffingOverview?.projectRequirements || []) as {
+    project_id: string;
+    skill_id: string;
+    projects?: { name: string };
+  }[];
 
   // Scoped users matching Global Filter Bar
   const scopedUsers = useMemo(() => {

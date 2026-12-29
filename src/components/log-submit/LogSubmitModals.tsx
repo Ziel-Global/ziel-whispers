@@ -64,59 +64,61 @@ export function LogSubmitModals({
             <AlertDialogTitle className="flex items-center gap-2 text-primary">
               <Send className="h-5 w-5" /> {t("logs:submit.modals.finalTitle")}
             </AlertDialogTitle>
-            <AlertDialogDescription className="space-y-3 pt-2">
-              {submitting ? (
-                <div className="bg-primary/10 border border-primary/20 p-4 rounded-lg flex items-center gap-3 text-primary">
-                  <Loader2 className="h-6 w-6 animate-spin shrink-0 text-primary" />
-                  <div className="space-y-1">
-                    <p className="font-semibold text-sm">{t("logs:submit.modals.submittingTitle")}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {t("logs:submit.modals.submittingDesc")}
-                    </p>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 pt-2">
+                {submitting ? (
+                  <div className="bg-primary/10 border border-primary/20 p-4 rounded-lg flex items-center gap-3 text-primary">
+                    <Loader2 className="h-6 w-6 animate-spin shrink-0 text-primary" />
+                    <div className="space-y-1">
+                      <p className="font-semibold text-sm">{t("logs:submit.modals.submittingTitle")}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {t("logs:submit.modals.submittingDesc")}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <>
-                  <p className="font-semibold text-foreground">
-                    {t("logs:submit.modals.confirmAll", { count: formatNumber(pendingLogs.length) })}
-                  </p>
-                  {declaredMoves.length > 0 && (
-                    <div className="bg-blue-50 border border-blue-200 p-3 rounded-md text-blue-900 text-xs flex gap-3">
-                      <AlertCircle className="h-5 w-5 shrink-0" />
-                      <div className="space-y-1">
-                        <p className="font-semibold">
-                          {declaredMoves.length === 1
-                            ? t("logs:submit.modals.movesOne")
-                            : t("logs:submit.modals.movesMany", { count: formatNumber(declaredMoves.length) })}
-                        </p>
-                        {declaredMoves.map((m: any) => (
-                          <p key={m.taskId}>
-                            <span className="font-medium">{m.title}:</span>{" "}
-                            <Badge className={getStatusColor(m.statuses, m.fromStatusId)}>
-                              {getStatusDisplay(m.statuses, m.fromStatusId).name}
-                            </Badge>{" "}
-                            <span className="rtl:inline-block rtl:rotate-180">→</span>{" "}
-                            <Badge className={getStatusColor(m.statuses, m.toStatusId)}>
-                              {getStatusDisplay(m.statuses, m.toStatusId).name}
-                            </Badge>
+                ) : (
+                  <>
+                    <p className="font-semibold text-foreground">
+                      {t("logs:submit.modals.confirmAll", { count: formatNumber(pendingLogs.length) })}
+                    </p>
+                    {declaredMoves.length > 0 && (
+                      <div className="bg-blue-50 border border-blue-200 p-3 rounded-md text-blue-900 text-xs flex gap-3">
+                        <AlertCircle className="h-5 w-5 shrink-0" />
+                        <div className="space-y-1">
+                          <p className="font-semibold">
+                            {declaredMoves.length === 1
+                              ? t("logs:submit.modals.movesOne")
+                              : t("logs:submit.modals.movesMany", { count: formatNumber(declaredMoves.length) })}
                           </p>
-                        ))}
+                          {declaredMoves.map((m: any) => (
+                            <div key={m.taskId} className="flex flex-wrap items-center gap-1">
+                              <span className="font-medium">{m.title}:</span>
+                              <Badge className={getStatusColor(m.statuses, m.fromStatusId)}>
+                                {getStatusDisplay(m.statuses, m.fromStatusId).name}
+                              </Badge>
+                              <span className="rtl:inline-block rtl:rotate-180">→</span>
+                              <Badge className={getStatusColor(m.statuses, m.toStatusId)}>
+                                {getStatusDisplay(m.statuses, m.toStatusId).name}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                  {logsAreAllForToday && (
-                    <div className="bg-amber-50 border border-amber-200 p-3 rounded-md text-amber-800 text-xs flex gap-3">
-                      <AlertCircle className="h-5 w-5 shrink-0" />
-                      <div className="space-y-1">
-                        <p>
-                          <strong>{t("logs:submit.modals.warningLabel")}</strong> {t("logs:submit.modals.irreversible")}
-                        </p>
-                        <p>{t("logs:submit.modals.autoClockoutNotice")}</p>
+                    )}
+                    {logsAreAllForToday && (
+                      <div className="bg-amber-50 border border-amber-200 p-3 rounded-md text-amber-800 text-xs flex gap-3">
+                        <AlertCircle className="h-5 w-5 shrink-0" />
+                        <div className="space-y-1">
+                          <p>
+                            <strong>{t("logs:submit.modals.warningLabel")}</strong> {t("logs:submit.modals.irreversible")}
+                          </p>
+                          <p>{t("logs:submit.modals.autoClockoutNotice")}</p>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </>
-              )}
+                    )}
+                  </>
+                )}
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

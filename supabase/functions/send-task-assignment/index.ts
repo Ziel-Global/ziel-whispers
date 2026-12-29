@@ -179,8 +179,10 @@ Deno.serve(async (req) => {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const internalSecret = Deno.env.get("INTERNAL_API_SECRET");
     const supabase = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
+      ...(internalSecret ? { global: { headers: { "x-internal-api-secret": internalSecret } } } : {}),
     });
 
     // Authenticate caller via JWT and derive tenant_id from DB (never client input)

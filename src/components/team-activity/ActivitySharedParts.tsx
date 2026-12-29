@@ -9,6 +9,7 @@ import {
   Users,
 } from "lucide-react";
 import { getInitials } from "@/lib/utils";
+import { formatTimerDuration } from "@/lib/taskTimer";
 import type {
   ActivityProject,
   ActivitySession,
@@ -67,24 +68,42 @@ export function StatusPill({
 export function EffortBar({
   loggedMinutes,
   estimateHours,
+  liveTotalSeconds,
+  liveSessionSeconds,
 }: {
   loggedMinutes: number;
   estimateHours: number | null;
+  liveTotalSeconds?: number;
+  liveSessionSeconds?: number;
 }) {
   const estMinutes = estimateHours != null && estimateHours > 0 ? Math.round(estimateHours * 60) : 0;
-  const pct = estMinutes > 0 ? (loggedMinutes / estMinutes) * 100 : 0;
+  const effectiveMinutes =
+    liveTotalSeconds != null ? liveTotalSeconds / 60 : loggedMinutes;
+  const pct = estMinutes > 0 ? (effectiveMinutes / estMinutes) * 100 : 0;
   const clamped = Math.min(100, Math.max(0, pct));
   const barTone = pct > 100 ? "amber" : pct >= 100 ? "green" : "";
 
   return (
     <div className="ac-effort">
       <span className={pct > 100 ? "ac-over" : ""}>
-        {formatMinutesHM(loggedMinutes)}{" "}
+        {liveTotalSeconds != null ? (
+          <strong className="ac-live-number font-mono text-[#15803d]">
+            {formatTimerDuration(liveTotalSeconds)}
+          </strong>
+        ) : (
+          formatMinutesHM(loggedMinutes)
+        )}{" "}
         <small>/ {estMinutes > 0 ? formatMinutesHM(estMinutes) : "No estimate"}</small>
       </span>
       <div className={`ac-progress ${barTone}`}>
         <span style={{ width: `${clamped}%` }} />
       </div>
+      {liveSessionSeconds != null && (
+        <small className="ac-live-label ac-live-number font-mono" style={{ display: "block", marginTop: 2 }}>
+          <span className="ac-running-dot" style={{ marginRight: 5 }} />
+          Session: {formatTimerDuration(liveSessionSeconds)}
+        </small>
+      )}
     </div>
   );
 }
@@ -103,10 +122,12 @@ export function LatestSessionCell({ sessions }: { sessions: ActivitySession[] })
       </div>
       <small className="ac-muted">
         {recent.running ? (
-          <>
+          <span className="ac-live-label ac-live-number font-mono">
             <span className="ac-running-dot" style={{ marginRight: 5 }} />
-            {formatMinutesHM(recent.durationMinutes)} running
-          </>
+            {formatTimerDuration(recent.durationSeconds ?? recent.durationMinutes * 60)} running
+          </span>
+        ) : recent.isDraft || recent.statusLabel === "Draft logged" ? (
+          `${formatMinutesHM(recent.durationMinutes)} · Draft logged`
         ) : (
           `${formatMinutesHM(recent.durationMinutes)} session`
         )}
@@ -280,37 +301,51 @@ export function SessionTable({ sessions }: { sessions: ActivitySession[] }) {
           </tr>
         </thead>
         <tbody>
-          {sorted.map((r) => (
-            <tr key={r.id}>
-              <td>
-                <strong>{r.task?.title || r.description || "Work session"}</strong>
-                <small>
-                  {r.userName} · {r.projectName}
-                </small>
-                {r.description && r.description !== r.task?.title && (
-                  <small className="ac-session-description">{r.description}</small>
-                )}
-              </td>
-              <td>
-                {formatShortDate(r.date)}
-                <small>{r.startAt != null ? formatPKTTimeHM(r.startAt) : "Manual log"}</small>
-              </td>
-              <td>
-                {r.running ? (
-                  <span>
-                    <span className="ac-running-dot" style={{ marginRight: 5 }} />
-                    Running
-                  </span>
-                ) : (
-                  <>
-                    {formatShortDate(r.date)}
-                    <small>{r.endAt != null ? formatPKTTimeHM(r.endAt) : "—"}</small>
-                  </>
-                )}
-              </td>
-              <td className="ac-exact">{formatMinutesHM(r.durationMinutes)}</td>
-            </tr>
-          ))}
+          {sorted.map((r) => {
+            const isDraft = Boolean(r.isDraft || r.statusLabel === "Draft logged");
+            return (
+              <tr key={r.id}>
+                <td>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <strong>{r.task?.title || r.description || "Work session"}</strong>
+                    {isDraft && <StatusPill label="Draft logged" tone="amber" />}
+                  </div>
+                  <small>
+                    {r.userName} · {r.projectName}
+                  </small>
+                  {r.description && r.description !== r.task?.title && (
+                    <small className="ac-session-description">{r.description}</small>
+                  )}
+                </td>
+                <td>
+                  {formatShortDate(r.date)}
+                  <small>{r.startAt != null ? formatPKTTimeHM(r.startAt) : "Manual log"}</small>
+                </td>
+                <td>
+                  {r.running ? (
+                    <span className="ac-live-label">
+                      <span className="ac-running-dot" style={{ marginRight: 5 }} />
+                      Running
+                    </span>
+                  ) : (
+                    <>
+                      {formatShortDate(r.date)}
+                      <small>{r.endAt != null ? formatPKTTimeHM(r.endAt) : "—"}</small>
+                    </>
+                  )}
+                </td>
+                <td className="ac-exact">
+                  {r.running ? (
+                    <span className="ac-live-label ac-live-number font-mono">
+                      {formatTimerDuration(r.durationSeconds ?? r.durationMinutes * 60)}
+                    </span>
+                  ) : (
+                    formatMinutesHM(r.durationMinutes)
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

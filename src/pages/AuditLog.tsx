@@ -14,7 +14,7 @@ import {
   type ZrDataTableFilter,
 } from "@/components/shared/ZrDataTable";
 import { useAuth } from "@/contexts/AuthContext";
-import { supabase } from "@/integrations/supabase/client";
+import { settingsApi } from "@/lib/api";
 import { exportToCSV } from "@/lib/exportEngine";
 import { formatNumber } from "@/lib/formatters";
 import { getInitials } from "@/lib/utils";
@@ -148,49 +148,18 @@ export default function AuditLogPage() {
         action.replace(/[._]/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
     });
 
-  const { data: tenantsList = [] } = useQuery({
-    queryKey: ["audit-log-tenants-list"],
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("tenants")
-        .select("id, name, slug")
-        .order("name");
-      if (error) return [];
-      return data || [];
-    },
-    enabled: isSSA,
-  });
-
-  const { data: userNamesMap = {} } = useQuery({
-    queryKey: ["user-names-map"],
-    queryFn: async () => {
-      const { data } = await supabase.from("users").select("id, full_name");
-      const map: Record<string, string> = {};
-      data?.forEach((u) => {
-        map[u.id] = u.full_name;
-      });
-      return map;
-    },
-  });
-
-  const { data: logs = [], isLoading } = useQuery({
+  const { data: auditData, isLoading } = useQuery({
     queryKey: ["audit-logs-redesign", selectedTenantId],
-    queryFn: async () => {
-      let q = supabase
-        .from("audit_logs")
-        .select("*, users:actor_id(full_name, avatar_url, designation, department, role)")
-        .order("created_at", { ascending: false })
-        .limit(500);
-
-      if (isSSA && selectedTenantId !== "all") {
-        q = q.eq("tenant_id", selectedTenantId);
-      }
-
-      const { data, error } = await q;
-      if (error) throw error;
-      return data || [];
-    },
+    queryFn: async () =>
+      settingsApi.getAuditLogs({
+        tenantId: isSSA && selectedTenantId !== "all" ? selectedTenantId : undefined,
+        limit: 500,
+      }),
   });
+
+  const tenantsList = auditData?.tenants ?? [];
+  const userNamesMap = auditData?.userNamesMap ?? {};
+  const logs = auditData?.logs ?? [];
 
   const rows = useMemo<AuditEventRecord[]>(() => {
     return logs.map((l: any) => {

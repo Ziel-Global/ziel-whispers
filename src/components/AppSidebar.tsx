@@ -38,7 +38,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { toArabicDigits } from "@/lib/formatters";
-import { supabase } from "@/integrations/supabase/client";
+import { commsApi } from "@/lib/api/comms";
 import { toSlug } from "@/lib/utils";
 import { isProjectVisibleToClientPortal } from "@/lib/workflow";
 import {
@@ -409,31 +409,14 @@ export function AppSidebar() {
   const currentTab = new URLSearchParams(location.search).get("tab") || "overview";
   const isProjectsList = location.pathname === "/projects" || location.pathname === "/projects/";
 
-  const { data: projects } = useQuery({
-    queryKey: ["projects"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("*, clients(name)")
-        .order("name", { ascending: true });
-      if (error) throw error;
-      return data;
-    },
+  const { data: clientSidebarData } = useQuery({
+    queryKey: ["client-sidebar-projects", user?.id],
+    queryFn: async () => commsApi.getClientSidebarProjects(),
     enabled: isClient && !!user?.id,
   });
 
-  const { data: myMemberships } = useQuery({
-    queryKey: ["my-project-memberships", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("project_members")
-        .select("project_id, project_role_id, project_roles(name)")
-        .eq("user_id", user!.id)
-        .is("removed_at", null);
-      return data || [];
-    },
-    enabled: isClient && !!user?.id,
-  });
+  const projects = clientSidebarData?.projects;
+  const myMemberships = clientSidebarData?.myMemberships;
 
   const clientProjects = useMemo(() => {
     if (!projects) return [];
@@ -485,34 +468,7 @@ export function AppSidebar() {
 
   const { data: navCounts } = useQuery({
     queryKey: ["client-sidebar-nav-counts", currentProject?.id],
-    queryFn: async () => {
-      const pid = currentProject!.id;
-      const [tasksRes, blockersRes, actionRes, membersRes] = await Promise.all([
-        supabase.from("tasks").select("id", { count: "exact", head: true }).eq("project_id", pid),
-        supabase
-          .from("task_blockers")
-          .select("id", { count: "exact", head: true })
-          .eq("project_id", pid),
-        supabase
-          .from("client_action_items")
-          .select("id", { count: "exact", head: true })
-          .eq("project_id", pid),
-        supabase
-          .from("project_members")
-          .select("id, users(designation)")
-          .eq("project_id", pid)
-          .is("removed_at", null),
-      ]);
-      const resources = (membersRes.data || []).filter(
-        (m: any) => !["Client", "Client Member"].includes(m.users?.designation)
-      ).length;
-      return {
-        tasks: tasksRes.count ?? 0,
-        blockers: blockersRes.count ?? 0,
-        actionItems: actionRes.count ?? 0,
-        resources,
-      };
-    },
+    queryFn: async () => commsApi.getClientNavCounts(currentProject!.id),
     enabled: isOnProjectDetail && !!currentProject?.id,
   });
 
@@ -533,72 +489,30 @@ export function AppSidebar() {
     return () => document.removeEventListener("mousedown", onDoc);
   }, [switcherOpen]);
 
-  const { data: unreadCount } = useQuery({
-    queryKey: ["unread-announcements", user?.id],
+  const wantAnnouncements = !!user?.id && !!profile?.id && !isSSA && features.announcements;
+  const wantPendingLeave = isAdminOrManager && !isSSA && features.leave;
+  const wantEmployeeUnseen = !isAdminOrManager && !isClient && !isSSA && !!user?.id && features.leave;
+
+  const { data: sidebarBadges } = useQuery({
+    queryKey: ["sidebar-badges", user?.id, wantAnnouncements, wantPendingLeave, wantEmployeeUnseen],
     queryFn: async () => {
-      const { data: announcements } = await supabase
-        .from("announcements")
-        .select("id")
-        .lte("publish_at", new Date().toISOString());
-      if (!announcements?.length) return 0;
-
-      const { data: reads } = await supabase
-        .from("announcement_reads")
-        .select("announcement_id")
-        .eq("user_id", user!.id);
-
-      const readIds = new Set(reads?.map((r) => r.announcement_id) || []);
-      return announcements.filter((a) => !readIds.has(a.id)).length;
+      const lastSeen = user?.id
+        ? localStorage.getItem(`leave_last_seen_${user.id}`) || "2000-01-01T00:00:00Z"
+        : "2000-01-01T00:00:00Z";
+      return commsApi.getSidebarBadges({
+        includeAnnouncements: wantAnnouncements,
+        includePendingLeave: wantPendingLeave,
+        includeEmployeeUnseen: wantEmployeeUnseen,
+        lastSeen,
+      });
     },
-    enabled: !!user?.id && !!profile?.id && !isSSA && features.announcements,
-    refetchInterval: 60000,
-  });
-
-  const { data: pendingLeaveCount } = useQuery({
-    queryKey: ["pending-leave-count"],
-    queryFn: async () => {
-      const { count: leaveCount, error: leaveError } = await supabase
-        .from("leave_requests")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "pending");
-      if (leaveError) throw leaveError;
-
-      const { count: wfhCount, error: wfhError } = await supabase
-        .from("remote_work_requests")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "pending");
-      if (wfhError) throw wfhError;
-
-      return (leaveCount || 0) + (wfhCount || 0);
-    },
-    enabled: isAdminOrManager && !isSSA && features.leave,
+    enabled: wantAnnouncements || wantPendingLeave || wantEmployeeUnseen,
     refetchInterval: 30000,
   });
 
-  const { data: employeeUnseenCount } = useQuery({
-    queryKey: ["employee-unseen-requests", user?.id],
-    queryFn: async () => {
-      const lastSeen = localStorage.getItem(`leave_last_seen_${user!.id}`) || "2000-01-01T00:00:00Z";
-
-      const { data: leaves } = await supabase
-        .from("leave_requests")
-        .select("id")
-        .eq("user_id", user!.id)
-        .in("status", ["approved", "rejected"])
-        .gt("reviewed_at", lastSeen);
-
-      const { data: wfh } = await supabase
-        .from("remote_work_requests")
-        .select("id")
-        .eq("user_id", user!.id)
-        .in("status", ["approved", "rejected"])
-        .gt("reviewed_at", lastSeen);
-
-      return (leaves?.length || 0) + (wfh?.length || 0);
-    },
-    enabled: !isAdminOrManager && !isClient && !isSSA && !!user?.id && features.leave,
-    refetchInterval: 30000,
-  });
+  const unreadCount = sidebarBadges?.unreadAnnouncements || 0;
+  const pendingLeaveCount = sidebarBadges?.pendingLeaveCount || 0;
+  const employeeUnseenCount = sidebarBadges?.employeeUnseenCount || 0;
 
   const getBadgeCount = (url: string): number => {
     if (url === "/announcements") return unreadCount || 0;

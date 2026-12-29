@@ -6,7 +6,8 @@ import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { TFunction } from "i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { employeesApi } from "@/lib/api/employees";
+import { settingsApi } from "@/lib/api/settings";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
@@ -317,19 +318,12 @@ export default function EmployeeNewPage({ onClose }: { onClose?: () => void }) {
   const { data: settings } = useQuery({
     queryKey: ["system-settings-defaults-new-emp"],
     queryFn: async () => {
-      const { data } = await supabase
-        .from("system_settings")
-        .select("key, value")
-        .in("key", [
-          "default_shift_start",
-          "default_shift_end",
-          "reminder_offset_minutes",
-        ]);
-      const map: Record<string, string> = {};
-      (data || []).forEach((s) => {
-        map[s.key] = s.value;
-      });
-      return map;
+      const res = await settingsApi.getSystemSettings([
+        "default_shift_start",
+        "default_shift_end",
+        "reminder_offset_minutes",
+      ]);
+      return res.settings || {};
     },
   });
 
@@ -337,12 +331,8 @@ export default function EmployeeNewPage({ onClose }: { onClose?: () => void }) {
     queryKey: ["projects-list-for-client-member"],
     enabled: features.clients,
     queryFn: async () => {
-      const { data } = await supabase
-        .from("projects")
-        .select("id, name")
-        .in("status", ["active", "on_hold"])
-        .order("name");
-      return data || [];
+      const res = await employeesApi.getClientAssignableProjects();
+      return res.projects || [];
     },
   });
 
@@ -450,7 +440,7 @@ export default function EmployeeNewPage({ onClose }: { onClose?: () => void }) {
         const clientTranslations = buildTranslationsPayload(null, language, {
           full_name: fullNameTranslated,
         });
-        const payload = {
+        await employeesApi.invite({
           full_name: data.full_name,
           email: data.email,
           password: data.password,
@@ -460,73 +450,15 @@ export default function EmployeeNewPage({ onClose }: { onClose?: () => void }) {
           employment_type: "contract",
           join_date: new Date().toISOString().split("T")[0],
           translations: clientTranslations,
-        };
-
-        const { data: result, error } = await supabase.functions.invoke(
-          "invite-user",
-          {
-            body: { ...payload, app_url: window.location.origin },
-          }
-        );
-        if (error) {
-          toast.error(translateError(error) || t("create.toasts.failedCreateClient"));
-          return;
-        }
-        const res = result as { ok?: boolean; user_id?: string; error?: string };
-        if (!res.ok) {
-          toast.error(translateError(res.error) || t("create.toasts.failedCreateClient"));
-          return;
-        }
-        if (res.user_id && Object.keys(clientTranslations).length > 0) {
-          await supabase
-            .from("users")
-            .update({ translations: clientTranslations } as any)
-            .eq("id", res.user_id);
-        }
-
-        const selectedProjectIds = data.project_ids || [];
-        if (selectedProjectIds.length > 0 && res.user_id) {
-          for (const projectId of selectedProjectIds) {
-            let roleId: string | null = null;
-            const { data: existingRole } = await supabase
-              .from("project_roles")
-              .select("id")
-              .eq("project_id", projectId)
-              .eq("name", "Client")
-              .maybeSingle();
-
-            if (existingRole) {
-              roleId = existingRole.id;
-            } else {
-              const { data: newRole } = await supabase
-                .from("project_roles")
-                .insert({ project_id: projectId, name: "Client" })
-                .select("id")
-                .single();
-              roleId = newRole?.id || null;
-            }
-
-            await supabase.from("project_members").insert({
-              project_id: projectId,
-              user_id: res.user_id,
-              project_role_id: roleId,
-            });
-
-            await supabase.from("audit_logs").insert({
-              actor_id: profile?.id,
-              action: "project.member_added",
-              target_entity: "project_members",
-              target_id: projectId,
-              metadata: { user_id: res.user_id, via: "client_member_creation" },
-            });
-          }
-        }
+          project_ids: data.project_ids || [],
+          app_url: window.location.origin,
+        });
 
         toast.success(t("create.toasts.clientCreated"));
         if (onClose) onClose();
         else navigate("/employees?tab=client-members");
       } catch (err: any) {
-        toast.error(translateError(err));
+        toast.error(translateError(err) || t("create.toasts.failedCreateClient"));
       } finally {
         setSubmitting(false);
       }
@@ -572,37 +504,17 @@ export default function EmployeeNewPage({ onClose }: { onClose?: () => void }) {
         designation: designationTranslated,
       });
       const { project_ids: _unused, ...staffPayload } = data;
-      const { data: result, error } = await supabase.functions.invoke(
-        "invite-user",
-        {
-          body: {
-            ...staffPayload,
-            phone: staffPayload.phone ? toWesternDigits(staffPayload.phone) : staffPayload.phone,
-            translations,
-            app_url: window.location.origin,
-          },
-        }
-      );
-      if (error) {
-        toast.error(translateError(error) || t("create.toasts.failedCreateUser"));
-        return;
-      }
-      const res = result as { ok?: boolean; user_id?: string; error?: string };
-      if (!res.ok) {
-        toast.error(translateError(res.error) || t("create.toasts.failedCreateUser"));
-        return;
-      }
-      if (res.user_id && Object.keys(translations).length > 0) {
-        await supabase
-          .from("users")
-          .update({ translations } as any)
-          .eq("id", res.user_id);
-      }
+      await employeesApi.invite({
+        ...staffPayload,
+        phone: staffPayload.phone ? toWesternDigits(staffPayload.phone) : staffPayload.phone,
+        translations,
+        app_url: window.location.origin,
+      });
       toast.success(t("create.toasts.userCreated", { role: previewRoleLabel }));
       if (onClose) onClose();
       else navigate("/employees");
     } catch (err: any) {
-      toast.error(translateError(err));
+      toast.error(translateError(err) || t("create.toasts.failedCreateUser"));
     } finally {
       setSubmitting(false);
     }

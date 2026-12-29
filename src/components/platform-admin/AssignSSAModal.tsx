@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { platformApi } from "@/lib/api/platform";
 import {
   Dialog,
   DialogContent,
@@ -47,31 +47,7 @@ export function AssignSSAModal({
     setLoading(true);
 
     try {
-      let resolvedUserId = targetUserId.trim();
-
-      // If user typed an email, look up their ID in public.users
-      if (resolvedUserId.includes("@")) {
-        const { data: userLookup, error: lookupErr } = await supabase
-          .from("users")
-          .select("id")
-          .eq("email", resolvedUserId.toLowerCase())
-          .maybeSingle();
-
-        if (lookupErr || !userLookup?.id) {
-          throw new Error("No user registered with that email address");
-        }
-        resolvedUserId = userLookup.id;
-      }
-
-      // Call assign_platform_role RPC
-      const { error: assignErr } = await (supabase as any).rpc("assign_platform_role", {
-        p_user_id: resolvedUserId,
-        p_role: role,
-      });
-
-      if (assignErr) {
-        throw new Error(assignErr.message || "Failed to assign platform role");
-      }
+      await platformApi.assignPlatformRole(targetUserId.trim(), role);
 
       toast.success(`Platform role "${role}" successfully assigned!`);
       setTargetUserId("");

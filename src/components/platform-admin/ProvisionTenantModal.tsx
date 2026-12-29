@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { platformApi } from "@/lib/api/platform";
 import {
   Dialog,
   DialogContent,
@@ -174,50 +174,16 @@ export function ProvisionTenantModal({
     setLoading(true);
 
     try {
-      const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-");
-      const { data: existingTenant } = await (supabase as any)
-        .from("tenants")
-        .select("id")
-        .eq("slug", cleanSlug)
-        .maybeSingle();
-
-      if (existingTenant) {
-        throw new Error(`Tenant with slug "${cleanSlug}" already exists.`);
-      }
-
-      // 1. Create the admin's login account on the server, already email-confirmed
-      const { data: created, error: createError } = await supabase.functions.invoke("create-tenant-admin", {
-        body: {
-          email: adminEmail.trim().toLowerCase(),
-          password: adminPassword,
-          full_name: adminFullName.trim(),
-        },
+      const { tenantId: newTenantId } = await platformApi.provisionTenant({
+        tenant_name: tenantName.trim(),
+        tenant_slug: slug.trim().toLowerCase(),
+        admin_full_name: adminFullName.trim(),
+        admin_email: adminEmail.trim().toLowerCase(),
+        admin_password: adminPassword,
+        primary_color: primaryColor,
+        secondary_color: secondaryColor,
+        logo_url: null,
       });
-
-      if (createError || !created?.ok || !created.user_id) {
-        throw new Error(created?.error || createError?.message || "Failed to create administrator account");
-      }
-
-      const adminUserId: string = created.user_id;
-
-      // 2. Call the Atomic Provisioning RPC
-      const { data: newTenantId, error: rpcError } = await (supabase as any).rpc(
-        "provision_tenant_workspace",
-        {
-          p_tenant_name: tenantName.trim(),
-          p_tenant_slug: slug.trim().toLowerCase(),
-          p_admin_user_id: adminUserId,
-          p_admin_email: adminEmail.trim().toLowerCase(),
-          p_admin_full_name: adminFullName.trim(),
-          p_primary_color: primaryColor,
-          p_secondary_color: secondaryColor,
-          p_logo_url: null,
-        }
-      );
-
-      if (rpcError) {
-        throw new Error(rpcError.message || "Failed to provision workspace database");
-      }
 
       toast.success(
         `Workspace "${tenantName}" successfully provisioned! Tenant ID: ${newTenantId.slice(0, 8)}...`

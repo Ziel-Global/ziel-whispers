@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { formatHours, formatNumber, formatPercent } from "@/lib/formatters";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkSettings, getPKTDateString } from "@/hooks/useWorkSettings";
@@ -72,47 +72,14 @@ export function useDepartmentAnalyticsData() {
     setDepartment(dept);
   };
 
-  // 1a. Fetch dynamic tenant departments
-  const { data: tenantDepartments = [] } = useQuery({
-    queryKey: ["dept-tenant-departments"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("departments" as any)
-        .select("name")
-        .order("name", { ascending: true });
-      if (error) return [];
-      return (data || []).map((d: any) => String(d.name).trim()).filter(Boolean);
-    },
+  // 1. Fetch dynamic tenant departments & active workforce users
+  const { data: baseData } = useQuery({
+    queryKey: ["team-lead-base"],
+    queryFn: async () => analyticsApi.getTeamLeadBase(),
   });
 
-  // 1b. Fetch active workforce users (employees and managers only — exclude admins, platform admins, and clients)
-  const { data: allUsers = [] } = useQuery({
-    queryKey: ["dept-all-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, full_name, email, department, designation, role, status, avatar_url, join_date, working_days, shift_start, shift_end, has_custom_shift")
-        .eq("status", "active")
-        .in("role", [...WORKFORCE_ROLES])
-        .order("full_name");
-      if (error) throw error;
-      return (data || []).filter((u) => isWorkforceMember(u));
-    },
-  });
-
-  // 1c. Fetch company holidays in period (Blueprint 1.4)
-  const { data: holidays = [] } = useQuery({
-    queryKey: ["dept-holidays", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("holidays" as any)
-        .select("date")
-        .gte("date", startDate)
-        .lte("date", endDate);
-      if (error) return [];
-      return (data || []).map((h: any) => String(h.date).slice(0, 10));
-    },
-  });
+  const tenantDepartments = baseData?.tenantDepartments || [];
+  const allUsers = baseData?.allUsers || [];
 
   const availableDepartments = useMemo(() => {
     const set = new Set<string>(tenantDepartments);
@@ -142,105 +109,26 @@ export function useDepartmentAnalyticsData() {
 
   const memberIds = useMemo(() => deptMembers.map((m) => m.id), [deptMembers]);
 
-  // 2. Fetch Daily Logs for department members (Blueprint 1.4: submitted or approved)
-  const { data: deptLogs = [], isLoading: isLoadingLogs } = useQuery({
-    queryKey: ["dept-logs", activeDepartment, startDate, endDate, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, user_id, project_id, task_id, log_date, hours, category, status, is_late, projects (id, name, is_billable, client_id, clients (name))")
-        .in("user_id", memberIds)
-        .gte("log_date", startDate)
-        .lte("log_date", endDate)
-        .in("status", ["submitted", "approved"]);
-      if (error) throw error;
-      return data || [];
-    },
+  // 2-8. Aggregated Department Metrics (holidays, logs, attendance, tasks, memberships, leaves)
+  const { data: deptBundle, isLoading: isLoadingLogs } = useQuery({
+    queryKey: ["dept-metrics", activeDepartment, startDate, endDate, today, memberIds],
+    queryFn: async () =>
+      analyticsApi.getDepartmentMetrics({
+        member_ids: memberIds,
+        start_date: startDate,
+        end_date: endDate,
+        today,
+      }),
     enabled: memberIds.length > 0,
   });
 
-  // 4. Fetch Attendance for department members
-  const { data: attendanceRecords = [] } = useQuery({
-    queryKey: ["dept-attendance", activeDepartment, startDate, endDate, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("id, user_id, date, clock_in, clock_out, work_mode, minutes_late, auto_clocked_out")
-        .in("user_id", memberIds)
-        .gte("date", startDate)
-        .lte("date", endDate);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 5. Today's live attendance for roster
-  const { data: todayAttendance = [] } = useQuery({
-    queryKey: ["dept-today-attendance", today, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("id, user_id, clock_in, clock_out, work_mode, minutes_late")
-        .in("user_id", memberIds)
-        .eq("date", today);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 6. Fetch Active & Completed Tasks for department members
-  const { data: deptTasks = [] } = useQuery({
-    queryKey: ["dept-tasks", memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("tasks")
-        .select("id, title, assigned_to, status, status_id, sprint_id, priority, estimated_hours, due_date, completed_at, project_id, projects (name)")
-        .in("assigned_to", memberIds);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 7. Fetch Active Project Memberships & Allocations (exclude removed members)
-  const { data: projectMemberships = [] } = useQuery({
-    queryKey: ["dept-project-memberships", memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("project_members")
-        .select("id, project_id, user_id, allocation_percentage, projects (id, name, status, billing_type, client_id, is_billable)")
-        .in("user_id", memberIds)
-        .is("removed_at", null);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 8. Fetch Leaves for Department
-  const { data: leaveRequests = [] } = useQuery({
-    queryKey: ["dept-leaves", startDate, endDate, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("id, user_id, start_date, end_date, days_count, hours, start_time, end_time, status")
-        .in("user_id", memberIds)
-        .eq("status", "approved")
-        .lte("start_date", endDate)
-        .gte("end_date", startDate);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
+  const holidays = deptBundle?.holidays || [];
+  const deptLogs = deptBundle?.deptLogs || [];
+  const attendanceRecords = deptBundle?.attendanceRecords || [];
+  const todayAttendance = deptBundle?.todayAttendance || [];
+  const deptTasks = deptBundle?.deptTasks || [];
+  const projectMemberships = deptBundle?.projectMemberships || [];
+  const leaveRequests = deptBundle?.leaveRequests || [];
 
   // Capacity calculations (Blueprint Section 1.4 Single Source of Truth)
   const defaultShiftHours = useMemo(

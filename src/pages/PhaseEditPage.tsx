@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { projectsApi } from "@/lib/api/projects";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { toSlug } from "@/lib/utils";
@@ -51,23 +51,23 @@ export default function PhaseEditPage() {
   const { data: resolvedId } = useQuery({
     queryKey: ["resolve-project-slug", slug],
     queryFn: async () => {
-      const { data } = await supabase.from("projects").select("id, name");
-      const match = (data || []).find((p: any) => toSlug(p.name) === slug);
-      return match?.id || null;
+      const res = await projectsApi.resolveSlug(slug!);
+      return res.project?.id || null;
     },
     enabled: !!slug,
   });
 
   const projectId = resolvedId;
 
-  const { data: phase, isLoading: phaseLoading } = useQuery({
+  const { data: phaseBundle, isLoading: phaseLoading } = useQuery({
     queryKey: ["project-phase", phaseId],
-    queryFn: async () => {
-      const { data } = await supabase.from("project_phases").select("*").eq("id", phaseId!).single();
-      return data;
-    },
+    queryFn: async () => projectsApi.getPhaseDetail(phaseId!),
     enabled: !!phaseId,
   });
+
+  const phase = phaseBundle?.phase ?? null;
+  const phaseSprints = phaseBundle?.sprints ?? [];
+  const sprintsLoading = phaseLoading;
 
   useEffect(() => {
     if (phase) {
@@ -76,19 +76,6 @@ export default function PhaseEditPage() {
       setEditingDueDate(phase.due_date || "");
     }
   }, [phase, language]);
-
-  const { data: phaseSprints = [], isLoading: sprintsLoading } = useQuery({
-    queryKey: ["phase-sprints", phaseId],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("sprints")
-        .select("*")
-        .eq("phase_id", phaseId!)
-        .order("start_date", { ascending: false });
-      return data || [];
-    },
-    enabled: !!phaseId && !!projectId,
-  });
 
   const handleSaveAll = async () => {
     const titleCheck = validateLocalizedField(editingTitle, editingTitleLoc, language, {
@@ -101,12 +88,11 @@ export default function PhaseEditPage() {
       const translations = buildTranslationsPayload((phase as any)?.translations, language, {
         title: editingTitleLoc,
       });
-      const { error: phaseError } = await supabase.from("project_phases").update({
+      await projectsApi.updatePhase(phaseId!, {
         title: editingTitle.trim(),
         due_date: editingDueDate || null,
         translations,
-      } as any).eq("id", phaseId!);
-      if (phaseError) throw phaseError;
+      });
 
       toast.success(t("projects:phaseEdit.toasts.saved"));
       queryClient.invalidateQueries({ queryKey: ["project-phase", phaseId] });
@@ -122,46 +108,57 @@ export default function PhaseEditPage() {
       fieldLabel: t("projects:phaseEdit.sprintName"),
     });
     if (!nameCheck.valid) { toast.error(nameCheck.error); return; }
-    if (!sprintStartDate || !sprintEndDate) return;
+    if (!sprintStartDate || !sprintEndDate || !projectId) return;
     const translations = buildTranslationsPayload(null, language, {
       name: sprintNameLoc,
     });
-    const { error } = await supabase.from("sprints").insert({
-      project_id: projectId,
-      phase_id: phaseId,
-      name: sprintName.trim(),
-      start_date: sprintStartDate,
-      end_date: sprintEndDate,
-      status: "planned",
-      translations,
-    } as any);
-    if (error) { toast.error(translateError(error)); return; }
-    toast.success(t("projects:phaseEdit.toasts.sprintCreated"));
-    setAddSprintOpen(false);
-    setSprintName("");
-    setSprintNameLoc("");
-    setSprintStartDate("");
-    setSprintEndDate("");
-    queryClient.invalidateQueries({ queryKey: ["phase-sprints", phaseId] });
+    try {
+      await projectsApi.createSprint(projectId, {
+        phase_id: phaseId,
+        name: sprintName.trim(),
+        start_date: sprintStartDate,
+        end_date: sprintEndDate,
+        status: "planned",
+        translations,
+      });
+      toast.success(t("projects:phaseEdit.toasts.sprintCreated"));
+      setAddSprintOpen(false);
+      setSprintName("");
+      setSprintNameLoc("");
+      setSprintStartDate("");
+      setSprintEndDate("");
+      queryClient.invalidateQueries({ queryKey: ["project-phase", phaseId] });
+      queryClient.invalidateQueries({ queryKey: ["phase-sprints", phaseId] });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    }
   };
 
   const deleteSprint = async (sprintId: string) => {
-    const { error } = await supabase.from("sprints").delete().eq("id", sprintId);
-    if (error) { toast.error(translateError(error)); return; }
-    toast.success(t("projects:phaseEdit.toasts.sprintDeleted"));
-    setConfirmSprintDelId(null);
-    queryClient.invalidateQueries({ queryKey: ["phase-sprints", phaseId] });
+    try {
+      await projectsApi.deleteSprint(sprintId);
+      toast.success(t("projects:phaseEdit.toasts.sprintDeleted"));
+      setConfirmSprintDelId(null);
+      queryClient.invalidateQueries({ queryKey: ["project-phase", phaseId] });
+      queryClient.invalidateQueries({ queryKey: ["phase-sprints", phaseId] });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    }
   };
 
   const handleBulkDeleteSprints = async () => {
     const ids = Array.from(selectedSprintIds);
     if (!ids.length) return;
-    const { error } = await supabase.from("sprints").delete().in("id", ids);
-    if (error) { toast.error(translateError(error)); return; }
-    toast.success(t("projects:phaseEdit.toasts.bulkDeleted", { count: formatNumber(ids.length) }));
-    setSelectedSprintIds(new Set());
-    setBulkDeleteSprintOpen(false);
-    queryClient.invalidateQueries({ queryKey: ["phase-sprints", phaseId] });
+    try {
+      await projectsApi.bulkDeleteSprints(ids);
+      toast.success(t("projects:phaseEdit.toasts.bulkDeleted", { count: formatNumber(ids.length) }));
+      setSelectedSprintIds(new Set());
+      setBulkDeleteSprintOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["project-phase", phaseId] });
+      queryClient.invalidateQueries({ queryKey: ["phase-sprints", phaseId] });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    }
   };
 
   if (!isAdmin) {

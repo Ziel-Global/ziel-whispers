@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { platformApi } from "@/lib/api/platform";
 import { useAuth } from "@/contexts/AuthContext";
 import { PageHeader } from "@/components/ui/page-header";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
@@ -97,9 +97,8 @@ export default function PlatformAdminPage() {
   } = useQuery<TenantOverviewItem[]>({
     queryKey: ["tenants-overview"],
     queryFn: async () => {
-      const { data, error } = await (supabase as any).rpc("get_tenants_overview");
-      if (error) throw error;
-      return data || [];
+      const res = await platformApi.listTenants();
+      return (res.tenants || []) as TenantOverviewItem[];
     },
     enabled: isSSA,
   });
@@ -112,25 +111,8 @@ export default function PlatformAdminPage() {
   } = useQuery<PlatformRoleItem[]>({
     queryKey: ["platform-admins-list"],
     queryFn: async () => {
-      const { data: rolesData, error: rolesErr } = await (supabase as any)
-        .from("platform_roles")
-        .select("id, user_id, role, created_at, granted_by");
-
-      if (rolesErr) throw rolesErr;
-      if (!rolesData || rolesData.length === 0) return [];
-
-      const userIds = rolesData.map((r: any) => r.user_id);
-      const { data: usersData } = await supabase
-        .from("users")
-        .select("id, email, full_name")
-        .in("id", userIds);
-
-      const userMap = new Map((usersData || []).map((u) => [u.id, u]));
-
-      return rolesData.map((r: any) => ({
-        ...r,
-        user: userMap.get(r.user_id),
-      }));
+      const res = await platformApi.listPlatformAdmins();
+      return (res.admins || []) as PlatformRoleItem[];
     },
     enabled: isSSA && platformRole === "Master_SSA",
   });
@@ -144,11 +126,7 @@ export default function PlatformAdminPage() {
       tenantId: string;
       newStatus: "active" | "suspended" | "trial" | "archived";
     }) => {
-      const { error } = await (supabase as any).rpc("set_tenant_status", {
-        p_tenant_id: tenantId,
-        p_status: newStatus,
-      });
-      if (error) throw error;
+      await platformApi.setTenantStatus(tenantId, newStatus);
     },
     onSuccess: (_, vars) => {
       toast.success(`Workspace status updated to "${vars.newStatus}"`);
@@ -162,10 +140,7 @@ export default function PlatformAdminPage() {
   // Revoke SSA Mutation
   const revokeMutation = useMutation({
     mutationFn: async (userId: string) => {
-      const { error } = await (supabase as any).rpc("revoke_platform_role", {
-        p_user_id: userId,
-      });
-      if (error) throw error;
+      await platformApi.revokePlatformRole(userId);
     },
     onSuccess: () => {
       toast.success("Platform admin privileges revoked");
@@ -181,10 +156,7 @@ export default function PlatformAdminPage() {
     if (!user?.id) return;
     setBootstrapping(true);
     try {
-      const { error } = await (supabase as any).rpc("bootstrap_first_master_ssa", {
-        p_user_id: user.id,
-      });
-      if (error) throw error;
+      await platformApi.bootstrapMasterSsa();
       toast.success("Congratulations! You are now the Master SSA of the platform.");
       window.location.reload();
     } catch (err: any) {

@@ -409,6 +409,7 @@ export function AdminTasksPanel({
           <TaskTimerControl
             taskId={t.id}
             taskTitle={getLocalizedText(t.title, (t as any).translations, "title", language)}
+            estimatedHours={t.estimated_hours != null ? Number(t.estimated_hours) : null}
             assignedTo={t.assigned_to}
             isDoneStatus={doneStatusIds.has(t.status_id)}
             mode="modal-trigger"

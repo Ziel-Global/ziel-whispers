@@ -33,7 +33,6 @@ import {
 import { AdminProjectOverview } from "@/components/project/AdminProjectOverview";
 import { computeBurndownData } from "@/lib/projectBurndown";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 
 export interface ProjectOverviewTabProps {
   project: any;

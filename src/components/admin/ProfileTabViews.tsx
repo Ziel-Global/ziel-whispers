@@ -18,6 +18,7 @@ type D = { d: ReturnType<typeof useEmployeeProfileData> };
 /** The portal's Title Case labels in the design's sentence case. */
 const low = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 const Field = ({ l, children, s }: { l: string; children: ReactNode; s?: ReactNode }) => <div className="field"><label>{tx(l)}</label>{children}{s && <small>{s}</small>}</div>;
+const Prop = ({ l, v }: { l: string; v: any }) => <div className="property"><span className="property-label">{tx(l)}</span><span className="property-value">{num(v || "—")}</span></div>;
 
 export function ProjectsTab({ d }: D) {
   const nav = useNavigate(), pm = useProjectMetrics(), { t } = useTranslation("employees"), list: any[] = d.employeeProjects;

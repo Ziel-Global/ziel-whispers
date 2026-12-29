@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { leavesApi } from "@/lib/api/leaves";
 
 export type LeaveReviewAction = "approve" | "reject";
 
@@ -6,6 +6,7 @@ export interface ReviewLeaveRequestParams {
   requestId: string;
   action: LeaveReviewAction;
   adminComment?: string | null;
+  translations?: any;
 }
 
 export interface ReviewLeaveRequestResult {
@@ -19,60 +20,37 @@ export interface ReviewLeaveRequestResult {
 
 /**
  * Shared leave approval/rejection function used by both LeaveAdmin and Dashboard.
- * Calls the atomic `review_leave_request` DB RPC (which enforces tenant_id, admin/HR role,
- * balance including hourly leave 8h = 1 day, required rejection comment, audit_logs, and
- * in-app notifications) and dispatches the email notification edge function.
+ * Routes through `api-leaves`, which invokes `review_leave_request` DB RPC
+ * and dispatches email notifications server-side.
  */
 export async function reviewLeaveRequest({
   requestId,
   action,
   adminComment,
+  translations,
 }: ReviewLeaveRequestParams): Promise<ReviewLeaveRequestResult> {
   const trimmedComment = (adminComment || "").trim();
   if (action === "reject" && !trimmedComment) {
     throw new Error("Rejection reason is required");
   }
 
-  const { data, error } = await (supabase.rpc as any)("review_leave_request", {
-    p_request_id: requestId,
-    p_action: action,
-    p_admin_comment: trimmedComment || null,
+  const res = await leavesApi.reviewLeaveRequest(requestId, {
+    action,
+    admin_comment: trimmedComment || null,
+    ...(translations !== undefined ? { translations } : {}),
+    app_url: typeof window !== "undefined" ? window.location.origin : undefined,
   });
 
-  if (error) {
-    throw new Error(error.message || `Failed to ${action} leave request`);
-  }
-
-  const newStatus: "approved" | "rejected" = action === "approve" ? "approved" : "rejected";
-
-  // Non-blocking email notification
-  supabase.functions
-    .invoke("send-request-notification", {
-      body: {
-        type: "leave",
-        action: newStatus,
-        request_id: requestId,
-        admin_comment: trimmedComment || undefined,
-        app_url: typeof window !== "undefined" ? window.location.origin : undefined,
-      },
-    })
-    .catch(() => {});
-
-  return data as ReviewLeaveRequestResult;
+  return res.result as ReviewLeaveRequestResult;
 }
 
 /**
  * Shared leave cancel/delete function used by MyLeave and LeaveAdmin.
- * Calls `delete_leave_request` DB RPC (enforces tenant_id, role/ownership, and writes audit_logs).
+ * Routes through `api-leaves`, which calls `delete_leave_request` DB RPC.
  */
-export async function deleteLeaveRequest(requestId: string): Promise<{ deleted: boolean; id: string; action: string }> {
-  const { data, error } = await (supabase.rpc as any)("delete_leave_request", {
-    p_request_id: requestId,
-  });
-
-  if (error) {
-    throw new Error(error.message || "Failed to delete leave request");
-  }
-
-  return data as { deleted: boolean; id: string; action: string };
+export async function deleteLeaveRequest(
+  requestId: string
+): Promise<{ deleted: boolean; id: string; action: string }> {
+  const res = await leavesApi.deleteLeaveRequest(requestId);
+  return res.result;
 }

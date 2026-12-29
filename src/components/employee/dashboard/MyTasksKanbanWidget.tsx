@@ -279,6 +279,7 @@ export function MyTasksKanbanWidget({ tasks }: MyTasksKanbanWidgetProps) {
                         taskId={task.id}
                         taskTitle={task.title}
                         projectName={task.projects?.name}
+                        estimatedHours={task.estimated_hours != null ? Number(task.estimated_hours) : null}
                         isAssignedOrCollaborator
                         isDoneStatus={isDone}
                         mode="modal-trigger"

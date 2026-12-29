@@ -7,7 +7,7 @@ import { parseDurationToDecimalHours } from "@/lib/taskTimer";
 import { translateError } from "@/lib/errorTranslator";
 import { CheckCircle2, Download, Eye, EyeOff, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { tasksApi } from "@/lib/api/tasks";
 import { parseCSVLine, cn, hasRichContent, stripHtml } from "@/lib/utils";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
@@ -139,23 +139,6 @@ export function parseSubtaskCsvText(
   return { rows };
 }
 
-async function recomputeParentEstimatedHours(parentId: string) {
-  const { data: children, error } = await supabase
-    .from("tasks")
-    .select("estimated_hours")
-    .eq("parent_id", parentId);
-  if (error) throw error;
-  const sum = (children || []).reduce(
-    (acc: number, c: any) => acc + (Number(c.estimated_hours) || 0),
-    0
-  );
-  const { error: updErr } = await supabase
-    .from("tasks")
-    .update({ estimated_hours: sum > 0 ? sum : null })
-    .eq("id", parentId);
-  if (updErr) throw updErr;
-}
-
 export function ParentTaskModal({
   open,
   onOpenChange,
@@ -261,66 +244,50 @@ export function ParentTaskModal({
 
     setSubmitting(true);
     try {
-      let parentId = existingParentId || null;
-      let parentClientVisible = defaultClientVisible;
       const csvSum = sumSubtaskEstimatedHours(validRows);
-
-      if (!addOnly) {
-        const translations = buildTranslationsPayload(null, language, {
-          title: titleLoc,
-          description: hasRichContent(descriptionLoc) ? descriptionLoc : "",
-        });
-        const { data: parent, error: parentError } = await supabase
-          .from("tasks")
-          .insert({
-            project_id: projectId,
+      const parentPayload = !addOnly
+        ? {
             title: title.trim(),
             description: hasRichContent(description) ? description.trim() : null,
             priority,
             estimated_hours: csvSum > 0 ? csvSum : null,
             due_date: dueDate || null,
             client_visible: clientVisible,
-            assigned_to: null,
-            sprint_id: null,
             status_id: initialStatusId || null,
             created_by: profileId || null,
-            parent_id: null,
             require_subtasks_done: requireSubtasksDone,
-            translations,
-          } as any)
-          .select("id, client_visible")
-          .single();
-        if (parentError) throw parentError;
-        parentId = parent.id;
-        parentClientVisible = parent.client_visible !== false;
-      }
+            translations: buildTranslationsPayload(null, language, {
+              title: titleLoc,
+              description: hasRichContent(descriptionLoc) ? descriptionLoc : "",
+            }),
+          }
+        : undefined;
 
-      const inserts = validRows.map((r) => ({
-        project_id: projectId,
-        parent_id: parentId!,
+      const parentVisibility = !addOnly ? clientVisible : defaultClientVisible;
+      const subtasksPayload = validRows.map((r) => ({
         title: r.title,
         description: r.description || null,
         priority: r.priority,
         estimated_hours: r.estimated_hours ? parseDurationToDecimalHours(r.estimated_hours) : null,
         due_date: r.due_date || null,
-        client_visible: resolveClientVisible(r.client_visible, parentClientVisible),
+        client_visible: resolveClientVisible(r.client_visible, parentVisibility),
         assigned_to: r.resolvedId || null,
-        sprint_id: null,
         status_id: initialStatusId || null,
         created_by: profileId || null,
-        require_subtasks_done: false,
       }));
 
-      const { error: subError } = await supabase.from("tasks").insert(inserts);
-      if (subError) throw subError;
-
-      // Always recompute from all children (covers add-more + keeps create consistent)
-      await recomputeParentEstimatedHours(parentId!);
+      const res = await tasksApi.createParentWithSubtasks({
+        project_id: projectId,
+        existing_parent_id: addOnly ? existingParentId : null,
+        default_client_visible: defaultClientVisible,
+        parent: parentPayload,
+        subtasks: subtasksPayload,
+      });
 
       toast.success(
         addOnly
-          ? t("parentTask.toasts.subtasksAdded", { count: formatNumber(inserts.length) })
-          : t("parentTask.toasts.parentCreated", { count: formatNumber(inserts.length) })
+          ? t("parentTask.toasts.subtasksAdded", { count: formatNumber(res.insertedCount) })
+          : t("parentTask.toasts.parentCreated", { count: formatNumber(res.insertedCount) })
       );
       resetForm();
       onOpenChange(false);

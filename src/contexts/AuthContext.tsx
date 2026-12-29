@@ -1,9 +1,16 @@
 import { createContext, useContext, useEffect, useState, useRef, useCallback, ReactNode } from "react";
-import { Session, User } from "@supabase/supabase-js";
-import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { applyTenantTheme, TenantBranding, TenantInfo } from "@/lib/tenantTheme";
+import {
+  authApi,
+  clearStoredTokens,
+  getStoredTokens,
+  onApiTokensChange,
+  setStoredTokens,
+  type ApiSessionTokens,
+} from "@/lib/api";
+import type { AuthBootstrapResponse, PlatformRole, ApiUserProfile } from "@/lib/api/auth";
 
 const ACTIVITY_KEY = "ziel_last_activity";
 const SESSION_ID_KEY = "ziel_session_id";
@@ -12,34 +19,25 @@ const STATUS_CHECK_INTERVAL = 30000; // 30 seconds
 const MAX_SESSION_LIFETIME_MS = 12 * 60 * 60 * 1000; // 12 hours — absolute max
 const SESSION_AGE_CHECK_INTERVAL = 60000; // check every 60 seconds
 
-export type PlatformRole = "Master_SSA" | "Provisioning_SSA" | "Support_SSA" | null;
+export type { PlatformRole };
+export type UserProfile = ApiUserProfile;
 
-export type UserProfile = {
+export interface AuthUser {
   id: string;
-  tenant_id: string | null;
-  full_name: string;
   email: string;
-  role: string;
-  department: string;
-  designation: string;
-  avatar_url: string | null;
-  status: string;
-  must_change_password: boolean;
-  join_date: string | null;
-  created_at: string;
-  working_days: number;
-  working_days_of_week: number[];
-  overtime_enabled: boolean;
-  remote_access: boolean;
-  remote_access_from: string | null;
-  remote_access_to: string | null;
-  restrict_logs?: boolean;
-  task_timer_enabled?: boolean;
-};
+}
+
+export interface AuthSession {
+  access_token: string;
+  refresh_token: string;
+  expires_at?: number | null;
+  token_type: "bearer";
+  user: AuthUser;
+}
 
 type AuthContextType = {
-  session: Session | null;
-  user: User | null;
+  session: AuthSession | null;
+  user: AuthUser | null;
   profile: UserProfile | null;
   tenant: TenantInfo | null;
   branding: TenantBranding | null;
@@ -49,6 +47,10 @@ type AuthContextType = {
   loading: boolean;
   signOut: () => Promise<void>;
   refreshTenantBranding: () => Promise<void>;
+  hydrateSession: (
+    tokens: ApiSessionTokens,
+    bootstrap?: Partial<AuthBootstrapResponse>
+  ) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextType>({
@@ -63,23 +65,35 @@ const AuthContext = createContext<AuthContextType>({
   loading: true,
   signOut: async () => {},
   refreshTenantBranding: async () => {},
+  hydrateSession: async () => {},
 });
 
 export const useAuth = () => useContext(AuthContext);
 
-async function getSessionTimeoutMs(): Promise<number> {
-  const { data } = await supabase
-    .from("system_settings")
-    .select("value")
-    .eq("key", "session_timeout_hours")
-    .maybeSingle();
-  const hours = Number(data?.value);
-  if (!hours || Number.isNaN(hours) || hours <= 0) return 12 * 60 * 60 * 1000;
-  return hours * 60 * 60 * 1000;
+const DEFAULT_THEME: TenantBranding = {
+  primaryColor: "17 84% 52%",
+  secondaryColor: "40 8% 96%",
+  appName: "Ziel Whispers",
+};
+
+function buildSession(
+  tokens: ApiSessionTokens,
+  user?: { id: string; email?: string } | null
+): AuthSession {
+  return {
+    access_token: tokens.access_token,
+    refresh_token: tokens.refresh_token,
+    expires_at: tokens.expires_at ?? undefined,
+    token_type: "bearer",
+    user: {
+      id: user?.id ?? "",
+      email: user?.email ?? "",
+    },
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [tenant, setTenant] = useState<TenantInfo | null>(null);
   const [branding, setBranding] = useState<TenantBranding | null>(null);
@@ -94,220 +108,152 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sessionTimeoutMsRef = useRef<number>(12 * 60 * 60 * 1000);
   const queryClient = useQueryClient();
 
-  const fetchTenantData = useCallback(async (tenantId: string) => {
-    try {
-      // 1. Fetch Tenant Status, Feature Mode & Language Flags
-      let { data: tenantData, error: tenantErr } = await (supabase as any)
-        .from("tenants")
-        .select("id, name, slug, status, feature_mode, arabic_enabled, french_enabled")
-        .eq("id", tenantId)
-        .maybeSingle();
-
-      // Fallback if newer columns haven't been migrated yet
-      if (tenantErr) {
-        const fallbackWithArabic = await (supabase as any)
-          .from("tenants")
-          .select("id, name, slug, status, feature_mode, arabic_enabled")
-          .eq("id", tenantId)
-          .maybeSingle();
-        if (!fallbackWithArabic.error) {
-          tenantData = fallbackWithArabic.data;
-        } else {
-          const fallback = await (supabase as any)
-            .from("tenants")
-            .select("id, name, slug, status, feature_mode")
-            .eq("id", tenantId)
-            .maybeSingle();
-          if (fallback.error) {
-            const minimal = await (supabase as any)
-              .from("tenants")
-              .select("id, name, slug, status")
-              .eq("id", tenantId)
-              .maybeSingle();
-            tenantData = minimal.data;
-          } else {
-            tenantData = fallback.data;
-          }
-        }
-      }
-
-      if (tenantData) {
-        setTenant({
-          ...tenantData,
-          feature_mode: tenantData.feature_mode || "all",
-          arabic_enabled: Boolean(tenantData.arabic_enabled),
-          french_enabled: Boolean(tenantData.french_enabled),
-        } as TenantInfo);
-        if (tenantData.status === "suspended") {
-          setIsSuspended(true);
-        } else {
-          setIsSuspended(false);
-        }
-      }
-
-      // 2. Fetch Tenant Branding
-      const { data: brandData } = await (supabase as any)
-        .from("tenant_branding")
-        .select("app_name, logo_url, favicon_url, primary_color, secondary_color")
-        .eq("tenant_id", tenantId)
-        .maybeSingle();
-
-      if (brandData) {
-        const mappedBranding: TenantBranding = {
-          appName: brandData.app_name || "Ziel Whispers",
-          logoUrl: brandData.logo_url,
-          faviconUrl: brandData.favicon_url,
-          primaryColor: brandData.primary_color || "17 84% 52%",
-          secondaryColor: brandData.secondary_color || "40 8% 96%",
-        };
-        setBranding(mappedBranding);
-        applyTenantTheme(mappedBranding);
-      }
-    } catch (err) {
-      console.error("Failed to load tenant metadata:", err);
-    }
+  const clearLocalSessionState = useCallback(() => {
+    setSession(null);
+    setProfile(null);
+    setTenant(null);
+    setBranding(null);
+    setPlatformRole(null);
+    setIsSuspended(false);
+    localStorage.removeItem(SESSION_ID_KEY);
+    localStorage.removeItem(ACTIVITY_KEY);
+    localStorage.removeItem(SESSION_START_KEY);
+    if (statusCheckRef.current) clearInterval(statusCheckRef.current);
+    if (sessionAgeCheckRef.current) clearInterval(sessionAgeCheckRef.current);
+    applyTenantTheme(DEFAULT_THEME);
   }, []);
 
-  const refreshTenantBranding = useCallback(async () => {
-    if (profile?.tenant_id) {
-      await fetchTenantData(profile.tenant_id);
-    }
-  }, [profile?.tenant_id, fetchTenantData]);
+  const forceLocalSignOut = useCallback(async () => {
+    clearStoredTokens();
+    clearLocalSessionState();
+  }, [clearLocalSessionState]);
 
-  const fetchProfile = async (userId: string) => {
-    // 1. Check Platform Roles (SSA)
-    try {
-      const { data: ssaData } = await (supabase as any)
-        .from("platform_roles")
-        .select("role")
-        .eq("user_id", userId)
-        .maybeSingle();
-
-      if (ssaData?.role) {
-        setPlatformRole(ssaData.role as PlatformRole);
-      } else {
-        setPlatformRole(null);
+  const applyBootstrap = useCallback(
+    async (data: Partial<AuthBootstrapResponse>) => {
+      if (data.platform_role !== undefined) {
+        setPlatformRole(data.platform_role);
       }
-    } catch {
-      setPlatformRole(null);
-    }
+      if (data.session_timeout_hours && data.session_timeout_hours > 0) {
+        sessionTimeoutMsRef.current = data.session_timeout_hours * 60 * 60 * 1000;
+      }
+      if (data.profile !== undefined) {
+        if (data.profile && data.profile.status === "inactive") {
+          toast.error("Your account has been deactivated. Please contact your administrator.");
+          await forceLocalSignOut();
+          return null;
+        }
+        setProfile(data.profile);
+      }
+      if (data.tenant !== undefined) {
+        setTenant(data.tenant);
+        setIsSuspended(data.tenant?.status === "suspended");
+      }
+      if (data.branding) {
+        setBranding(data.branding);
+        applyTenantTheme(data.branding);
+      }
+      return data.profile ?? null;
+    },
+    [forceLocalSignOut]
+  );
 
-    // 2. Fetch User Profile (with fallback if task_timer_enabled migration hasn't been applied yet)
-    let { data, error } = await (supabase as any)
-      .from("users")
-      .select("id, tenant_id, full_name, email, role, department, designation, avatar_url, status, must_change_password, join_date, created_at, working_days, working_days_of_week, overtime_enabled, remote_access, remote_access_from, remote_access_to, restrict_logs, task_timer_enabled")
-      .eq("id", userId)
-      .maybeSingle();
-
-    if (error && /task_timer_enabled/i.test(error.message || "")) {
-      const fallback = await supabase
-        .from("users")
-        .select("id, tenant_id, full_name, email, role, department, designation, avatar_url, status, must_change_password, join_date, created_at, working_days, working_days_of_week, overtime_enabled, remote_access, remote_access_from, remote_access_to, restrict_logs")
-        .eq("id", userId)
-        .maybeSingle();
-      data = fallback.data;
-      error = fallback.error;
-    }
-
-    if (error) {
-      console.error("Failed to fetch user profile", error);
-      setProfile(null);
-      return null;
-    }
-
-    const nextProfile = data as unknown as UserProfile | null;
-    if (nextProfile && nextProfile.status === "inactive") {
-      toast.error("Your account has been deactivated. Please contact your administrator.");
-      await supabase.auth.signOut();
-      setSession(null);
-      setProfile(null);
-      return null;
-    }
-
-    setProfile(nextProfile);
-
-    // 3. Load Tenant Context & Branding
-    if (nextProfile?.tenant_id) {
-      await fetchTenantData(nextProfile.tenant_id);
-    }
-
-    return nextProfile;
-  };
-
-  const startStatusCheck = useCallback((userId: string, tenantId?: string | null) => {
+  const startStatusCheck = useCallback(() => {
     if (statusCheckRef.current) clearInterval(statusCheckRef.current);
     statusCheckRef.current = setInterval(async () => {
-      // Check user status
-      const { data: userData } = await supabase
-        .from("users")
-        .select("status")
-        .eq("id", userId)
-        .maybeSingle();
-
-      if (userData?.status === "inactive") {
-        toast.error("Your account has been deactivated. Please contact your administrator.");
-        await supabase.auth.signOut();
-        setSession(null);
-        setProfile(null);
-        return;
-      }
-
-      // Check tenant status
-      if (tenantId) {
-        const { data: tData } = await (supabase as any)
-          .from("tenants")
-          .select("status")
-          .eq("id", tenantId)
-          .maybeSingle();
-
-        if (tData?.status === "suspended") {
+      try {
+        const hb = await authApi.heartbeat();
+        if (hb.user_status === "inactive") {
+          toast.error("Your account has been deactivated. Please contact your administrator.");
+          await forceLocalSignOut();
+          return;
+        }
+        if (hb.tenant_status === "suspended") {
           setIsSuspended(true);
-        } else if (tData?.status === "active") {
+        } else if (hb.tenant_status === "active") {
           setIsSuspended(false);
         }
+      } catch {
+        // Ignore transient network errors during background heartbeat
       }
     }, STATUS_CHECK_INTERVAL);
-  }, []);
+  }, [forceLocalSignOut]);
+
+  const loadBootstrapFromApi = useCallback(async () => {
+    try {
+      const me = await authApi.me();
+      const prof = await applyBootstrap(me);
+      return { me, profile: prof };
+    } catch (err) {
+      console.error("Failed to load user bootstrap:", err);
+      return null;
+    }
+  }, [applyBootstrap]);
+
+  const refreshTenantBranding = useCallback(async () => {
+    await loadBootstrapFromApi();
+  }, [loadBootstrapFromApi]);
 
   const resetInactivityTimer = useCallback(() => {
     localStorage.setItem(ACTIVITY_KEY, Date.now().toString());
     if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
     inactivityTimerRef.current = setTimeout(async () => {
       toast.error("Your session has expired. Please log in again");
-      await supabase.auth.signOut();
+      await authApi.logout().catch(() => {});
+      await forceLocalSignOut();
     }, sessionTimeoutMsRef.current);
-  }, []);
+  }, [forceLocalSignOut]);
 
   const checkInactivityExpiry = useCallback(async () => {
     const last = localStorage.getItem(ACTIVITY_KEY);
     if (last && Date.now() - Number(last) > sessionTimeoutMsRef.current) {
       toast.error("Your session has expired due to inactivity. Please log in again");
-      await supabase.auth.signOut();
+      await authApi.logout().catch(() => {});
+      await forceLocalSignOut();
       return true;
     }
     return false;
-  }, []);
+  }, [forceLocalSignOut]);
 
-  // Check absolute max session lifetime
   const checkMaxSessionLifetime = useCallback(async () => {
     const start = localStorage.getItem(SESSION_START_KEY);
     if (start && Date.now() - Number(start) > MAX_SESSION_LIFETIME_MS) {
       toast.error("Your session has expired. Please log in again.");
-      localStorage.removeItem(SESSION_START_KEY);
-      localStorage.removeItem(SESSION_ID_KEY);
-      localStorage.removeItem(ACTIVITY_KEY);
-      if (statusCheckRef.current) clearInterval(statusCheckRef.current);
-      if (sessionAgeCheckRef.current) clearInterval(sessionAgeCheckRef.current);
-      await supabase.auth.signOut();
-      setSession(null);
-      setProfile(null);
+      await authApi.logout().catch(() => {});
+      await forceLocalSignOut();
       return true;
     }
     return false;
-  }, []);
+  }, [forceLocalSignOut]);
 
+  const hydrateSession = useCallback(
+    async (tokens: ApiSessionTokens, bootstrap?: Partial<AuthBootstrapResponse>) => {
+      setStoredTokens(tokens);
+
+      const newSid = tokens.access_token.slice(-16);
+      sessionIdRef.current = newSid;
+      localStorage.setItem(SESSION_ID_KEY, newSid);
+      localStorage.setItem(SESSION_START_KEY, Date.now().toString());
+      localStorage.setItem(ACTIVITY_KEY, Date.now().toString());
+
+      let resolvedUser = bootstrap?.user ?? null;
+
+      if (bootstrap && (bootstrap.profile !== undefined || bootstrap.platform_role !== undefined)) {
+        await applyBootstrap(bootstrap);
+      } else {
+        const res = await loadBootstrapFromApi();
+        if (res?.me?.user) resolvedUser = res.me.user;
+      }
+
+      setSession(buildSession(tokens, resolvedUser));
+      startStatusCheck();
+      setLoading(false);
+    },
+    [applyBootstrap, loadBootstrapFromApi, startStatusCheck]
+  );
+
+  // Sync cross-tab logout / new session events
   useEffect(() => {
-    const handleStorage = async (e: StorageEvent) => {
+    const handleStorage = (e: StorageEvent) => {
       if (e.key === SESSION_ID_KEY && e.newValue && e.newValue !== sessionIdRef.current) {
         toast.info("You have been logged out because a new session was started");
         setSession(null);
@@ -322,6 +268,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener("storage", handleStorage);
     return () => window.removeEventListener("storage", handleStorage);
   }, []);
+
+  // Keep session state synchronized when the REST API client refreshes or clears tokens
+  useEffect(() => {
+    return onApiTokensChange((nextTokens) => {
+      if (!nextTokens) {
+        clearLocalSessionState();
+        setLoading(false);
+        return;
+      }
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              access_token: nextTokens.access_token,
+              refresh_token: nextTokens.refresh_token || prev.refresh_token,
+              expires_at: nextTokens.expires_at ?? prev.expires_at,
+            }
+          : buildSession(nextTokens)
+      );
+    });
+  }, [clearLocalSessionState]);
 
   useEffect(() => {
     if (!session) return;
@@ -350,124 +317,69 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [session, checkMaxSessionLifetime]);
 
+  // Initial session hydration purely via REST API tokens
   useEffect(() => {
     let isMounted = true;
 
-    const syncSession = async (nextSession: Session | null) => {
-      if (!isMounted) return;
-
-      setSession(nextSession);
-
-      if (!nextSession?.user) {
-        setProfile(null);
-        setTenant(null);
-        setBranding(null);
-        setPlatformRole(null);
-        setIsSuspended(false);
-        setLoading(false);
-        if (statusCheckRef.current) clearInterval(statusCheckRef.current);
-        // Reset to default theme on logout
-        applyTenantTheme({
-          primaryColor: "17 84% 52%",
-          secondaryColor: "40 8% 96%",
-          appName: "Ziel Whispers",
-        });
-        return;
-      }
-
-      const newSid = nextSession.access_token.slice(-16);
-      sessionIdRef.current = newSid;
-      localStorage.setItem(SESSION_ID_KEY, newSid);
-
-      if (!localStorage.getItem(SESSION_START_KEY)) {
-        localStorage.setItem(SESSION_START_KEY, Date.now().toString());
-      }
-
-      const maxExpired = await checkMaxSessionLifetime();
-      if (maxExpired) { setLoading(false); return; }
-
-      sessionTimeoutMsRef.current = await getSessionTimeoutMs();
-
-      const expired = await checkInactivityExpiry();
-      if (expired) { setLoading(false); return; }
-
+    const initSession = async () => {
       try {
-        const prof = await fetchProfile(nextSession.user.id);
-        if (prof) {
-          startStatusCheck(nextSession.user.id, prof.tenant_id);
+        const tokens = getStoredTokens();
+        if (!tokens?.access_token) {
+          clearLocalSessionState();
+          setLoading(false);
+          return;
         }
+
+        const newSid = tokens.access_token.slice(-16);
+        sessionIdRef.current = newSid;
+        localStorage.setItem(SESSION_ID_KEY, newSid);
+        if (!localStorage.getItem(SESSION_START_KEY)) {
+          localStorage.setItem(SESSION_START_KEY, Date.now().toString());
+        }
+
+        const maxExpired = await checkMaxSessionLifetime();
+        if (maxExpired) {
+          if (isMounted) setLoading(false);
+          return;
+        }
+
+        const res = await loadBootstrapFromApi();
+        if (!isMounted) return;
+
+        if (!res) {
+          await forceLocalSignOut();
+          setLoading(false);
+          return;
+        }
+
+        const expired = await checkInactivityExpiry();
+        if (expired) {
+          if (isMounted) setLoading(false);
+          return;
+        }
+
+        const latestTokens = getStoredTokens() ?? tokens;
+        setSession(buildSession(latestTokens, res.me.user));
+        startStatusCheck();
       } finally {
         if (isMounted) setLoading(false);
       }
     };
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => {
-        if (_event === "SIGNED_OUT") {
-          setSession(null);
-          setProfile(null);
-          setTenant(null);
-          setBranding(null);
-          setPlatformRole(null);
-          setIsSuspended(false);
-          setLoading(false);
-          localStorage.removeItem(SESSION_ID_KEY);
-          localStorage.removeItem(ACTIVITY_KEY);
-          localStorage.removeItem(SESSION_START_KEY);
-          if (statusCheckRef.current) clearInterval(statusCheckRef.current);
-          if (sessionAgeCheckRef.current) clearInterval(sessionAgeCheckRef.current);
-          applyTenantTheme({
-            primaryColor: "17 84% 52%",
-            secondaryColor: "40 8% 96%",
-            appName: "Ziel Whispers",
-          });
-          return;
-        }
-        void syncSession(nextSession);
-      }
-    );
-
-    void supabase.auth.getSession().then(({ data: { session: nextSession } }) => {
-      void syncSession(nextSession);
-    });
+    void initSession();
 
     return () => {
       isMounted = false;
-      subscription.unsubscribe();
       if (statusCheckRef.current) clearInterval(statusCheckRef.current);
       if (sessionAgeCheckRef.current) clearInterval(sessionAgeCheckRef.current);
     };
   }, []);
 
   const signOut = async () => {
-    const userId = session?.user?.id;
-    if (userId) {
-      await supabase.from("audit_logs").insert({
-        actor_id: userId,
-        action: "session.logout",
-        target_entity: "users",
-        target_id: userId,
-      });
-    }
-    localStorage.removeItem(SESSION_ID_KEY);
-    localStorage.removeItem(ACTIVITY_KEY);
-    localStorage.removeItem(SESSION_START_KEY);
+    await authApi.logout().catch(() => {});
     sessionStorage.clear();
     queryClient.clear();
-    if (statusCheckRef.current) clearInterval(statusCheckRef.current);
-    if (sessionAgeCheckRef.current) clearInterval(sessionAgeCheckRef.current);
-    applyTenantTheme({
-      primaryColor: "17 84% 52%",
-      secondaryColor: "40 8% 96%",
-      appName: "Ziel Whispers",
-    });
-    await supabase.auth.signOut();
-    setSession(null);
-    setProfile(null);
-    setTenant(null);
-    setBranding(null);
-    setPlatformRole(null);
-    setIsSuspended(false);
+    clearLocalSessionState();
   };
 
   const isSSA = platformRole !== null;
@@ -486,6 +398,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         signOut,
         refreshTenantBranding,
+        hydrateSession,
       }}
     >
       {children}

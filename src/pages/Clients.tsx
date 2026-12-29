@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { clientsApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "sonner";
@@ -89,28 +89,15 @@ export default function ClientsPage() {
   const [params, setParams] = useSearchParams();
   const [bulkDeleteClientOpen, setBulkDeleteClientOpen] = useState(false);
 
-  const { data: clients, isLoading } = useQuery({
+  const { data: clientsRes, isLoading } = useQuery({
     queryKey: ["clients"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("clients").select("*").order("name", { ascending: true });
-      if (error) throw error;
-      return data;
-    },
+    queryFn: async () => clientsApi.list({ includeProjectCounts: true }),
   });
+
+  const clients = clientsRes?.clients;
+  const projectCounts = clientsRes?.projectCounts;
 
   const openClient = adminUi ? clients?.findIndex((c) => c.id === params.get("client")) ?? -1 : -1;
-
-  // Get project counts per client
-  const { data: projectCounts } = useQuery({
-    queryKey: ["client-project-counts"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("projects").select("client_id");
-      if (error) throw error;
-      const counts: Record<string, number> = {};
-      data?.forEach((p) => { if (p.client_id) counts[p.client_id] = (counts[p.client_id] || 0) + 1; });
-      return counts;
-    },
-  });
 
   const filtered = useMemo(() => {
     if (!clients) return [];
@@ -191,13 +178,10 @@ export default function ClientsPage() {
         ...(adminUi && { status: form.status }),
       };
       if (editId) {
-        const { error } = await supabase.from("clients").update(payload as any).eq("id", editId);
-        if (error) throw error;
+        await clientsApi.update(editId, payload);
         toast.success(t("projects:clients.toasts.updated"));
       } else {
-        const { error } = await supabase.from("clients").insert({ ...payload, created_by: profile?.id } as any);
-        if (error) throw error;
-        await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "client.created", target_entity: "clients" });
+        await clientsApi.create(payload);
         toast.success(t("projects:clients.toasts.created"));
       }
       queryClient.invalidateQueries({ queryKey: ["clients"] });
@@ -207,43 +191,31 @@ export default function ClientsPage() {
 
   const toggleArchive = async (id: string, current: string) => {
     const newStatus = current === "archived" ? "active" : "archived";
-    const { error } = await supabase.from("clients").update({ status: newStatus }).eq("id", id);
-    if (error) { toast.error(translateError(error)); return; }
-    toast.success(newStatus === "archived" ? t("projects:clients.toasts.archived") : t("projects:clients.toasts.restored"));
-    queryClient.invalidateQueries({ queryKey: ["clients"] });
+    try {
+      await clientsApi.update(id, { status: newStatus });
+      toast.success(newStatus === "archived" ? t("projects:clients.toasts.archived") : t("projects:clients.toasts.restored"));
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    }
   };
 
   const handleDelete = async () => {
     if (!deleteId) return;
     setDeleting(true);
     try {
-      // Pre-check for related projects (FK constraint)
-      const { data: relatedProjects } = await supabase
-        .from("projects")
-        .select("id")
-        .eq("client_id", deleteId);
-      if (relatedProjects && relatedProjects.length > 0) {
-        toast.error(t("projects:clients.toasts.cannotDeleteLinked", { count: formatNumber(relatedProjects.length) }));
-        setDeleting(false);
-        return;
-      }
-
-      const { error } = await supabase.from("clients").delete().eq("id", deleteId);
-      if (error) throw error;
-
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "client.deleted",
-        target_entity: "clients",
-        target_id: deleteId
-      });
-
+      await clientsApi.delete(deleteId);
       toast.success(t("projects:clients.toasts.deletedPermanently"));
       setDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["client-project-counts"] });
     } catch (err: any) {
-      toast.error(translateError(err));
+      if (err instanceof ApiError && err.code === "CLIENT_HAS_PROJECTS") {
+        const count = projectCounts?.[deleteId] ?? 1;
+        toast.error(t("projects:clients.toasts.cannotDeleteLinked", { count: formatNumber(count) }));
+      } else {
+        toast.error(translateError(err));
+      }
     } finally {
       setDeleting(false);
     }
@@ -253,21 +225,8 @@ export default function ClientsPage() {
     const ids = Array.from(selectedClientIds);
     if (!ids.length) return;
     setDeleting(true);
-    let deleted = 0;
-    let skipped = 0;
     try {
-      for (const id of ids) {
-        const { data: relatedProjects } = await supabase.from("projects").select("id").eq("client_id", id);
-        if (relatedProjects && relatedProjects.length > 0) {
-          skipped++;
-          continue;
-        }
-        const { error } = await supabase.from("clients").delete().eq("id", id);
-        if (!error) {
-          await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "client.deleted", target_entity: "clients", target_id: id });
-          deleted++;
-        }
-      }
+      const { deleted, skipped } = await clientsApi.bulkDelete(ids);
       if (skipped > 0) toast.warning(t("projects:clients.toasts.bulkSkipped", { count: formatNumber(skipped) }));
       if (deleted > 0) toast.success(t("projects:clients.toasts.bulkDeleted", { count: formatNumber(deleted) }));
       setSelectedClientIds(new Set());

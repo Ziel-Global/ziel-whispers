@@ -1,7 +1,7 @@
 import { useMemo, useState, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { useAuth } from "@/contexts/AuthContext";
 import { getPKTDateString, useWorkSettings } from "@/hooks/useWorkSettings";
 import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
@@ -124,33 +124,14 @@ export function useTeamLeadData() {
     [searchParams, setSearchParams]
   );
 
-  // 1a. Fetch dynamic tenant departments
-  const { data: tenantDepartments = [] } = useQuery({
-    queryKey: ["team-lead-departments"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("departments" as any)
-        .select("name")
-        .order("name", { ascending: true });
-      if (error) return [];
-      return (data || []).map((d: any) => String(d.name).trim()).filter(Boolean);
-    },
+  // 1. Fetch dynamic tenant departments & active workforce users
+  const { data: baseData } = useQuery({
+    queryKey: ["team-lead-base"],
+    queryFn: async () => analyticsApi.getTeamLeadBase(),
   });
 
-  // 1b. Fetch Active Workforce Users (exclude admins, platform admins, and clients)
-  const { data: allUsers = [] } = useQuery({
-    queryKey: ["team-lead-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, full_name, email, department, designation, role, status, avatar_url, join_date, working_days, shift_start, shift_end, has_custom_shift")
-        .eq("status", "active")
-        .in("role", [...WORKFORCE_ROLES])
-        .order("full_name");
-      if (error) throw error;
-      return (data || []).filter((u) => isWorkforceMember(u));
-    },
-  });
+  const tenantDepartments = baseData?.tenantDepartments || [];
+  const allUsers = baseData?.allUsers || [];
 
   const availableDepartments = useMemo(() => {
     const set = new Set<string>(tenantDepartments);
@@ -174,154 +155,28 @@ export function useTeamLeadData() {
 
   const memberIds = useMemo(() => teamMembers.map((m) => m.id), [teamMembers]);
 
-  // 2. Fetch Today's Attendance
-  const { data: todayAttendance = [] } = useQuery({
-    queryKey: ["team-lead-attendance-today", todayStr, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("id, user_id, clock_in, clock_out, work_mode, minutes_late")
-        .in("user_id", memberIds)
-        .eq("date", todayStr);
-      if (error) throw error;
-      return data || [];
-    },
+  // 2-8. Aggregated Team Lead Metrics
+  const { data: metricsBundle } = useQuery({
+    queryKey: ["team-lead-metrics", todayStr, yesterdayStr, thirtyDaysAgoStr, memberIds],
+    queryFn: async () =>
+      analyticsApi.getTeamLeadMetrics({
+        member_ids: memberIds,
+        today: todayStr,
+        yesterday: yesterdayStr,
+        thirty_days_ago: thirtyDaysAgoStr,
+      }),
     enabled: memberIds.length > 0,
   });
 
-  // 3. Fetch Yesterday's Daily Logs (submitted or approved)
-  const { data: yesterdayLogs = [] } = useQuery({
-    queryKey: ["team-lead-logs-yesterday", yesterdayStr, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, user_id, hours, status")
-        .in("user_id", memberIds)
-        .eq("log_date", yesterdayStr)
-        .in("status", ["submitted", "approved"]);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 4. Fetch Today's Daily Logs (submitted or approved)
-  const { data: todayLogs = [] } = useQuery({
-    queryKey: ["team-lead-logs-today", todayStr, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, user_id, hours, status")
-        .in("user_id", memberIds)
-        .eq("log_date", todayStr)
-        .in("status", ["submitted", "approved"]);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 5. Fetch Team Active Tasks & Blockers (join workflow_statuses for In Review / QA detection)
-  const { data: teamTasks = [] } = useQuery({
-    queryKey: ["team-lead-tasks", memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("tasks")
-        .select("id, title, assigned_to, project_id, status, status_id, priority, estimated_hours, due_date, completed_at, is_flagged, projects (name), workflow_statuses:status_id (name, category)")
-        .in("assigned_to", memberIds);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 6. Fetch 30-day Logs for 1:1 performance dossiers (submitted or approved)
-  const { data: pastMonthLogs = [] } = useQuery({
-    queryKey: ["team-lead-past-month-logs", thirtyDaysAgoStr, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, user_id, hours, log_date")
-        .in("user_id", memberIds)
-        .gte("log_date", thirtyDaysAgoStr)
-        .in("status", ["submitted", "approved"]);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 6b. Fetch Approved Leaves over last 30 days (for Yesterday leave exclusion + 1:1 net capacity)
-  const { data: approvedLeaves = [] } = useQuery({
-    queryKey: ["team-lead-approved-leaves", thirtyDaysAgoStr, todayStr, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("id, user_id, start_date, end_date, days_count, hours, status")
-        .in("user_id", memberIds)
-        .eq("status", "approved")
-        .lte("start_date", todayStr)
-        .gte("end_date", thirtyDaysAgoStr);
-      if (error) return [];
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 6c. Fetch Holidays over last 30 days (for 1:1 net capacity)
-  const { data: holidays = [] } = useQuery({
-    queryKey: ["team-lead-holidays", thirtyDaysAgoStr, todayStr],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("holidays" as any)
-        .select("date")
-        .gte("date", thirtyDaysAgoStr)
-        .lte("date", todayStr);
-      if (error) return [];
-      return (data || []).map((h: any) => String(h.date).slice(0, 10));
-    },
-  });
-
-  // 7. Fetch 30-day Attendance for 1:1 performance dossiers
-  const { data: pastMonthAttendance = [] } = useQuery({
-    queryKey: ["team-lead-past-month-attendance", thirtyDaysAgoStr, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("id, user_id, date, minutes_late")
-        .in("user_id", memberIds)
-        .gte("date", thirtyDaysAgoStr);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
-
-  // 8. Fetch Completed deliverables in the last 30 days for 1:1 packs
-  const { data: completedTasks = [] } = useQuery({
-    queryKey: ["team-lead-completed-tasks", thirtyDaysAgoStr, memberIds],
-    queryFn: async () => {
-      if (memberIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("tasks")
-        .select("id, title, assigned_to, completed_at, projects (name)")
-        .in("assigned_to", memberIds)
-        .not("completed_at", "is", null)
-        .gte("completed_at", `${thirtyDaysAgoStr}T00:00:00Z`)
-        .order("completed_at", { ascending: false })
-        .limit(50);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: memberIds.length > 0,
-  });
+  const todayAttendance = metricsBundle?.todayAttendance || [];
+  const yesterdayLogs = metricsBundle?.yesterdayLogs || [];
+  const todayLogs = metricsBundle?.todayLogs || [];
+  const teamTasks = metricsBundle?.teamTasks || [];
+  const pastMonthLogs = metricsBundle?.pastMonthLogs || [];
+  const approvedLeaves = metricsBundle?.approvedLeaves || [];
+  const holidays = metricsBundle?.holidays || [];
+  const pastMonthAttendance = metricsBundle?.pastMonthAttendance || [];
+  const completedTasks = metricsBundle?.completedTasks || [];
 
   // Structure Live Status for each member
   const liveTeamStatuses: TeamMemberLiveStatus[] = useMemo(() => {

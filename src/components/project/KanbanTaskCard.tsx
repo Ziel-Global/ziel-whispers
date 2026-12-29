@@ -108,6 +108,7 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, isDoneStatus
       <TaskTimerControl
         taskId={t.id}
         taskTitle={taskTitle}
+        estimatedHours={t.estimated_hours != null ? Number(t.estimated_hours) : null}
         assignedTo={t.assigned_to}
         isDoneStatus={isDoneStatus || Boolean(t.completed_at)}
         mode="modal-trigger"

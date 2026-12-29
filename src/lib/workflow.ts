@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { workflowsApi } from "@/lib/api/workflows";
 
 export const PRIORITY_COLORS: Record<string, string> = {
   high: "bg-red-100 text-red-800",
@@ -86,37 +86,11 @@ export async function fetchWorkflowTemplate(projectId: string): Promise<{
   statuses: WorkflowStatus[];
   transitions: WorkflowTransition[];
 }> {
-  const { data: project } = await supabase
-    .from("projects")
-    .select("workflow_template_id")
-    .eq("id", projectId)
-    .single();
-
-  if (!project?.workflow_template_id) {
-    return { template: null, statuses: [], transitions: [] };
-  }
-
-  const [templateRes, statusesRes, transitionsRes] = await Promise.all([
-    supabase
-      .from("workflow_templates")
-      .select("id, name, description")
-      .eq("id", project.workflow_template_id)
-      .single(),
-    supabase
-      .from("workflow_statuses")
-      .select("*")
-      .eq("workflow_template_id", project.workflow_template_id)
-      .order("sort_order", { ascending: true }),
-    supabase
-      .from("workflow_transitions")
-      .select("*")
-      .eq("workflow_template_id", project.workflow_template_id),
-  ]);
-
+  const res = await workflowsApi.getProjectWorkflow(projectId);
   return {
-    template: templateRes.data,
-    statuses: (statusesRes.data || []) as WorkflowStatus[],
-    transitions: (transitionsRes.data || []) as WorkflowTransition[],
+    template: res.template,
+    statuses: (res.statuses || []) as WorkflowStatus[],
+    transitions: (res.transitions || []) as WorkflowTransition[],
   };
 }
 
@@ -238,33 +212,21 @@ export async function changeTaskStatus(
   newStatusId: string,
   changedByType: "admin" | "system" | "auto" = "system"
 ) {
-  const { error } = await supabase.rpc("change_task_status", {
-    p_task_id: taskId,
-    p_new_status_id: newStatusId,
-    p_changed_by_type: changedByType,
-  });
-  if (error) throw error;
+  await workflowsApi.changeTaskStatus(taskId, newStatusId, changedByType);
 }
 
 export const ESTIMATE_REQUIRED_MESSAGE = "Set estimated hours on this task before moving it to In Progress.";
 
 /**
- * Every task stage move from the app goes through here (declare_stage_outcome RPC).
+ * Every task stage move from the app goes through here (declare_stage_outcome RPC via api-workflows).
  * Project Timeline rule: a task can't move into an "In progress" status without estimated hours,
  * because tracked time is compared against the estimate. Parent tasks use their subtasks' sum.
  */
 export async function declareStageOutcome(taskId: string, toStatusId: string, changedByType: string) {
-  const [{ data: task }, { data: status }] = await Promise.all([
-    supabase.from("tasks").select("estimated_hours").eq("id", taskId).maybeSingle(),
-    supabase.from("workflow_statuses").select("category").eq("id", toStatusId).maybeSingle(),
-  ]);
-  if (status?.category === "in_progress" && task && !(Number(task.estimated_hours) > 0)) {
-    return { error: { message: ESTIMATE_REQUIRED_MESSAGE } };
+  try {
+    await workflowsApi.declareStageOutcome(taskId, toStatusId, changedByType);
+    return { error: null };
+  } catch (err: any) {
+    return { error: { message: err?.message || "Failed to update task stage" } };
   }
-  const { error } = await supabase.rpc("declare_stage_outcome" as any, {
-    p_task_id: taskId,
-    p_to_status_id: toStatusId,
-    p_changed_by_type: changedByType,
-  });
-  return { error };
 }

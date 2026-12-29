@@ -3,7 +3,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { leavesApi } from "@/lib/api/leaves";
 import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -83,25 +83,23 @@ function NewRequest({ staff, onClose, onSaved }: { staff: any[]; onClose: () => 
     if (!check.valid) { toast.error(check.error); return; }
     setBusy(true);
     try {
-      const who = await supabase.from("users").select("working_days, working_days_of_week" as any).eq("id", v.user).single();
-      if (who.error) throw who.error;
-      const { working_days, working_days_of_week } = who.data as any, days = countWorkingDaysInRange(v.from, v.to, working_days_of_week, { fallbackCount: working_days });
+      const { schedule } = await leavesApi.getUserSchedule(v.user);
+      const days = countWorkingDaysInRange(v.from, v.to, schedule.working_days_of_week, { fallbackCount: schedule.working_days ?? 5 });
       if (!days) throw new Error(tx("This employee does not work on these dates."));
-      const remote = v.type === "remote", table = remote ? "remote_work_requests" : "leave_requests", row: any = { user_id: v.user, start_date: v.from, end_date: v.to, days_count: days, status: "pending" };
-      if (remote) {
-        const same = await supabase.from("remote_work_requests").select("id").eq("user_id", v.user).in("status", ["pending", "approved"]).lte("start_date", v.to).gte("end_date", v.from).limit(1);
-        if (same.error) throw same.error;
-        if (same.data.length) throw new Error(tx("This employee already has a remote request for these dates."));
-        Object.assign(row, { reason: reason.trim(), translations: buildTranslationsPayload(null, language, { reason: reasonLoc }) });
-      } else {
-        // the type's name stands in front of the reason, as in the employee's own form
-        const named = (name: string, text: string) => `${name}${v.type === "other" ? ":" : " -"} ${text.trim()}`, type = await supabase.from("leave_types").select("id").ilike("name", `%${TYPES[v.type]}%`).limit(1);
-        if (type.error) throw type.error;
-        Object.assign(row, { leave_type_id: type.data[0]?.id || null, reason: named(TYPES[v.type], reason), translations: buildTranslationsPayload(null, language, { reason: language === "en" ? "" : named(typeName(v.type), reasonLoc) }) });
-      }
-      const made = await supabase.from(table).insert(row).select("id").single();
-      if (made.error) throw made.error;
-      await supabase.from("audit_logs").insert({ actor_id: user!.id, action: remote ? "wfh.requested" : "leave.requested", target_entity: table, target_id: made.data.id, metadata: { employee_id: v.user } });
+      const remote = v.type === "remote";
+      const named = (name: string, text: string) => `${name}${v.type === "other" ? ":" : " -"} ${text.trim()}`;
+      await leavesApi.createOnBehalf({
+        user_id: v.user,
+        start_date: v.from,
+        end_date: v.to,
+        days_count: days,
+        kind: remote ? "remote" : "leave",
+        category_label: remote ? undefined : TYPES[v.type],
+        reason: remote ? reason.trim() : named(TYPES[v.type], reason),
+        translations: remote
+          ? buildTranslationsPayload(null, language, { reason: reasonLoc })
+          : buildTranslationsPayload(null, language, { reason: language === "en" ? "" : named(typeName(v.type), reasonLoc) }),
+      });
       for (const k of ["admin-leave-requests", "admin-wfh-requests", "pending-leave-count", "dashboard-pending-leaves", "dashboard-stats"]) qc.invalidateQueries({ queryKey: [k] });
       toast.success(tx("Request created"));
       onSaved(remote);
@@ -143,7 +141,7 @@ export function LateDeductionsView({ rows, loading, year, from, to, fmt, tools, 
   const people = usePeople(), { getDepartmentLabel } = useDepartments(), { language } = useLanguage(), span = getLeaveYearRange(year), a = from || span.start, b = to || span.end;
   const { data: late = {} } = useQuery({
     queryKey: ["admin-late-counts", a, b],
-    queryFn: async () => { const c: Record<string, number> = {}; (await fetchAll(() => supabase.from("attendance").select("id, user_id").eq("is_late", true).gte("date", a).lte("date", b))).forEach((r) => { c[r.user_id] = (c[r.user_id] || 0) + 1; }); return c; },
+    queryFn: async () => { const res = await leavesApi.getLateCounts(a, b); return res.counts; },
   });
   return (
     <div className="z1"><Table name="late_deductions" loading={loading} ph="Search records..." rows={rows.map((r) => ({ ...r, id: r.user_id }))} tools={tools} onExport={onExport} onRow={onRow} act={(r) => <Btn l="Review" i="eye" c="sm" on={() => onRow(r)} />}

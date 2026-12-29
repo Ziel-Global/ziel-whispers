@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { logsApi } from "@/lib/api/logs";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { useServerClock } from "@/hooks/useServerClock";
@@ -34,55 +34,22 @@ export function useTaskTimers() {
       features.logs
   );
 
-  // Fetch active/unlogged timer sessions AND paused-and-logged resumable sessions
-  const { data: sessions = [], isLoading } = useQuery<TaskTimerSession[]>({
+  // Fetch active/unlogged timer sessions, collaborator task IDs, open attendance,
+  // and cumulative task time / live task estimates in one call
+  const { data: timerData, isLoading, refetch: refetchTimers } = useQuery({
     queryKey: [TASK_TIMERS_QUERY_KEY, user?.id],
-    queryFn: async () => {
-      const selectCols =
-        "*, tasks(id, title, translations, status_id, workflow_statuses(category, name)), projects(id, name, translations)";
-      let { data, error } = await (supabase as any)
-        .from("task_timer_sessions")
-        .select(selectCols)
-        .eq("user_id", user!.id)
-        .or("status.in.(running,paused,completed),and(status.eq.logged,is_resumable.eq.true)")
-        .order("updated_at", { ascending: false });
-
-      if (error && /is_resumable/i.test(error.message || "")) {
-        const fallback = await (supabase as any)
-          .from("task_timer_sessions")
-          .select(selectCols)
-          .eq("user_id", user!.id)
-          .in("status", ["running", "paused", "completed"])
-          .order("updated_at", { ascending: false });
-        data = fallback.data;
-        error = fallback.error;
-      }
-
-      if (error) {
-        if (/task_timer_sessions/i.test(error.message || "")) return [];
-        throw error;
-      }
-      return (data || []) as TaskTimerSession[];
-    },
+    queryFn: async () => logsApi.getMyTimers(),
     enabled: isEligible,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    staleTime: 10_000,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
 
-  // Check if user is a collaborator on any tasks so TaskTimerControl works seamlessly everywhere
-  const { data: collaboratorTaskIdList = [] } = useQuery<string[]>({
-    queryKey: ["my-collaborator-task-ids", user?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("task_collaborators")
-        .select("task_id")
-        .eq("user_id", user!.id);
-      if (error) return [];
-      return (data || []).map((r: any) => r.task_id as string);
-    },
-    enabled: isEligible,
-    staleTime: 30_000,
-  });
+  const sessions = timerData?.sessions ?? [];
+  const collaboratorTaskIdList = timerData?.collaboratorTaskIds ?? [];
+  const isClockedIn = timerData?.isClockedIn ?? false;
+  const priorLoggedSecondsByTask = timerData?.priorLoggedSecondsByTask ?? {};
+  const taskLoggedHoursByTask = timerData?.taskLoggedHoursByTask ?? {};
 
   const collaboratorTaskIds = useMemo(
     () => new Set(collaboratorTaskIdList),
@@ -93,25 +60,6 @@ export function useTaskTimers() {
     (taskId: string) => collaboratorTaskIds.has(taskId),
     [collaboratorTaskIds]
   );
-
-  // Check if user currently has an open attendance session (clocked in)
-  const { data: isClockedIn = false } = useQuery<boolean>({
-    queryKey: ["my-open-attendance-for-timer", user?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("id")
-        .eq("user_id", user!.id)
-        .not("clock_in", "is", null)
-        .is("clock_out", null)
-        .limit(1);
-      if (error) return false;
-      return (data || []).length > 0;
-    },
-    enabled: isEligible,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
-  });
 
   const runningSession = useMemo(
     () => sessions.find((s) => s.status === "running") ?? null,
@@ -166,11 +114,8 @@ export function useTaskTimers() {
 
   const startMutation = useMutation({
     mutationFn: async (taskId: string) => {
-      const { data, error } = await (supabase.rpc as any)("start_task_timer", {
-        p_task_id: taskId,
-      });
-      if (error) throw error;
-      return data as TaskTimerSession;
+      const res = await logsApi.startTimer(taskId);
+      return res.session;
     },
     onSuccess: () => {
       invalidateTimers();
@@ -183,11 +128,8 @@ export function useTaskTimers() {
 
   const pauseMutation = useMutation({
     mutationFn: async (sessionId: string) => {
-      const { data, error } = await (supabase.rpc as any)("pause_task_timer", {
-        p_session_id: sessionId,
-      });
-      if (error) throw error;
-      return data as TaskTimerSession;
+      const res = await logsApi.pauseTimer(sessionId);
+      return res.session;
     },
     onSuccess: (pausedSession) => {
       invalidateTimers();
@@ -203,11 +145,8 @@ export function useTaskTimers() {
 
   const resumeMutation = useMutation({
     mutationFn: async (sessionId: string) => {
-      const { data, error } = await (supabase.rpc as any)("resume_task_timer", {
-        p_session_id: sessionId,
-      });
-      if (error) throw error;
-      return data as TaskTimerSession;
+      const res = await logsApi.resumeTimer(sessionId);
+      return res.session;
     },
     onSuccess: () => {
       invalidateTimers();
@@ -220,11 +159,8 @@ export function useTaskTimers() {
 
   const completeMutation = useMutation({
     mutationFn: async (sessionId: string) => {
-      const { data, error } = await (supabase.rpc as any)("complete_task_timer", {
-        p_session_id: sessionId,
-      });
-      if (error) throw error;
-      return data as TaskTimerSession;
+      const res = await logsApi.completeTimer(sessionId);
+      return res.session;
     },
     onSuccess: (completedSession) => {
       invalidateTimers();
@@ -240,11 +176,8 @@ export function useTaskTimers() {
 
   const finishPausedMutation = useMutation({
     mutationFn: async (taskId: string) => {
-      const { data, error } = await (supabase.rpc as any)("finish_paused_task_timer", {
-        p_task_id: taskId,
-      });
-      if (error) throw error;
-      return Boolean(data);
+      const res = await logsApi.finishPausedTimer(taskId);
+      return res.finished;
     },
     onSuccess: () => {
       invalidateTimers();
@@ -265,13 +198,8 @@ export function useTaskTimers() {
       dailyLogId: string;
       loggedHours: number;
     }) => {
-      const { data, error } = await (supabase.rpc as any)("mark_task_timer_session_logged", {
-        p_session_id: sessionId,
-        p_daily_log_id: dailyLogId,
-        p_logged_hours: loggedHours,
-      });
-      if (error) throw error;
-      return data as TaskTimerSession;
+      const res = await logsApi.markTimerLogged(sessionId, dailyLogId, loggedHours);
+      return res.session;
     },
     onSuccess: () => {
       invalidateTimers();
@@ -286,6 +214,16 @@ export function useTaskTimers() {
   const getElapsedSeconds = useCallback(
     (session: TaskTimerSession) => computeElapsedSeconds(session, nowMs),
     [nowMs]
+  );
+
+  const getPriorLoggedSeconds = useCallback(
+    (taskId: string) => Math.max(0, Number(priorLoggedSecondsByTask[taskId] || 0)),
+    [priorLoggedSecondsByTask]
+  );
+
+  const getTaskLoggedHours = useCallback(
+    (taskId: string) => Math.max(0, Number(taskLoggedHoursByTask[taskId] || 0)),
+    [taskLoggedHoursByTask]
   );
 
   const isMutating =
@@ -312,6 +250,9 @@ export function useTaskTimers() {
     isMutating,
     getSessionForTask,
     getElapsedSeconds,
+    getPriorLoggedSeconds,
+    getTaskLoggedHours,
+    refetchTimers,
     startTimer: (taskId: string) => startMutation.mutateAsync(taskId),
     pauseTimer: (sessionId: string) => pauseMutation.mutateAsync(sessionId),
     resumeTimer: (sessionId: string) => resumeMutation.mutateAsync(sessionId),

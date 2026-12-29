@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { clientsApi } from "@/lib/api/clients";
 import { toast } from "sonner";
 import { translateError } from "@/lib/errorTranslator";
 import { formatDate, formatNumber } from "@/lib/formatters";
@@ -99,90 +99,59 @@ export function ProjectActionItemsTab({
     const translations = buildTranslationsPayload(null, language, {
       content: newActionItemMessageTranslated,
     });
-    const { error } = await supabase.from("client_action_item_messages").insert({
-      action_item_id: actionItemId,
-      sender_id: profile.id,
-      content: newActionItemMessage.trim(),
-      translations,
-    } as any);
-    if (error) {
+    try {
+      await clientsApi.sendActionItemMessage(actionItemId, {
+        content: newActionItemMessage.trim(),
+        translations,
+      });
+      setNewActionItemMessage("");
+      setNewActionItemMessageTranslated("");
+      queryClient.invalidateQueries({ queryKey: ["action-item-messages", actionItemId] });
+    } catch (error: any) {
       toast.error(translateError(error));
-      return;
     }
-    setNewActionItemMessage("");
-    setNewActionItemMessageTranslated("");
-    queryClient.invalidateQueries({ queryKey: ["action-item-messages", actionItemId] });
   };
 
   const completeActionItem = async (itemId: string) => {
     if (!id || !profile) return;
 
-    const { data: completedItem } = await supabase
-      .from("client_action_items")
-      .select("title, translations, blocker_id, requested_by, assigned_to")
-      .eq("id", itemId)
-      .single();
+    try {
+      const { completedItem, blockerRow } = await clientsApi.completeActionItem(id, itemId);
+      toast.success(t("actionItems.completedToast"));
 
-    const { error } = await supabase
-      .from("client_action_items")
-      .update({ status: "completed", completed_at: new Date().toISOString(), resolved_by: profile.id })
-      .eq("id", itemId)
-      .eq("project_id", id);
-
-    if (error) {
-      toast.error(translateError(error));
-      return;
-    }
-    toast.success(t("actionItems.completedToast"));
-
-    if (completedItem?.blocker_id) {
-      const { data: blockerRow } = await supabase
-        .from("task_blockers")
-        .select("id, description, translations, raised_by, task_id")
-        .eq("id", completedItem.blocker_id)
-        .maybeSingle();
-
-      const { error: rpcErr } = await supabase.rpc("resolve_blocker_cascade", {
-        p_blocker_id: completedItem.blocker_id,
-        p_resolved_by: profile.id,
-      });
-
-      if (rpcErr) {
-        await supabase
-          .from("task_blockers")
-          .update({ status: "resolved", resolved_at: new Date().toISOString(), resolved_by: profile.id })
-          .eq("id", completedItem.blocker_id);
+      if (completedItem?.blocker_id) {
+        const linkedTask = (tasks || []).find((t: any) => t.id === blockerRow?.task_id);
+        await createProjectRelatedNotifications({
+          createdByUserId: profile.id,
+          projectId: id,
+          type: "blocker_resolved",
+          title: "Blocker Resolved",
+          message: `${profile.full_name || "A user"} resolved blocker "${stripHtml(blockerRow?.description) || completedItem.title}"${linkedTask?.title ? ` on task "${linkedTask.title}"` : ""}`,
+          recipientUserIds: [
+            blockerRow?.raised_by,
+            linkedTask?.assigned_to,
+            completedItem?.assigned_to,
+            completedItem?.requested_by,
+          ],
+        });
+      } else {
+        await createProjectRelatedNotifications({
+          createdByUserId: profile.id,
+          projectId: id,
+          type: "action_item_completed",
+          title: "Action Item Completed",
+          message: `${profile.full_name || "A user"} completed action item "${completedItem?.title || "Action Item"}"`,
+          recipientUserIds: [completedItem?.assigned_to, completedItem?.requested_by],
+        });
       }
 
-      const linkedTask = (tasks || []).find((t: any) => t.id === blockerRow?.task_id);
-      await createProjectRelatedNotifications({
-        createdByUserId: profile.id,
-        projectId: id,
-        type: "blocker_resolved",
-        title: "Blocker Resolved",
-        message: `${profile.full_name || "A user"} resolved blocker "${stripHtml(blockerRow?.description) || completedItem.title}"${linkedTask?.title ? ` on task "${linkedTask.title}"` : ""}`,
-        recipientUserIds: [
-          blockerRow?.raised_by,
-          linkedTask?.assigned_to,
-          completedItem?.assigned_to,
-          completedItem?.requested_by,
-        ],
-      });
-    } else {
-      await createProjectRelatedNotifications({
-        createdByUserId: profile.id,
-        projectId: id,
-        type: "action_item_completed",
-        title: "Action Item Completed",
-        message: `${profile.full_name || "A user"} completed action item "${completedItem?.title || "Action Item"}"`,
-        recipientUserIds: [completedItem?.assigned_to, completedItem?.requested_by],
-      });
+      queryClient.invalidateQueries({ queryKey: ["project-action-items", id] });
+      queryClient.invalidateQueries({ queryKey: ["project-blockers-all", id] });
+      queryClient.invalidateQueries({ queryKey: ["client-sidebar-nav-counts", id] });
+      queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
+    } catch (error: any) {
+      toast.error(translateError(error));
     }
-
-    queryClient.invalidateQueries({ queryKey: ["project-action-items", id] });
-    queryClient.invalidateQueries({ queryKey: ["project-blockers-all", id] });
-    queryClient.invalidateQueries({ queryKey: ["client-sidebar-nav-counts", id] });
-    queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
   };
 
   // Filter items according to role and subtab

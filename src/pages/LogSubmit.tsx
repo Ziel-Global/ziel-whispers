@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertCircle } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { logsApi } from "@/lib/api/logs";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useLogSubmitData } from "@/hooks/useLogSubmitData";
@@ -64,7 +64,7 @@ export default function LogSubmitPage() {
       : null;
     const prevDraftIds = new Set(data.pendingLogs.map((l: any) => l.id));
 
-    await data.onAddLog(formData);
+    const savedDraftId = await data.onAddLog(formData);
 
     // data.onAddLog resets description to "" on success
     if (data.form.getValues("description") === "") {
@@ -74,28 +74,9 @@ export default function LogSubmitPage() {
           language,
           { description: descTranslated }
         );
-        if (currentEditId) {
-          await supabase
-            .from("daily_logs")
-            .update({ translations: translationsPayload } as any)
-            .eq("id", currentEditId)
-            .eq("status", "draft");
-        } else if (profile?.id) {
-          const { data: latestDrafts } = await supabase
-            .from("daily_logs")
-            .select("id")
-            .eq("user_id", profile.id)
-            .eq("status", "draft")
-            .order("created_at", { ascending: false })
-            .limit(5);
-          const newest = (latestDrafts || []).find((d: any) => !prevDraftIds.has(d.id));
-          if (newest) {
-            await supabase
-              .from("daily_logs")
-              .update({ translations: translationsPayload } as any)
-              .eq("id", newest.id)
-              .eq("status", "draft");
-          }
+        const targetId = currentEditId || savedDraftId;
+        if (targetId) {
+          await logsApi.updateDraft(targetId, { translations: translationsPayload });
         }
         queryClient.invalidateQueries({ queryKey: ["my-draft-logs"] });
       }
@@ -130,6 +111,7 @@ export default function LogSubmitPage() {
             logsTotals={data.logsTotals}
             selectedProjectId={data.selectedProjectId}
             tasksWithRemaining={data.tasksWithRemaining}
+            isLoadingTasks={data.isLoadingTasks}
             selectedTask={data.selectedTask}
             workflowStatuses={data.workflowStatuses}
             allowedTransitions={data.allowedTransitions}
@@ -232,6 +214,7 @@ export default function LogSubmitPage() {
         logsTotals={data.logsTotals}
         selectedProjectId={data.selectedProjectId}
         tasksWithRemaining={data.tasksWithRemaining}
+        isLoadingTasks={data.isLoadingTasks}
         selectedTask={data.selectedTask}
         workflowStatuses={data.workflowStatuses}
         allowedTransitions={data.allowedTransitions}

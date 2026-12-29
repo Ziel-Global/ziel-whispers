@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { workflowsApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { formatDate, formatNumber } from "@/lib/formatters";
@@ -194,47 +194,14 @@ export default function WorkflowTemplatesPage() {
   const dragOrderRef = useRef<string[] | null>(null);
   const pathSvgRef = useRef<SVGSVGElement | null>(null);
 
-  const { data: templates = [], isLoading } = useQuery({
+  const { data: overview, isLoading } = useQuery({
     queryKey: ["workflow-templates"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("workflow_templates")
-        .select("*")
-        .order("name");
-      return (data || []) as Template[];
-    },
+    queryFn: async () => workflowsApi.getOverview(),
   });
 
-  const { data: statusesMap = {} } = useQuery({
-    queryKey: ["workflow-statuses"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("workflow_statuses")
-        .select("*")
-        .order("sort_order");
-      const map: Record<string, WorkflowStatus[]> = {};
-      (data || []).forEach((s) => {
-        const ws = s as WorkflowStatus;
-        if (!map[ws.workflow_template_id]) map[ws.workflow_template_id] = [];
-        map[ws.workflow_template_id].push(ws);
-      });
-      return map;
-    },
-  });
-
-  const { data: transitionsMap = {} } = useQuery({
-    queryKey: ["workflow-transitions"],
-    queryFn: async () => {
-      const { data } = await supabase.from("workflow_transitions").select("*");
-      const map: Record<string, WorkflowTransition[]> = {};
-      (data || []).forEach((tr) => {
-        const wt = tr as WorkflowTransition;
-        if (!map[wt.workflow_template_id]) map[wt.workflow_template_id] = [];
-        map[wt.workflow_template_id].push(wt);
-      });
-      return map;
-    },
-  });
+  const templates = (overview?.templates ?? []) as Template[];
+  const statusesMap = (overview?.statusesMap ?? {}) as Record<string, WorkflowStatus[]>;
+  const transitionsMap = (overview?.transitionsMap ?? {}) as Record<string, WorkflowTransition[]>;
 
   // Auto-select first template on load (matching HTML workflowPage())
   useEffect(() => {
@@ -377,42 +344,18 @@ export default function WorkflowTemplatesPage() {
       );
 
       if (editTemplateId) {
-        const { error } = await supabase
-          .from("workflow_templates")
-          .update({
-            name: templateName.trim(),
-            description: templateDesc.trim() || null,
-            translations,
-          } as any)
-          .eq("id", editTemplateId);
-        if (error) {
-          toast.error(translateError(error));
-          return;
-        }
+        await workflowsApi.updateTemplate(editTemplateId, {
+          name: templateName.trim(),
+          description: templateDesc.trim() || null,
+          translations,
+        });
       } else {
-        const { data: newT, error } = await supabase
-          .from("workflow_templates")
-          .insert({
-            name: templateName.trim(),
-            description: templateDesc.trim() || null,
-            created_by: profile?.id,
-            translations,
-          } as any)
-          .select("id")
-          .single();
-        if (error) {
-          toast.error(translateError(error));
-          return;
-        }
+        const newT = await workflowsApi.createTemplate({
+          name: templateName.trim(),
+          description: templateDesc.trim() || null,
+          translations,
+        });
         if (newT?.id) {
-          await supabase.from("workflow_statuses").insert({
-            workflow_template_id: newT.id,
-            name: "Backlog",
-            category: "todo",
-            color: "bg-gray-100 text-gray-800",
-            sort_order: 0,
-            is_initial: true,
-          });
           setExpandedId(newT.id);
         }
       }
@@ -424,22 +367,21 @@ export default function WorkflowTemplatesPage() {
           ? t("projects:workflow.toasts.templateUpdated")
           : t("projects:workflow.toasts.templateCreated")
       );
+    } catch (error: any) {
+      toast.error(translateError(error));
     } finally {
       setSavingTemplate(false);
     }
   }
 
   async function deleteTemplate(id: string) {
-    const { error } = await supabase
-      .from("workflow_templates")
-      .delete()
-      .eq("id", id);
-    if (error) {
+    try {
+      await workflowsApi.deleteTemplate(id);
+      invalidateWorkflowConsumers();
+      toast.success(t("projects:workflow.toasts.templateDeleted"));
+    } catch (error: any) {
       toast.error(translateError(error));
-      return;
     }
-    invalidateWorkflowConsumers();
-    toast.success(t("projects:workflow.toasts.templateDeleted"));
   }
 
   function openNewStageModal() {
@@ -458,34 +400,13 @@ export default function WorkflowTemplatesPage() {
 
   async function persistStatusOrder(ids: string[]) {
     if (!expandedId || !ids.length) return;
-    const maxOrder = expandedStatuses.reduce(
-      (max, s) => Math.max(max, s.sort_order),
-      0
-    );
-    const parkBase = maxOrder + ids.length + 100;
-    for (let i = 0; i < ids.length; i++) {
-      const { error } = await supabase
-        .from("workflow_statuses")
-        .update({ sort_order: parkBase + i })
-        .eq("id", ids[i]);
-      if (error) {
-        toast.error(translateError(error));
-        invalidateWorkflowConsumers();
-        return;
-      }
+    try {
+      await workflowsApi.reorderStatuses(expandedId, ids);
+      invalidateWorkflowConsumers();
+    } catch (error: any) {
+      toast.error(translateError(error));
+      invalidateWorkflowConsumers();
     }
-    for (let i = 0; i < ids.length; i++) {
-      const { error } = await supabase
-        .from("workflow_statuses")
-        .update({ sort_order: i })
-        .eq("id", ids[i]);
-      if (error) {
-        toast.error(translateError(error));
-        invalidateWorkflowConsumers();
-        return;
-      }
-    }
-    invalidateWorkflowConsumers();
   }
 
   async function createStage(e: React.FormEvent) {
@@ -519,78 +440,22 @@ export default function WorkflowTemplatesPage() {
       });
       const n = displayStatuses.length;
       const position = Math.min(n + 1, Math.max(1, parsed));
-      const maxOrder = expandedStatuses.reduce(
-        (max, s) => Math.max(max, s.sort_order),
-        0
-      );
 
-      const { data: created, error: insertError } = await supabase
-        .from("workflow_statuses")
-        .insert({
-          workflow_template_id: expandedId,
-          name: newStageName.trim(),
-          category: newStageCategory,
-          color: newStageColor,
-          sort_order: maxOrder + 100,
-          is_initial: newStageInitial,
-          retired: false,
-          translations,
-        } as any)
-        .select("id")
-        .single();
-
-      if (insertError || !created?.id) {
-        toast.error(translateError(insertError));
-        return;
-      }
-
-      const ids = displayStatuses.map((s) => s.id);
-      ids.splice(position - 1, 0, created.id);
-      await persistStatusOrder(ids);
-
-      // Auto-seed sequential transitions for the newly added stage
-      const newTransitions: Array<{
-        workflow_template_id: string;
-        from_status_id: string;
-        to_status_id: string;
-        allowed_role_ids: null;
-      }> = [];
-      const prevId = position - 2 >= 0 ? ids[position - 2] : null;
-      const nextId = position < ids.length ? ids[position] : null;
-      if (
-        prevId &&
-        !expandedTransitions.some(
-          (tr) => tr.from_status_id === prevId && tr.to_status_id === created.id
-        )
-      ) {
-        newTransitions.push({
-          workflow_template_id: expandedId,
-          from_status_id: prevId,
-          to_status_id: created.id,
-          allowed_role_ids: null,
-        });
-      }
-      if (
-        nextId &&
-        !expandedTransitions.some(
-          (tr) => tr.from_status_id === created.id && tr.to_status_id === nextId
-        )
-      ) {
-        newTransitions.push({
-          workflow_template_id: expandedId,
-          from_status_id: created.id,
-          to_status_id: nextId,
-          allowed_role_ids: null,
-        });
-      }
-      if (newTransitions.length > 0) {
-        await supabase.from("workflow_transitions").insert(newTransitions as any);
-      }
+      const created = await workflowsApi.createStatus(expandedId, {
+        name: newStageName.trim(),
+        category: newStageCategory,
+        color: newStageColor,
+        order_position: position,
+        is_initial: newStageInitial,
+        translations,
+      });
 
       invalidateWorkflowConsumers();
       setSelectedStatusId(created.id);
       setStatusDialogOpen(false);
       toast.success(t("projects:workflow.toasts.statusCreated"));
+    } catch (error: any) {
+      toast.error(translateError(error));
     } finally {
       setSavingNewStage(false);
     }
@@ -632,34 +497,27 @@ export default function WorkflowTemplatesPage() {
         { name: payload.nameTranslated }
       );
 
-      const { error: updateError } = await supabase
-        .from("workflow_statuses")
-        .update({
-          name: payload.name.trim(),
-          category: payload.category,
-          color: payload.color,
-          is_initial: payload.isInitial,
-          retired: payload.retired,
-          translations,
-        } as any)
-        .eq("id", payload.id);
-
-      if (updateError) {
-        toast.error(translateError(updateError));
-        return;
-      }
-
       const ids = displayStatuses
         .map((s) => s.id)
         .filter((id) => id !== payload.id);
       ids.splice(payload.orderPosition - 1, 0, payload.id);
       const original = displayStatuses.map((s) => s.id);
-      if (ids.join() !== original.join()) {
-        await persistStatusOrder(ids);
-      } else {
-        invalidateWorkflowConsumers();
-      }
+      const orderChanged = ids.join() !== original.join();
+
+      await workflowsApi.updateStatus(payload.id, {
+        name: payload.name.trim(),
+        category: payload.category,
+        color: payload.color,
+        is_initial: payload.isInitial,
+        retired: payload.retired,
+        translations,
+        ...(orderChanged ? { template_id: expandedId, ordered_ids: ids } : {}),
+      });
+
+      invalidateWorkflowConsumers();
       toast.success(t("projects:workflow.toasts.statusUpdated"));
+    } catch (error: any) {
+      toast.error(translateError(error));
     } finally {
       setSavingSelectedStage(false);
     }
@@ -667,109 +525,41 @@ export default function WorkflowTemplatesPage() {
 
   async function deleteStatus(id: string) {
     setDeletingStatusId(id);
-    const { data: deletedRows, error: deleteError } = await supabase
-      .from("workflow_statuses")
-      .delete()
-      .eq("id", id)
-      .select();
-
-    if (deleteError) {
-      toast.error(translateError(deleteError));
-      setDeletingStatusId(null);
-      return;
-    }
-    if (!deletedRows || deletedRows.length === 0) {
-      toast.error(t("projects:workflow.toasts.statusDeleteNoPermission"));
-      setDeletingStatusId(null);
-      return;
-    }
-
-    if (expandedId) {
-      const remaining = expandedStatuses
-        .filter((s) => s.id !== id)
-        .sort((a, b) => a.sort_order - b.sort_order);
-      for (let i = 0; i < remaining.length; i++) {
-        if (remaining[i].sort_order !== i) {
-          const { error: renumberError } = await supabase
-            .from("workflow_statuses")
-            .update({ sort_order: i })
-            .eq("id", remaining[i].id);
-          if (renumberError) {
-            toast.error(translateError(renumberError));
-            break;
-          }
-        }
+    try {
+      await workflowsApi.deleteStatus(id, expandedId);
+      invalidateWorkflowConsumers();
+      toast.success(t("projects:workflow.toasts.statusDeleted"));
+    } catch (error: any) {
+      if (error instanceof ApiError && error.status === 403) {
+        toast.error(t("projects:workflow.toasts.statusDeleteNoPermission"));
+      } else {
+        toast.error(translateError(error));
       }
+    } finally {
+      setDeletingStatusId(null);
     }
-
-    invalidateWorkflowConsumers();
-    setDeletingStatusId(null);
-    toast.success(t("projects:workflow.toasts.statusDeleted"));
   }
 
   async function toggleTransition(fromId: string, toId: string) {
     if (!expandedId) return;
-    const existing = expandedTransitions.find(
-      (tr) => tr.from_status_id === fromId && tr.to_status_id === toId
-    );
-    if (existing) {
-      const { error } = await supabase
-        .from("workflow_transitions")
-        .delete()
-        .eq("id", existing.id);
-      if (error) {
-        toast.error(translateError(error));
-        return;
-      }
-    } else {
-      const { error } = await supabase.from("workflow_transitions").insert({
-        workflow_template_id: expandedId,
-        from_status_id: fromId,
-        to_status_id: toId,
-        allowed_role_ids: null,
-      } as any);
-      if (error) {
-        toast.error(translateError(error));
-        return;
-      }
+    try {
+      await workflowsApi.toggleTransition(expandedId, fromId, toId);
+      invalidateWorkflowConsumers();
+    } catch (error: any) {
+      toast.error(translateError(error));
     }
-    invalidateWorkflowConsumers();
   }
 
   async function seedSequentialTransitions() {
     if (!expandedId || displayStatuses.length < 2) return;
-    const active = displayStatuses.filter((s) => !s.retired);
-    const toInsert: Array<{
-      workflow_template_id: string;
-      from_status_id: string;
-      to_status_id: string;
-      allowed_role_ids: null;
-    }> = [];
-    for (let i = 0; i < active.length - 1; i++) {
-      const fromId = active[i].id;
-      const toId = active[i + 1].id;
-      const exists = expandedTransitions.some(
-        (tr) => tr.from_status_id === fromId && tr.to_status_id === toId
-      );
-      if (!exists) {
-        toInsert.push({
-          workflow_template_id: expandedId,
-          from_status_id: fromId,
-          to_status_id: toId,
-          allowed_role_ids: null,
-        });
-      }
-    }
-    if (toInsert.length === 0) return;
-    const { error } = await supabase
-      .from("workflow_transitions")
-      .insert(toInsert as any);
-    if (error) {
+    try {
+      const res = await workflowsApi.seedSequentialTransitions(expandedId);
+      if (res.added === 0) return;
+      invalidateWorkflowConsumers();
+      toast.success("Sequential transitions connected");
+    } catch (error: any) {
       toast.error(translateError(error));
-      return;
     }
-    invalidateWorkflowConsumers();
-    toast.success("Sequential transitions connected");
   }
 
   function validateWorkflow() {

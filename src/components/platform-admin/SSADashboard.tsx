@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { platformApi } from "@/lib/api/platform";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -30,9 +30,8 @@ export function SSADashboard() {
   const { data: tenants = [], refetch } = useQuery<TenantDetails[]>({
     queryKey: ["tenants-overview"],
     queryFn: async () => {
-      const { data, error } = await (supabase as any).rpc("get_tenants_overview");
-      if (error) throw error;
-      return data || [];
+      const res = await platformApi.listTenants();
+      return (res.tenants || []) as TenantDetails[];
     },
     enabled: isSSA,
   });
@@ -41,11 +40,12 @@ export function SSADashboard() {
   const { data: platformAdmins = [] } = useQuery({
     queryKey: ["platform-admins-list"],
     queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("platform_roles")
-        .select("id, role");
-      if (error) return [];
-      return data || [];
+      try {
+        const res = await platformApi.listPlatformAdmins();
+        return res.admins || [];
+      } catch {
+        return [];
+      }
     },
     enabled: isSSA,
   });

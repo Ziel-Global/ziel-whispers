@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { employeesApi } from "@/lib/api/employees";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useDepartments } from "@/hooks/useDepartments";
@@ -39,15 +39,7 @@ export function ProfileCards({ employee: e, projects, monthly, shift, onEdit }: 
   const people = usePeople(), f = useTenantFeatures(), { getDepartmentLabel } = useDepartments(), { language } = useLanguage(), { expectedDailyHours } = useWorkSettings(), today = getPKTDateString(), start = today.slice(0, 8) + "01";
   const { data } = useQuery({
     queryKey: ["admin-profile-cards", e.id, today],
-    queryFn: async () => {
-      const [att, logs, last] = await Promise.all([
-        supabase.from("attendance").select("date, work_mode").eq("user_id", e.id).gte("date", start).not("clock_in", "is", null),
-        supabase.from("daily_logs").select("log_date, hours").eq("user_id", e.id).gte("log_date", start).in("status", ["submitted", "approved"]),
-        supabase.from("daily_logs").select("log_date, hours").eq("user_id", e.id).in("status", ["submitted", "approved"]).order("log_date", { ascending: false }).limit(1),
-      ]);
-      for (const r of [att, logs, last]) if (r.error) throw r.error;
-      return { att: att.data || [], logs: logs.data || [], last: last.data?.[0] };
-    },
+    queryFn: async () => employeesApi.getProfileCards(e.id, start),
   });
   const present = [...new Set((data?.att || []).map((a) => a.date))], logged = new Set((data?.logs || []).map((l) => l.log_date)), todays = (data?.logs || []).filter((l) => l.log_date === today).reduce((s, l) => s + Number(l.hours), 0), days: number[] = e.working_days_of_week || [], [a, b] = e.has_custom_shift ? [e.shift_start, e.shift_end] : [shift[0] || e.shift_start, shift[1] || e.shift_end];
   const active = projects.filter((p) => p.status === "active" || !p.status).length, last = data?.last, recent = [...projects].sort((x, y) => ((x.assigned_at || "") < (y.assigned_at || "") ? 1 : -1))[0];

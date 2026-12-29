@@ -1,4 +1,5 @@
 import { Calendar, RefreshCw, Search } from "lucide-react";
+import { formatTimerDuration } from "@/lib/taskTimer";
 import { useFilterDepartments } from "@/hooks/useDepartments";
 import type {
   ActivityPeriod,
@@ -71,8 +72,8 @@ export function ActivityFiltersBar({
                 </small>
               </div>
               <span className="ac-live-label">Running</span>
-              <strong className="ac-live-elapsed">
-                {formatMinutesHM(session.durationMinutes)}
+              <strong className="ac-live-elapsed ac-live-number font-mono">
+                {formatTimerDuration(session.durationSeconds ?? session.durationMinutes * 60)}
               </strong>
               {session.taskId && (
                 <button

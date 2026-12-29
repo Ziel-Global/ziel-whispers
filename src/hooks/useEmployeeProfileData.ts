@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { supabase } from "@/integrations/supabase/client";
+import { employeesApi } from "@/lib/api/employees";
+import { settingsApi } from "@/lib/api/settings";
+import { storageApi } from "@/lib/api/storage";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
@@ -107,38 +109,25 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
   const isAdmin = myProfile?.role === "admin";
   const isOwnProfile = myProfile?.id === id;
 
-  const { data: employee, isLoading, error: employeeError } = useQuery({
+  const { data: employeeDetail, isLoading, error: employeeError, isFetched: clientProjectsLoaded } = useQuery({
     queryKey: ["employee", id],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("users").select("*").eq("id", id!).single();
-      if (error) throw error;
-      return data;
-    },
+    queryFn: async () => employeesApi.getById(id!),
     enabled: !!id,
   });
+
+  const employee = employeeDetail?.employee;
+  const clientProjectIds = employeeDetail?.clientProjectIds || [];
 
   // Work Logs for this employee
   const { data: workLogs = [] } = useQuery({
     queryKey: ["employee-work-logs", id, logDateFilter, logProjectFilter, logActivityFilter],
     queryFn: async () => {
-      let query = supabase
-        .from("daily_logs")
-        .select("*, projects(name), tasks(title)")
-        .eq("user_id", id!)
-        .eq("status", "submitted")
-        .order("log_date", { ascending: false })
-        .order("created_at", { ascending: false });
-      if (logDateFilter) query = query.eq("log_date", logDateFilter);
-      if (logProjectFilter === MISC_PROJECT_ID) {
-        query = query.is("project_id", null);
-      } else if (logProjectFilter !== "all") {
-        query = query.eq("project_id", logProjectFilter);
-      }
-      if (logActivityFilter !== "all") {
-        query = query.eq("category", logActivityFilter);
-      }
-      const { data } = await query;
-      return data || [];
+      const res = await employeesApi.getWorkLogs(id!, {
+        date: logDateFilter || undefined,
+        projectId: logProjectFilter === MISC_PROJECT_ID ? "__misc__" : logProjectFilter,
+        activity: logActivityFilter,
+      });
+      return res.logs || [];
     },
     enabled: !!id && isAdmin,
   });
@@ -147,40 +136,8 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
   const { data: employeeProjects = [] } = useQuery({
     queryKey: ["employee-projects-tab", id],
     queryFn: async () => {
-      const { data } = await supabase
-        .from("project_members")
-        .select("assigned_at, projects(id, name, status, clients(name)), project_roles(name)")
-        .eq("user_id", id!)
-        .is("removed_at", null);
-
-      const mapped = (data || [])
-        .map((m: any) => ({
-          ...m.projects,
-          client_name: m.projects?.clients?.name || null,
-          project_role: m.project_roles?.name,
-          assigned_at: m.assigned_at,
-          logged_hours: 0,
-        }))
-        .filter((p: any) => p.id);
-
-      if (mapped.length === 0) return mapped;
-
-      const projectIds = mapped.map((p: any) => p.id);
-      const { data: logs } = await supabase
-        .from("daily_logs")
-        .select("project_id, hours")
-        .eq("user_id", id!)
-        .in("project_id", projectIds);
-
-      const hoursByProject: Record<string, number> = {};
-      (logs || []).forEach((l: any) => {
-        hoursByProject[l.project_id] = (hoursByProject[l.project_id] || 0) + Number(l.hours || 0);
-      });
-
-      return mapped.map((p: any) => ({
-        ...p,
-        logged_hours: Math.round((hoursByProject[p.id] || 0) * 10) / 10,
-      }));
+      const res = await employeesApi.getProjects(id!);
+      return res.projects || [];
     },
     enabled: !!id && isAdmin,
   });
@@ -191,10 +148,11 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
   const { data: globalSettings } = useQuery({
     queryKey: ["system-settings-global"],
     queryFn: async () => {
-      const { data } = await supabase.from("system_settings").select("key, value").in("key", ["default_shift_start", "default_shift_end"]);
-      const map: Record<string, string> = {};
-      (data || []).forEach((s) => { map[s.key] = s.value; });
-      return map;
+      const res = await settingsApi.getSystemSettings([
+        "default_shift_start",
+        "default_shift_end",
+      ]);
+      return res.settings || {};
     },
   });
 
@@ -202,28 +160,10 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
   const { data: clientProjects = [] } = useQuery({
     queryKey: ["projects-list-for-client-member"],
     queryFn: async () => {
-      const { data } = await supabase
-        .from("projects")
-        .select("id, name")
-        .in("status", ["active", "on_hold"])
-        .order("name");
-      return data || [];
+      const res = await employeesApi.getClientAssignableProjects();
+      return res.projects || [];
     },
     enabled: !!employee && (employee.role === "client member" || employee.role === "client"),
-  });
-
-  // Client Member edit: current project memberships
-  const { data: clientProjectIds = [], isFetched: clientProjectsLoaded } = useQuery({
-    queryKey: ["client-member-projects", id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("project_members")
-        .select("project_id")
-        .eq("user_id", id!)
-        .is("removed_at", null);
-      return (data || []).map((m: any) => m.project_id as string);
-    },
-    enabled: !!id && !!employee && (employee.role === "client member" || employee.role === "client"),
   });
 
   const isClientMember = employee?.role === "client member" || employee?.role === "client";
@@ -259,65 +199,22 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
   const monthStart = `${loggedHoursMonth}-01`;
   const monthEnd = `${loggedHoursMonth}-${String(new Date(lhYear, lhMonth, 0).getDate()).padStart(2, "0")}`;
 
-  const { data: monthlyLogs = [] } = useQuery({
+  const { data: monthlySummary } = useQuery({
     queryKey: ["employee-monthly-logs", id, monthStart, monthEnd],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("daily_logs")
-        .select("hours, is_overtime, log_date")
-        .eq("user_id", id!)
-        .eq("status", "submitted")
-        .gte("log_date", monthStart)
-        .lte("log_date", monthEnd);
-      return data || [];
-    },
+    queryFn: async () => employeesApi.getMonthlySummary(id!, monthStart, monthEnd),
     enabled: !!id && isAdmin,
   });
 
-  const { data: monthlyLeaves = [] } = useQuery({
-    queryKey: ["employee-monthly-leaves", id, monthStart, monthEnd],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("start_date, end_date")
-        .eq("user_id", id!)
-        .eq("status", "approved")
-        .lte("start_date", monthEnd)
-        .gte("end_date", monthStart);
-      return data || [];
-    },
-    enabled: !!id && isAdmin,
-  });
-
-  const { data: monthlyAttendance = [] } = useQuery({
-    queryKey: ["employee-monthly-attendance", id, monthStart, monthEnd],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("attendance")
-        .select("date, clock_in, clock_out")
-        .eq("user_id", id!)
-        .gte("date", monthStart)
-        .lte("date", monthEnd)
-        .order("clock_in", { ascending: true });
-      return data || [];
-    },
-    enabled: !!id && isAdmin,
-  });
+  const monthlyLogs = monthlySummary?.monthlyLogs || [];
+  const monthlyLeaves = monthlySummary?.monthlyLeaves || [];
+  const monthlyAttendance = monthlySummary?.monthlyAttendance || [];
 
   const todayPKT = getPKTDateString();
   const { data: todayLeave = [] } = useQuery({
     queryKey: ["employee-today-leave", id, todayPKT],
     queryFn: async () => {
-      const minD = addDaysToDateStr(todayPKT, -1);
-      const maxD = addDaysToDateStr(todayPKT, 1);
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("id, start_date, end_date, days_count, hours, start_time, end_time, status")
-        .eq("user_id", id!)
-        .eq("status", "approved")
-        .lte("start_date", maxD)
-        .gte("end_date", minD);
-      return (data || []) as any[];
+      const res = await employeesApi.getTodayLeave(id!, todayPKT);
+      return (res.leaves || []) as any[];
     },
     enabled: !!id,
   });
@@ -526,7 +423,15 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
         full_name: fullNameTranslated,
       });
 
-      const { error } = await supabase.from("users").update({
+      let avatarPath: string | undefined;
+      if (avatarFile && isOwnProfile) {
+        const uploaded = await storageApi.upload(avatarFile, "avatar", {
+          targetUserId: employee.id,
+        });
+        avatarPath = uploaded.path;
+      }
+
+      await employeesApi.update(employee.id, {
         full_name: data.full_name,
         translations: nextTranslations,
         phone: data.phone || null,
@@ -543,22 +448,7 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
         working_days_of_week: [...new Set(data.working_days_of_week)].sort((a, b) => a - b),
         overtime_enabled: data.overtime_enabled,
         has_custom_shift: hasCustomShift,
-      } as any).eq("id", employee.id);
-
-      if (error) throw error;
-
-      if (avatarFile && isOwnProfile) {
-        const ext = avatarFile.name.split(".").pop();
-        const path = `${employee.id}/avatar.${ext}`;
-        await supabase.storage.from("avatars").upload(path, avatarFile, { upsert: true });
-        await supabase.from("users").update({ avatar_url: path }).eq("id", employee.id);
-      }
-
-      await supabase.from("audit_logs").insert({
-        actor_id: myProfile?.id,
-        action: "user.updated",
-        target_entity: "users",
-        target_id: employee.id,
+        ...(avatarPath ? { avatar_url: avatarPath } : {}),
       });
 
       toast.success("Profile updated");
@@ -600,7 +490,15 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
     });
     setSaving(true);
     try {
-      const { error } = await supabase.from("users").update({
+      let avatarPath: string | undefined;
+      if (avatarFile && isOwnProfile) {
+        const uploaded = await storageApi.upload(avatarFile, "avatar", {
+          targetUserId: employee.id,
+        });
+        avatarPath = uploaded.path;
+      }
+
+      await employeesApi.update(employee.id, {
         full_name: data.full_name,
         translations: nextTranslations,
         email: data.email,
@@ -612,85 +510,10 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
           : data.role === "client member"
             ? { designation: "Client Member" }
             : {}),
-      } as any).eq("id", employee.id);
-      if (error) throw error;
-
-      if (avatarFile && isOwnProfile) {
-        const ext = avatarFile.name.split(".").pop();
-        const path = `${employee.id}/avatar.${ext}`;
-        await supabase.storage.from("avatars").upload(path, avatarFile, { upsert: true });
-        await supabase.from("users").update({ avatar_url: path }).eq("id", employee.id);
-      }
-
-      if (clientProjectsLoaded) {
-        const currentIds = clientProjectIds || [];
-        const newIds = data.project_ids || [];
-
-        const toRemove = currentIds.filter((pId) => !newIds.includes(pId));
-        const toAdd = newIds.filter((pId) => !currentIds.includes(pId));
-
-        if (toRemove.length > 0) {
-          const { error: removeError } = await supabase
-            .from("project_members")
-            .update({ removed_at: new Date().toISOString() } as any)
-            .eq("user_id", employee.id)
-            .in("project_id", toRemove)
-            .is("removed_at", null);
-          if (removeError) throw removeError;
-        }
-
-        for (const newProjectId of toAdd) {
-          let roleId: string | null = null;
-          const { data: existingRole } = await supabase
-            .from("project_roles")
-            .select("id")
-            .eq("project_id", newProjectId)
-            .eq("name", "Client")
-            .maybeSingle();
-
-          if (existingRole) {
-            roleId = existingRole.id;
-          } else {
-            const { data: newRole } = await supabase
-              .from("project_roles")
-              .insert({ project_id: newProjectId, name: "Client" })
-              .select("id")
-              .single();
-            roleId = newRole?.id || null;
-          }
-
-          const { data: existingMember, error: lookupError } = await supabase
-            .from("project_members")
-            .select("id, removed_at")
-            .eq("project_id", newProjectId)
-            .eq("user_id", employee.id)
-            .maybeSingle();
-          if (lookupError) throw lookupError;
-
-          if (existingMember) {
-            if (existingMember.removed_at) {
-              const { error: reactivateError } = await supabase
-                .from("project_members")
-                .update({ removed_at: null, project_role_id: roleId } as any)
-                .eq("id", existingMember.id);
-              if (reactivateError) throw reactivateError;
-            }
-          } else {
-            const { error: insertError } = await supabase.from("project_members").insert({
-              project_id: newProjectId,
-              user_id: employee.id,
-              project_role_id: roleId,
-            });
-            if (insertError) throw insertError;
-          }
-        }
-      }
-
-      await supabase.from("audit_logs").insert({
-        actor_id: myProfile?.id,
-        action: "user.updated",
-        target_entity: "users",
-        target_id: employee.id,
+        ...(avatarPath ? { avatar_url: avatarPath } : {}),
+        ...(clientProjectsLoaded
+          ? { sync_client_projects: true, project_ids: data.project_ids || [] }
+          : {}),
       });
 
       toast.success("Client Member profile updated");
@@ -724,14 +547,7 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
     setEmailWarningOpen(false);
     setSaving(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const { data: result, error } = await supabase.functions.invoke("manage-user", {
-        body: { action: "update_email", user_id: employee!.id, new_email: pendingEmail },
-        headers: { Authorization: `Bearer ${session?.access_token}` },
-      });
-      if (error) throw error;
-      const res = result as { ok: boolean; error?: string };
-      if (!res.ok) throw new Error(res.error ?? "Failed to update email");
+      await employeesApi.updateEmail(employee!.id, pendingEmail);
 
       if (isClientMember) {
         const clientFormData = clientEditForm.getValues();
@@ -752,14 +568,7 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
     if (!employee) return;
     setDeactivating(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const { data: result, error } = await supabase.functions.invoke("manage-user", {
-        body: { action: "deactivate", user_id: employee.id },
-        headers: { Authorization: `Bearer ${session?.access_token}` },
-      });
-      if (error) throw error;
-      const res = result as { ok: boolean; error?: string };
-      if (!res.ok) throw new Error(res.error ?? "Failed to deactivate employee");
+      await employeesApi.setStatus(employee.id, "deactivate");
       toast.success("Employee deactivated");
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["employees"] });
@@ -774,14 +583,7 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
     if (!employee) return;
     setDeactivating(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const { data: result, error } = await supabase.functions.invoke("manage-user", {
-        body: { action: "reactivate", user_id: employee.id },
-        headers: { Authorization: `Bearer ${session?.access_token}` },
-      });
-      if (error) throw error;
-      const res = result as { ok: boolean; error?: string };
-      if (!res.ok) throw new Error(res.error ?? "Failed to reactivate employee");
+      await employeesApi.setStatus(employee.id, "reactivate");
       toast.success("Employee reactivated");
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["employees"] });
@@ -797,14 +599,7 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
     const newValue = !employee.is_oversight;
     setTogglingOversight(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const { data: result, error } = await supabase.functions.invoke("manage-user", {
-        body: { action: newValue ? "oversight_on" : "oversight_off", user_id: employee.id },
-        headers: { Authorization: `Bearer ${session?.access_token}` },
-      });
-      if (error) throw error;
-      const res = result as { ok: boolean; error?: string };
-      if (!res.ok) throw new Error(res.error ?? "Failed to update oversight status");
+      await employeesApi.setOversight(employee.id, newValue);
       toast.success(newValue ? "Employee marked as oversight" : "Oversight removed");
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
       queryClient.invalidateQueries({ queryKey: ["employees"] });
@@ -816,38 +611,40 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
   };
 
   const handleDeleteLog = async (logId: string) => {
-    const { error } = await supabase.from("daily_logs").delete().eq("id", logId);
-    if (error) { toast.error(error.message); return; }
-    await supabase.from("audit_logs").insert({ actor_id: myProfile?.id, action: "log.deleted", target_entity: "daily_logs", target_id: logId });
-    toast.success("Log entry deleted.");
-    setDeleteLogId(null);
-    queryClient.invalidateQueries({ queryKey: ["employee-work-logs"] });
-    queryClient.invalidateQueries({ queryKey: ["employee-monthly-logs"] });
+    try {
+      await employeesApi.deleteWorkLog(logId);
+      toast.success("Log entry deleted.");
+      setDeleteLogId(null);
+      queryClient.invalidateQueries({ queryKey: ["employee-work-logs"] });
+      queryClient.invalidateQueries({ queryKey: ["employee-monthly-logs"] });
+    } catch (error: any) {
+      toast.error(error.message);
+    }
   };
 
   const handleBulkDeleteLogs = async () => {
     const ids = Array.from(selectedLogIds);
     if (!ids.length) return;
-    const { error } = await supabase.from("daily_logs").delete().in("id", ids);
-    if (error) { toast.error(error.message); return; }
-    for (const logId of ids) {
-      await supabase.from("audit_logs").insert({ actor_id: myProfile?.id, action: "log.deleted", target_entity: "daily_logs", target_id: logId });
+    try {
+      await employeesApi.bulkDeleteWorkLogs(ids);
+      toast.success(`${ids.length} log${ids.length > 1 ? "s" : ""} deleted`);
+      setSelectedLogIds(new Set());
+      setBulkDeleteLogOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["employee-work-logs"] });
+      queryClient.invalidateQueries({ queryKey: ["employee-monthly-logs"] });
+    } catch (error: any) {
+      toast.error(error.message);
     }
-    toast.success(`${ids.length} log${ids.length > 1 ? "s" : ""} deleted`);
-    setSelectedLogIds(new Set());
-    setBulkDeleteLogOpen(false);
-    queryClient.invalidateQueries({ queryKey: ["employee-work-logs"] });
-    queryClient.invalidateQueries({ queryKey: ["employee-monthly-logs"] });
   };
 
   const handleSaveLogEditDays = async () => {
     if (!employee) return;
     setSavingLogEditDays(true);
     try {
-      const { error } = await supabase.from("users").update({
-        log_edit_days: logEditDays === "" ? null : parseInt(logEditDays, 10),
-      } as any).eq("id", employee.id);
-      if (error) throw error;
+      await employeesApi.updateLogEditDays(
+        employee.id,
+        logEditDays === "" ? null : parseInt(logEditDays, 10)
+      );
       toast.success("Log edit days updated");
       queryClient.invalidateQueries({ queryKey: ["employee", id] });
     } catch (err: any) {
@@ -871,85 +668,16 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
 
     setSavingAccessControls(true);
     try {
-      const isTimerEligible = ["employee", "project_manager", "hr_manager"].includes(employee.role);
-      const prevTaskTimerEnabled = (employee as any).task_timer_enabled ?? true;
-      const { error } = await supabase.from("users").update({
+      await employeesApi.updateAccessControls(employee.id, {
         remote_access: employeeRemoteAccess,
-        ...(["employee", "project_manager", "hr_manager", "manager"].includes(employee.role) ? { restrict_logs: employeeRestrictLogs } : {}),
-        ...(isTimerEligible ? { task_timer_enabled: employeeTaskTimerEnabled } : {}),
+        restrict_logs: employeeRestrictLogs,
+        task_timer_enabled: employeeTaskTimerEnabled,
         remote_access_from: employeeRemoteAccess ? employeeRemoteAccessFrom : null,
         remote_access_to: employeeRemoteAccess ? employeeRemoteAccessTo : null,
-        remote_access_bulk: null,
         is_on_leave: employeeIsOnLeave,
         is_on_leave_from: employeeIsOnLeave ? employeeIsOnLeaveFrom : null,
         is_on_leave_to: employeeIsOnLeave ? employeeIsOnLeaveTo : null,
-      } as any).eq("id", employee.id);
-      if (error) throw error;
-
-      if (isTimerEligible && prevTaskTimerEnabled !== employeeTaskTimerEnabled && myProfile?.id) {
-        await supabase.from("audit_logs").insert({
-          actor_id: myProfile.id,
-          action: "user.task_timer_enabled_changed",
-          target_entity: "users",
-          target_id: employee.id,
-          metadata: {
-            previous_task_timer_enabled: prevTaskTimerEnabled,
-            new_task_timer_enabled: employeeTaskTimerEnabled,
-            previous_logging_mode: prevTaskTimerEnabled ? "task_based" : "manual",
-            new_logging_mode: employeeTaskTimerEnabled ? "task_based" : "manual",
-          },
-        } as any);
-      }
-
-      if (employeeIsOnLeave && employeeIsOnLeaveFrom && employeeIsOnLeaveTo) {
-        const empDaysOfWeek = normalizeWorkingDaysOfWeek(
-          (employee as any).working_days_of_week,
-          employee.working_days || DEFAULT_WORKING_DAYS_COUNT
-        );
-        const count = countWorkingDaysInRange(
-          employeeIsOnLeaveFrom,
-          employeeIsOnLeaveTo,
-          empDaysOfWeek
-        );
-        const daysCount = Math.max(1, count);
-
-        const { data: defaultType } = await supabase.from("leave_types").select("id").limit(1).maybeSingle();
-        const { data: existingAdminReq } = await supabase
-          .from("leave_requests")
-          .select("id")
-          .eq("user_id", employee.id)
-          .eq("reason", "Admin Granted Leave (Access Controls)")
-          .maybeSingle();
-
-        if (existingAdminReq) {
-          await supabase.from("leave_requests").update({
-            start_date: employeeIsOnLeaveFrom,
-            end_date: employeeIsOnLeaveTo,
-            days_count: daysCount,
-            status: "approved",
-            reviewed_by: myProfile?.id || null,
-            reviewed_at: new Date().toISOString(),
-          }).eq("id", existingAdminReq.id);
-        } else {
-          await supabase.from("leave_requests").insert({
-            user_id: employee.id,
-            leave_type_id: defaultType?.id || null,
-            start_date: employeeIsOnLeaveFrom,
-            end_date: employeeIsOnLeaveTo,
-            days_count: daysCount,
-            status: "approved",
-            reason: "Admin Granted Leave (Access Controls)",
-            reviewed_by: myProfile?.id || null,
-            reviewed_at: new Date().toISOString(),
-          });
-        }
-      } else {
-        await supabase
-          .from("leave_requests")
-          .delete()
-          .eq("user_id", employee.id)
-          .eq("reason", "Admin Granted Leave (Access Controls)");
-      }
+      });
 
       toast.success("Access controls updated and leave synced");
 
@@ -990,20 +718,12 @@ export function useEmployeeProfileData(id: string | undefined, onSaved?: () => v
     if (adminNewPassword !== adminConfirmPassword) { setAdminPwError("Passwords do not match"); return; }
     setSettingPassword(true);
     try {
-      const { data, error } = await supabase.functions.invoke("manage-user", {
-        body: { action: "set_password", user_id: id, new_password: adminNewPassword },
-      });
-      if (error) {
-        toast.error(error.message || "Failed to set password");
-      } else if (!(data as any)?.ok) {
-        toast.error((data as any)?.error || "Failed to set password");
-      } else {
-        toast.success("Password updated successfully");
-        setAdminNewPassword("");
-        setAdminConfirmPassword("");
-      }
+      await employeesApi.setPassword(id!, adminNewPassword);
+      toast.success("Password updated successfully");
+      setAdminNewPassword("");
+      setAdminConfirmPassword("");
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(err.message || "Failed to set password");
     } finally {
       setSettingPassword(false);
     }

@@ -1,9 +1,6 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
-
-// workflow.ts imports the Supabase client; stub it so the pure helpers can load in tests.
-vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
 import { isClientRole } from "@/lib/workflow";
 import { buildTaskCommentInsert } from "@/lib/taskComments";

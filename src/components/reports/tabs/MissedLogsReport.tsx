@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { Clock, Info, MessageSquare, Send } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
@@ -69,66 +69,18 @@ export function MissedLogsReport() {
   );
   const [isSending, setIsSending] = useState(false);
 
-  const { data: missed = [], isLoading: loadingMissed } = useQuery({
+  const { data: reportBundle, isLoading: loadingReport } = useQuery({
     queryKey: ["zr-missed-logs", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("missed_logs")
-        .select(
-          "id, user_id, log_date, users(full_name, department, role, status, designation, join_date, created_at, working_days, working_days_of_week)"
-        )
-        .gte("log_date", startDate)
-        .lte("log_date", endDate)
-        .order("log_date", { ascending: false });
-      if (error) throw error;
-      return data || [];
-    },
+    queryFn: async () => analyticsApi.getMissedLogsReport(startDate, endDate),
   });
 
-  const { data: activeWorkforce = [], isLoading: loadingWorkforce } = useQuery({
-    queryKey: ["zr-missed-workforce"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select(
-          "id, full_name, department, role, designation, join_date, created_at, working_days, working_days_of_week"
-        )
-        .eq("status", "active")
-        .in("role", [...WORKFORCE_ROLES])
-        .order("full_name");
-      if (error) throw error;
-      return (data || []).filter((u: any) => isWorkforceMember(u));
-    },
-    staleTime: 60_000,
-  });
-
-  const { data: dailyLogs = [], isLoading: loadingLogs } = useQuery({
-    queryKey: ["zr-missed-daily-logs", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("user_id, log_date, hours")
-        .gte("log_date", startDate)
-        .lte("log_date", endDate)
-        .in("status", ["submitted", "approved"]);
-      if (error) return [];
-      return data || [];
-    },
-  });
-
-  const { data: leaves = [] } = useQuery({
-    queryKey: ["zr-missed-leaves", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("user_id, start_date, end_date, hours")
-        .eq("status", "approved")
-        .lte("start_date", endDate)
-        .gte("end_date", startDate);
-      if (error) return [];
-      return data || [];
-    },
-  });
+  const loadingMissed = loadingReport;
+  const loadingWorkforce = loadingReport;
+  const loadingLogs = loadingReport;
+  const missed = reportBundle?.missed || [];
+  const activeWorkforce = reportBundle?.activeWorkforce || [];
+  const dailyLogs = reportBundle?.dailyLogs || [];
+  const leaves = reportBundle?.leaves || [];
 
   const rows = useMemo<MissedLogRow[]>(() => {
     const hoursByUserDate = new Map<string, number>();
@@ -265,21 +217,15 @@ export function MissedLogsReport() {
 
     setIsSending(true);
     try {
-      const { error } = await supabase.from("notifications").insert({
+      await analyticsApi.sendMissedLogReminder({
         user_id: nudgeRecipientId,
-        type: "missed_log_reminder",
-        channel: "in_app",
-        metadata: {
-          title:
-            nudgeStatus === "Partial"
-              ? "Partial daily log reminder"
-              : "Missed daily log reminder",
-          message: nudgeMessage.trim(),
-          log_date: nudgeDate,
-        },
-        read: false,
+        title:
+          nudgeStatus === "Partial"
+            ? "Partial daily log reminder"
+            : "Missed daily log reminder",
+        message: nudgeMessage.trim(),
+        log_date: nudgeDate,
       });
-      if (error) throw error;
       toast.success(`Reminder sent to ${recipientName}`);
       setNudgeOpen(false);
     } catch (err: any) {

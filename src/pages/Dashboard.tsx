@@ -4,7 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { formatDate, toArabicDigits } from "@/lib/formatters";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { useWorkSettings, formatShiftTime, formatLateness, getPKTDateString, isAttendanceLate } from "@/hooks/useWorkSettings";
 import { addDaysToDateStr, isFullDayLeave, isWithinHourlyLeaveWindow, formatHourlyLeaveWindow } from "@/lib/hourlyLeave";
 import { Button } from "@/components/ui/button";
@@ -43,156 +43,36 @@ function TeamDashboard() {
   const { annualLeaveEntitlement, shiftStart, graceMinutes } = useWorkSettings();
   
 
-  // ——— Shared queries ———
-  const { data: todayRecords = [] } = useQuery({
-    queryKey: ["dashboard-attendance", user?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("*")
-        .eq("user_id", user!.id)
-        .eq("date", today)
-        .order("clock_in", { ascending: true });
-      if (error) throw error;
-      return data || [];
-    },
+  // ——— Aggregated home dashboard bundle ———
+  const currentLeaveYear = getCurrentLeaveYear();
+  const { data: teamHome } = useQuery({
+    queryKey: ["dashboard-team-home", user?.id, today, currentLeaveYear.startYear],
+    queryFn: async () =>
+      analyticsApi.getTeamDashboardHome({
+        today,
+        leaveYearStart: currentLeaveYear.start,
+        leaveYearEnd: currentLeaveYear.end,
+      }),
     enabled: hasProfile && !!user?.id,
   });
 
+  const todayRecords = teamHome?.todayRecords || [];
   const todayRecord = useMemo(() => {
     const active = todayRecords.find((r: any) => !!r.clock_in && !r.clock_out);
     return active || todayRecords[todayRecords.length - 1] || null;
   }, [todayRecords]);
 
-
-  // ——— Employee queries ———
-  const { data: todayLogs } = useQuery({
-    queryKey: ["dashboard-my-logs", user?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("daily_logs").select("*, projects(name)").eq("user_id", user!.id).eq("log_date", today).eq("status", "submitted");
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: hasProfile && !!user?.id,
-  });
-
-  // Leave balance uses the hook's annualLeaveEntitlement (live from system_settings)
-  const currentLeaveYear = getCurrentLeaveYear();
-  const { data: usedLeaveDays = 0 } = useQuery({
-    queryKey: ["my-used-leave-days", user?.id, currentLeaveYear.startYear],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("days_count")
-        .eq("user_id", user!.id)
-        .eq("status", "approved")
-        .gte("start_date", currentLeaveYear.start)
-        .lte("start_date", currentLeaveYear.end);
-      return (data || []).reduce((sum, r) => sum + r.days_count, 0);
-    },
-    enabled: hasProfile && !!user?.id,
-  });
-
+  const todayLogs = teamHome?.todayLogs;
+  const usedLeaveDays = teamHome?.usedLeaveDays ?? 0;
   const annualRemaining = Math.max(0, annualLeaveEntitlement - usedLeaveDays);
-
-  // Half-day hours used
-  const { data: halfDayHours = 0 } = useQuery({
-    queryKey: ["my-half-day-hours", user?.id, currentLeaveYear.startYear],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("hours")
-        .eq("user_id", user!.id)
-        .eq("status", "approved")
-        .not("hours", "is", null)
-        .gte("start_date", currentLeaveYear.start)
-        .lte("start_date", currentLeaveYear.end);
-      return (data || []).reduce((sum, r) => sum + Number(r.hours), 0) % 8;
-    },
-    enabled: hasProfile && !!user?.id,
-  });
-
-  const { data: myProjects } = useQuery({
-    queryKey: ["dashboard-my-projects", user?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("project_members").select("project_id, project_roles(name), projects(id, name, status, clients(name))").eq("user_id", user!.id).is("removed_at", null);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: hasProfile && !!user?.id,
-  });
-
-  const { data: recentLogs } = useQuery({
-    queryKey: ["dashboard-recent-logs", user?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("daily_logs").select("*, projects(name)").eq("user_id", user!.id).eq("status", "submitted").order("log_date", { ascending: false }).limit(5);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: hasProfile && !!user?.id,
-  });
-
-  const { data: urgentAnnouncements } = useQuery({
-    queryKey: ["dashboard-urgent", user?.id],
-    queryFn: async () => {
-      const { data: announcements, error } = await supabase.from("announcements").select("*, announcement_reads(user_id, dismissed)").eq("priority", "urgent").lte("publish_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(5);
-      if (error) throw error;
-      return (announcements || []).filter((a) => {
-        const reads = a.announcement_reads as any[];
-        return !reads?.some((r: any) => r.user_id === user!.id && r.dismissed);
-      });
-    },
-    enabled: hasProfile && !!user?.id,
-  });
- 
-  const { data: unnotifiedProjects } = useQuery({
-    queryKey: ["dashboard-unnotified-projects", user?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("project_members")
-        .select("project_id, projects(name)")
-        .eq("user_id", user!.id)
-        .eq("notified", false)
-        .is("removed_at", null);
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: hasProfile && !!user?.id,
-  });
-
-  const { data: recentLeaves } = useQuery({
-    queryKey: ["dashboard-recent-leaves", user?.id],
-    queryFn: async () => {
-      const thirtyDaysAgo = subDays(new Date(), 30).toISOString();
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("id, status, start_date, end_date, hours, reviewed_at, admin_comment, leave_types(name)")
-        .eq("user_id", user!.id)
-        .in("status", ["approved", "rejected"])
-        .gte("reviewed_at", thirtyDaysAgo)
-        .gte("end_date", getPKTDateString()); // past requests never re-notify
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: hasProfile && !!user?.id,
-  });
-
-  const { data: recentWfh } = useQuery({
-    queryKey: ["dashboard-recent-wfh", user?.id],
-    queryFn: async () => {
-      const thirtyDaysAgo = subDays(new Date(), 30).toISOString();
-      const { data, error } = await supabase
-        .from("remote_work_requests")
-        .select("id, status, start_date, end_date, reviewed_at")
-        .eq("user_id", user!.id)
-        .in("status", ["approved", "rejected"])
-        .gte("reviewed_at", thirtyDaysAgo)
-        .gte("end_date", getPKTDateString()); // past requests never re-notify
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: hasProfile && !!user?.id,
-  });
+  const halfDayHours = teamHome?.halfDayHours ?? 0;
+  const myProjects = teamHome?.myProjects;
+  const recentLogs = teamHome?.recentLogs;
+  const urgentAnnouncements = teamHome?.urgentAnnouncements;
+  const unnotifiedProjects = teamHome?.unnotifiedProjects;
+  const recentLeaves = teamHome?.recentLeaves;
+  const recentWfh = teamHome?.recentWfh;
+  const requestsSeenAt = teamHome?.requestsSeenAt ?? null;
 
   const visibleProjectNotifications = useMemo(() => {
     if (!unnotifiedProjects || !user?.id) return [];
@@ -202,16 +82,6 @@ function TeamDashboard() {
     });
   }, [unnotifiedProjects, user?.id]);
 
-  // "Seen" marker lives in the auth user's metadata (no table/schema change) so a dismissed
-  // request update stays dismissed on every device/browser.
-  const { data: requestsSeenAt } = useQuery({
-    queryKey: ["requests-seen-at", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase.auth.getUser();
-      return (data.user?.user_metadata?.requests_seen_at as string | undefined) ?? null;
-    },
-    enabled: hasProfile && !!user?.id,
-  });
   const isUnseen = (r: any) => !requestsSeenAt || !r.reviewed_at || new Date(r.reviewed_at) > new Date(requestsSeenAt);
 
   const visibleRequestNotifications = useMemo(() => {
@@ -242,12 +112,11 @@ function TeamDashboard() {
   }, [recentLeaves, recentWfh, user?.id, requestBannerDismissTick, requestsSeenAt]);
 
   const { data: teamStatus } = useQuery({
-    queryKey: ["dashboard-team-today"],
+    queryKey: ["dashboard-team-today", today],
     queryFn: async () => {
-      // 1. First try secure, tenant-isolated RPC
-      const { data: rpcData, error: rpcError } = await (supabase.rpc as any)("get_dashboard_team_today", { p_date: today });
-      if (!rpcError && rpcData) {
-        const team = rpcData.map((row: any) => ({
+      const res = await analyticsApi.getTeamTodayStatus(today);
+      if (res.usedRpc && res.rpcData) {
+        const team = res.rpcData.map((row: any) => ({
           id: row.id,
           full_name: row.full_name,
           designation: row.designation,
@@ -278,16 +147,11 @@ function TeamDashboard() {
         });
       }
 
-      // 2. Fallback to direct queries
-      const minD = addDaysToDateStr(today, -1);
-      const maxD = addDaysToDateStr(today, 1);
-      const [{ data: users }, { data: attendance }, { data: todayLeaves }] = await Promise.all([
-        supabase.from("users").select("id, full_name, designation, avatar_url, role, is_on_leave, is_on_leave_from, is_on_leave_to").in("role", [...WORKFORCE_ROLES]).eq("status", "active"),
-        supabase.from("attendance").select("user_id, work_mode, clock_in, clock_out").eq("date", today),
-        supabase.from("leave_requests").select("user_id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)").lte("start_date", maxD).gte("end_date", minD).eq("status", "approved")
-      ]);
-      
-      const attendanceMap = (attendance || []).reduce((acc: any, curr) => {
+      const users = res.users || [];
+      const attendance = res.attendance || [];
+      const todayLeaves = res.todayLeaves || [];
+
+      const attendanceMap = attendance.reduce((acc: any, curr: any) => {
         const existing = acc[curr.user_id];
         if (!existing) {
           acc[curr.user_id] = curr;
@@ -306,7 +170,7 @@ function TeamDashboard() {
       }, {});
 
       const nowMs = Date.now();
-      const leaveMap = (todayLeaves || []).reduce((acc: any, curr: any) => {
+      const leaveMap = todayLeaves.reduce((acc: any, curr: any) => {
         if (isFullDayLeave(curr) && curr.start_date <= today && curr.end_date >= today) {
           acc[curr.user_id] = (curr.leave_types as any)?.name || "Leave";
         } else if (!acc[curr.user_id] && isWithinHourlyLeaveWindow(curr, nowMs)) {
@@ -315,7 +179,7 @@ function TeamDashboard() {
         return acc;
       }, {});
 
-      (users || []).forEach((u: any) => {
+      users.forEach((u: any) => {
         if (!leaveMap[u.id] && u.is_on_leave) {
           const fromOk = !u.is_on_leave_from || u.is_on_leave_from <= today;
           const toOk = !u.is_on_leave_to || u.is_on_leave_to >= today;
@@ -325,13 +189,13 @@ function TeamDashboard() {
         }
       });
 
-      const team = (users || []).map(u => ({
+      const team = users.map((u: any) => ({
         ...u,
         attendance: attendanceMap[u.id] || null,
         onLeave: leaveMap[u.id] || null
       }));
 
-      return team.sort((a, b) => {
+      return team.sort((a: any, b: any) => {
         const aClocked = !!a.attendance?.clock_in;
         const bClocked = !!b.attendance?.clock_in;
         const aLeave = !!a.onLeave;
@@ -348,29 +212,25 @@ function TeamDashboard() {
   });
 
   const dismissAnnouncement = async (announcementId: string) => {
-    await supabase.from("announcement_reads").upsert({ announcement_id: announcementId, user_id: user!.id, dismissed: true }, { onConflict: "announcement_id,user_id" as any });
-    queryClient.invalidateQueries({ queryKey: ["dashboard-urgent"] });
+    await analyticsApi.dismissAnnouncement(announcementId);
+    queryClient.invalidateQueries({ queryKey: ["dashboard-team-home"] });
   };
  
   const dismissProjectNotification = async () => {
     if (!visibleProjectNotifications || visibleProjectNotifications.length === 0) return;
     
-    // Track in localStorage as requested
     visibleProjectNotifications.forEach((p: any) => {
-      const key = `project_notified_${user.id}_${p.project_id}`;
+      const key = `project_notified_${user!.id}_${p.project_id}`;
       localStorage.setItem(key, "true");
     });
     
     const projectIds = visibleProjectNotifications.map((p: any) => p.project_id);
-    const { error } = await supabase
-      .from("project_members")
-      .update({ notified: true })
-      .in("project_id", projectIds)
-      .eq("user_id", user!.id);
-    
-    if (!error) {
-      queryClient.invalidateQueries({ queryKey: ["dashboard-unnotified-projects"] });
+    try {
+      await analyticsApi.dismissProjectNotifications(projectIds);
+      queryClient.invalidateQueries({ queryKey: ["dashboard-team-home"] });
       toast.success(t("dashboard:admin.toasts.notificationDismissed"));
+    } catch {
+      // Non-fatal
     }
   };
 
@@ -383,10 +243,8 @@ function TeamDashboard() {
     });
     
     setRequestBannerDismissTick(t => t + 1);
-    await supabase.auth.updateUser({ data: { requests_seen_at: new Date().toISOString() } });
-    queryClient.invalidateQueries({ queryKey: ["requests-seen-at"] });
-    queryClient.invalidateQueries({ queryKey: ["dashboard-recent-leaves"] });
-    queryClient.invalidateQueries({ queryKey: ["dashboard-recent-wfh"] });
+    await analyticsApi.markRequestsSeen();
+    queryClient.invalidateQueries({ queryKey: ["dashboard-team-home"] });
   };
 
   const isClockedIn = !!todayRecord?.clock_in && !todayRecord?.clock_out;

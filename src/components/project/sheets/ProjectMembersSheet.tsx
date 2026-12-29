@@ -4,7 +4,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
 import { formatNumber } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
-import { supabase } from "@/integrations/supabase/client";
+import { projectsApi } from "@/lib/api/projects";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,69 +72,15 @@ export function ProjectMembersSheet({
   const addMembers = async () => {
     if (selectedUsers.length === 0 || !id) return;
     try {
-      for (const uid of selectedUsers) {
+      const membersPayload = selectedUsers.map((uid) => {
         const emp = allEmployees?.find((e) => e.id === uid);
-        const roleName = emp?.designation || "Member";
-        let roleId: string | null = null;
-        const { data: existingRole } = await supabase
-          .from("project_roles")
-          .select("id")
-          .eq("project_id", id)
-          .eq("name", roleName)
-          .maybeSingle();
-
-        if (existingRole) {
-          roleId = existingRole.id;
-        } else {
-          const { data: newRole } = await supabase
-            .from("project_roles")
-            .insert({ project_id: id, name: roleName })
-            .select("id")
-            .single();
-          roleId = newRole?.id || null;
-        }
-
-        const allocation = userAllocations[uid] ?? 100;
-
-        const { data: existingMember, error: lookupError } = await supabase
-          .from("project_members")
-          .select("id, removed_at")
-          .eq("project_id", id)
-          .eq("user_id", uid)
-          .maybeSingle();
-
-        if (lookupError) throw lookupError;
-
-        if (existingMember) {
-          if (existingMember.removed_at) {
-            const { error: reactivateError } = await supabase
-              .from("project_members")
-              .update({
-                removed_at: null,
-                project_role_id: roleId,
-                allocation_percentage: allocation,
-              } as any)
-              .eq("id", existingMember.id);
-            if (reactivateError) throw reactivateError;
-          }
-        } else {
-          const { error: insertError } = await supabase.from("project_members").insert({
-            project_id: id,
-            user_id: uid,
-            project_role_id: roleId,
-            allocation_percentage: allocation,
-          });
-          if (insertError) throw insertError;
-        }
-
-        await supabase.from("audit_logs").insert({
-          actor_id: profile?.id,
-          action: "project.member_added",
-          target_entity: "project_members",
-          target_id: id,
-          metadata: { user_id: uid, allocation_percentage: allocation },
-        });
-      }
+        return {
+          user_id: uid,
+          role_name: emp?.designation || "Member",
+          allocation_percentage: userAllocations[uid] ?? 100,
+        };
+      });
+      await projectsApi.addMembers(id, membersPayload);
       toast.success(t("membersSheet.toasts.membersAdded", { count: formatNumber(selectedUsers.length) }));
       setSelectedUsers([]);
       setUserAllocations({});

@@ -1,19 +1,18 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { useAuth } from "@/contexts/AuthContext";
 import i18n from "@/i18n";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getPKTDateString, useWorkSettings } from "@/hooks/useWorkSettings";
-import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
 import { formatDate, toArabicDigits } from "@/lib/formatters";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { toSlug } from "@/lib/utils";
 import { isWorkingDay } from "@/lib/workingDays";
 import { donut, lineChart } from "./art";
 import { chartText, Btn, Card, GhostBtn, Head, HealthPill, I, IconBtn, PBar, PIcon, Pill, Row, Seg, Stats, cap, hm, hrs, loc, num, pc, tx, useForms, type Stat } from "./kit";
-import { fetchAll, usePeople, useProjectMetrics } from "./useAdminData";
+import { usePeople, useProjectMetrics } from "./useAdminData";
 
 const shift = (d: string, n: number) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const day = (d: string, f: string) => formatDate(new Date(d + "T00:00:00"), f);
@@ -32,25 +31,18 @@ export function DashboardView() {
   const today = getPKTDateString(), monthStart = today.slice(0, 8) + "01", from = shift(today, -45);
 
   const { data } = useQuery({
-    queryKey: ["admin-dashboard", profile?.tenant_id, today],
-    queryFn: async () => {
-      const [staff, attendance, logs, leaves, remote, holidays] = await Promise.all([
-        fetchAll(() => supabase.from("users").select("id, role, designation, department, join_date, working_days, working_days_of_week" as any).eq("status", "active").in("role", [...WORKFORCE_ROLES])),
-        fetchAll(() => supabase.from("attendance").select("id, user_id, work_mode, is_late").eq("date", today).not("clock_in", "is", null)),
-        f.logs ? fetchAll(() => supabase.from("daily_logs").select("id, user_id, log_date, hours").gte("log_date", from).lte("log_date", today).in("status", ["submitted", "approved"])) : [],
-        f.leave ? fetchAll(() => supabase.from("leave_requests").select("id, user_id, status, start_date, end_date, hours").in("status", ["approved", "pending"])) : [],
-        f.leave ? fetchAll(() => supabase.from("remote_work_requests").select("id").eq("status", "pending")) : [],
-        supabase.from("holidays").select("date").gte("date", from).lte("date", today).then((r) => (r.data || []).map((h) => h.date)),
-      ]);
-      return { staff: staff.filter((u: any) => isWorkforceMember(u) && (!u.join_date || u.join_date <= today)), attendance, logs, leaves, remote, holidays };
-    },
+    queryKey: ["admin-dashboard", profile?.tenant_id, today, f.logs, f.leave, f.audit],
+    queryFn: async () =>
+      analyticsApi.getAdminDashboardOverview({
+        today,
+        from,
+        includeLogs: f.logs,
+        includeLeave: f.leave,
+        includeAudit: f.audit,
+      }),
     refetchInterval: 60000,
   });
-  const { data: audit = [] } = useQuery({
-    queryKey: ["dashboard-audit"],
-    queryFn: async () => { const { data, error } = await supabase.from("audit_logs").select("*, users:actor_id(full_name)").order("created_at", { ascending: false }).limit(10); if (error) throw error; return data || []; },
-    enabled: f.audit,
-  });
+  const audit = data?.audit || [];
 
   const v = useMemo(() => {
     const staff: any[] = data?.staff || [], ids = new Set(staff.map((u) => u.id)), off = new Set(data?.holidays || []), logs: any[] = (data?.logs || []).filter((l: any) => ids.has(l.user_id));

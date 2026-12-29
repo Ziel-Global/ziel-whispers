@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { projectsApi } from "@/lib/api/projects";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Pencil, Plus, Trash2, ChevronDown } from "lucide-react";
@@ -53,14 +53,14 @@ export function ProjectPhasesTab({
 
   const deletePhase = async (phaseId: string) => {
     if (!id) return;
-    const { error } = await supabase.from("project_phases").delete().eq("id", phaseId);
-    if (error) {
+    try {
+      await projectsApi.deletePhase(phaseId);
+      toast.success(t("phases.deletedToast"));
+      setConfirmPhaseDelId(null);
+      queryClient.invalidateQueries({ queryKey: ["project-phases", id] });
+    } catch (error: any) {
       toast.error(translateError(error));
-      return;
     }
-    toast.success(t("phases.deletedToast"));
-    setConfirmPhaseDelId(null);
-    queryClient.invalidateQueries({ queryKey: ["project-phases", id] });
   };
 
   const taskCountForSprint = (sprintId: string) => {

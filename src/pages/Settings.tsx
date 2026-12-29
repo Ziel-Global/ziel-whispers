@@ -16,7 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { GlobalSettingsTab } from "@/components/settings/GlobalSettingsTab";
 import { TenantBrandingSettingsTab } from "@/components/settings/TenantBrandingSettingsTab";
 import { useAuth } from "@/contexts/AuthContext";
-import { supabase } from "@/integrations/supabase/client";
+import { settingsApi } from "@/lib/api";
 import { translateError } from "@/lib/errorTranslator";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import "@/styles/zielRedesign.css";
@@ -158,12 +158,8 @@ export default function SettingsPage() {
   const { data: settings, isLoading } = useQuery({
     queryKey: ["system-settings"],
     queryFn: async () => {
-      const { data } = await supabase.from("system_settings").select("key, value");
-      const map: SettingsMap = {};
-      (data || []).forEach((s) => {
-        map[s.key] = s.value;
-      });
-      return map;
+      const res = await settingsApi.getSystemSettings();
+      return res.settings as SettingsMap;
     },
   });
 
@@ -195,20 +191,11 @@ export default function SettingsPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const tenantId = profile?.tenant_id || "00000000-0000-0000-0000-000000000001";
+      const payload: Record<string, string> = {};
       for (const key of PERSISTED_KEYS) {
-        const value = form[key] ?? defaultsFor(key);
-        await (supabase as any).from("system_settings").upsert(
-          { tenant_id: tenantId, key, value, updated_by: profile?.id },
-          { onConflict: "tenant_id,key" }
-        );
+        payload[key] = form[key] ?? defaultsFor(key);
       }
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "settings.updated",
-        target_entity: "system_settings",
-        metadata: { keys: [...PERSISTED_KEYS] },
-      });
+      await settingsApi.updateSystemSettings(payload);
       queryClient.invalidateQueries({ queryKey: ["system-settings"] });
       queryClient.invalidateQueries({ queryKey: ["system-settings-global"] });
       queryClient.invalidateQueries({ queryKey: ["auto-clockout-display-label"] });

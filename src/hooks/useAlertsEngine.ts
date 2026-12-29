@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { useAuth } from "@/contexts/AuthContext";
 import { getPKTDateString, useWorkSettings } from "@/hooks/useWorkSettings";
 import { WORKFORCE_ROLES, isWorkforceMember } from "@/lib/constants";
@@ -84,152 +84,34 @@ export function useAlertsEngine() {
     }
   }, []);
 
-  // 1. Fetch Active Workforce Users (exclude admins, platform admins, and clients)
-  const { data: users = [], isLoading: isLoadingUsers } = useQuery({
-    queryKey: ["alerts-engine-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, full_name, email, role, department, designation, status")
-        .eq("status", "active")
-        .in("role", [...WORKFORCE_ROLES]);
-      if (error) throw error;
-      return (data || []).filter((u) => isWorkforceMember(u));
-    },
+  // Aggregated Alerts Source Data (all 12 rules)
+  const { data: alertsBundle, isLoading: isLoadingAlerts } = useQuery({
+    queryKey: ["alerts-engine-source", todayStr, fourteenDaysAgoStr, thirtyDaysAgoStr],
+    queryFn: async () =>
+      analyticsApi.getAlertsSource({
+        today: todayStr,
+        fourteenDaysAgo: fourteenDaysAgoStr,
+        thirtyDaysAgo: thirtyDaysAgoStr,
+      }),
   });
 
-  // 2. Fetch Projects
-  const { data: projects = [], isLoading: isLoadingProjects } = useQuery({
-    queryKey: ["alerts-engine-projects"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("id, name, status, budget_hours, baseline_end_date, is_billable");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 3. Fetch Daily Logs (cumulative for project budget burn + recent for utilization/missing/idle)
-  const { data: dailyLogs = [], isLoading: isLoadingLogs } = useQuery({
-    queryKey: ["alerts-engine-logs"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, user_id, project_id, task_id, log_date, hours, status, is_late")
-        .in("status", ["submitted", "approved"]);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 4. Fetch 30-day Attendance
-  const { data: attendanceRecords = [], isLoading: isLoadingAttendance } = useQuery({
-    queryKey: ["alerts-engine-attendance", thirtyDaysAgoStr],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("id, user_id, date, minutes_late")
-        .gte("date", thirtyDaysAgoStr);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 5. Fetch Active / Flagged Tasks (for Blocker Aging + Task Idle)
-  const { data: tasks = [], isLoading: isLoadingTasks } = useQuery({
-    queryKey: ["alerts-engine-tasks"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("tasks")
-        .select("id, title, assigned_to, status, priority, is_flagged, created_at, started_at, completed_at, projects (name)")
-        .or("is_flagged.eq.true,status.eq.in_progress");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 5b. Fetch recent task status history (for Task Idle rule)
-  const { data: recentTaskHistory = [] } = useQuery({
-    queryKey: ["alerts-engine-task-history", fourteenDaysAgoStr],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("task_status_history")
-        .select("task_id, changed_at")
-        .gte("changed_at", fourteenDaysAgoStr);
-      if (error) return [];
-      return data || [];
-    },
-  });
-
-  // 6. Fetch Pending Leaves (no ambiguous users embed — resolve name from users map)
-  const { data: pendingLeaves = [], isLoading: isLoadingLeaves } = useQuery({
-    queryKey: ["alerts-engine-leaves"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("id, user_id, created_at, status, hours")
-        .eq("status", "pending");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 6b. Fetch Approved Leaves in last 14 days (for RULE_02 Underutilization & RULE_03 Missing Logs)
-  const { data: approvedLeaves14d = [] } = useQuery({
-    queryKey: ["alerts-engine-approved-leaves", fourteenDaysAgoStr, todayStr],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select("id, user_id, start_date, end_date, days_count, hours, status")
-        .eq("status", "approved")
-        .lte("start_date", todayStr)
-        .gte("end_date", fourteenDaysAgoStr);
-      if (error) return [];
-      return data || [];
-    },
-  });
-
-  // 7. Fetch Project Allocations
-  const { data: projectMembers = [] } = useQuery({
-    queryKey: ["alerts-engine-memberships"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("project_members")
-        .select("id, user_id, project_id, allocation_percentage")
-        .is("removed_at", null);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 8. Fetch Pending Client Action Items (RULE_10)
-  const { data: clientActionItems = [] } = useQuery({
-    queryKey: ["alerts-engine-client-actions"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("client_action_items")
-        .select("id, title, status, due_date, projects (name)")
-        .eq("status", "pending");
-      if (error) return [];
-      return data || [];
-    },
-  });
-
-  // 9. Fetch Recent Failed Login Attempts (RULE_12)
-  const { data: recentLogins = [] } = useQuery({
-    queryKey: ["alerts-engine-logins"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("login_attempts")
-        .select("id, email, success, attempted_at, ip_address")
-        .eq("success", false)
-        .order("attempted_at", { ascending: false })
-        .limit(100);
-      if (error) return [];
-      return data || [];
-    },
-  });
+  const isLoadingUsers = isLoadingAlerts;
+  const isLoadingProjects = isLoadingAlerts;
+  const isLoadingLogs = isLoadingAlerts;
+  const isLoadingAttendance = isLoadingAlerts;
+  const isLoadingTasks = isLoadingAlerts;
+  const isLoadingLeaves = isLoadingAlerts;
+  const users = alertsBundle?.users || [];
+  const projects = alertsBundle?.projects || [];
+  const dailyLogs = alertsBundle?.dailyLogs || [];
+  const attendanceRecords = alertsBundle?.attendanceRecords || [];
+  const tasks = alertsBundle?.tasks || [];
+  const recentTaskHistory = alertsBundle?.recentTaskHistory || [];
+  const pendingLeaves = alertsBundle?.pendingLeaves || [];
+  const approvedLeaves14d = alertsBundle?.approvedLeaves14d || [];
+  const projectMembers = alertsBundle?.projectMembers || [];
+  const clientActionItems = alertsBundle?.clientActionItems || [];
+  const recentLogins = alertsBundle?.recentLogins || [];
 
   // Run Alert Rule Evaluations (All 12 Blueprint Rules)
   const allGeneratedAlerts = useMemo(() => {

@@ -1,4 +1,5 @@
 import { ExternalLink } from "lucide-react";
+import { formatTimerDuration } from "@/lib/taskTimer";
 import {
   Sheet,
   SheetContent,
@@ -50,8 +51,13 @@ export function TaskActivityDrawer({
   );
   const selectedTotalMins = selectedSessions.reduce((s, r) => s + r.durationMinutes, 0);
   const lifetimeMins = allTaskSessions.reduce((s, r) => s + r.durationMinutes, 0);
+  const lifetimeSeconds = allTaskSessions.reduce(
+    (s, r) => s + (r.durationSeconds ?? r.durationMinutes * 60),
+    0
+  );
   const latest = getLatestSession(allTaskSessions);
-  const isRunning = allTaskSessions.some((s) => s.running);
+  const runningSession = allTaskSessions.find((s) => s.running);
+  const isRunning = Boolean(runningSession);
 
   const periodSummaries = (["Today", "This week", "This month"] as const).map((p) => {
     const [a, b] = getPeriodRange(p, todayPKT, todayPKT, todayPKT);
@@ -74,7 +80,10 @@ export function TaskActivityDrawer({
           ? formatMinutesHM(Math.round(task.estimated_hours * 60))
           : "Not set",
     },
-    { label: "Lifetime session time", value: formatMinutesHM(lifetimeMins) },
+    {
+      label: "Lifetime session time",
+      value: isRunning ? formatTimerDuration(lifetimeSeconds) : formatMinutesHM(lifetimeMins),
+    },
     {
       label: "Start / due",
       value: `${formatShortDate(startDateStr)} / ${
@@ -112,7 +121,11 @@ export function TaskActivityDrawer({
               </small>
             </div>
             <StatusPill
-              label={isRunning ? "Working now" : task.statusName}
+              label={
+                isRunning && runningSession
+                  ? `Working now · ${formatTimerDuration(runningSession.durationSeconds)}`
+                  : task.statusName
+              }
               tone={isRunning ? "green" : "neutral"}
             />
           </div>
@@ -142,6 +155,8 @@ export function TaskActivityDrawer({
           <EffortBar
             loggedMinutes={lifetimeMins}
             estimateHours={task.estimated_hours}
+            liveTotalSeconds={isRunning ? lifetimeSeconds : undefined}
+            liveSessionSeconds={runningSession?.durationSeconds}
           />
 
           <div className="ac-drawer-heading">

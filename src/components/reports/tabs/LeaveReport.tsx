@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   ZrDataTable,
@@ -52,20 +52,8 @@ export function LeaveReport() {
   const { data: requests = [], isLoading } = useQuery({
     queryKey: ["zr-leave-report", startDate, endDate],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select(
-          "id, start_date, end_date, days_count, hours, status, users!leave_requests_user_id_fkey(full_name, department, role, designation), leave_types(name)"
-        )
-        .lte("start_date", endDate)
-        .gte("end_date", startDate)
-        .order("start_date", { ascending: false });
-      if (error) throw error;
-      return (data || []).filter((r: any) => {
-        const u = r.users as any;
-        if (!u) return false;
-        return WORKFORCE_ROLES.includes(u.role) && isWorkforceMember(u);
-      });
+      const res = await analyticsApi.getLeaveReport(startDate, endDate);
+      return res.requests || [];
     },
   });
 

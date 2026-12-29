@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { formatTimerDuration } from "@/lib/taskTimer";
 import type { ActivitySort, ActivityUser, TeamActivityComputed } from "../types";
 import { formatMinutesHM, getLatestSession } from "../utils";
 import {
@@ -36,18 +37,23 @@ export function TaskViewTab({
   const userMap = new Map(users.map((u) => [u.id, u]));
 
   const sortedTasks = computed.tasks.slice().sort((a, b) => {
+    const aAll = computed.taskRecordsMap.get(a.id) ?? [];
+    const bAll = computed.taskRecordsMap.get(b.id) ?? [];
+    const aRunning = aAll.some((r) => r.running);
+    const bRunning = bAll.some((r) => r.running);
     if (sort === "Name") return a.title.localeCompare(b.title);
-    const aPeriodMins = (computed.taskPeriodRecordsMap.get(a.id) ?? []).reduce(
-      (s, r) => s + r.durationMinutes,
+    const aPeriodSec = (computed.taskPeriodRecordsMap.get(a.id) ?? []).reduce(
+      (s, r) => s + (r.durationSeconds ?? r.durationMinutes * 60),
       0
     );
-    const bPeriodMins = (computed.taskPeriodRecordsMap.get(b.id) ?? []).reduce(
-      (s, r) => s + r.durationMinutes,
+    const bPeriodSec = (computed.taskPeriodRecordsMap.get(b.id) ?? []).reduce(
+      (s, r) => s + (r.durationSeconds ?? r.durationMinutes * 60),
       0
     );
-    if (sort === "Most hours") return bPeriodMins - aPeriodMins;
-    const aLast = getLatestSession(computed.taskRecordsMap.get(a.id) ?? []);
-    const bLast = getLatestSession(computed.taskRecordsMap.get(b.id) ?? []);
+    if (sort === "Most hours") return bPeriodSec - aPeriodSec;
+    if (aRunning !== bRunning) return Number(bRunning) - Number(aRunning);
+    const aLast = getLatestSession(aAll);
+    const bLast = getLatestSession(bAll);
     return (
       (bLast?.endAt ?? 0) - (aLast?.endAt ?? 0) ||
       (bLast?.date ?? "").localeCompare(aLast?.date ?? "")
@@ -85,7 +91,15 @@ export function TaskViewTab({
               const periodRecords = computed.taskPeriodRecordsMap.get(task.id) ?? [];
               const allRecords = computed.taskRecordsMap.get(task.id) ?? [];
               const periodMins = periodRecords.reduce((s, r) => s + r.durationMinutes, 0);
-              const isRunning = periodRecords.some((r) => r.running);
+              const periodSecs = periodRecords.reduce(
+                (s, r) => s + (r.durationSeconds ?? r.durationMinutes * 60),
+                0
+              );
+              const runningSession =
+                periodRecords.find((r) => r.running) ?? allRecords.find((r) => r.running);
+              const isRunning = Boolean(runningSession);
+              const totalTaskSecs = computed.taskTotalSeconds.get(task.id) ?? 0;
+              const hasDraftLogged = !isRunning && periodRecords.some((r) => r.isDraft);
               const flags = computed.taskFlagsMap.get(task.id);
 
               return (
@@ -113,13 +127,26 @@ export function TaskViewTab({
                   </td>
 
                   <td className="ac-number">
-                    <strong>{formatMinutesHM(periodMins)}</strong>
+                    {isRunning && runningSession ? (
+                      <>
+                        <strong className="ac-live-number font-mono text-[#15803d]">
+                          {formatTimerDuration(periodSecs || runningSession.durationSeconds)}
+                        </strong>
+                        <small className="ac-live-label ac-live-number font-mono">
+                          Session {formatTimerDuration(runningSession.durationSeconds)}
+                        </small>
+                      </>
+                    ) : (
+                      <strong>{formatMinutesHM(periodMins)}</strong>
+                    )}
                   </td>
 
                   <td>
                     <EffortBar
                       loggedMinutes={computed.taskTotalMinutes.get(task.id) ?? 0}
                       estimateHours={task.estimated_hours}
+                      liveTotalSeconds={isRunning ? totalTaskSecs : undefined}
+                      liveSessionSeconds={runningSession?.durationSeconds}
                     />
                   </td>
 
@@ -131,9 +158,20 @@ export function TaskViewTab({
 
                   <td>
                     <StatusPill
-                      label={isRunning ? "Working now" : task.statusName}
-                      tone={isRunning ? "green" : "neutral"}
+                      label={
+                        isRunning && runningSession
+                          ? `Working now · ${formatTimerDuration(runningSession.durationSeconds)}`
+                          : hasDraftLogged
+                          ? "Draft logged"
+                          : task.statusName
+                      }
+                      tone={isRunning ? "green" : hasDraftLogged ? "amber" : "neutral"}
                     />
+                    {isRunning && (
+                      <small className="ac-muted" style={{ display: "block", marginTop: 2 }}>
+                        {task.statusName}
+                      </small>
+                    )}
                     {flags?.over && <small className="ac-over">Over estimate</small>}
                   </td>
 

@@ -1,7 +1,8 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { projectsApi } from "@/lib/api/projects";
+import { tasksApi } from "@/lib/api/tasks";
 import { toast } from "sonner";
 import { translateError } from "@/lib/errorTranslator";
 import { formatNumber } from "@/lib/formatters";
@@ -12,7 +13,7 @@ import {
   validateLocalizedField,
   buildTranslationsPayload,
 } from "@/lib/localizedContent";
-import { createProjectRelatedNotifications, getProjectAdminManagerIds, notifyTaskAssigned } from "@/lib/notification-helpers";
+import { createProjectRelatedNotifications, notifyTaskAssigned } from "@/lib/notification-helpers";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -156,9 +157,19 @@ export default function ProjectDetailPage() {
   }, [adminUi, urlParams, tasks, setViewTaskData, setSearchParams]);
 
   // Admins see a task as a full page. The open task is in the address (?view=), so Back and refresh work.
+  // For non-admin views (e.g. Employee Task Detail modal), also keep viewTaskData synced when tasks refetch
+  // so Admin updates like estimated_hours reflect live without closing the modal.
   const viewId = adminUi ? urlParams.get("view") : null;
   useEffect(() => {
-    if (adminUi) setViewTaskData((viewId && (tasks || []).find((t: any) => t.id === viewId)) || null);
+    if (adminUi) {
+      setViewTaskData((viewId && (tasks || []).find((t: any) => t.id === viewId)) || null);
+    } else if (tasks && tasks.length > 0) {
+      setViewTaskData((prev: any) => {
+        if (!prev?.id) return prev;
+        const fresh = tasks.find((t: any) => t.id === prev.id);
+        return fresh ?? prev;
+      });
+    }
   }, [adminUi, viewId, tasks, setViewTaskData]);
   const openTask = (task: any) => {
     if (!adminUi) { setViewTaskData(task); return; }
@@ -319,20 +330,17 @@ export default function ProjectDetailPage() {
   const doStatusChange = async (newStatus: string) => {
     if (!id) return;
     setCompletionWarning(false);
-    await supabase.from("projects").update({ status: newStatus, status_note: statusNote || null }).eq("id", id);
-    await supabase.from("audit_logs").insert({
-      actor_id: profile?.id,
-      action: "project.status_changed",
-      target_entity: "projects",
-      target_id: id,
-      metadata: { new_status: newStatus },
-    });
-    toast.success(
-      t("page.statusChanged", {
-        status: t(`common:statuses.${newStatus}`, newStatus),
-      })
-    );
-    queryClient.invalidateQueries({ queryKey: ["project", id] });
+    try {
+      await tasksApi.updateProjectStatus(id, newStatus, statusNote || null);
+      toast.success(
+        t("page.statusChanged", {
+          status: t(`common:statuses.${newStatus}`, newStatus),
+        })
+      );
+      queryClient.invalidateQueries({ queryKey: ["project", id] });
+    } catch (err) {
+      toast.error(translateError(err));
+    }
   };
 
   const saveStatusNote = async () => {
@@ -345,12 +353,13 @@ export default function ProjectDetailPage() {
     const translations = buildTranslationsPayload((project as any)?.translations, language, {
       status_note: statusNoteTranslated,
     });
-    await supabase
-      .from("projects")
-      .update({ status_note: statusNote.trim() || null, translations } as any)
-      .eq("id", id);
-    toast.success(t("page.noteSaved"));
-    queryClient.invalidateQueries({ queryKey: ["project", id] });
+    try {
+      await projectsApi.update(id, { status_note: statusNote.trim() || null, translations });
+      toast.success(t("page.noteSaved"));
+      queryClient.invalidateQueries({ queryKey: ["project", id] });
+    } catch (err) {
+      toast.error(translateError(err));
+    }
   };
 
   const addStatusUpdate = async () => {
@@ -364,15 +373,13 @@ export default function ProjectDetailPage() {
       summary: newStatusUpdateTranslated,
     });
     const visibleToClient = newStatusUpdateVisible;
-    const { error } = await supabase.from("project_status_updates").insert({
-      project_id: id,
-      author_id: profile.id,
-      author_type: "human",
-      summary: newStatusUpdate.trim(),
-      translations,
-      visible_to_client: visibleToClient,
-    } as any);
-    if (error) {
+    try {
+      await tasksApi.createProjectStatusUpdate(id, {
+        summary: newStatusUpdate.trim(),
+        translations,
+        visible_to_client: visibleToClient,
+      });
+    } catch (error) {
       toast.error(translateError(error));
       return;
     }
@@ -400,32 +407,18 @@ export default function ProjectDetailPage() {
   ): Promise<boolean> => {
     if (!taskId) return false;
 
-    const { data: taskRow } = await supabase.from("tasks").select("is_flagged, title, translations").eq("id", taskId).maybeSingle();
-    const { data: openBlockers } = await supabase
-      .from("task_blockers")
-      .select("id, description, translations, created_at, raised_by, status, client_visible")
-      .eq("task_id", taskId)
-      .eq("status", "open");
-
-    const isTaskFlagged = taskRow?.is_flagged === true;
+    const { task: taskRow, isFlagged: isTaskFlagged, openBlockers } =
+      await tasksApi.getOpenBlockers(taskId);
     const hasOpenBlockers = !!(openBlockers && openBlockers.length > 0);
 
     if (isTaskFlagged || hasOpenBlockers) {
       let mapped: BlockerDetail[] = [];
       if (openBlockers && openBlockers.length > 0) {
-        const raiserIds = Array.from(new Set(openBlockers.map((b: any) => b.raised_by).filter(Boolean)));
-        const userNameMap: Record<string, string> = {};
-        if (raiserIds.length > 0) {
-          const { data: usersData } = await supabase.from("users").select("id, full_name").in("id", raiserIds);
-          (usersData || []).forEach((u: any) => {
-            userNameMap[u.id] = u.full_name;
-          });
-        }
         mapped = openBlockers.map((b: any) => ({
           id: b.id,
           description: getLocalizedText(b.description, (b as any).translations, "description", language),
           created_at: b.created_at,
-          raised_by_name: userNameMap[b.raised_by] || t("common.teamMember"),
+          raised_by_name: b.raised_by_name || t("common.teamMember"),
           status: b.status,
           client_visible: b.client_visible,
         }));
@@ -572,11 +565,7 @@ export default function ProjectDetailPage() {
       description: descLocPlain,
     });
     try {
-      const { data: oldTask } = await supabase
-        .from("tasks")
-        .select("assigned_to, completed_at, status_id, parent_id")
-        .eq("id", editTaskId)
-        .single();
+      const { task: oldTask } = await tasksApi.getTask(editTaskId);
 
       const updates: any = {
         title: editTaskTitle.trim(),
@@ -613,9 +602,14 @@ export default function ProjectDetailPage() {
         if (isBlocked) return;
       }
 
-      const { error } = await supabase.from("tasks").update(updates).eq("id", editTaskId);
-      if (error) {
-        if (error.message.toLowerCase().includes("blocker")) {
+      const parentId = editTaskParentId || oldTask?.parent_id;
+      try {
+        await tasksApi.updateTask(editTaskId, {
+          ...updates,
+          ...(parentId && !editTaskIsContainer ? { recompute_parent_id: parentId } : {}),
+        });
+      } catch (error: any) {
+        if (String(error?.message || "").toLowerCase().includes("blocker")) {
           await checkAndTriggerBlockerAlert(editTaskId, editTaskTitle.trim(), "assignee");
           return;
         }
@@ -633,6 +627,7 @@ export default function ProjectDetailPage() {
         }
         try {
           await changeTaskStatus(editTaskId, editTaskStatusId, isAdmin ? "admin" : "system");
+          queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
           queryClient.invalidateQueries({ queryKey: ["project-automation-rule-runs", id] });
           queryClient.invalidateQueries({ queryKey: ["task-comments-view", editTaskId] });
         } catch (statusErr: any) {
@@ -645,23 +640,6 @@ export default function ProjectDetailPage() {
           }
           throw statusErr;
         }
-      }
-
-      // Keep parent estimate in sync when a subtask's hours change
-      const parentId = editTaskParentId || oldTask?.parent_id;
-      if (parentId && !editTaskIsContainer) {
-        const { data: siblings } = await supabase
-          .from("tasks")
-          .select("estimated_hours")
-          .eq("parent_id", parentId);
-        const sum = (siblings || []).reduce(
-          (acc: number, c: any) => acc + (Number(c.estimated_hours) || 0),
-          0
-        );
-        await supabase
-          .from("tasks")
-          .update({ estimated_hours: sum > 0 ? sum : null })
-          .eq("id", parentId);
       }
 
       toast.success(t("page.taskUpdated"));
@@ -680,24 +658,6 @@ export default function ProjectDetailPage() {
           priority: editTaskPriority || null,
           event: assigneeChanged ? "assigned" : "updated",
         });
-      }
-
-      if (wasCompleted) {
-        const adminIds = await getProjectAdminManagerIds(id, profile?.id);
-        const notifyIds = new Set(adminIds);
-        if (oldAssignedTo && oldAssignedTo !== profile?.id) notifyIds.add(oldAssignedTo);
-        const notifications = Array.from(notifyIds).map((userId) => ({
-          user_id: userId,
-          type: "task_returned",
-          channel: "in_app",
-          metadata: {
-            title: "Task Returned",
-            message: `${profile.full_name} moved task "${editTaskTitle.trim()}" back from completed in project "${project?.name}"`,
-            project_id: id,
-          },
-          read: false,
-        }));
-        if (notifications.length > 0) await supabase.from("notifications").insert(notifications);
       }
 
       await createProjectRelatedNotifications({
@@ -734,8 +694,9 @@ export default function ProjectDetailPage() {
     }
     const newOwner = "assigned_to" in updates && updates.assigned_to !== task.assigned_to;
     if (newOwner && (await checkAndTriggerBlockerAlert(task.id, task.title, "assignee"))) return false;
-    const { error } = await supabase.from("tasks").update(updates as any).eq("id", task.id);
-    if (error) {
+    try {
+      await tasksApi.updateTask(task.id, updates);
+    } catch (error) {
       toast.error(translateError(error));
       return false;
     }
@@ -768,60 +729,41 @@ export default function ProjectDetailPage() {
 
   const deleteTask = async () => {
     if (!deleteTaskConfirmId || !id) return;
-    const { data: delTask } = await supabase
-      .from("tasks")
-      .select("status_id, title, parent_id, assigned_to")
-      .eq("id", deleteTaskConfirmId)
-      .single();
-    if (delTask?.status_id && doneStatusIds.has(delTask.status_id)) {
-      toast.warning(t("page.deletingCompletedWarning"));
-    }
-    const parentId = delTask?.parent_id || null;
-    const { error } = await supabase.from("tasks").delete().eq("id", deleteTaskConfirmId);
-    if (error) {
-      toast.error(translateError(error));
-      return;
-    }
-    if (parentId) {
-      const { data: siblings } = await supabase
-        .from("tasks")
-        .select("estimated_hours")
-        .eq("parent_id", parentId);
-      const sum = (siblings || []).reduce(
-        (acc: number, c: any) => acc + (Number(c.estimated_hours) || 0),
-        0
-      );
-      await supabase
-        .from("tasks")
-        .update({ estimated_hours: sum > 0 ? sum : null })
-        .eq("id", parentId);
-    }
-    setDeleteTaskConfirmId(null);
-    toast.success(t("page.taskDeleted"));
-    queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
+    try {
+      const res = await tasksApi.deleteTask(deleteTaskConfirmId);
+      const delTask = res.deletedTask;
+      if (delTask?.status_id && doneStatusIds.has(delTask.status_id)) {
+        toast.warning(t("page.deletingCompletedWarning"));
+      }
+      setDeleteTaskConfirmId(null);
+      toast.success(t("page.taskDeleted"));
+      queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
 
-    await createProjectRelatedNotifications({
-      createdByUserId: profile?.id || "",
-      projectId: id,
-      type: "task_deleted",
-      title: "Task Deleted",
-      message: `${profile?.full_name || "A user"} deleted task "${delTask?.title || "(untitled)"}" in project "${project?.name}"`,
-      recipientUserIds: [delTask?.assigned_to],
-    });
+      await createProjectRelatedNotifications({
+        createdByUserId: profile?.id || "",
+        projectId: id,
+        type: "task_deleted",
+        title: "Task Deleted",
+        message: `${profile?.full_name || "A user"} deleted task "${delTask?.title || "(untitled)"}" in project "${project?.name}"`,
+        recipientUserIds: [delTask?.assigned_to],
+      });
+    } catch (error) {
+      toast.error(translateError(error));
+    }
   };
 
   const bulkDeleteTasks = async () => {
     const ids = Array.from(selectedTaskIds);
     if (ids.length === 0 || !id) return;
-    const { error } = await supabase.from("tasks").delete().in("id", ids);
-    if (error) {
+    try {
+      await tasksApi.bulkDeleteTasks(ids);
+      setSelectedTaskIds(new Set());
+      setBulkTaskDeleteOpen(false);
+      toast.success(t("page.bulkTasksDeleted", { count: formatNumber(ids.length) }));
+      queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
+    } catch (error) {
       toast.error(translateError(error));
-      return;
     }
-    setSelectedTaskIds(new Set());
-    setBulkTaskDeleteOpen(false);
-    toast.success(t("page.bulkTasksDeleted", { count: formatNumber(ids.length) }));
-    queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
   };
 
   const handleCSVUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -954,8 +896,7 @@ export default function ProjectDetailPage() {
         }));
 
       if (inserts.length > 0) {
-        const { error } = await supabase.from("tasks").insert(inserts);
-        if (error) throw error;
+        await tasksApi.bulkCreateTasks(inserts);
       }
       toast.success(t("page.tasksAdded", { count: formatNumber(inserts.length) }));
       setBulkTaskOpen(false);
@@ -979,13 +920,11 @@ export default function ProjectDetailPage() {
     }
     const translations = buildTranslationsPayload(null, language, { title: phaseTitleLoc });
     try {
-      const { error } = await supabase.from("project_phases").insert({
-        project_id: id,
+      await tasksApi.createPhase(id, {
         title: phaseTitle.trim(),
         due_date: phaseDueDate || null,
         translations,
-      } as any);
-      if (error) throw error;
+      });
       toast.success(t("page.phaseCreated"));
       setAddPhaseOpen(false);
       setPhaseTitle("");
@@ -1006,25 +945,18 @@ export default function ProjectDetailPage() {
       return;
     }
     const translations = buildTranslationsPayload(null, language, { name: sprintNameLoc });
-    const { data: newSprint, error } = await supabase
-      .from("sprints")
-      .insert({
-        project_id: id,
+    try {
+      await tasksApi.createSprintWithTasks(id, {
         phase_id: sprintPhaseId || null,
         name: sprintName.trim(),
         start_date: sprintStartDate,
         end_date: sprintEndDate,
         translations,
-      } as any)
-      .select("id")
-      .single();
-
-    if (error) {
+        task_ids: sprintTaskIds,
+      });
+    } catch (error) {
       toast.error(translateError(error));
       return;
-    }
-    if (sprintTaskIds.length > 0 && newSprint) {
-      await supabase.from("tasks").update({ sprint_id: newSprint.id }).in("id", sprintTaskIds);
     }
     toast.success(t("page.sprintCreated"));
     setAddSprintOpen(false);
@@ -1063,39 +995,28 @@ export default function ProjectDetailPage() {
     const translations = buildTranslationsPayload(editSprintExistingTranslations, language, {
       name: editSprintNameLoc,
     });
-    const updates: any = {
-      name: editSprintName.trim(),
-      start_date: editSprintStartDate,
-      end_date: editSprintEndDate,
-      phase_id: editSprintPhaseId || null,
-      translations,
-    };
-    if (editSprintStatus) updates.status = editSprintStatus;
+    const previouslyAssigned = (tasks || []).filter((t: any) => t.sprint_id === editSprintId);
+    const toUnassignIds = previouslyAssigned
+      .filter((t: any) => !editSprintTaskIds.includes(t.id))
+      .map((t: any) => t.id);
+    const assignTaskIds = (tasks || [])
+      .filter((t: any) => editSprintTaskIds.includes(t.id))
+      .map((t: any) => t.id);
 
-    const { error } = await supabase.from("sprints").update(updates).eq("id", editSprintId);
-    if (error) {
+    try {
+      await tasksApi.updateSprintWithTasks(editSprintId, {
+        name: editSprintName.trim(),
+        start_date: editSprintStartDate,
+        end_date: editSprintEndDate,
+        phase_id: editSprintPhaseId || null,
+        status: editSprintStatus || undefined,
+        translations,
+        unassign_task_ids: toUnassignIds,
+        assign_task_ids: assignTaskIds,
+      });
+    } catch (error) {
       toast.error(translateError(error));
       return;
-    }
-
-    const previouslyAssigned = (tasks || []).filter((t: any) => t.sprint_id === editSprintId);
-    const toUnassign = previouslyAssigned.filter((t: any) => !editSprintTaskIds.includes(t.id));
-    const toUnassignIds = toUnassign.map((t: any) => t.id);
-    if (toUnassignIds.length > 0) {
-      const { error: unassignErr } = await supabase.from("tasks").update({
-        sprint_id: null,
-      }).in("id", toUnassignIds);
-      if (unassignErr) { toast.error(translateError(unassignErr)); return; }
-    }
-    if (editSprintTaskIds.length > 0) {
-      const assignTasks = (tasks || []).filter((t: any) => editSprintTaskIds.includes(t.id));
-
-      if (assignTasks.length > 0) {
-        const { error: assignErr } = await supabase.from("tasks").update({
-          sprint_id: editSprintId,
-        }).in("id", assignTasks.map((t: any) => t.id));
-        if (assignErr) { toast.error(translateError(assignErr)); return; }
-      }
     }
 
     toast.success(t("page.sprintUpdated"));
@@ -1108,14 +1029,14 @@ export default function ProjectDetailPage() {
 
   const deleteSprint = async (sprintId: string) => {
     if (!confirm(t("page.confirmDeleteSprint")) || !id) return;
-    const { error } = await supabase.from("sprints").delete().eq("id", sprintId);
-    if (error) {
+    try {
+      await projectsApi.deleteSprint(sprintId);
+      toast.success(t("page.sprintDeleted"));
+      queryClient.invalidateQueries({ queryKey: ["project-sprints", id] });
+      queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
+    } catch (error) {
       toast.error(translateError(error));
-      return;
     }
-    toast.success(t("page.sprintDeleted"));
-    queryClient.invalidateQueries({ queryKey: ["project-sprints", id] });
-    queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
   };
 
   const openSprintTasks = (sprint: any) => {
@@ -1162,24 +1083,17 @@ export default function ProjectDetailPage() {
     }
     const payload = { ...values, name: values.name.trim(), description: values.description.trim() };
 
-    if (editRuleId) {
-      const { error } = await supabase.from("automation_rules").update(payload).eq("id", editRuleId);
-      if (error) {
-        toast.error(translateError(error));
-        return;
+    try {
+      if (editRuleId) {
+        await tasksApi.updateAutomationRule(editRuleId, payload);
+        toast.success(t("page.ruleUpdated"));
+      } else {
+        await tasksApi.createAutomationRule(id, payload);
+        toast.success(t("page.ruleCreated"));
       }
-      toast.success(t("page.ruleUpdated"));
-    } else {
-      const { error } = await supabase.from("automation_rules").insert({
-        ...payload,
-        project_id: id,
-        created_by: profile.id,
-      });
-      if (error) {
-        toast.error(translateError(error));
-        return;
-      }
-      toast.success(t("page.ruleCreated"));
+    } catch (error) {
+      toast.error(translateError(error));
+      return;
     }
     setAutomationRulesOpen(false);
     resetRuleForm();
@@ -1189,35 +1103,31 @@ export default function ProjectDetailPage() {
 
   const toggleRuleStatus = async (ruleId: string, enabled: boolean) => {
     if (!id) return;
-    const { error } = await supabase
-      .from("automation_rules")
-      .update({ status: enabled ? "enabled" : "disabled" })
-      .eq("id", ruleId);
-    if (error) {
+    try {
+      await tasksApi.updateAutomationRule(ruleId, { status: enabled ? "enabled" : "disabled" });
+      queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
+    } catch (error) {
       toast.error(translateError(error));
-      return;
     }
-    queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
   };
 
   const deleteAutomationRule = async () => {
     if (!deleteRuleConfirmId || !id) return;
-    const { error } = await supabase.from("automation_rules").delete().eq("id", deleteRuleConfirmId);
-    if (error) {
+    try {
+      await tasksApi.deleteAutomationRule(deleteRuleConfirmId);
+      setDeleteRuleConfirmId(null);
+      toast.success(t("page.ruleDeleted"));
+      queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
+      queryClient.invalidateQueries({ queryKey: ["project-automation-rule-runs", id] });
+    } catch (error) {
       toast.error(translateError(error));
-      return;
     }
-    setDeleteRuleConfirmId(null);
-    toast.success(t("page.ruleDeleted"));
-    queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
-    queryClient.invalidateQueries({ queryKey: ["project-automation-rule-runs", id] });
   };
 
   const updateProjectCommercials = async (vals: any) => {
     if (!id) return;
     try {
-      const { error } = await supabase.from("projects").update(vals).eq("id", id);
-      if (error) throw error;
+      await projectsApi.update(id, vals);
       queryClient.invalidateQueries({ queryKey: ["project", id] });
       queryClient.invalidateQueries({ queryKey: ["module5-projects"] });
     } catch (err: any) {
@@ -1228,8 +1138,7 @@ export default function ProjectDetailPage() {
   const saveProjectSettings = async (vals: any) => {
     if (!id) return;
     try {
-      const { error } = await supabase.from("project_settings").update(vals).eq("project_id", id);
-      if (error) throw error;
+      await tasksApi.updateProjectSettings(id, vals);
       toast.success(t("page.settingsSaved"));
       setSettingsOpen(false);
       queryClient.invalidateQueries({ queryKey: ["project-settings", id] });
@@ -1517,69 +1426,33 @@ export default function ProjectDetailPage() {
               onAssignCandidate={async (candidateUserId) => {
                 const emp = (allEmployees || []).find((e: any) => e.id === candidateUserId);
                 const roleName = emp?.designation || "Member";
-                let roleId: string | null = null;
-                const { data: existingRole } = await supabase
-                  .from("project_roles")
-                  .select("id")
-                  .eq("project_id", project.id)
-                  .eq("name", roleName)
-                  .maybeSingle();
 
-                if (existingRole) {
-                  roleId = existingRole.id;
-                } else {
-                  const { data: newRole } = await supabase
-                    .from("project_roles")
-                    .insert({ project_id: project.id, name: roleName })
-                    .select("id")
-                    .single();
-                  roleId = newRole?.id || null;
-                }
-
-                const { data: existingMember } = await supabase
-                  .from("project_members")
-                  .select("id, removed_at")
-                  .eq("project_id", project.id)
-                  .eq("user_id", candidateUserId)
-                  .maybeSingle();
-
-                if (existingMember) {
-                  if (existingMember.removed_at) {
-                    await supabase
-                      .from("project_members")
-                      .update({ removed_at: null, project_role_id: roleId } as any)
-                      .eq("id", existingMember.id);
-                  } else {
-                    toast.info(
-                      t("page.alreadyAssigned", {
-                        name: emp?.full_name || t("page.employeeFallback"),
-                      })
-                    );
-                    return;
-                  }
-                } else {
-                  await supabase.from("project_members").insert({
-                    project_id: project.id,
-                    user_id: candidateUserId,
-                    project_role_id: roleId,
-                  });
-                }
-
-                await supabase.from("audit_logs").insert({
-                  actor_id: profile?.id,
-                  action: "project.member_added",
-                  target_entity: "project_members",
-                  target_id: project.id,
-                  metadata: { user_id: candidateUserId },
-                });
-
-                toast.success(
-                  t("page.candidateAssigned", {
-                    name: emp?.full_name || t("page.candidateFallback"),
-                  })
+                const alreadyActive = (members || []).some(
+                  (m: any) => m.user_id === candidateUserId && !m.removed_at
                 );
-                queryClient.invalidateQueries({ queryKey: ["project-members", project.id] });
-                queryClient.invalidateQueries({ queryKey: ["resource-recommendations"] });
+                if (alreadyActive) {
+                  toast.info(
+                    t("page.alreadyAssigned", {
+                      name: emp?.full_name || t("page.employeeFallback"),
+                    })
+                  );
+                  return;
+                }
+
+                try {
+                  await projectsApi.addMembers(project.id, [
+                    { user_id: candidateUserId, role_name: roleName },
+                  ]);
+                  toast.success(
+                    t("page.candidateAssigned", {
+                      name: emp?.full_name || t("page.candidateFallback"),
+                    })
+                  );
+                  queryClient.invalidateQueries({ queryKey: ["project-members", project.id] });
+                  queryClient.invalidateQueries({ queryKey: ["resource-recommendations"] });
+                } catch (err) {
+                  toast.error(translateError(err));
+                }
               }}
             />
           )}

@@ -1,5 +1,5 @@
-import { supabase } from '@/integrations/supabase/client';
-import { useToast } from '@/hooks/use-toast';
+import { workflowsApi, ApiError } from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
 
 export interface VersionCheckedTaskUpdate {
   taskId: string;
@@ -16,30 +16,21 @@ export function useTaskVersionCheck() {
     updates,
   }: VersionCheckedTaskUpdate): Promise<{ success: boolean; data?: any; error?: string }> => {
     try {
-      // Execute version-checked update
-      const { data, error, count } = await supabase
-        .from('tasks')
-        .update({
-          ...updates,
-          version: expectedVersion + 1, // Automatically increment version
-        })
-        .eq('id', taskId)
-        .eq('version', expectedVersion) // Must match current version in DB
-        .select();
-
-      if (error) {
-        throw error;
-      }
-
-      // If no row was updated, it means another process incremented the version first
-      if (!data || data.length === 0) {
+      const res = await workflowsApi.updateTaskVersioned(taskId, expectedVersion, updates);
+      return {
+        success: true,
+        data: res.task,
+      };
+    } catch (err: any) {
+      if (err instanceof ApiError && (err.status === 409 || err.code === "VERSION_CONFLICT")) {
         const conflictMessage =
-          'Concurrency Conflict: This task was modified by another process or team member while you were editing. Please refresh to view the latest status.';
+          err.message ||
+          "Concurrency Conflict: This task was modified by another process or team member while you were editing. Please refresh to view the latest status.";
 
         toast({
-          title: 'Conflict Detected',
+          title: "Conflict Detected",
           description: conflictMessage,
-          variant: 'destructive',
+          variant: "destructive",
         });
 
         return {
@@ -48,20 +39,15 @@ export function useTaskVersionCheck() {
         };
       }
 
-      return {
-        success: true,
-        data: data[0],
-      };
-    } catch (err: any) {
-      console.error('Error performing version-checked task update:', err);
+      console.error("Error performing version-checked task update:", err);
       toast({
-        title: 'Update Failed',
-        description: err.message || 'Failed to update task.',
-        variant: 'destructive',
+        title: "Update Failed",
+        description: err?.message || "Failed to update task.",
+        variant: "destructive",
       });
       return {
         success: false,
-        error: err.message,
+        error: err?.message,
       };
     }
   };

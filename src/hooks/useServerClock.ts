@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { authApi } from "@/lib/api/auth";
 import { toPKTDateString, getNextLeaveBoundaryMs, type LeaveRequestLike } from "@/lib/hourlyLeave";
 
 /**
@@ -12,16 +12,18 @@ export function useServerClock(leavesForBoundaryWatch: LeaveRequestLike[] = []) 
   const { data: offsetMs = 0 } = useQuery({
     queryKey: ["server-clock-offset-pkt"],
     queryFn: async () => {
-      const before = Date.now();
-      const { data, error } = await (supabase.rpc as any)("get_server_time_pkt");
-      const after = Date.now();
-      if (error || !data) return 0;
-      const row = Array.isArray(data) ? data[0] : data;
-      if (!row?.server_now) return 0;
-      const serverMs = new Date(row.server_now).getTime();
-      if (Number.isNaN(serverMs)) return 0;
-      const clientMid = Math.round((before + after) / 2);
-      return serverMs - clientMid;
+      try {
+        const before = Date.now();
+        const res = await authApi.health();
+        const after = Date.now();
+        if (!res?.server_time) return 0;
+        const serverMs = new Date(res.server_time).getTime();
+        if (Number.isNaN(serverMs)) return 0;
+        const clientMid = Math.round((before + after) / 2);
+        return serverMs - clientMid;
+      } catch {
+        return 0;
+      }
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: 5 * 60 * 1000,

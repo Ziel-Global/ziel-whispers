@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { projectsApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { toSlug, hasRichContent, stripHtml } from "@/lib/utils";
@@ -26,7 +26,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { toast } from "sonner";
-import { getDoneStatusIds, isClientRole, isProjectVisibleToClientPortal } from "@/lib/workflow";
+import { isClientRole, isProjectVisibleToClientPortal } from "@/lib/workflow";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { formatDate, formatNumber, formatPercent } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
@@ -55,122 +55,19 @@ export default function ProjectsPage() {
   const [editForm, setEditForm] = useState({ name: "", description: "", client_id: "", start_date: "", end_date: "", document_link: "", workflow_template_id: "", status: "" });
   const activeMeta = getLanguageMeta(language);
 
-  const { data: projects, isLoading } = useQuery({
-    queryKey: ["projects"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("projects").select("*, clients(name, translations)").order("name", { ascending: true });
-      if (error) throw error;
-      return data;
-    },
+  const { data: overview, isLoading } = useQuery({
+    queryKey: ["projects", user?.id],
+    queryFn: async () => projectsApi.getOverview(),
+    enabled: !!user?.id,
   });
 
-  const { data: clients } = useQuery({
-    queryKey: ["clients-list"],
-    queryFn: async () => {
-      const { data } = await supabase.from("clients").select("id, name, translations").eq("status", "active").order("name");
-      return data || [];
-    },
-    enabled: isAdmin,
-  });
-
-  const { data: templates } = useQuery({
-    queryKey: ["workflow-templates-list"],
-    queryFn: async () => {
-      const { data } = await supabase.from("workflow_templates").select("id, name, translations").order("name");
-      return data || [];
-    },
-    enabled: isAdmin,
-  });
-  const { data: myMemberships } = useQuery({
-    queryKey: ["my-project-memberships", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase.from("project_members").select("project_id, project_role_id, project_roles(name)").eq("user_id", user!.id).is("removed_at", null);
-      return data || [];
-    },
-    enabled: !isAdmin && !!user?.id,
-  });
-
-  const clientProjectIds = useMemo(() => {
-    if (isAdmin || !projects) return [] as string[];
-    let list = projects;
-    if (myMemberships) {
-      const myProjectIds = new Set(myMemberships.map((m) => m.project_id));
-      const userClientId = (profile as any)?.client_id;
-      list = list.filter((p) => myProjectIds.has(p.id) || (userClientId && p.client_id === userClientId) || p.client_visible === true);
-    }
-    if (profile?.role !== "admin") {
-      list = list.filter(isProjectVisibleToClientPortal); // archived = admin only
-    }
-    return list.map((p) => p.id);
-  }, [isAdmin, isClient, projects, myMemberships, profile]);
-
-  const { data: clientTaskProgress } = useQuery({
-    queryKey: ["client-project-task-progress", clientProjectIds.join(",")],
-    queryFn: async () => {
-      if (clientProjectIds.length === 0) return {} as Record<string, number>;
-      const [{ data: tasks }, { data: statuses }] = await Promise.all([
-        supabase
-          .from("tasks")
-          .select("id, project_id, status_id, completed_at")
-          .in("project_id", clientProjectIds),
-        supabase.from("workflow_statuses").select("id, category"),
-      ]);
-      const doneIds = getDoneStatusIds((statuses || []) as any);
-      const byProject: Record<string, { total: number; done: number }> = {};
-      for (const id of clientProjectIds) {
-        byProject[id] = { total: 0, done: 0 };
-      }
-      (tasks || []).forEach((t: any) => {
-        if (!t.project_id || !byProject[t.project_id]) return;
-        byProject[t.project_id].total += 1;
-        if ((t.status_id && doneIds.has(t.status_id)) || t.completed_at) {
-          byProject[t.project_id].done += 1;
-        }
-      });
-      const progress: Record<string, number> = {};
-      Object.entries(byProject).forEach(([id, { total, done }]) => {
-        progress[id] = total === 0 ? 0 : Math.round((done / total) * 100);
-      });
-      return progress;
-    },
-    enabled: !isAdmin && clientProjectIds.length > 0,
-  });
-
-  // For employee portal table view: get team sizes for assigned projects
-  const { data: employeeMemberCounts = {} } = useQuery({
-    queryKey: ["employee-project-member-counts", clientProjectIds.join(",")],
-    queryFn: async () => {
-      if (clientProjectIds.length === 0) return {} as Record<string, number>;
-      const { data: members } = await supabase
-        .from("project_members")
-        .select("project_id")
-        .in("project_id", clientProjectIds)
-        .is("removed_at", null);
-      const counts: Record<string, number> = {};
-      (members || []).forEach((m: any) => {
-        if (m.project_id) counts[m.project_id] = (counts[m.project_id] || 0) + 1;
-      });
-      return counts;
-    },
-    enabled: isEmployeePortal && clientProjectIds.length > 0,
-  });
-
-  // For admin: get team sizes & hours
-  const { data: projectStats } = useQuery({
-    queryKey: ["project-stats"],
-    queryFn: async () => {
-      const [{ data: members }, { data: logs }] = await Promise.all([
-        supabase.from("project_members").select("project_id").is("removed_at", null),
-        supabase.from("daily_logs").select("project_id, hours").in("status", ["submitted", "approved"]),
-      ]);
-      const teamSize: Record<string, number> = {};
-      const totalHours: Record<string, number> = {};
-      members?.forEach((m) => { if (m.project_id) teamSize[m.project_id] = (teamSize[m.project_id] || 0) + 1; });
-      logs?.forEach((l) => { if (l.project_id) totalHours[l.project_id] = (totalHours[l.project_id] || 0) + Number(l.hours); });
-      return { teamSize, totalHours };
-    },
-    enabled: isAdmin,
-  });
+  const projects = overview?.projects;
+  const clients = overview?.clients ?? [];
+  const templates = overview?.templates ?? [];
+  const myMemberships = overview?.myMemberships;
+  const projectStats = overview?.projectStats;
+  const clientTaskProgress = overview?.taskProgress;
+  const employeeMemberCounts = overview?.projectStats?.teamSize ?? {};
 
   const filtered = useMemo(() => {
     if (!projects) return [];
@@ -204,19 +101,16 @@ export default function ProjectsPage() {
 
   const toggleArchive = async (id: string, currentStatus: string) => {
     const newStatus = currentStatus === "archived" ? "active" : "archived";
-    const { error } = await supabase.from("projects").update({ status: newStatus }).eq("id", id);
-    if (error) {
+    try {
+      await projectsApi.update(id, {
+        status: newStatus,
+        audit_action: newStatus === "archived" ? "project.archived" : "project.restored",
+      });
+      toast.success(newStatus === "archived" ? t("projects:list.toasts.archived") : t("projects:list.toasts.restored"));
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+    } catch (error: any) {
       toast.error(translateError(error));
-      return;
     }
-    await supabase.from("audit_logs").insert({
-      actor_id: profile?.id,
-      action: newStatus === "archived" ? "project.archived" : "project.restored",
-      target_entity: "projects",
-      target_id: id,
-    });
-    toast.success(newStatus === "archived" ? t("projects:list.toasts.archived") : t("projects:list.toasts.restored"));
-    queryClient.invalidateQueries({ queryKey: ["projects"] });
   };
 
   const openEdit = (p: any) => {
@@ -264,59 +158,40 @@ export default function ProjectsPage() {
       name: editNameLoc,
       description: hasRichContent(editDescriptionLoc) ? editDescriptionLoc : "",
     });
-    const { error } = await supabase.from("projects").update({
-      name: editForm.name.trim(),
-      description: hasRichContent(editForm.description) ? editForm.description : null,
-      client_id: editForm.client_id,
-      start_date: editForm.start_date,
-      end_date: editForm.end_date || null,
-      document_link: editForm.document_link || null,
-      workflow_template_id: editForm.workflow_template_id,
-      status: editForm.status,
-      translations,
-    } as any).eq("id", editProjectId);
-    if (error) { toast.error(translateError(error)); return; }
-    await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "project.updated", target_entity: "projects", target_id: editProjectId });
-    toast.success(t("projects:list.toasts.updated"));
-    setEditProjectId(null);
-    queryClient.invalidateQueries({ queryKey: ["projects"] });
+    try {
+      await projectsApi.update(editProjectId, {
+        name: editForm.name.trim(),
+        description: hasRichContent(editForm.description) ? editForm.description : null,
+        client_id: editForm.client_id,
+        start_date: editForm.start_date,
+        end_date: editForm.end_date || null,
+        document_link: editForm.document_link || null,
+        workflow_template_id: editForm.workflow_template_id,
+        status: editForm.status,
+        translations,
+      });
+      toast.success(t("projects:list.toasts.updated"));
+      setEditProjectId(null);
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    }
   };
 
   const handleDelete = async () => {
     if (!deleteId) return;
     setDeleting(true);
     try {
-      // Pre-check for related data (FK constraints)
-      const [{ data: relatedLogs }, { data: relatedMembers }, { data: relatedRoles }] = await Promise.all([
-        supabase.from("daily_logs").select("id").eq("project_id", deleteId).limit(1),
-        supabase.from("project_members").select("id").eq("project_id", deleteId).limit(1),
-        supabase.from("project_roles").select("id").eq("project_id", deleteId).limit(1),
-      ]);
-      const reasons: string[] = [];
-      if (relatedLogs && relatedLogs.length > 0) reasons.push(t("projects:list.toasts.reasonLogs"));
-      if (relatedMembers && relatedMembers.length > 0) reasons.push(t("projects:list.toasts.reasonMembers"));
-      if (relatedRoles && relatedRoles.length > 0) reasons.push(t("projects:list.toasts.reasonRoles"));
-      if (reasons.length > 0) {
-        toast.error(t("projects:list.toasts.cannotDeleteLinked", { reasons: reasons.join(", ") }));
-        setDeleting(false);
-        return;
-      }
-
-      const { error } = await supabase.from("projects").delete().eq("id", deleteId);
-      if (error) throw error;
-
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "project.deleted",
-        target_entity: "projects",
-        target_id: deleteId,
-      });
-
+      await projectsApi.delete(deleteId);
       toast.success(t("projects:list.toasts.deletedPermanently"));
       setDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["projects"] });
     } catch (err: any) {
-      toast.error(translateError(err));
+      if (err instanceof ApiError && err.code === "PROJECT_HAS_LINKS") {
+        toast.error(err.message);
+      } else {
+        toast.error(translateError(err));
+      }
     } finally {
       setDeleting(false);
     }

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
+import { employeesApi } from "@/lib/api/employees";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Download, Upload } from "lucide-react";
@@ -140,18 +140,12 @@ export function CSVImportDialog({ open, onOpenChange }: { open: boolean; onOpenC
     for (const row of valid) {
       const passwordToUse = useDefault ? defaultPassword : generateId().slice(0, 12) + "A1!";
       try {
-        const res = await supabase.functions.invoke("invite-user", { body: { ...row, password: passwordToUse, app_url: window.location.origin } });
-        const { data, error } = res as any;
-        if (error) {
-          failed++;
-          failedList.push({ full_name: row.full_name, email: row.email, reason: translateError(error) });
-        } else if (data && data.ok === false) {
-          failed++;
-          const reason = translateError(data.error || JSON.stringify(data));
-          failedList.push({ full_name: row.full_name, email: row.email, reason });
-        } else {
-          success++;
-        }
+        await employeesApi.invite({
+          ...row,
+          password: passwordToUse,
+          app_url: window.location.origin,
+        });
+        success++;
       } catch (err: any) {
         failed++;
         failedList.push({ full_name: row.full_name, email: row.email, reason: translateError(err) });

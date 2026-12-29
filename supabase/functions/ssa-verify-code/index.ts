@@ -47,10 +47,14 @@ Deno.serve(async (req) => {
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     if (!token) return jsonResponse({ ok: false, error: "Missing authorization" });
 
+    const internalSecret = Deno.env.get("INTERNAL_API_SECRET");
     const adminClient = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-      { auth: { autoRefreshToken: false, persistSession: false } },
+      {
+        auth: { autoRefreshToken: false, persistSession: false },
+        ...(internalSecret ? { global: { headers: { "x-internal-api-secret": internalSecret } } } : {}),
+      },
     );
 
     const { data: userData } = await adminClient.auth.getUser(token);

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { settingsApi } from "@/lib/api";
 import { calculateShiftHoursPerDay } from "@/lib/metrics";
 import { getTenantWorkingDayMinutes } from "@/lib/hourlyLeave";
 import { normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
@@ -40,49 +40,16 @@ type WorkSettings = {
 export function useWorkSettings() {
   const { user } = useAuth();
 
-  const { data: globalSettings } = useQuery({
-    queryKey: ["system-settings-global"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("system_settings")
-        .select("key, value")
-        .in("key", [
-          "default_shift_start",
-          "default_shift_end",
-          "annual_leave_entitlement",
-          "timezone",
-          "late_grace_minutes",
-          "default_break_minutes",
-          "expected_daily_hours",
-          "onsite_latitude",
-          "onsite_longitude",
-          "onsite_radius_meters",
-          "geofence_enabled",
-          "onsite_ip",
-          "onsite_ip_enabled",
-        ]);
-      const map: Record<string, string> = {};
-      (data || []).forEach((s) => {
-        map[s.key] = s.value;
-      });
-      return map;
-    },
+  const { data: workContext } = useQuery({
+    queryKey: ["system-settings-global", user?.id],
+    queryFn: async () => settingsApi.getWorkContext(),
+    enabled: !!user?.id,
     staleTime: 30000,
     refetchInterval: 30000,
   });
 
-  const { data: userShift } = useQuery({
-    queryKey: ["user-shift-info", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("users")
-        .select("shift_start, shift_end, has_custom_shift, working_days, working_days_of_week")
-        .eq("id", user!.id)
-        .single();
-      return data;
-    },
-    enabled: !!user?.id,
-  });
+  const globalSettings = workContext?.globalSettings;
+  const userShift = workContext?.userShift;
 
   const hasCustomShift = !!(userShift as any)?.has_custom_shift;
   // Settings come from DB (seeded). Empty strings used only while loading; UI uses formatTime12h which guards.

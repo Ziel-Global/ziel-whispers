@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { translateError } from "@/lib/errorTranslator";
-import { supabase } from "@/integrations/supabase/client";
+import { settingsApi, storageApi } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,23 +105,8 @@ export function TenantBrandingSettingsTab() {
 
     setUploadingLogo(true);
     try {
-      const ext = file.name.split(".").pop() || "png";
-      const filePath = `${tenantId}/logo_${Date.now()}.${ext}`;
-
-      const { data, error } = await supabase.storage
-        .from("tenant-assets")
-        .upload(filePath, file, {
-          cacheControl: "3600",
-          upsert: true,
-        });
-
-      if (error) throw error;
-
-      const { data: publicUrlData } = supabase.storage
-        .from("tenant-assets")
-        .getPublicUrl(data.path);
-
-      setLogoUrl(publicUrlData.publicUrl);
+      const uploaded = await storageApi.upload(file, "tenant-logo");
+      setLogoUrl(uploaded.url);
       toast.success(t("settings:branding.toasts.logoUploaded"));
     } catch (err: any) {
       console.error("Upload failed:", err);
@@ -143,22 +128,13 @@ export function TenantBrandingSettingsTab() {
       const normalizedPrimary = normalizeHsl(primaryColor);
       const normalizedSecondary = normalizeHsl(secondaryColor);
 
-      const { error } = await (supabase as any)
-        .from("tenant_branding")
-        .upsert(
-          {
-            tenant_id: tenantId,
-            app_name: appName.trim() || tenant?.name || "Ziel Whispers",
-            logo_url: logoUrl.trim() || null,
-            favicon_url: faviconUrl.trim() || null,
-            primary_color: normalizedPrimary,
-            secondary_color: normalizedSecondary,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "tenant_id" }
-        );
-
-      if (error) throw error;
+      await settingsApi.updateBranding({
+        app_name: appName.trim() || tenant?.name || "Ziel Whispers",
+        logo_url: logoUrl.trim() || null,
+        favicon_url: faviconUrl.trim() || null,
+        primary_color: normalizedPrimary,
+        secondary_color: normalizedSecondary,
+      });
 
       await refreshTenantBranding();
       toast.success(t("settings:branding.toasts.saved"));

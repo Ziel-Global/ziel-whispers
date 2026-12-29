@@ -13,7 +13,8 @@ import {
   Shield,
 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
+import { authApi } from "@/lib/api";
 import "@/styles/zielRedesign.css";
 
 const REMEMBER_EMAIL_KEY = "ziel_one_remember_email";
@@ -159,6 +160,7 @@ export default function LoginPage() {
   const [infoMessage, setInfoMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { hydrateSession } = useAuth();
   const [dbStatus, setDbStatus] = useState<"checking" | "connected" | "failed">(
     "checking"
   );
@@ -181,18 +183,10 @@ export default function LoginPage() {
   useEffect(() => {
     const checkConn = async () => {
       try {
-        const { error } = await supabase
-          .from("system_settings")
-          .select("key")
-          .limit(1);
-        if (error) {
-          console.error("DB Connection Error:", error);
-          setDbStatus("failed");
-        } else {
-          setDbStatus("connected");
-        }
+        await authApi.health();
+        setDbStatus("connected");
       } catch (err) {
-        console.error("DB Connection Exception:", err);
+        console.error("API Connection Error:", err);
         setDbStatus("failed");
       }
     };
@@ -202,24 +196,23 @@ export default function LoginPage() {
   const sendSsoCode = async () => {
     setSsoError("");
     setLoading(true);
-    const { data, error } = await supabase.functions.invoke("sso-send-code", {
-      body: { email: ssoEmail.trim() },
-    });
-    setLoading(false);
-    if (error || !data?.ok) {
-      setSsoError(data?.error || "Could not send the code. Please try again.");
-      return;
-    }
-    if (data.already_sent) {
-      setResendIn(Number(data.retry_in) || 60);
+    try {
+      const data = await authApi.sendSsoCode(ssoEmail.trim());
+      setLoading(false);
+      if (data.already_sent) {
+        setResendIn(Number(data.retry_in) || 60);
+        setMode("sso-code");
+        toast.info("We already sent a code to this email. Enter it below.");
+        return;
+      }
+      setSsoCode("");
+      setResendIn(60);
       setMode("sso-code");
-      toast.info("We already sent a code to this email. Enter it below.");
-      return;
+      toast.success("Code sent. Check your email.");
+    } catch (err: any) {
+      setLoading(false);
+      setSsoError(err?.message || "Could not send the code. Please try again.");
     }
-    setSsoCode("");
-    setResendIn(60);
-    setMode("sso-code");
-    toast.success("Code sent. Check your email.");
   };
 
   const handleSsoEmail = async (e: React.FormEvent) => {
@@ -235,27 +228,17 @@ export default function LoginPage() {
       return;
     }
     setLoading(true);
-    const { data, error } = await supabase.auth.verifyOtp({
-      email: ssoEmail.trim().toLowerCase(),
-      token: ssoCode.trim(),
-      type: "email",
-    });
-    if (error || !data.user) {
+    try {
+      const res = await authApi.verifySsoCode(ssoEmail.trim().toLowerCase(), ssoCode.trim());
+      await hydrateSession(res.session, res);
+      setLoading(false);
+      navigate("/", { replace: true });
+    } catch (err: any) {
       setSsoError(
-        "Invalid or expired code. Please try again or request a new code."
+        err?.message || "Invalid or expired code. Please try again or request a new code."
       );
       setLoading(false);
-      return;
     }
-    await supabase.from("audit_logs").insert({
-      actor_id: data.user.id,
-      action: "session.login",
-      target_entity: "users",
-      target_id: data.user.id,
-      metadata: { method: "sso_email_code" },
-    });
-    setLoading(false);
-    navigate("/", { replace: true });
   };
 
   const backToPassword = () => {
@@ -283,75 +266,26 @@ export default function LoginPage() {
 
     setLoading(true);
 
-    const { data: lockData } = await supabase.functions.invoke(
-      "log-login-attempt",
-      {
-        body: { action: "check", email: trimmedEmail },
-      }
-    );
-
-    if (lockData?.locked) {
-      toast.error(
-        "Your account has been locked due to too many failed attempts. Please try again in 15 minutes."
-      );
-      setLoading(false);
-      return;
-    }
-
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: trimmedEmail,
-      password,
-    });
-
-    if (error) {
-      await supabase.functions.invoke("log-login-attempt", {
-        body: { action: "record", email: trimmedEmail, success: false },
-      });
-      toast.error(error.message);
-      setLoading(false);
-      return;
-    }
-
-    // Super Admins sign in only at /super-admin/login.
-    const { data: ssaRow } = await (supabase as any)
-      .from("platform_roles")
-      .select("role")
-      .eq("user_id", data.user.id)
-      .maybeSingle();
-    if (ssaRow?.role) {
-      await supabase.auth.signOut();
-      await supabase.functions.invoke("log-login-attempt", {
-        body: { action: "record", email: trimmedEmail, success: false },
-      });
-      toast.error("Invalid login credentials");
-      setLoading(false);
-      return;
-    }
-
     try {
-      if (rememberMe) {
-        localStorage.setItem(REMEMBER_EMAIL_KEY, trimmedEmail);
-      } else {
-        localStorage.removeItem(REMEMBER_EMAIL_KEY);
+      const res = await authApi.login(trimmedEmail, password);
+
+      try {
+        if (rememberMe) {
+          localStorage.setItem(REMEMBER_EMAIL_KEY, trimmedEmail);
+        } else {
+          localStorage.removeItem(REMEMBER_EMAIL_KEY);
+        }
+      } catch {
+        // ignore storage errors
       }
-    } catch {
-      // ignore storage errors
-    }
 
-    await supabase.functions.invoke("log-login-attempt", {
-      body: { action: "record", email: trimmedEmail, success: true },
-    });
-
-    if (data.user) {
-      await supabase.from("audit_logs").insert({
-        actor_id: data.user.id,
-        action: "session.login",
-        target_entity: "users",
-        target_id: data.user.id,
-      });
+      await hydrateSession(res.session, res);
+      setLoading(false);
+      navigate("/", { replace: true });
+    } catch (err: any) {
+      toast.error(err?.message || "Invalid login credentials");
+      setLoading(false);
     }
-    setLoading(false);
-    navigate("/", { replace: true });
   };
 
   return (

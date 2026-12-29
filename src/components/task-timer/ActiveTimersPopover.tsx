@@ -7,6 +7,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useTaskTimers } from "@/hooks/useTaskTimers";
 import { PendingLogRequiredDialog } from "@/components/task-timer/PendingLogRequiredDialog";
 import {
+  computeCumulativeTimerDisplay,
   formatTimerDuration,
   isPendingLogSession,
   isResumablePausedSession,
@@ -29,8 +30,10 @@ export function ActiveTimersPopover() {
     runningSession,
     pendingLogSession,
     runningCount,
+    nowMs,
     isMutating,
-    getElapsedSeconds,
+    getPriorLoggedSeconds,
+    refetchTimers,
     pauseTimer,
     resumeTimer,
     finishRunningTimer,
@@ -42,7 +45,13 @@ export function ActiveTimersPopover() {
 
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover
+        open={open}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen);
+          if (nextOpen) void refetchTimers();
+        }}
+      >
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -94,9 +103,18 @@ export function ActiveTimersPopover() {
             const isRunning = session.status === "running";
             const isPendingLog = isPendingLogSession(session);
             const isResumable = isResumablePausedSession(session);
-            const elapsedSec = isResumable ? 0 : getElapsedSeconds(session);
-            const elapsedLabel = formatTimerDuration(elapsedSec, language);
-            const roundedHours = roundSecondsToLogHours(elapsedSec);
+            const { priorSeconds, segmentSeconds, totalSeconds } = computeCumulativeTimerDisplay({
+              session,
+              priorLoggedSeconds: getPriorLoggedSeconds(session.task_id),
+              serverNowMs: nowMs,
+            });
+            const totalLabel = formatTimerDuration(totalSeconds, language);
+            const segmentLabel = formatTimerDuration(segmentSeconds, language);
+            const roundedHours = roundSecondsToLogHours(segmentSeconds);
+            const estimatedHours =
+              session.tasks?.estimated_hours != null && Number(session.tasks.estimated_hours) > 0
+                ? Number(session.tasks.estimated_hours)
+                : null;
             const taskTitle = getLocalizedText(
               session.tasks?.title || "Task",
               session.tasks?.translations,
@@ -118,13 +136,20 @@ export function ActiveTimersPopover() {
                     <div className="text-xs font-semibold text-foreground truncate">
                       {taskTitle}
                     </div>
-                    {projectName && (
+                    {(projectName || estimatedHours != null) && (
                       <div className="text-[11px] text-muted-foreground truncate">
                         {projectName}
+                        {projectName && estimatedHours != null ? " · " : ""}
+                        {estimatedHours != null
+                          ? t("taskTimer.estimatedShort", {
+                              hours: formatHours(estimatedHours),
+                              defaultValue: `Est. ${formatHours(estimatedHours)}`,
+                            })
+                          : ""}
                       </div>
                     )}
                   </div>
-                  {!isResumable && (
+                  {(!isResumable || priorSeconds > 0) && (
                     <div className="text-end shrink-0">
                       <div
                         className={cn(
@@ -134,10 +159,17 @@ export function ActiveTimersPopover() {
                             : "text-foreground"
                         )}
                       >
-                        {elapsedLabel}
+                        {totalLabel}
                       </div>
                       <div className="text-[10px] text-muted-foreground">
-                        {formatHours(roundedHours)}
+                        {!isResumable && priorSeconds > 0
+                          ? t("taskTimer.currentSessionShort", {
+                              session: segmentLabel,
+                              defaultValue: `Session: ${segmentLabel}`,
+                            })
+                          : !isResumable
+                          ? formatHours(roundedHours)
+                          : t("taskTimer.loggedShort", { defaultValue: "Logged" })}
                       </div>
                     </div>
                   )}

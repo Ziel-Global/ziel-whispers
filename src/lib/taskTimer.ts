@@ -34,6 +34,7 @@ export interface TaskTimerSession {
     title?: string;
     translations?: Record<string, any> | null;
     status_id?: string | null;
+    estimated_hours?: number | null;
     workflow_statuses?: { category?: string | null; name?: string | null } | null;
   } | null;
   projects?: {
@@ -190,6 +191,43 @@ export function computeElapsedSeconds(
   }
   const deltaSec = Math.max(0, Math.floor((serverNowMs - anchorMs) / 1000));
   return base + deltaSec;
+}
+
+/**
+ * Computes cumulative display seconds for a task timer so resuming after a logged
+ * pause continues smoothly from prior logged seconds while keeping the current
+ * unlogged segment separate for accurate incremental logging.
+ */
+export function computeCumulativeTimerDisplay(params: {
+  session?: Pick<
+    TaskTimerSession,
+    "status" | "is_resumable" | "accumulated_seconds" | "last_resumed_at" | "started_at"
+  > | null;
+  priorLoggedSeconds?: number;
+  serverNowMs: number;
+}): {
+  priorSeconds: number;
+  segmentSeconds: number;
+  totalSeconds: number;
+} {
+  const priorSeconds = Math.max(
+    0,
+    Math.floor(Number.isFinite(params.priorLoggedSeconds) ? Number(params.priorLoggedSeconds) : 0)
+  );
+  const { session, serverNowMs } = params;
+  if (!session || isResumablePausedSession(session)) {
+    return {
+      priorSeconds,
+      segmentSeconds: 0,
+      totalSeconds: priorSeconds,
+    };
+  }
+  const segmentSeconds = computeElapsedSeconds(session, serverNowMs);
+  return {
+    priorSeconds,
+    segmentSeconds,
+    totalSeconds: priorSeconds + segmentSeconds,
+  };
 }
 
 /**

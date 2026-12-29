@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { logsApi } from "@/lib/api/logs";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
@@ -33,60 +33,22 @@ export default function MyLogsPage() {
 
   useEffect(() => { setPage(0); }, [selectedDate, projectFilter]);
 
-  const { data: logs = [], isLoading } = useQuery({
+  const { data: logsRes, isLoading } = useQuery({
     queryKey: ["my-logs", user?.id, selectedDate, projectFilter, page],
-    queryFn: async () => {
-      let query = supabase
-        .from("daily_logs")
-        .select("*, projects(name, translations)")
-        .eq("user_id", user!.id)
-        .eq("status", "submitted")
-        .order("log_date", { ascending: false });
-
-      if (selectedDate) query = query.eq("log_date", selectedDate);
-      if (projectFilter === MISC_PROJECT_ID) query = query.is("project_id", null);
-      else if (projectFilter !== "all") query = query.eq("project_id", projectFilter);
-
-      query = query.range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
-      const { data } = await query;
-      return data || [];
-    },
+    queryFn: async () =>
+      logsApi.listMyLogs({
+        date: selectedDate || undefined,
+        projectId: projectFilter,
+        page,
+        pageSize: PAGE_SIZE,
+        includeProjects: true,
+      }),
     enabled: !!user?.id,
   });
 
-  const { data: totalCount = 0 } = useQuery({
-    queryKey: ["my-logs-count", user?.id, selectedDate, projectFilter],
-    queryFn: async () => {
-      let query = supabase
-        .from("daily_logs")
-        .select("*", { count: "exact", head: true })
-        .eq("user_id", user!.id)
-        .eq("status", "submitted");
-      if (selectedDate) query = query.eq("log_date", selectedDate);
-      if (projectFilter === MISC_PROJECT_ID) query = query.is("project_id", null);
-      else if (projectFilter !== "all") query = query.eq("project_id", projectFilter);
-      const { count } = await query;
-      return count || 0;
-    },
-    enabled: !!user?.id,
-  });
-
-  const { data: projects = [] } = useQuery({
-    queryKey: ["my-logged-projects", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("daily_logs")
-        .select("project_id, projects(id, name, translations)")
-        .eq("user_id", user!.id)
-        .eq("status", "submitted")
-        .not("project_id", "is", null);
-      const uniqueProjects = Array.from(new Set((data || []).map(d => d.project_id)))
-        .map(id => (data || []).find(d => d.project_id === id)?.projects)
-        .filter(Boolean);
-      return uniqueProjects.sort((a: any, b: any) => a.name.localeCompare(b.name));
-    },
-    enabled: !!user?.id,
-  });
+  const logs = logsRes?.logs ?? [];
+  const totalCount = logsRes?.totalCount ?? 0;
+  const projects = logsRes?.projects ?? [];
 
   const totalPages = Math.ceil(totalCount / PAGE_SIZE);
   const tCategory = (c?: string | null) =>

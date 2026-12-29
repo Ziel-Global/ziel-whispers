@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { cn, isRichHtml } from "@/lib/utils";
 import { sanitizeRichHtml } from "@/components/ui/rich-text-display";
-import { supabase } from "@/integrations/supabase/client";
+import { storageApi } from "@/lib/api";
 import { toast } from "sonner";
 
 export interface ClassicEditorProps {
@@ -111,27 +111,23 @@ async function compressAndResolveImageUrl(file: File): Promise<string> {
   }
 
   const ext = blob.type === "image/webp" ? "webp" : "jpg";
-  const path = `editor-media/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-
-  let uploadErr: any = null;
   try {
-    const { error } = await supabase.storage
-      .from("avatars")
-      .upload(path, blob, { contentType: blob.type, upsert: false });
-    uploadErr = error;
-  } catch {
-    throw new Error("Network error: Unable to upload image. Please check your internet connection and try again.");
-  }
-
-  if (uploadErr) {
-    const msg = (uploadErr.message || "").toLowerCase();
+    const uploaded = await storageApi.upload(blob, "editor-media", {
+      filename: `editor-${Date.now()}.${ext}`,
+    });
+    if (!uploaded?.url) {
+      throw new Error("Image upload failed: Could not retrieve a viewable image link. The image was not inserted.");
+    }
+    return uploaded.url;
+  } catch (uploadErr: any) {
+    const msg = (uploadErr?.message || "").toLowerCase();
     if (
+      uploadErr?.status === 401 ||
+      uploadErr?.status === 403 ||
       msg.includes("jwt") ||
       msg.includes("token") ||
       msg.includes("auth") ||
       msg.includes("session") ||
-      msg.includes("policy") ||
-      msg.includes("row-level security") ||
       msg.includes("unauthorized") ||
       msg.includes("forbidden")
     ) {
@@ -140,15 +136,8 @@ async function compressAndResolveImageUrl(file: File): Promise<string> {
     if (msg.includes("fetch") || msg.includes("network") || msg.includes("failed to fetch")) {
       throw new Error("Network error: Unable to upload image. Please check your internet connection and try again.");
     }
-    throw new Error(`Image upload failed: Storage server error (${uploadErr.message || "Failed to upload"}). The image was not inserted.`);
+    throw new Error(`Image upload failed: Storage server error (${uploadErr?.message || "Failed to upload"}). The image was not inserted.`);
   }
-
-  const { data } = supabase.storage.from("avatars").getPublicUrl(path);
-  if (!data?.publicUrl) {
-    throw new Error("Image upload failed: Could not retrieve a viewable image link. The image was not inserted.");
-  }
-
-  return data.publicUrl;
 }
 
 export const ClassicEditor = React.forwardRef<HTMLDivElement, ClassicEditorProps>(

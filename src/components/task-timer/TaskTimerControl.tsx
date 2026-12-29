@@ -13,6 +13,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useTaskTimers } from "@/hooks/useTaskTimers";
 import { PendingLogRequiredDialog } from "@/components/task-timer/PendingLogRequiredDialog";
 import {
+  computeCumulativeTimerDisplay,
   formatTimerDuration,
   isPendingLogSession,
   isResumablePausedSession,
@@ -27,6 +28,7 @@ export interface TaskTimerControlProps {
   taskId: string;
   taskTitle?: string;
   projectName?: string;
+  estimatedHours?: number | null;
   assignedTo?: string | null;
   isAssignedOrCollaborator?: boolean;
   isDoneStatus: boolean;
@@ -41,6 +43,7 @@ export function TaskTimerControl({
   taskId,
   taskTitle,
   projectName,
+  estimatedHours,
   assignedTo,
   isAssignedOrCollaborator,
   isDoneStatus,
@@ -61,8 +64,11 @@ export function TaskTimerControl({
     isMutating,
     runningSession,
     pendingLogSession,
+    nowMs,
     getSessionForTask,
-    getElapsedSeconds,
+    getPriorLoggedSeconds,
+    getTaskLoggedHours,
+    refetchTimers,
     startTimer,
     pauseTimer,
     resumeTimer,
@@ -176,9 +182,40 @@ export function TaskTimerControl({
     }
   };
 
-  const elapsedSeconds = session && !isResumable ? getElapsedSeconds(session) : 0;
-  const elapsedFormatted = formatTimerDuration(elapsedSeconds, language);
-  const roundedHours = roundSecondsToLogHours(elapsedSeconds);
+  const { priorSeconds, segmentSeconds, totalSeconds } = computeCumulativeTimerDisplay({
+    session,
+    priorLoggedSeconds: getPriorLoggedSeconds(taskId),
+    serverNowMs: nowMs,
+  });
+  const totalFormatted = formatTimerDuration(totalSeconds, language);
+  const segmentFormatted = formatTimerDuration(segmentSeconds, language);
+  const priorFormatted = formatTimerDuration(priorSeconds, language);
+  const roundedHours = roundSecondsToLogHours(segmentSeconds);
+
+  // Prefer live estimated_hours from the polled timer query, falling back to prop when Idle
+  const rawEstimatedHours =
+    session?.tasks && "estimated_hours" in session.tasks
+      ? session.tasks.estimated_hours
+      : estimatedHours;
+  const effectiveEstimatedHours =
+    rawEstimatedHours != null && Number.isFinite(Number(rawEstimatedHours)) && Number(rawEstimatedHours) > 0
+      ? Number(rawEstimatedHours)
+      : null;
+  const dbTaskLoggedHours = getTaskLoggedHours(taskId);
+  const liveTaskHours = Math.max(
+    dbTaskLoggedHours + segmentSeconds / 3600,
+    totalSeconds / 3600
+  );
+  const remainingEstimateHours =
+    effectiveEstimatedHours != null ? Math.max(0, effectiveEstimatedHours - liveTaskHours) : null;
+  const overEstimateHours =
+    effectiveEstimatedHours != null && liveTaskHours > effectiveEstimatedHours
+      ? liveTaskHours - effectiveEstimatedHours
+      : 0;
+  const estimateProgressPct =
+    effectiveEstimatedHours != null
+      ? Math.min(100, Math.round((liveTaskHours / effectiveEstimatedHours) * 100))
+      : 0;
 
   // Consistent, high-contrast button styles (explicit hover text colors so outline hover never turns white)
   const startBtnClass =
@@ -232,10 +269,21 @@ export function TaskTimerControl({
           <Timer className={cn("h-3.5 w-3.5", isRunning && "animate-pulse")} />
           <span>
             {isResumable
-              ? t("taskTimer.statusPaused", { defaultValue: "Paused" })
-              : elapsedFormatted}
+              ? priorSeconds > 0
+                ? `${t("taskTimer.statusPaused", { defaultValue: "Paused" })} · ${totalFormatted}`
+                : t("taskTimer.statusPaused", { defaultValue: "Paused" })
+              : totalFormatted}
           </span>
         </span>
+
+        {!isResumable && priorSeconds > 0 && (
+          <span className="text-[11px] font-mono text-muted-foreground">
+            {t("taskTimer.currentSessionShort", {
+              session: segmentFormatted,
+              defaultValue: `Session: ${segmentFormatted}`,
+            })}
+          </span>
+        )}
 
         {isRunning && (
           <>
@@ -360,6 +408,7 @@ export function TaskTimerControl({
       setPendingDialogOpen(true);
       return;
     }
+    void refetchTimers();
     setModalOpen(true);
   };
 
@@ -397,6 +446,7 @@ export function TaskTimerControl({
         type="button"
         onClick={(e) => {
           e.stopPropagation();
+          void refetchTimers();
           setModalOpen(true);
         }}
         className={cn(
@@ -411,9 +461,9 @@ export function TaskTimerControl({
       >
         <Timer className={cn("h-3 w-3 shrink-0", isRunning && "animate-pulse")} />
         <span>
-          {isResumable
+          {isResumable && priorSeconds === 0
             ? t("taskTimer.statusPaused", { defaultValue: "Paused" })
-            : elapsedFormatted}
+            : totalFormatted}
         </span>
       </button>
     );
@@ -471,10 +521,31 @@ export function TaskTimerControl({
             </div>
 
             <div className="font-mono text-4xl font-bold tracking-tight text-foreground tabular-nums">
-              {elapsedFormatted}
+              {totalFormatted}
             </div>
 
-            {session && !isResumable && (
+            {session && !isResumable && priorSeconds > 0 && (
+              <div className="space-y-1 pt-0.5 text-xs text-muted-foreground">
+                <div className="inline-flex items-center gap-1.5 font-medium text-foreground/90">
+                  <Clock className="h-3.5 w-3.5 text-[#EB5A1E]" />
+                  <span>
+                    {t("taskTimer.currentSessionPreview", {
+                      session: segmentFormatted,
+                      hours: formatHours(roundedHours),
+                      defaultValue: `This session: ${segmentFormatted} (will log ${formatHours(roundedHours)})`,
+                    })}
+                  </span>
+                </div>
+                <div className="text-[11.5px] text-muted-foreground">
+                  {t("taskTimer.previouslyLoggedLabel", {
+                    prior: priorFormatted,
+                    defaultValue: `Previously logged: ${priorFormatted}`,
+                  })}
+                </div>
+              </div>
+            )}
+
+            {session && !isResumable && priorSeconds === 0 && (
               <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <Clock className="h-3.5 w-3.5" />
                 <span>
@@ -488,11 +559,65 @@ export function TaskTimerControl({
 
             {isResumable && (
               <p className="text-xs text-muted-foreground">
-                {t("taskTimer.pausedLoggedHint", {
-                  defaultValue:
-                    "Previous segment logged. Resume to track a new session or Finish to close.",
+                {priorSeconds > 0
+                  ? t("taskTimer.pausedLoggedWithTotalHint", {
+                      prior: priorFormatted,
+                      defaultValue: `Previously logged: ${priorFormatted}. Resume to continue counting or Finish to close.`,
+                    })
+                  : t("taskTimer.pausedLoggedHint", {
+                      defaultValue:
+                        "Previous segment logged. Resume to track a new session or Finish to close.",
+                    })}
+              </p>
+            )}
+
+            {!session && priorSeconds > 0 && (
+              <p className="text-xs text-muted-foreground">
+                {t("taskTimer.previouslyLoggedLabel", {
+                  prior: priorFormatted,
+                  defaultValue: `Previously logged: ${priorFormatted}`,
                 })}
               </p>
+            )}
+
+            {effectiveEstimatedHours != null && (
+              <div className="mt-3 pt-3 border-t border-border/70 text-start space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                  <span className="text-muted-foreground">
+                    {t("taskTimer.estimatedLabel", {
+                      hours: formatHours(effectiveEstimatedHours),
+                      defaultValue: `Estimated: ${formatHours(effectiveEstimatedHours)}`,
+                    })}
+                  </span>
+                  <span
+                    className={cn(
+                      "font-semibold tabular-nums",
+                      overEstimateHours > 0
+                        ? "text-destructive"
+                        : "text-foreground"
+                    )}
+                  >
+                    {overEstimateHours > 0
+                      ? t("taskTimer.overEstimateBy", {
+                          hours: formatHours(overEstimateHours),
+                          defaultValue: `Over by ${formatHours(overEstimateHours)}`,
+                        })
+                      : t("taskTimer.remainingEstimateLabel", {
+                          hours: formatHours(remainingEstimateHours ?? 0),
+                          defaultValue: `Remaining: ${formatHours(remainingEstimateHours ?? 0)}`,
+                        })}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-border/80 overflow-hidden">
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-all",
+                      overEstimateHours > 0 ? "bg-destructive" : "bg-[#EB5A1E]"
+                    )}
+                    style={{ width: `${estimateProgressPct}%` }}
+                  />
+                </div>
+              </div>
             )}
           </div>
 

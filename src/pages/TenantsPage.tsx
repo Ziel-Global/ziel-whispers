@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { platformApi } from "@/lib/api/platform";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,9 +45,8 @@ export default function TenantsPage() {
   } = useQuery<TenantDetails[]>({
     queryKey: ["tenants-overview"],
     queryFn: async () => {
-      const { data, error } = await (supabase as any).rpc("get_tenants_overview");
-      if (error) throw error;
-      return data || [];
+      const res = await platformApi.listTenants();
+      return (res.tenants || []) as TenantDetails[];
     },
     enabled: isSSA,
   });

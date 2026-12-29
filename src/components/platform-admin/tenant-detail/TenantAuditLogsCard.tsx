@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { platformApi } from "@/lib/api/platform";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -132,43 +132,8 @@ export function TenantAuditLogsCard({ tenantId, tenantName }: TenantAuditLogsCar
   } = useQuery({
     queryKey: ["tenant-audit-logs", tenantId],
     queryFn: async () => {
-      // 1. Fetch only this specific tenant's own admin user IDs (excluding any Platform SSAs)
-      const [{ data: tenantAdmins, error: adminsErr }, { data: ssaRows }] = await Promise.all([
-        supabase
-          .from("users")
-          .select("id")
-          .eq("tenant_id", tenantId)
-          .eq("role", "admin"),
-        (supabase as any).from("platform_roles").select("user_id"),
-      ]);
-
-      if (adminsErr) throw adminsErr;
-
-      const ssaIds = new Set((ssaRows || []).map((r: any) => r.user_id));
-      const tenantAdminIds = (tenantAdmins || [])
-        .map((u: any) => u.id)
-        .filter((id: string) => !ssaIds.has(id));
-
-      if (tenantAdminIds.length === 0) {
-        return [];
-      }
-
-      // 2. Fetch audit logs strictly for this tenant AND performed by this tenant's admin(s) only
-      const { data, error } = await supabase
-        .from("audit_logs")
-        .select("*, users:actor_id(full_name, email, avatar_url, role, tenant_id)")
-        .eq("tenant_id", tenantId)
-        .in("actor_id", tenantAdminIds)
-        .order("created_at", { ascending: false })
-        .limit(300);
-
-      if (error) throw error;
-      return (data || []).filter(
-        (row: any) =>
-          row.users?.role === "admin" &&
-          row.users?.tenant_id === tenantId &&
-          !ssaIds.has(row.actor_id)
-      );
+      const res = await platformApi.getTenantAuditLogs(tenantId);
+      return res.logs || [];
     },
     enabled: !!tenantId,
   });

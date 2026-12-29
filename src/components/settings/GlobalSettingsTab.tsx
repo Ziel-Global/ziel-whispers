@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { formatNumber } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { settingsApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
@@ -64,28 +64,14 @@ export function GlobalSettingsTab() {
   const [deleting, setDeleting] = useState(false);
 
   // Fetch user counts per department for this tenant
-  const { data: userDeptRows } = useQuery({
+  const { data: userCountByDept = {} } = useQuery<Record<string, number>>({
     queryKey: ["department-user-counts", profile?.tenant_id],
     enabled: !!profile?.tenant_id,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, department");
-      if (error) throw error;
-      return data ?? [];
+      const res = await settingsApi.listDepartments({ includeUserCounts: true });
+      return res.userCounts ?? {};
     },
   });
-
-  const userCountByDept = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const row of userDeptRows ?? []) {
-      const dept = row.department?.trim();
-      if (dept) {
-        map[dept] = (map[dept] || 0) + 1;
-      }
-    }
-    return map;
-  }, [userDeptRows]);
 
   const invalidateDepartmentCaches = async () => {
     await Promise.all([
@@ -127,20 +113,10 @@ export function GlobalSettingsTab() {
       const translations = buildTranslationsPayload(null, language, {
         name: newNameTranslated,
       });
-      const { error } = await supabase.from("departments").insert({
+      await settingsApi.createDepartment({
         name: trimmed,
-        created_by: profile?.id ?? null,
         translations,
-      } as any);
-
-      if (error) {
-        if (error.code === "23505") {
-          toast.error(t("settings:departments.toasts.alreadyExists", { name: trimmed }));
-        } else {
-          toast.error(translateError(error) || t("settings:departments.toasts.addFailed"));
-        }
-        return;
-      }
+      });
 
       const displayName = getLocalizedText(trimmed, translations, "name", language);
       setNewName("");
@@ -148,7 +124,11 @@ export function GlobalSettingsTab() {
       toast.success(t("settings:departments.toasts.added", { name: displayName }));
       await invalidateDepartmentCaches();
     } catch (err: unknown) {
-      toast.error(translateError(err) || t("settings:departments.toasts.addFailed"));
+      if (err instanceof ApiError && err.code === "CONFLICT") {
+        toast.error(t("settings:departments.toasts.alreadyExists", { name: trimmed }));
+      } else {
+        toast.error(translateError(err) || t("settings:departments.toasts.addFailed"));
+      }
     } finally {
       setAdding(false);
     }
@@ -202,33 +182,15 @@ export function GlobalSettingsTab() {
 
     setRenaming(true);
     try {
-      let updatedCount = 0;
-      if (nameChanged) {
-        const { data, error } = await supabase.rpc("rename_department", {
-          p_department_id: dept.id,
-          p_new_name: trimmed,
-        });
-
-        if (error) {
-          toast.error(translateError(error) || t("settings:departments.toasts.renameFailed"));
-          return;
-        }
-        updatedCount = data?.[0]?.updated_users_count ?? 0;
-      }
-
       const updatedTranslations = buildTranslationsPayload(dept.translations, language, {
         name: editingNameTranslated,
       });
-      if (language !== "en") {
-        const { error: transError } = await supabase
-          .from("departments")
-          .update({ translations: updatedTranslations } as any)
-          .eq("id", dept.id);
-        if (transError) {
-          toast.error(translateError(transError) || t("settings:departments.toasts.renameFailed"));
-          return;
-        }
-      }
+      const res = await settingsApi.updateDepartment(dept.id, {
+        name: trimmed,
+        rename_name: nameChanged,
+        ...(language !== "en" ? { translations: updatedTranslations } : {}),
+      });
+      const updatedCount = res.updated_users_count ?? 0;
 
       const displayName = getLocalizedText(trimmed, updatedTranslations, "name", language);
       toast.success(
@@ -265,14 +227,7 @@ export function GlobalSettingsTab() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const { error } = await supabase.rpc("delete_department", {
-        p_department_id: deleteTarget.id,
-      });
-
-      if (error) {
-        toast.error(translateError(error) || t("settings:departments.toasts.deleteFailed"));
-        return;
-      }
+      await settingsApi.deleteDepartment(deleteTarget.id);
 
       const displayName = getLocalizedText(deleteTarget.name, deleteTarget.translations, "name", language);
       toast.success(t("settings:departments.toasts.deleted", { name: displayName }));

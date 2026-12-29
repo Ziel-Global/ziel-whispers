@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { workflowsApi } from "@/lib/api/workflows";
 import { createProjectRelatedNotifications, notifyTaskAssigned } from "@/lib/notification-helpers";
 
 export type NewTask = {
@@ -19,8 +19,7 @@ export type NewTask = {
 
 /** Saves a task, calls `onCreated`, then tells the project and the assignee. Throws when saving fails. */
 export async function createTask(project: { id: string; name?: string }, profile: any, task: NewTask, onCreated: () => void) {
-  const { error } = await supabase.from("tasks").insert({ project_id: project.id, ...task, created_by: profile?.id } as any);
-  if (error) throw error;
+  await workflowsApi.createTask({ project_id: project.id, ...task });
   onCreated();
 
   await createProjectRelatedNotifications({

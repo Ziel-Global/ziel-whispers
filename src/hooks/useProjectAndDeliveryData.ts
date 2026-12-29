@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import {
@@ -51,129 +51,24 @@ export function useProjectAndDeliveryData() {
   const today = getPKTDateString();
   const { startDate, endDate } = resolvedRange;
 
-  // 1. Fetch Projects & Client Info
-  const { data: projects = [], isLoading: isLoadingProjects } = useQuery({
+  // Aggregated Portfolio & Delivery Bundle
+  const { data: portfolioBundle, isLoading: isLoadingPortfolio } = useQuery({
     queryKey: ["module5-projects"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select(`
-          id, name, status, start_date, end_date, baseline_end_date, budget_hours,
-          client_id, is_billable, billing_type, created_by,
-          clients (id, name),
-          creator:created_by (id, full_name)
-        `)
-        .order("name");
-      if (error) throw error;
-      return data || [];
-    },
+    queryFn: async () => analyticsApi.getPortfolioDelivery(),
   });
 
-  // 2. Fetch Project Members & Allocations
-  const { data: projectMembers = [] } = useQuery({
-    queryKey: ["module5-project-members"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("project_members")
-        .select("id, project_id, user_id, allocation_percentage, users (full_name)");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 3. Fetch Tasks
-  const { data: tasks = [], isLoading: isLoadingTasks } = useQuery({
-    queryKey: ["module5-tasks"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("tasks")
-        .select(`
-          id, project_id, title, status, status_id, priority, due_date,
-          created_at, started_at, completed_at, estimated_hours,
-          is_flagged, sprint_id, assigned_to,
-          sprints (id, name, status, start_date, end_date)
-        `);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 4. Fetch Daily Logs for Logged Hours (fetch user_id + department for scoping)
-  const { data: dailyLogs = [], isLoading: isLoadingLogs } = useQuery({
-    queryKey: ["module5-logs", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, user_id, project_id, hours, log_date, category, status, users(department)")
-        .in("status", ["submitted", "approved"]);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 5. Fetch Workflow Statuses for Status History & CFD
-  const { data: workflowStatuses = [] } = useQuery({
-    queryKey: ["module5-statuses"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("workflow_statuses")
-        .select("id, name, category, color, sort_order");
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 6. Fetch Task Status History (for bug rework & cycle calculations)
-  const { data: statusHistory = [] } = useQuery({
-    queryKey: ["module5-status-history"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("task_status_history")
-        .select("id, task_id, from_status_id, to_status_id, changed_at, changed_by")
-        .order("changed_at", { ascending: true })
-        .limit(2000);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 7. Fetch Project Status Updates (Live Feed)
-  const { data: projectStatusUpdates = [] } = useQuery({
-    queryKey: ["module5-status-updates"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("project_status_updates")
-        .select("id, project_id, summary, created_at, author_id, users:author_id (full_name), projects (name)")
-        .order("created_at", { ascending: false })
-        .limit(20);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 8. Fetch Goals (OKRs)
-  const { data: goals = [] } = useQuery({
-    queryKey: ["module5-goals"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("goals")
-        .select("id, project_id, title, status, due_date");
-      if (error) return [];
-      return data || [];
-    },
-  });
-
-  // 9. Fetch Task Dependencies
-  const { data: taskDependencies = [] } = useQuery({
-    queryKey: ["module5-task-dependencies"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("task_dependencies")
-        .select("id, task_id, depends_on_task_id, dependency_type");
-      if (error) throw error;
-      return data || [];
-    },
-  });
+  const isLoadingProjects = isLoadingPortfolio;
+  const isLoadingTasks = isLoadingPortfolio;
+  const isLoadingLogs = isLoadingPortfolio;
+  const projects = portfolioBundle?.projects || [];
+  const projectMembers = portfolioBundle?.projectMembers || [];
+  const tasks = portfolioBundle?.tasks || [];
+  const dailyLogs = portfolioBundle?.dailyLogs || [];
+  const workflowStatuses = portfolioBundle?.workflowStatuses || [];
+  const statusHistory = portfolioBundle?.statusHistory || [];
+  const projectStatusUpdates = portfolioBundle?.projectStatusUpdates || [];
+  const goals = portfolioBundle?.goals || [];
+  const taskDependencies = portfolioBundle?.taskDependencies || [];
 
   // Scoped projects & tasks respecting Global Filter Bar
   const scopedProjects = useMemo(() => {

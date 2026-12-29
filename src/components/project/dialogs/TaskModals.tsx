@@ -39,7 +39,7 @@ import { truncateWords, cn, getInitials, stripHtml, hasRichContent } from "@/lib
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { TruncatedTitle } from "@/components/ui/truncated-title";
-import { supabase } from "@/integrations/supabase/client";
+import { tasksApi } from "@/lib/api/tasks";
 import { toast } from "sonner";
 import { PRIORITY_PILL_CLASS } from "@/lib/clientTaskBuckets";
 import { createProjectRelatedNotifications } from "@/lib/notification-helpers";
@@ -191,23 +191,14 @@ export function TaskModals(props: TaskModalsProps) {
     let isMounted = true;
     const loadTransitions = async () => {
       const projId = props.viewTaskData.project_id;
-      let templateId: string | null = null;
-      if (projId) {
-        const { data: proj } = await supabase
-          .from("projects")
-          .select("workflow_template_id")
-          .eq("id", projId)
-          .maybeSingle();
-        templateId = proj?.workflow_template_id || null;
-      }
-
-      let query = supabase.from("workflow_transitions").select("*");
-      if (templateId) {
-        query = query.eq("workflow_template_id", templateId);
-      }
-      const { data: trans } = await query;
-      if (isMounted && trans) {
-        setWorkflowTransitions(trans);
+      if (!projId) return;
+      try {
+        const res = await tasksApi.getProjectWorkflow(projId);
+        if (isMounted && res.workflowTransitions) {
+          setWorkflowTransitions(res.workflowTransitions);
+        }
+      } catch {
+        // Ignore transient workflow load errors
       }
     };
     loadTransitions();
@@ -249,8 +240,14 @@ export function TaskModals(props: TaskModalsProps) {
     const translations = buildTranslationsPayload(null, language, {
       body: hasRichContent(newViewCommentLoc) ? newViewCommentLoc : "",
     });
-    const { error } = await supabase.from("task_comments").insert({ ...row, translations } as any);
-    if (error) {
+    try {
+      await tasksApi.addComment(row.task_id, {
+        author_id: row.author_id,
+        author_type: row.author_type,
+        body: row.body,
+        translations,
+      });
+    } catch (error) {
       toast.error(translateError(error, "projectModals:task.toasts.commentFailed"));
       return;
     }
@@ -270,21 +267,11 @@ export function TaskModals(props: TaskModalsProps) {
     }
     setSavingDep(true);
     try {
-      const { data: inserted, error } = await supabase
-        .from("task_dependencies")
-        .insert({
-          task_id: taskId,
-          depends_on_task_id: viewAddDepTaskId,
-          dependency_type: viewAddDepType,
-          created_by: props.profile?.id || null,
-        })
-        .select("*, depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, title, translations)")
-        .single();
-
-      if (error || !inserted) {
-        toast.error(translateError(error));
-        return;
-      }
+      const res = await tasksApi.addDependency(taskId, {
+        depends_on_task_id: viewAddDepTaskId,
+        dependency_type: viewAddDepType,
+      });
+      const inserted = res.dependency;
 
       setViewDeps((prev) => [...prev, inserted]);
       setViewAddDepOpen(false);
@@ -292,6 +279,8 @@ export function TaskModals(props: TaskModalsProps) {
       setViewAddDepType("finish_to_start");
       queryClient.invalidateQueries({ queryKey: ["task-deps-view", taskId] });
       toast.success("Dependency added");
+    } catch (error) {
+      toast.error(translateError(error));
     } finally {
       setSavingDep(false);
     }
@@ -301,14 +290,7 @@ export function TaskModals(props: TaskModalsProps) {
     if (!confirmDepDelId) return;
     setDeletingDep(true);
     try {
-      const { error } = await supabase
-        .from("task_dependencies")
-        .delete()
-        .eq("id", confirmDepDelId);
-      if (error) {
-        toast.error(translateError(error));
-        return;
-      }
+      await tasksApi.deleteDependency(confirmDepDelId);
       setViewDeps((prev) => prev.filter((d: any) => d.id !== confirmDepDelId));
       if (confirmDepDelTaskId) {
         queryClient.invalidateQueries({ queryKey: ["task-deps-view", confirmDepDelTaskId] });
@@ -316,6 +298,8 @@ export function TaskModals(props: TaskModalsProps) {
       setConfirmDepDelId(null);
       setConfirmDepDelTaskId(null);
       toast.success("Dependency removed");
+    } catch (error) {
+      toast.error(translateError(error));
     } finally {
       setDeletingDep(false);
     }
@@ -349,51 +333,38 @@ export function TaskModals(props: TaskModalsProps) {
       description: descriptionLoc,
     });
 
-    // Columns must match live task_blockers schema (no title / requires_client_action).
-    const { data: blocker, error } = await supabase
-      .from("task_blockers")
-      .insert({
+    let blocker: any;
+    try {
+      const actionTranslations = newBlockerAssignUserId
+        ? buildTranslationsPayload(null, language, {
+            title: plainSummaryLoc ? `Resolve Blocker: ${plainSummaryLoc}` : "",
+            description: descriptionLoc,
+          })
+        : null;
+      const res = await tasksApi.addBlocker(task.id, {
         project_id: projectId,
-        task_id: task.id,
         description,
-        raised_by: profile.id,
         client_visible: clientVisible,
         translations: blockerTranslations,
-      } as any)
-      .select("*, raiser:users!task_blockers_raised_by_fkey(full_name)")
-      .single();
-
-    if (error || !blocker) {
-      toast.error(translateError(error, "projectModals:task.toasts.blockerCreateFailed"));
-      return;
-    }
-
-    if (newBlockerAssignUserId) {
-      const actionTranslations = buildTranslationsPayload(null, language, {
-        title: plainSummaryLoc ? `Resolve Blocker: ${plainSummaryLoc}` : "",
-        description: descriptionLoc,
+        action_item: newBlockerAssignUserId
+          ? {
+              title: `Resolve Blocker: ${plainSummary}`,
+              description,
+              assigned_to: newBlockerAssignUserId,
+              due_date: task.due_date || null,
+              translations: actionTranslations,
+            }
+          : null,
       });
-      const { error: actionError } = await supabase.from("client_action_items").insert({
-        project_id: projectId,
-        title: `Resolve Blocker: ${plainSummary}`,
-        description,
-        status: "pending",
-        priority: "medium",
-        requested_by: profile.id,
-        assigned_to: newBlockerAssignUserId,
-        blocker_id: blocker.id,
-        visible_to_client: clientVisible,
-        due_date: task.due_date || null,
-        translations: actionTranslations,
-      } as any);
-
-      if (actionError) {
-        toast.error(translateError(actionError));
+      blocker = res.blocker;
+      if (res.actionItemError) {
+        toast.error(translateError({ message: res.actionItemError }));
       } else {
         toast.success(t("task.toasts.blockerReported"));
       }
-    } else {
-      toast.success(t("task.toasts.blockerReported"));
+    } catch (error) {
+      toast.error(translateError(error, "projectModals:task.toasts.blockerCreateFailed"));
+      return;
     }
 
     const assignedBlockerUserId = newBlockerAssignUserId || null;
@@ -428,29 +399,13 @@ export function TaskModals(props: TaskModalsProps) {
     const projectId = props.viewTaskData?.project_id || props.project?.id || "";
     const existingBlocker = viewBlockers.find((b: any) => b.id === blockerId);
 
-    const { data: linkedItems } = await supabase
-      .from("client_action_items")
-      .select("assigned_to, requested_by")
-      .eq("blocker_id", blockerId);
-
-    const { error: rpcErr } = await supabase.rpc("resolve_blocker_cascade", {
-      p_blocker_id: blockerId,
-      p_resolved_by: profile.id,
-    });
-
-    if (rpcErr) {
-      const { error } = await supabase
-        .from("task_blockers")
-        .update({
-          status: "resolved",
-          resolved_at: new Date().toISOString(),
-          resolved_by: profile.id,
-        })
-        .eq("id", blockerId);
-      if (error) {
-        toast.error(translateError(error));
-        return;
-      }
+    let linkedUsers: string[] = [];
+    try {
+      const res = await tasksApi.resolveBlocker(blockerId);
+      linkedUsers = res.linkedUsers || [];
+    } catch (error) {
+      toast.error(translateError(error));
+      return;
     }
 
     toast.success(t("task.toasts.blockerResolved"));
@@ -471,7 +426,6 @@ export function TaskModals(props: TaskModalsProps) {
       queryClient.invalidateQueries({ queryKey: ["project-action-items", projectId] });
       queryClient.invalidateQueries({ queryKey: ["project-tasks", projectId] });
 
-      const linkedUsers = (linkedItems || []).flatMap((item: any) => [item.assigned_to, item.requested_by]);
       const blockerDesc = stripHtml(existingBlocker?.description) || "Blocker";
       await createProjectRelatedNotifications({
         createdByUserId: profile.id,
@@ -491,10 +445,8 @@ export function TaskModals(props: TaskModalsProps) {
     category === "in_progress" || category === "done";
   const getUnfinishedDependencies = async (taskId: string, statuses: any[]) => {
     if (!taskId) return [] as { id: string; title: string }[];
-    const { data } = await supabase
-      .from("task_dependencies")
-      .select("depends_on:tasks!task_dependencies_depends_on_task_id_fkey(id, title, translations, status_id, completed_at)")
-      .eq("task_id", taskId);
+    const res = await tasksApi.listDependencies(taskId);
+    const data = res.dependencies || [];
     const doneIds = new Set(
       (statuses || []).filter((s: any) => s.category === "done").map((s: any) => s.id)
     );
@@ -615,9 +567,14 @@ export function TaskModals(props: TaskModalsProps) {
     }
     toast.success(t("task.toasts.statusUpdated"));
     const prevStatusId = task.status_id;
-    const { data: updated } = await supabase.from("tasks").select("*").eq("id", task.id).single();
-    if (updated && viewTaskData?.id === task.id) setViewTaskData(updated);
+    try {
+      const { task: updated } = await tasksApi.getTask(task.id);
+      if (updated && viewTaskData?.id === task.id) setViewTaskData(updated);
+    } catch {
+      // Non-fatal: query invalidation below refreshes the list
+    }
     queryClient.invalidateQueries({ queryKey: ["project-tasks", id] });
+    queryClient.invalidateQueries({ queryKey: ["project-automation-rules", id] });
     queryClient.invalidateQueries({ queryKey: ["project-automation-rule-runs", id] });
     queryClient.invalidateQueries({ queryKey: ["task-comments-view", task.id] });
     queryClient.invalidateQueries({ queryKey: ["task-history", task.id] });
@@ -1996,6 +1953,7 @@ export function TaskModals(props: TaskModalsProps) {
                 <TaskTimerControl
                   taskId={viewTaskData.id}
                   taskTitle={getLocalizedText(viewTaskData.title, viewTaskData.translations, "title", language)}
+                  estimatedHours={viewTaskData.estimated_hours != null ? Number(viewTaskData.estimated_hours) : null}
                   assignedTo={viewTaskData.assigned_to}
                   isDoneStatus={
                     doneStatusIds instanceof Set
@@ -2098,11 +2056,11 @@ export function TaskModals(props: TaskModalsProps) {
                               <Switch
                                 checked={!!viewTaskData.require_subtasks_done}
                                 onCheckedChange={async (checked) => {
-                                  const { error } = await supabase
-                                    .from("tasks")
-                                    .update({ require_subtasks_done: checked })
-                                    .eq("id", viewTaskData.id);
-                                  if (error) {
+                                  try {
+                                    await tasksApi.updateTask(viewTaskData.id, {
+                                      require_subtasks_done: checked,
+                                    });
+                                  } catch (error) {
                                     toast.error(translateError(error));
                                     return;
                                   }

@@ -30,7 +30,7 @@ Ziel Log System is an enterprise engineering intelligence, workforce analytics, 
 | **Component Primitives** | Radix UI primitives (`@radix-ui/*`), Shadcn UI structure, Lucide React icons (`lucide-react`) |
 | **Data Fetching & State** | TanStack React Query v5 (`@tanstack/react-query`), React Context (`AuthContext`, `LanguageContext`) |
 | **Internationalization (i18n)** | `i18next` v27+, `react-i18next` v18+, `@radix-ui/react-direction` (RTL/LTR), `date-fns/locale` (`ar`, `fr`) |
-| **Backend & Database** | Supabase (`@supabase/supabase-js` v2.103+), PostgreSQL 14+, `pg_cron`, Row Level Security |
+| **Backend & Database** | Domain-grouped Supabase Edge Functions (Deno + Hono under `/api/api-*`), PostgreSQL 14+, `pg_cron`, Double-Lock PostgREST Guard + Row Level Security |
 | **Form Handling & Validation** | React Hook Form (`react-hook-form` v7.61+), Zod (`zod` v3.25+), `@hookform/resolvers` |
 | **Date & Time Utilities** | Date-fns (`date-fns` v3.6+), `@vvo/tzdb` |
 | **Charts & Reporting** | Recharts (`recharts` v2.15+), HTML2Canvas (`html2canvas`), jsPDF (`jspdf`, `jspdf-autotable`) |
@@ -48,9 +48,13 @@ When writing or modifying code in this codebase, any future AI Agent **MUST** ad
 - **Reason**: The engine's core governance requires all task stage advances to be justified by an hour-attributed log, a system automation trigger, or an audited admin override.
 
 ### 2. Task Status Mutation Path
-- **Rule**: Do not perform direct `supabase.from('tasks').update({ status_id })` from user-facing screens without executing through the validated pipeline.
-- **Standard Flow**: Use `supabase.rpc('declare_stage_outcome', ...)` or submit a daily log with `declared_outcome_status_id`.
+- **Rule**: Do not update `tasks.status_id` directly without going through the validated workflow pipeline.
+- **Standard Flow**: Use `workflowsApi.declareStageOutcome(...)` / `workflowsApi.changeTaskStatus(...)` (backed by `declare_stage_outcome` RPC inside `api-workflows`) or submit a daily log with `declared_outcome_status_id` via `logsApi`.
 - **Admin Overrides**: Must insert an audit log entry in `audit_logs` specifying actor and justification.
+
+### 2b. Zero Direct Database Queries from Frontend (Double-Lock REST API Boundary)
+- **Rule**: Never import `@supabase/supabase-js` or call PostgREST (`/rest/v1/*`) directly from browser code.
+- **Implementation**: All browser requests must flow exclusively through the typed REST SDK in `src/lib/api/` -> `/api/api-*` (proxied to the 14 domain-grouped Hono Edge Functions in `supabase/functions/api-*`). Every Edge Function validates the caller's Bearer JWT (`_shared/auth.ts`), executes queries via `createCallerClient(accessToken)` (preserving all 211 PostgreSQL RLS policies), and attaches the Vault-matched `x-internal-api-secret` header (from Supabase Edge Function Secrets — never `.env` or source code).
 
 ### 3. Task Optimistic Concurrency Locking
 - **Rule**: Every mutation to `tasks.status_id` or `tasks.assigned_to` must account for the `tasks.version` column.
@@ -111,6 +115,17 @@ When writing or modifying code in this codebase, any future AI Agent **MUST** ad
 - **Rule**: Live task timers (`task_timer_sessions`) and logging mode toggles are strictly restricted to `employee`, `project_manager`, and `hr_manager` roles — `admin`, `client`, `client member`, and Platform SSAs are excluded at both UI and PostgreSQL RLS/RPC levels.
 - **Mutually Exclusive Per-User Modes**: Admins switch users in **Employee / Manager Detail → Access Controls** between **Task Based Logs** (`task_timer_enabled = true`, default) and **Manual Logged Hours** (`task_timer_enabled = false`). Disabling Task Based Logs auto-pauses running timers and hides unlogged sessions; `Require Assigned Tasks` (`restrict_logs`) is hidden/forced ON in Task Based mode and configurable only in Manual mode. **Miscellaneous** is removed from all log creation/edit forms across both modes.
 - **Single-Task, Server-Locked & Pending-Log Governance**: Only **one active or pending-log task timer** is allowed per user (`uq_task_timer_single_active_per_user`). Controls are `Start`, `Pause`, `Resume`, and `Finish` (no `"Submit Log"` button). Clicking `Pause` or `Finish` (while running) auto-redirects to `/logs/submit` with locked (non-editable) Duration (nearest 1 minute, `1m` floor, enforced server-side in `mark_task_timer_session_logged` and `trg_lock_timer_linked_draft_fields`), Project, Task, and Date. Until the pending log entry is added, `Resume`, `Finish`, and starting/resuming any other task are blocked (`PendingLogRequiredDialog`). Direct manual entry on `/logs/submit` is blocked in Task Based mode, and deleting an unsubmitted timer-linked draft restores the pending timer session (`trg_restore_task_timer_on_draft_delete`).
+
+### 18. Domain-Grouped REST API Layer & Double-Lock Security (In Progress — Phases 0–2 & Chunks 3A–3C Complete)
+- **Rule**: All migrated domains must communicate strictly through the frontend REST SDK (`src/lib/api/*`) targeting `/api/<domain>/*` (proxied to Hono-powered Supabase Edge Functions in `supabase/functions/api-*`), never direct `supabase.from(...)` / `supabase.rpc(...)` / `supabase.storage` calls.
+- **Double-Lock Architecture**: Edge Functions execute queries with the caller's JWT (`createCallerClient`) so all PostgreSQL RLS policies remain active, while attaching an internal header (`x-internal-api-secret` read exclusively from Supabase Secrets—never `.env` or source code) verified by `public.enforce_internal_api_secret()` via Supabase Vault once final lockdown (Phase 6) is enabled.
+- **No Hardcoded Secrets**: `.env` and `.env.example` must never contain backend secrets or service-role keys.
+- **Completed Domains (Phases 1–2 & Chunks 3A–3C)**:
+  - **Phase 1**: `api-auth` (login, SSO OTP, SSA 2FA, bootstrap `/me`, heartbeat, password update, logout), `api-storage` (authenticated image uploads & `/media/:bucket/*` proxy), `api-settings` (system settings, work context, branding, dynamic departments, audit logs), and `api-comms` (notifications with 30s polling replacing Realtime, announcements).
+  - **Phase 2**: `api-logs` (daily logs, drafts, submission, task timers, admin log review/rules, missing-log check, Team Activity), `api-attendance` (clock in/out, monthly calendar, admin attendance corrections, auto-clockout acks, late deductions & waivers), and `api-leaves` (leave & WFH requests/approvals, daily capacity limits, company holidays, leave balances, bulk remote access).
+  - **Chunk 3A**: `api-workflows` (workflow templates, stages/ordering, transition rules, task stage moves, dependencies, quick task create & optimistic version-checked updates).
+  - **Chunk 3B**: `api-clients` (clients directory CRUD/archive/bulk-delete, project client action items & completion/blocker cascade, portal messages, and action-item chat with 10s polling replacing Realtime).
+  - **Chunk 3C**: `api-projects` (projects directory & CRUD/CSV import, phases & sprints, project members/roles/KV settings, schedule/timeline data & comment counts).
 
 ---
 
@@ -250,13 +265,28 @@ ziel-whispers/
 │   │   ├── useTeamLeadData.ts           # Team lead dashboard data orchestrator
 │   │   └── useWorkSettings.ts           # Shift times, PKT timezone & lateness math
 │   ├── integrations/
-│   │   └── supabase/                    # Supabase client singleton & types
-│   │       ├── client.ts                # Initialized client singleton
+│   │   └── supabase/                    # Generated TypeScript DB types (no browser client — removed in Phase 6)
 │   │       └── types.ts                 # Database type interfaces
 │   ├── layouts/
 │   │   └── AppLayout.tsx                # Master app chrome (Sidebar, TopBar, Alerts)
 │   ├── lib/                             # Core domain utilities & engines
 │   │   ├── adminProjectNav.ts           # Admin project detail tab definitions
+│   │   ├── api/                         # Typed REST API client & domain SDK modules (Phase 0/1+)
+│   │   │   ├── client.ts                # Central fetch wrapper, token refresh & ApiError normalization
+│   │   │   ├── auth.ts                  # Auth, SSO, SSA 2FA, session bootstrap & heartbeat API
+│   │   │   ├── storage.ts               # Authenticated uploads & proxied media URLs
+│   │   │   ├── settings.ts              # System settings, work context, branding, departments & audit logs
+│   │   │   ├── comms.ts                 # Notifications (polling, dispatch & fanout), announcements & sidebar badges API
+│   │   │   ├── logs.ts                  # Daily logs, drafts, task timers, logs admin & team activity API
+│   │   │   ├── attendance.ts            # Clock in/out, admin attendance, auto-clockouts & late deductions API
+│   │   │   ├── leaves.ts                # Leave & WFH requests, capacity, holidays & leave balances API
+│   │   │   ├── workflows.ts             # Workflow templates, stages, transitions, dependencies & task stage moves API
+│   │   │   ├── clients.ts               # Clients directory, action items, action-item chat & portal messages API
+│   │   │   ├── projects.ts              # Projects directory, phases/sprints, members/roles, settings KV & schedule API
+│   │   │   ├── tasks.ts                 # Project detail hub, tasks CRUD, parent/subtasks, blockers, comments, deps, collaborators & automations API
+│   │   │   ├── employees.ts             # Employee directory, onboarding/invites, self-profile, access controls & lifecycle management API
+│   │   │   ├── analytics.ts             # Skills/staffing, operational & executive dashboards, alerts, financials & reporting API
+│   │   │   └── platform.ts              # Multi-tenant SSA console: tenant provisioning, feature/language toggles, audit logs & SSA roles API
 │   │   ├── alerts/                      # Rule-based threshold alerts engine
 │   │   ├── analytics-filter-utils.ts    # Workforce analytics filter mappers
 │   │   ├── attendance.ts                # Attendance session math & lateness logic
@@ -336,7 +366,23 @@ ziel-whispers/
 │   └── utils/
 │       └── logDateUtils.ts              # Log edit window & working day math
 └── supabase/
-    └── migrations/                      # PostgreSQL migrations, triggers & RLS policies
+    ├── functions/
+    │   ├── _shared/                     # Shared Hono app factory, JWT auth middleware, RLS client & error sanitizer
+    │   ├── api-auth/                    # REST API: login, SSO, SSA 2FA, /me bootstrap, heartbeat, logout
+    │   ├── api-storage/                 # REST API: validated image uploads & public media proxy
+    │   ├── api-settings/                # REST API: system settings, work context, branding, departments & audit logs
+    │   ├── api-comms/                   # REST API: notifications, project fanout, announcements & sidebar badges
+    │   ├── api-logs/                    # REST API: daily logs, drafts, task timers, logs admin & team activity
+    │   ├── api-attendance/              # REST API: clock in/out, attendance admin, auto-clockouts & late deductions
+    │   ├── api-leaves/                  # REST API: leaves, WFH, capacity limits, holidays & leave balances
+    │   ├── api-workflows/               # REST API: workflow templates, stages, transitions, dependencies & stage moves
+    │   ├── api-clients/                 # REST API: clients directory, action items, chat & portal messages
+    │   ├── api-projects/                # REST API: projects CRUD, phases/sprints, members/roles, KV settings & schedule
+    │   ├── api-tasks/                   # REST API: project detail hub, tasks CRUD, parent/subtasks, blockers, comments, deps, collaborators & automations
+    │   ├── api-employees/               # REST API: employee directory, invites, self-profile, access controls & lifecycle management
+    │   ├── api-analytics/               # REST API: skills/staffing, operational & executive dashboards, alerts, financials & reports
+    │   └── api-platform/                # REST API: SSA multi-tenant console, provisioning, feature/language toggles & platform roles
+    └── migrations/                      # PostgreSQL migrations, triggers, RLS policies & double-lock API guard
 ```
 
 ---

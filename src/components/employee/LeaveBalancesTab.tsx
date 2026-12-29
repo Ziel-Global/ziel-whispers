@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/contexts/AuthContext";
+import { leavesApi } from "@/lib/api/leaves";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,80 +15,24 @@ import { getCurrentLeaveYear } from "@/lib/utils";
 type Props = { employeeId: string };
 
 export function LeaveBalancesTab({ employeeId }: Props) {
-  const { profile } = useAuth();
   const queryClient = useQueryClient();
   const currentLeaveYear = getCurrentLeaveYear();
   const year = currentLeaveYear.startYear;
   const [addTypeId, setAddTypeId] = useState("");
   const [addDays, setAddDays] = useState(0);
 
-  const { data: balances = [] } = useQuery({
+  const { data: balData } = useQuery({
     queryKey: ["employee-leave-balances", employeeId, year],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("leave_balances")
-        .select("*, leave_types(name)")
-        .eq("user_id", employeeId)
-        .in("year", [year, year + 1]);
-      if (!data) return [];
-      // Show the most recent year's balances (handles migration from calendar year to leave year)
-      const maxYear = Math.max(...data.map((b: any) => b.year));
-      return data.filter((b: any) => b.year === maxYear);
-    },
-  });
-
-  const { data: leaveTypes = [] } = useQuery({
-    queryKey: ["leave-types"],
-    queryFn: async () => {
-      const { data } = await supabase.from("leave_types").select("*").order("name");
-      return data || [];
-    },
-  });
-
-  const { data: employee } = useQuery({
-    queryKey: ["employee-name", employeeId],
-    queryFn: async () => {
-      const { data } = await supabase.from("users").select("full_name").eq("id", employeeId).single();
-      return data;
-    },
-  });
-
-  // Live used days (sum of days_count from approved leave_requests in current leave year)
-  const { data: usedDaysByType = {} as Record<string, number> } = useQuery({
-    queryKey: ["employee-used-leave-days", employeeId, currentLeaveYear.startYear],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("leave_type_id, days_count")
-        .eq("user_id", employeeId)
-        .eq("status", "approved")
-        .gte("start_date", currentLeaveYear.start)
-        .lte("start_date", currentLeaveYear.end);
-      const map: Record<string, number> = {};
-      (data || []).forEach((r: any) => {
-        map[r.leave_type_id] = (map[r.leave_type_id] || 0) + r.days_count;
-      });
-      return map;
-    },
+    queryFn: async () =>
+      leavesApi.getEmployeeBalances(employeeId, year, currentLeaveYear.start, currentLeaveYear.end),
     enabled: !!employeeId,
   });
 
-  // Live half-day hours used (sum of hours from approved half-day leaves in current leave year)
-  const { data: usedHalfDayHours = 0 } = useQuery({
-    queryKey: ["employee-half-day-hours", employeeId, currentLeaveYear.startYear],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("hours, leave_type_id")
-        .eq("user_id", employeeId)
-        .eq("status", "approved")
-        .not("hours", "is", null)
-        .gte("start_date", currentLeaveYear.start)
-        .lte("start_date", currentLeaveYear.end);
-      return (data || []).reduce((sum: number, r: any) => sum + Number(r.hours), 0) % 8;
-    },
-    enabled: !!employeeId,
-  });
+  const balances = balData?.balances ?? [];
+  const leaveTypes = balData?.leaveTypes ?? [];
+  const employeeName = balData?.employeeName ?? "Unknown";
+  const usedDaysByType: Record<string, number> = balData?.usedDaysByType ?? {};
+  const usedHalfDayHours = balData?.usedHalfDayHours ?? 0;
 
   const halfDayType = leaveTypes.find((lt: any) => lt.name.toLowerCase().includes("half day"));
   const halfDayTypeId = halfDayType?.id;
@@ -98,45 +41,44 @@ export function LeaveBalancesTab({ employeeId }: Props) {
   const availableTypes = leaveTypes.filter((lt: any) => !existingTypeIds.includes(lt.id));
 
   const updateDays = async (balanceId: string, totalDays: number) => {
-    const { error } = await supabase.from("leave_balances").update({ total_days: totalDays }).eq("id", balanceId);
-    if (error) { toast.error(error.message); return; }
-    toast.success("Balance updated");
-    queryClient.invalidateQueries({ queryKey: ["employee-leave-balances"] });
+    try {
+      await leavesApi.updateEmployeeBalance(balanceId, totalDays);
+      toast.success("Balance updated");
+      queryClient.invalidateQueries({ queryKey: ["employee-leave-balances"] });
+    } catch (error: any) {
+      toast.error(error.message);
+    }
   };
 
   const deleteBalance = async (balance: any) => {
-    const { error } = await supabase.from("leave_balances").delete().eq("id", balance.id);
-    if (error) { toast.error(error.message); return; }
-
-    await supabase.from("audit_logs").insert({
-      actor_id: profile?.id,
-      action: "leave_balance.deleted",
-      target_entity: "leave_balances",
-      target_id: balance.id,
-      metadata: {
-        employee_name: employee?.full_name || "Unknown",
+    try {
+      await leavesApi.deleteEmployeeBalance(balance.id, {
+        employee_name: employeeName,
         leave_type: balance.leave_types?.name || "Unknown",
-      },
-    });
-
-    toast.success("Leave balance deleted");
-    queryClient.invalidateQueries({ queryKey: ["employee-leave-balances"] });
+      });
+      toast.success("Leave balance deleted");
+      queryClient.invalidateQueries({ queryKey: ["employee-leave-balances"] });
+    } catch (error: any) {
+      toast.error(error.message);
+    }
   };
 
   const addBalance = async () => {
     if (!addTypeId) return;
-    const { error } = await supabase.from("leave_balances").insert({
-      user_id: employeeId,
-      leave_type_id: addTypeId,
-      year,
-      total_days: addDays || 0,
-      used_days: 0,
-    });
-    if (error) { toast.error(error.message); return; }
-    toast.success("Leave balance added");
-    setAddTypeId("");
-    setAddDays(0);
-    queryClient.invalidateQueries({ queryKey: ["employee-leave-balances"] });
+    try {
+      await leavesApi.addEmployeeBalance({
+        user_id: employeeId,
+        leave_type_id: addTypeId,
+        year,
+        total_days: addDays || 0,
+      });
+      toast.success("Leave balance added");
+      setAddTypeId("");
+      setAddDays(0);
+      queryClient.invalidateQueries({ queryKey: ["employee-leave-balances"] });
+    } catch (error: any) {
+      toast.error(error.message);
+    }
   };
 
   return (

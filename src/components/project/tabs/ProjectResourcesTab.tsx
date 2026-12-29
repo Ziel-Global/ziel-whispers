@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { projectsApi } from "@/lib/api/projects";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -100,14 +100,7 @@ export function ProjectResourcesTab({
 
   const removeMember = async (memberId: string, userId: string) => {
     if (!id) return;
-    await supabase.from("project_members").update({ removed_at: new Date().toISOString() }).eq("id", memberId);
-    await supabase.from("audit_logs").insert({
-      actor_id: profile?.id,
-      action: "project.member_removed",
-      target_entity: "project_members",
-      target_id: id,
-      metadata: { user_id: userId },
-    });
+    await projectsApi.removeMember(id, memberId, userId);
     toast.success(t("resources.removedToast"));
     queryClient.invalidateQueries({ queryKey: ["project-members", id] });
     setConfirmMemberDelId(null);

@@ -24,7 +24,7 @@ import { WorkingDaysSelector } from "@/components/employee/WorkingDaysSelector";
 import { formatTime12h } from "@/hooks/useWorkSettings";
 import { adminSchema, EMP_TYPES, ROLES, REMINDER_OPTIONS } from "@/hooks/useEmployeeProfileData";
 import { useDepartments } from "@/hooks/useDepartments";
-import { supabase } from "@/integrations/supabase/client";
+import { settingsApi } from "@/lib/api/settings";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { formatNumber, toArabicDigits } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
@@ -83,15 +83,11 @@ function useDefaultShift(): [string, string] {
   const { data: globalShiftDefaults } = useQuery({
     queryKey: ["system-settings-global"],
     queryFn: async () => {
-      const { data } = await supabase
-        .from("system_settings")
-        .select("key, value")
-        .in("key", ["default_shift_start", "default_shift_end"]);
-      const map: Record<string, string> = {};
-      (data || []).forEach((s) => {
-        map[s.key] = s.value;
-      });
-      return map;
+      const res = await settingsApi.getSystemSettings([
+        "default_shift_start",
+        "default_shift_end",
+      ]);
+      return res.settings || {};
     },
     staleTime: 30000,
   });

@@ -1,7 +1,8 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { supabase } from "@/integrations/supabase/client";
+import { logsApi } from "@/lib/api/logs";
+import { settingsApi } from "@/lib/api/settings";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
@@ -77,14 +78,18 @@ export default function LogsAdminPage() {
   const [selectedLogIds, setSelectedLogIds] = useState<Set<string>>(new Set());
   const [bulkDeleteLogOpen, setBulkDeleteLogOpen] = useState(false);
 
-  const { data: allProjects = [] } = useQuery({
-    queryKey: ["all-projects-for-edit"],
-    queryFn: async () => {
-      const { data } = await supabase.from("projects").select("id, name, translations").order("name");
-      return data || [];
-    },
+  const { data: dayData, isLoading } = useQuery({
+    queryKey: ["admin-logs", selectedDate],
+    queryFn: async () => logsApi.getAdminDay(selectedDate),
     enabled: isAdmin,
   });
+
+  const allProjects = dayData?.projects ?? [];
+  const logs = dayData?.logs ?? [];
+  const employees = dayData?.employees ?? [];
+  const attendanceRecords = dayData?.attendanceRecords ?? [];
+  const standupRecords = dayData?.standupRecords ?? [];
+  const dayLeaves = dayData?.dayLeaves ?? [];
 
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editLogOpen, setEditLogOpen] = useState(false);
@@ -125,24 +130,20 @@ export default function LogsAdminPage() {
       admin_comment: commentTranslated,
     });
 
-    const { error } = await supabase
-      .from("daily_logs")
-      .update({
+    try {
+      await logsApi.updateAdminLog(logId, {
         project_id: editProjectId,
         category: editCategory,
         description: editDescription,
         admin_comment: comment || null,
         translations: translationsPayload,
-      } as any)
-      .eq("id", logId);
-
-    if (error) {
-      toast.error(translateError(error));
-    } else {
+      });
       toast.success(t("logs:admin.toasts.logUpdated"));
       setEditingLogId(null);
       setEditLogOpen(false);
       queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
+    } catch (error: any) {
+      toast.error(translateError(error));
     }
   };
 
@@ -156,10 +157,8 @@ export default function LogsAdminPage() {
   const { data: settings } = useQuery({
     queryKey: ["system-settings"],
     queryFn: async () => {
-      const { data } = await supabase.from("system_settings").select("key, value");
-      const map: Record<string, string> = {};
-      (data || []).forEach((s) => { map[s.key] = s.value; });
-      return map;
+      const res = await settingsApi.getSystemSettings();
+      return res.settings;
     },
   });
 
@@ -179,25 +178,13 @@ export default function LogsAdminPage() {
   const handleSaveSettings = async () => {
     setSavingSettings(true);
     try {
-      const entries = [
-        { key: "log_edit_window_days", value: logEditDays },
-        { key: "auto_clockout_time", value: autoClockoutTime },
-        { key: "auto_clockout_display_time", value: formatTime12h(autoClockoutTime) },
-        { key: "expected_daily_hours", value: expectedHours },
-        { key: "utilization_low", value: utilLow },
-        { key: "utilization_high", value: utilHigh },
-      ];
-      const tenantId = profile?.tenant_id || "00000000-0000-0000-0000-000000000001";
-      for (const entry of entries) {
-        await supabase.from("system_settings").upsert(
-          { ...entry, tenant_id: tenantId, updated_by: profile?.id },
-          { onConflict: "tenant_id,key" }
-        );
-      }
-      await supabase.from("audit_logs").insert({
-        actor_id: profile?.id,
-        action: "settings.log_rules_updated",
-        target_entity: "system_settings",
+      await logsApi.saveLogRules({
+        log_edit_window_days: logEditDays,
+        auto_clockout_time: autoClockoutTime,
+        auto_clockout_display_time: formatTime12h(autoClockoutTime),
+        expected_daily_hours: expectedHours,
+        utilization_low: utilLow,
+        utilization_high: utilHigh,
       });
       queryClient.invalidateQueries({ queryKey: ["system-settings"] });
       queryClient.invalidateQueries({ queryKey: ["system-settings-global"] });
@@ -208,56 +195,6 @@ export default function LogsAdminPage() {
     } catch (err: any) { toast.error(translateError(err)); }
     finally { setSavingSettings(false); }
   };
-
-  const { data: logs = [], isLoading } = useQuery({
-    queryKey: ["admin-logs", selectedDate],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("daily_logs")
-        .select("*, users!daily_logs_user_id_fkey(full_name, email, shift_start, shift_end, has_custom_shift, overtime_enabled), projects(name, translations)")
-        .eq("log_date", selectedDate)
-        .eq("status", "submitted")
-        .order("submitted_at", { ascending: false });
-      return data || [];
-    },
-  });
-
-  const { data: employees = [] } = useQuery({
-    queryKey: ["logs-admin-employees"],
-    queryFn: async () => {
-      const { data } = await supabase.from("users").select("id, full_name, role, shift_start, shift_end, has_custom_shift, created_at, overtime_enabled, is_oversight, working_days, working_days_of_week").eq("status", "active").neq("role", "admin").order("full_name");
-      return (data || []).filter((u: any) => !isClientRole(u));
-    },
-  });
-
-  const { data: attendanceRecords = [] } = useQuery({
-    queryKey: ["admin-attendance-for-logs", selectedDate],
-    queryFn: async () => {
-      const { data } = await supabase.from("attendance").select("user_id, clock_in, clock_out, is_late").eq("date", selectedDate);
-      return data || [];
-    },
-  });
-
-  const { data: standupRecords = [] } = useQuery({
-    queryKey: ["admin-standups", selectedDate],
-    queryFn: async () => {
-      const { data } = await supabase.from("daily_standups").select("*").eq("date", selectedDate);
-      return data || [];
-    },
-  });
-
-  const { data: dayLeaves = [] } = useQuery({
-    queryKey: ["admin-leaves", selectedDate],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("leave_requests")
-        .select("*, leave_types(name)")
-        .eq("status", "approved")
-        .lte("start_date", selectedDate)
-        .gte("end_date", selectedDate);
-      return data || [];
-    },
-  });
 
   const groupedRows = useMemo(() => {
     const logsByUser: Record<string, any[]> = {};
@@ -447,17 +384,17 @@ export default function LogsAdminPage() {
   }));
 
   const toggleFlag = async (log: any) => {
-    await supabase.from("daily_logs").update({ admin_flagged: !log.admin_flagged }).eq("id", log.id);
+    await logsApi.updateAdminLog(log.id, { admin_flagged: !log.admin_flagged });
     queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
   };
 
   const toggleLock = async (log: any) => {
-    await supabase.from("daily_logs").update({ is_locked: !log.is_locked }).eq("id", log.id);
+    await logsApi.updateAdminLog(log.id, { is_locked: !log.is_locked });
     queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
   };
 
   const saveComment = async (logId: string) => {
-    await supabase.from("daily_logs").update({ admin_comment: comment }).eq("id", logId);
+    await logsApi.updateAdminLog(logId, { admin_comment: comment });
     toast.success(t("logs:admin.toasts.commentSaved"));
     queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
   };
@@ -465,33 +402,37 @@ export default function LogsAdminPage() {
   const handleDeleteLog = async () => {
     if (!deleteId) return;
     setDeleting(true);
-    const { error } = await supabase.from("daily_logs").delete().eq("id", deleteId);
-    setDeleting(false);
-    if (error) { toast.error(translateError(error)); return; }
-    await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "log.deleted", target_entity: "daily_logs", target_id: deleteId });
-    toast.success(t("logs:admin.toasts.logDeleted"));
-    setDeleteId(null);
-    queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
+    try {
+      await logsApi.deleteAdminLog(deleteId);
+      toast.success(t("logs:admin.toasts.logDeleted"));
+      setDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleBulkDeleteLogs = async () => {
     const ids = Array.from(selectedLogIds);
     if (!ids.length) return;
     setDeleting(true);
-    const { error } = await supabase.from("daily_logs").delete().in("id", ids);
-    if (error) { toast.error(translateError(error)); setDeleting(false); return; }
-    for (const id of ids) {
-      await supabase.from("audit_logs").insert({ actor_id: profile?.id, action: "log.deleted", target_entity: "daily_logs", target_id: id });
+    try {
+      await logsApi.bulkDeleteAdminLogs(ids);
+      toast.success(
+        t(ids.length === 1 ? "logs:admin.toasts.bulkDeleted" : "logs:admin.toasts.bulkDeletedPlural", {
+          count: formatNumber(ids.length),
+        })
+      );
+      setSelectedLogIds(new Set());
+      setBulkDeleteLogOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
+    } catch (error: any) {
+      toast.error(translateError(error));
+    } finally {
+      setDeleting(false);
     }
-    toast.success(
-      t(ids.length === 1 ? "logs:admin.toasts.bulkDeleted" : "logs:admin.toasts.bulkDeletedPlural", {
-        count: formatNumber(ids.length),
-      })
-    );
-    setSelectedLogIds(new Set());
-    setBulkDeleteLogOpen(false);
-    setDeleting(false);
-    queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
   };
 
   const toggleAllLogsForEmployee = (empLogs: any[]) => {

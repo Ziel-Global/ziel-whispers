@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { analyticsApi } from "@/lib/api/analytics";
 import {
   evaluateProjectFinancials,
   DEFAULT_COST_RATES,
@@ -19,46 +19,19 @@ export function ProjectProfitabilityTable() {
   const kpiTargets = useKpiTargets();
   const { startDate, endDate } = resolvedRange;
 
-  // 1. Fetch Projects
-  const { data: projects = [] } = useQuery({
-    queryKey: ["profitability-projects"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("id, name, is_billable, billing_type, budget_hours, client_id, clients (name)")
-        .order("name");
-      if (error) throw error;
-      return data || [];
-    },
+  const { data: profitabilityData } = useQuery({
+    queryKey: ["profitability-overview", startDate, endDate],
+    queryFn: async () =>
+      analyticsApi.getFinancialsOverview({
+        startDate,
+        endDate,
+        includeApproved: true,
+      }),
   });
 
-  // 2. Fetch Logs (scoped to selected date range)
-  const { data: logs = [] } = useQuery({
-    queryKey: ["profitability-logs", startDate, endDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("id, user_id, project_id, hours, log_date, users(department)")
-        .gte("log_date", startDate)
-        .lte("log_date", endDate)
-        .in("status", ["submitted", "approved"]);
-      if (error) throw error;
-      return data || [];
-    },
-  });
-
-  // 3. Fetch Users
-  const { data: users = [] } = useQuery({
-    queryKey: ["profitability-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, role")
-        .eq("status", "active");
-      if (error) throw error;
-      return data || [];
-    },
-  });
+  const projects = profitabilityData?.projects || [];
+  const logs = profitabilityData?.logs || [];
+  const users = profitabilityData?.users || [];
 
   const costRates = useMemo(() => {
     const map = new Map<string, number>();

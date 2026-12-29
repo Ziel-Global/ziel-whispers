@@ -1,6 +1,6 @@
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { platformApi } from "@/lib/api/platform";
 import { useAuth } from "@/contexts/AuthContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
@@ -29,9 +29,8 @@ export default function TenantDetailPage() {
   } = useQuery<TenantDetails[]>({
     queryKey: ["tenants-overview"],
     queryFn: async () => {
-      const { data, error } = await (supabase as any).rpc("get_tenants_overview");
-      if (error) throw error;
-      return data || [];
+      const res = await platformApi.listTenants();
+      return (res.tenants || []) as TenantDetails[];
     },
     enabled: isSSA,
   });
@@ -41,11 +40,7 @@ export default function TenantDetailPage() {
   const statusMutation = useMutation({
     mutationFn: async (newStatus: "active" | "suspended") => {
       if (!tenantId) throw new Error("Missing tenant ID");
-      const { error } = await (supabase as any).rpc("set_tenant_status", {
-        p_tenant_id: tenantId,
-        p_status: newStatus,
-      });
-      if (error) throw error;
+      await platformApi.setTenantStatus(tenantId, newStatus);
     },
     onSuccess: (_, newStatus) => {
       toast.success(`Workspace status updated to "${newStatus}"`);
@@ -60,11 +55,7 @@ export default function TenantDetailPage() {
   const featureModeMutation = useMutation({
     mutationFn: async (newMode: TenantFeatureMode) => {
       if (!tenantId) throw new Error("Missing tenant ID");
-      const { error } = await (supabase as any).rpc("set_tenant_feature_mode", {
-        p_tenant_id: tenantId,
-        p_feature_mode: newMode,
-      });
-      if (error) throw error;
+      await platformApi.setTenantFeatureMode(tenantId, newMode);
     },
     onSuccess: (_, newMode) => {
       toast.success(
@@ -83,11 +74,7 @@ export default function TenantDetailPage() {
   const arabicMutation = useMutation({
     mutationFn: async (enabled: boolean) => {
       if (!tenantId) throw new Error("Missing tenant ID");
-      const { error } = await (supabase as any).rpc("set_tenant_arabic_enabled", {
-        p_tenant_id: tenantId,
-        p_enabled: enabled,
-      });
-      if (error) throw error;
+      await platformApi.setTenantArabicEnabled(tenantId, enabled);
     },
     onSuccess: (_, enabled) => {
       toast.success(
@@ -106,11 +93,7 @@ export default function TenantDetailPage() {
   const frenchMutation = useMutation({
     mutationFn: async (enabled: boolean) => {
       if (!tenantId) throw new Error("Missing tenant ID");
-      const { error } = await (supabase as any).rpc("set_tenant_french_enabled", {
-        p_tenant_id: tenantId,
-        p_enabled: enabled,
-      });
-      if (error) throw error;
+      await platformApi.setTenantFrenchEnabled(tenantId, enabled);
     },
     onSuccess: (_, enabled) => {
       toast.success(

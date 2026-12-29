@@ -1,8 +1,8 @@
-import { supabase } from "@/integrations/supabase/client";
+import { attendanceApi } from "@/lib/api/attendance";
 
 /**
  * Late-arrival leave deductions. All rules live in the DB
- * (migration 20271209000000_late_arrival_deductions.sql); these are thin RPC wrappers.
+ * (migration 20271209000000_late_arrival_deductions.sql); these call api-attendance.
  */
 
 export type WaiveReason = "rain" | "traffic" | "other";
@@ -75,68 +75,84 @@ export interface LateReportRow {
   days_uncovered: number;
 }
 
-async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await (supabase.rpc as any)(fn, args);
-  if (error) throw new Error(error.message || `${fn} failed`);
-  return data as T;
-}
+export const getLateDeductionSettings = async (): Promise<LateDeductionSettings> => {
+  const res = await attendanceApi.getLateDeductionSettings();
+  return res.settings as LateDeductionSettings;
+};
 
-export const getLateDeductionSettings = () => rpc<LateDeductionSettings>("get_late_deduction_settings");
+export const setLateDeductionEnabled = async (enabled: boolean): Promise<LateDeductionSettings> => {
+  const res = await attendanceApi.setLateDeductionEnabled(enabled);
+  return res.settings as LateDeductionSettings;
+};
 
-export const setLateDeductionEnabled = (enabled: boolean) =>
-  rpc<LateDeductionSettings>("set_late_deduction_enabled", { p_enabled: enabled });
+export const getLateDeductionSummary = async (
+  userId?: string,
+  year?: number
+): Promise<LateDeductionSummary> => {
+  const res = await attendanceApi.getLateDeductionSummary(userId, year);
+  return res.summary as LateDeductionSummary;
+};
 
-export const getLateDeductionSummary = (userId?: string, year?: number) =>
-  rpc<LateDeductionSummary>("get_late_deduction_summary", { p_user_id: userId ?? null, p_year: year ?? null });
+export const getLateDeductionReport = async (
+  year: number,
+  from?: string,
+  to?: string,
+  department?: string
+): Promise<LateReportRow[]> => {
+  const res = await attendanceApi.getLateDeductionReport(year, from, to, department);
+  return (res.rows ?? []) as LateReportRow[];
+};
 
-export const getLateDeductionReport = (year: number, from?: string, to?: string, department?: string) =>
-  rpc<LateReportRow[]>("get_late_deduction_report", {
-    p_year: year,
-    p_from: from || null,
-    p_to: to || null,
-    p_department: department && department !== "all" ? department : null,
-  });
+export const waiveLateAttendance = async (
+  attendanceId: string,
+  reason: WaiveReason,
+  note?: string
+): Promise<string> => {
+  const res = await attendanceApi.waiveLate(attendanceId, reason, note);
+  return res.result;
+};
 
-export const waiveLateAttendance = (attendanceId: string, reason: WaiveReason, note?: string) =>
-  rpc<string>("waive_late_attendance", { p_attendance_id: attendanceId, p_reason: reason, p_note: note?.trim() || null });
+export const unwaiveLateAttendance = async (
+  attendanceId: string,
+  reason: string
+): Promise<void> => {
+  await attendanceApi.unwaiveLate(attendanceId, reason);
+};
 
-export const unwaiveLateAttendance = (attendanceId: string, reason: string) =>
-  rpc<void>("unwaive_late_attendance", { p_attendance_id: attendanceId, p_reason: reason.trim() });
-
-export const reverseLateDeduction = (deductionId: string, reason: string) =>
-  rpc<void>("reverse_late_deduction", { p_deduction_id: deductionId, p_reason: reason.trim() });
+export const reverseLateDeduction = async (
+  deductionId: string,
+  reason: string
+): Promise<void> => {
+  await attendanceApi.reverseLateDeduction(deductionId, reason);
+};
 
 /**
  * Leave days taken for lateness per user (active, covered deductions) in a leave year.
- * Added on top of approved-leave usage wherever a balance is shown, so every screen agrees
- * with the DB balance (get_leave_balance). Returns {} if the feature tables don't exist yet.
  */
-export async function fetchLateDeductionDays(leaveYear: number, userId?: string): Promise<Record<string, number>> {
-  let q = (supabase.from as any)("late_deductions")
-    .select("user_id")
-    .eq("leave_year", leaveYear)
-    .eq("status", "active")
-    .eq("is_uncovered", false);
-  if (userId) q = q.eq("user_id", userId);
-  const { data, error } = await q;
-  if (error) return {};
-  const out: Record<string, number> = {};
-  (data || []).forEach((r: { user_id: string }) => {
-    out[r.user_id] = (out[r.user_id] || 0) + 1;
-  });
-  return out;
+export async function fetchLateDeductionDays(
+  leaveYear: number,
+  userId?: string
+): Promise<Record<string, number>> {
+  try {
+    const res = await attendanceApi.getLateDeductionDays(leaveYear, userId);
+    return res.daysByUser ?? {};
+  } catch {
+    return {};
+  }
 }
 
 /**
- * On/off periods for the current tenant (RLS enforces tenant_id = user_tenant_id();
- * passing tenantId adds an explicit client-side tenant filter as defense in depth).
+ * On/off periods for the current tenant.
  */
-export async function fetchLateDeductionPeriods(tenantId?: string | null): Promise<LateDeductionPeriod[]> {
-  let q = (supabase.from as any)("late_deduction_periods").select("enabled_on, disabled_on");
-  if (tenantId) q = q.eq("tenant_id", tenantId);
-  const { data, error } = await q;
-  if (error) return [];
-  return (data || []) as LateDeductionPeriod[];
+export async function fetchLateDeductionPeriods(
+  _tenantId?: string | null
+): Promise<LateDeductionPeriod[]> {
+  try {
+    const res = await attendanceApi.getLateDeductionPeriods();
+    return res.periods ?? [];
+  } catch {
+    return [];
+  }
 }
 
 /** True when a YYYY-MM-DD date falls inside any active/historical enabled period. */

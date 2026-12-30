@@ -16,6 +16,7 @@ import { useWorkSettings, isLogSubmissionLate } from "@/hooks/useWorkSettings";
 import { MISC_PROJECT_ID, getProjectName } from "@/lib/utils";
 import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
+import { LogBadges } from "@/components/employee/logs/LogBadges";
 import { EmployeeLogHistoryView } from "@/components/employee/logs/EmployeeLogHistoryView";
 
 const PAGE_SIZE = 20;
@@ -140,6 +141,7 @@ export default function MyLogsPage() {
                         : getProjectName(log)}
                     </RowPrimary>
                     <RowSecondary>{tCategory(log.category)}</RowSecondary>
+                    <div className="mt-1 flex flex-wrap gap-1 empty:hidden"><LogBadges log={log} /></div>
                   </div>
                   <RowDataItem label={t("logs:myLogs.columns.date")}>
                     {formatDate(new Date(log.log_date + "T00:00:00"), "MMM d, yyyy")}

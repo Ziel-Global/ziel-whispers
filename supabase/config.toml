@@ -53,5 +53,8 @@ verify_jwt = false
 [functions.api-analytics]
 verify_jwt = false
 
+[functions.api-reconciliation]
+verify_jwt = false
+
 [functions.api-platform]
 verify_jwt = false

@@ -15,7 +15,8 @@ export interface PendingDraftLogsListProps {
   selectedDraftIds: Set<string>;
   setSelectedDraftIds: (ids: Set<string>) => void;
   setBulkDeleteDraftOpen: (open: boolean) => void;
-  setShowSubmitConfirm: (open: boolean) => void;
+  setShowSubmitConfirm: (open: boolean, clockOut?: boolean) => void;
+  canClockOut: boolean;
   submitting: boolean;
   startEdit: (log: any) => void;
   setDeleteConfirmId: (id: string | null) => void;
@@ -27,6 +28,7 @@ export function PendingDraftLogsList({
   setSelectedDraftIds,
   setBulkDeleteDraftOpen,
   setShowSubmitConfirm,
+  canClockOut,
   submitting,
   startEdit,
   setDeleteConfirmId,
@@ -48,6 +50,12 @@ export function PendingDraftLogsList({
             {formatNumber(pendingLogs.length)}
           </Badge>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        {canClockOut && (
+          <Button variant="outline" onClick={() => setShowSubmitConfirm(true, true)} disabled={submitting}>
+            {t("submit.pending.submitAndClockOut", { defaultValue: "Submit & Clock Out" })}
+          </Button>
+        )}
         <Button
           onClick={() => setShowSubmitConfirm(true)}
           disabled={submitting}
@@ -56,6 +64,7 @@ export function PendingDraftLogsList({
           <Send className="h-4 w-4 me-2" />
           {submitting ? t("submit.pending.submitting") : t("submit.pending.submitAll")}
         </Button>
+        </div>
       </div>
 
       <div>

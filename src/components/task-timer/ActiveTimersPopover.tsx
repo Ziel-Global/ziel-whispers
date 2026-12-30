@@ -5,6 +5,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTaskTimers } from "@/hooks/useTaskTimers";
+import { QuickLogHost } from "@/components/log-submit/QuickLogHost";
+import { TimerConfirmDialog } from "@/components/task-timer/TimerConfirmDialog";
 import { PendingLogRequiredDialog } from "@/components/task-timer/PendingLogRequiredDialog";
 import {
   computeCumulativeTimerDisplay,
@@ -18,11 +20,22 @@ import { formatHours, formatNumber } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
+/** In every top bar, so it also mounts the quick-log window and the pending-log bar. */
 export function ActiveTimersPopover() {
+  return (
+    <>
+      <QuickLogHost />
+      <TimersPopover />
+    </>
+  );
+}
+
+function TimersPopover() {
   const { t } = useTranslation("common");
   const { language } = useLanguage();
   const [open, setOpen] = useState(false);
   const [pendingDialogOpen, setPendingDialogOpen] = useState(false);
+  const [switchToId, setSwitchToId] = useState<string | null>(null);
   const {
     isEligible,
     isClockedIn,
@@ -38,6 +51,7 @@ export function ActiveTimersPopover() {
     resumeTimer,
     finishRunningTimer,
     finishPausedTimer,
+    pauseLogAndSwitch,
     navigateToSubmitLog,
   } = useTaskTimers();
 
@@ -215,7 +229,7 @@ export function ActiveTimersPopover() {
                           className="h-6 px-2 text-[11px] gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900"
                         >
                           <Square className="h-3 w-3" />
-                          <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+                          <span>{t("taskTimer.finishTimer", { defaultValue: "Finish Timer" })}</span>
                         </Button>
                       </>
                     )}
@@ -235,17 +249,8 @@ export function ActiveTimersPopover() {
                                 return;
                               }
                               if (runningSession && runningSession.task_id !== session.task_id) {
-                                toast.error(
-                                  t("taskTimer.singleTaskRunningError", {
-                                    task: getLocalizedText(
-                                      runningSession.tasks?.title || "active task",
-                                      runningSession.tasks?.translations,
-                                      "title",
-                                      language
-                                    ),
-                                    defaultValue: "Only one task can run at a time. Please pause or finish the active task first.",
-                                  })
-                                );
+                                setOpen(false);
+                                setSwitchToId(session.id);
                                 return;
                               }
                               if (!isClockedIn) {
@@ -273,7 +278,7 @@ export function ActiveTimersPopover() {
                           className="h-6 px-2 text-[11px] gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900"
                         >
                           <Square className="h-3 w-3" />
-                          <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+                          <span>{t("taskTimer.finishTimer", { defaultValue: "Finish Timer" })}</span>
                         </Button>
                       </>
                     )}
@@ -326,6 +331,14 @@ export function ActiveTimersPopover() {
       </PopoverContent>
     </Popover>
 
+    <TimerConfirmDialog
+      kind={switchToId ? "switch" : null}
+      taskTitle={getLocalizedText(runningSession?.tasks?.title || "", runningSession?.tasks?.translations, "title", language)}
+      onClose={() => setSwitchToId(null)}
+      onConfirm={() => {
+        if (switchToId) void pauseLogAndSwitch(() => resumeTimer(switchToId));
+      }}
+    />
     <PendingLogRequiredDialog
       open={pendingDialogOpen}
       onOpenChange={setPendingDialogOpen}

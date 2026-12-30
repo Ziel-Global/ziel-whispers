@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { logsApi } from "@/lib/api/logs";
+import { logsApi, type AdminLogView } from "@/lib/api/logs";
 import { settingsApi } from "@/lib/api/settings";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -42,6 +42,7 @@ import { isClientRole } from "@/lib/workflow";
 import { LogsSummaryModal } from "@/components/logs-admin/LogsSummaryModal";
 import { LogsFilterBar } from "@/components/logs-admin/LogsFilterBar";
 import { LogsAdminTable } from "@/components/logs-admin/LogsAdminTable";
+import { LogDetailDrawer, LogViewList, LogViewSelect } from "@/components/logs-admin/LogDetailDrawer";
 import { LogRulesTab } from "@/components/logs-admin/LogRulesTab";
 import { EditLogModal } from "@/components/logs-admin/EditLogModal";
 import { LogsView } from "@/components/admin/PeopleViews";
@@ -78,9 +79,12 @@ export default function LogsAdminPage() {
   const [selectedLogIds, setSelectedLogIds] = useState<Set<string>>(new Set());
   const [bulkDeleteLogOpen, setBulkDeleteLogOpen] = useState(false);
 
+  const [logView, setLogView] = useState<AdminLogView>("submitted");
+  const [detailLog, setDetailLog] = useState<any>(null);
+
   const { data: dayData, isLoading } = useQuery({
-    queryKey: ["admin-logs", selectedDate],
-    queryFn: async () => logsApi.getAdminDay(selectedDate),
+    queryKey: ["admin-logs", selectedDate, logView],
+    queryFn: async () => logsApi.getAdminDay(selectedDate, logView),
     enabled: isAdmin,
   });
 
@@ -503,6 +507,9 @@ export default function LogsAdminPage() {
     setCommentTranslated(getFieldTranslation(log.translations, "admin_comment", language));
     setEditLogOpen(true);
   };
+  const viewSelect = <LogViewSelect value={logView} onChange={(v) => { setLogView(v); setSelectedLogIds(new Set()); }} />;
+  // Missed, late and partial only make sense for submitted logs, so other views are a plain list
+  const viewList = logView === "submitted" ? null : <LogViewList logs={logs} loading={isLoading} onOpen={setDetailLog} />;
   /** Admin screen: when the selected day's log is due for this person, in ms (same rule as isLogSubmissionLate). */
   const logDeadline = (userId: string): number | null => {
     const emp: any = employees.find((e: any) => e.id === userId);
@@ -527,6 +534,9 @@ export default function LogsAdminPage() {
             setTab={setAdminTab}
             onNames={setModalType}
             onEdit={startEditLog}
+            onView={setDetailLog}
+            viewSelect={viewSelect}
+            viewList={viewList}
             onFlag={toggleFlag}
             onLock={toggleLock}
             onDelete={setDeleteId}
@@ -573,7 +583,7 @@ export default function LogsAdminPage() {
         </TabsList>
 
         <TabsContent value="logs" className="mt-0 flex-1 min-h-0 flex flex-col gap-4 overflow-hidden data-[state=inactive]:hidden">
-          <MetricGroup columns={3}>
+          {!viewList && <MetricGroup columns={3}>
             <MetricCard
               variant="row"
               icon={<FileX className="h-4.5 w-4.5 text-[#E5484D]" />}
@@ -598,11 +608,15 @@ export default function LogsAdminPage() {
               value={formatNumber(lateList.length)}
               onClick={() => setModalType("late")}
             />
-          </MetricGroup>
+          </MetricGroup>}
 
           {summaryModal}
 
-          <LogsFilterBar
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            {viewSelect}
+            {viewList && <Input type="date" value={selectedDate} onChange={(e) => e.target.value && setSelectedDate(e.target.value)} className="w-[180px]" />}
+          </div>
+          {!viewList && <LogsFilterBar
             searchQ={searchQ}
             setSearchQ={setSearchQ}
             selectedDate={selectedDate}
@@ -612,9 +626,11 @@ export default function LogsAdminPage() {
             statusFilter={statusFilter}
             setStatusFilter={setStatusFilter}
             employees={employees}
-          />
+          />}
 
-          {isLoading ? (
+          {viewList ? (
+            <div className="min-h-0 overflow-y-auto">{viewList}</div>
+          ) : isLoading ? (
             <EmptyState isLoading message={t("common:loading")} />
           ) : groupedRows.length === 0 ? (
             <EmptyState message={t("logs:admin.empty")} />
@@ -631,6 +647,7 @@ export default function LogsAdminPage() {
               globalShiftEnd={globalShiftEnd}
               selectedDate={selectedDate}
               onEditLog={startEditLog}
+              onViewLog={setDetailLog}
               toggleFlag={toggleFlag}
               toggleLock={toggleLock}
               onDeleteLog={(id) => setDeleteId(id)}
@@ -645,6 +662,8 @@ export default function LogsAdminPage() {
         )}
       </Tabs>
       </>)}
+
+      <LogDetailDrawer log={detailLog} employeeName={employees.find((e: any) => e.id === detailLog?.user_id)?.full_name} onClose={() => setDetailLog(null)} />
 
       <EditLogModal
         open={editLogOpen}

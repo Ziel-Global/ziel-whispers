@@ -5,6 +5,7 @@ import {
   ArrowRight,
   AlertTriangle,
   Bell,
+  Clock,
   Calendar,
   CheckCircle2,
   FolderKanban,
@@ -15,11 +16,18 @@ import {
   Wrench,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { sessionNotificationPath } from "@/components/exceptions/exceptionUtils";
+import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/lib/notifications";
 import { toArabicDigits } from "@/lib/formatters";
 import { translateNotificationMessage, translateNotificationTitle } from "@/lib/notificationTranslator";
 
 function getCompactIcon(type: string, hasProject?: boolean) {
+  if (/^(timer|session|attendance|log|exception)\./.test(type)) {
+    if (type === "log.approved" || type === "exception.decided") return <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />;
+    if (type.startsWith("exception.") || type === "log.rejected") return <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />;
+    return <Clock className="h-3.5 w-3.5 text-primary" />;
+  }
   if (hasProject || type === "project_update" || type.startsWith("task_")) {
     if (type === "task_completed") return <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />;
     if (type === "task_returned") return <RefreshCw className="h-3.5 w-3.5 text-amber-600" />;
@@ -37,6 +45,7 @@ export function EmployeeNotificationBell() {
   const { notifications, isLoading, unreadCount, markAsRead, markAllAsRead } = useNotifications();
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
+  const { profile } = useAuth();
   const { t } = useTranslation("shell");
 
   return (
@@ -136,9 +145,12 @@ export function EmployeeNotificationBell() {
                       type="button"
                       onClick={() => {
                         if (isUnread) markAsRead(notification.id);
-                        if (meta?.project_id) {
+                        const path =
+                          sessionNotificationPath(notification.type, meta, profile?.role) ||
+                          (meta?.project_id ? `/projects/${meta.project_id}` : null);
+                        if (path) {
                           setIsOpen(false);
-                          navigate(`/projects/${meta.project_id}`);
+                          navigate(path);
                         }
                       }}
                       className={`w-full flex items-start gap-2.5 px-3 py-2.5 rounded-[8px] text-start transition-colors ${

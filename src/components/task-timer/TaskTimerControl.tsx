@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Play, Pause, Square, Timer, Clock, AlertTriangle, ArrowRight } from "lucide-react";
+import { Play, Pause, Square, Timer, Clock, AlertTriangle, ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTaskTimers } from "@/hooks/useTaskTimers";
+import { TimerConfirmDialog } from "@/components/task-timer/TimerConfirmDialog";
 import { PendingLogRequiredDialog } from "@/components/task-timer/PendingLogRequiredDialog";
 import {
   computeCumulativeTimerDisplay,
@@ -55,6 +56,7 @@ export function TaskTimerControl({
   const { language } = useLanguage();
   const [modalOpen, setModalOpen] = useState(false);
   const [pendingDialogOpen, setPendingDialogOpen] = useState(false);
+  const [confirm, setConfirm] = useState<"switch" | "complete" | null>(null);
 
   const {
     userId,
@@ -74,6 +76,8 @@ export function TaskTimerControl({
     resumeTimer,
     finishRunningTimer,
     finishPausedTimer,
+    completeTask,
+    pauseLogAndSwitch,
     navigateToSubmitLog,
   } = useTaskTimers();
 
@@ -114,12 +118,8 @@ export function TaskTimerControl({
       return;
     }
     if (runningSession && runningSession.task_id !== taskId) {
-      toast.error(
-        t("taskTimer.singleTaskRunningError", {
-          task: getOtherRunningTitle(),
-          defaultValue: `Only one task can run at a time. Please pause or finish "${getOtherRunningTitle()}" first.`,
-        })
-      );
+      setModalOpen(false);
+      setConfirm("switch");
       return;
     }
     if (!isClockedIn) {
@@ -149,12 +149,8 @@ export function TaskTimerControl({
       return;
     }
     if (runningSession && runningSession.task_id !== taskId) {
-      toast.error(
-        t("taskTimer.singleTaskRunningError", {
-          task: getOtherRunningTitle(),
-          defaultValue: `Only one task can run at a time. Please pause or finish "${getOtherRunningTitle()}" first.`,
-        })
-      );
+      setModalOpen(false);
+      setConfirm("switch");
       return;
     }
     if (!isClockedIn) {
@@ -180,6 +176,25 @@ export function TaskTimerControl({
       setModalOpen(false);
       await finishPausedTimer(taskId);
     }
+  };
+
+  const confirmDialog = (
+    <TimerConfirmDialog
+      kind={confirm}
+      taskTitle={confirm === "switch" ? getOtherRunningTitle() : taskTitle || t("taskTimer.thisTask", { defaultValue: "This task" })}
+      onClose={() => setConfirm(null)}
+      onConfirm={() => {
+        if (confirm === "complete") completeTask(taskId);
+        else void pauseLogAndSwitch(() => (session && isResumable ? resumeTimer(session.id) : startTimer(taskId)));
+      }}
+    />
+  );
+  // Finish only ends the timer. Complete Task also moves the task to done.
+  const showComplete = !isDoneStatus && !isPendingLog;
+  const askComplete = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setModalOpen(false);
+    setConfirm("complete");
   };
 
   const { priorSeconds, segmentSeconds, totalSeconds } = computeCumulativeTimerDisplay({
@@ -244,6 +259,20 @@ export function TaskTimerControl({
             <Play className="h-3.5 w-3.5" />
             <span>{t("taskTimer.startTimer", { defaultValue: "Start Timer" })}</span>
           </Button>
+          {showComplete && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isMutating}
+              onClick={askComplete}
+              className={cn(btnSize, finishBtnClass)}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>{t("taskTimer.completeTask", { defaultValue: "Complete Task" })}</span>
+            </Button>
+          )}
+          {confirmDialog}
           <PendingLogRequiredDialog
             open={pendingDialogOpen}
             onOpenChange={setPendingDialogOpen}
@@ -307,7 +336,7 @@ export function TaskTimerControl({
               className={cn(btnSize, finishBtnClass)}
             >
               <Square className="h-3.5 w-3.5" />
-              <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+              <span>{t("taskTimer.finishTimer", { defaultValue: "Finish Timer" })}</span>
             </Button>
           </>
         )}
@@ -336,7 +365,7 @@ export function TaskTimerControl({
               className={cn(btnSize, finishBtnClass)}
             >
               <Square className="h-3.5 w-3.5" />
-              <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+              <span>{t("taskTimer.finishTimer", { defaultValue: "Finish Timer" })}</span>
             </Button>
           </>
         )}
@@ -377,10 +406,24 @@ export function TaskTimerControl({
               className={cn(btnSize, finishBtnClass)}
             >
               <Square className="h-3.5 w-3.5" />
-              <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+              <span>{t("taskTimer.finishTimer", { defaultValue: "Finish Timer" })}</span>
             </Button>
           </>
         )}
+        {showComplete && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isMutating}
+              onClick={askComplete}
+              className={cn(btnSize, finishBtnClass)}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>{t("taskTimer.completeTask", { defaultValue: "Complete Task" })}</span>
+            </Button>
+        )}
+        {confirmDialog}
         <PendingLogRequiredDialog
           open={pendingDialogOpen}
           onOpenChange={setPendingDialogOpen}
@@ -654,7 +697,7 @@ export function TaskTimerControl({
                   className={cn("flex-1 gap-1.5", finishBtnClass)}
                 >
                   <Square className="h-4 w-4" />
-                  <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+                  <span>{t("taskTimer.finishTimer", { defaultValue: "Finish Timer" })}</span>
                 </Button>
               </>
             )}
@@ -681,7 +724,7 @@ export function TaskTimerControl({
                   className={cn("flex-1 gap-1.5", finishBtnClass)}
                 >
                   <Square className="h-4 w-4" />
-                  <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+                  <span>{t("taskTimer.finishTimer", { defaultValue: "Finish Timer" })}</span>
                 </Button>
               </>
             )}
@@ -730,14 +773,27 @@ export function TaskTimerControl({
                     className={cn("flex-1 gap-1.5", finishBtnClass)}
                   >
                     <Square className="h-4 w-4" />
-                    <span>{t("taskTimer.finish", { defaultValue: "Finish" })}</span>
+                    <span>{t("taskTimer.finishTimer", { defaultValue: "Finish Timer" })}</span>
                   </Button>
                 </div>
               </div>
             )}
           </div>
+          {showComplete && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isMutating}
+              onClick={askComplete}
+              className="w-full gap-1.5 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900 dark:text-emerald-300"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>{t("taskTimer.completeTask", { defaultValue: "Complete Task" })}</span>
+            </Button>
+          )}
         </DialogContent>
       </Dialog>
+      {confirmDialog}
 
       <PendingLogRequiredDialog
         open={pendingDialogOpen}

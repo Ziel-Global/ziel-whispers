@@ -30,6 +30,8 @@ export interface LogSubmitProjectContextResponse {
   availableTasks: any[];
 }
 
+export type AdminLogView = "submitted" | "draft" | "voided" | "reconciled";
+
 export interface AdminLogsDayResponse {
   logs: any[];
   employees: any[];
@@ -57,20 +59,28 @@ export const logsApi = {
       sessionId: sessionId || undefined,
     }),
 
-  startTimer: (taskId: string) =>
-    apiPost<{ session: TaskTimerSession }>("/api-logs/timers/start", { task_id: taskId }),
+  startTimer: (taskId: string, key?: string) =>
+    apiPost<{ session: TaskTimerSession }>("/api-logs/timers/start", { task_id: taskId }, { idempotencyKey: key }),
 
-  pauseTimer: (sessionId: string) =>
-    apiPost<{ session: TaskTimerSession }>(`/api-logs/timers/${sessionId}/pause`, {}),
+  pauseTimer: (sessionId: string, key?: string) =>
+    apiPost<{ session: TaskTimerSession }>(`/api-logs/timers/${sessionId}/pause`, {}, { idempotencyKey: key }),
 
-  resumeTimer: (sessionId: string) =>
-    apiPost<{ session: TaskTimerSession }>(`/api-logs/timers/${sessionId}/resume`, {}),
+  resumeTimer: (sessionId: string, key?: string) =>
+    apiPost<{ session: TaskTimerSession }>(`/api-logs/timers/${sessionId}/resume`, {}, { idempotencyKey: key }),
 
-  completeTimer: (sessionId: string) =>
-    apiPost<{ session: TaskTimerSession }>(`/api-logs/timers/${sessionId}/complete`, {}),
+  completeTimer: (sessionId: string, key?: string) =>
+    apiPost<{ session: TaskTimerSession }>(`/api-logs/timers/${sessionId}/complete`, {}, { idempotencyKey: key }),
 
-  finishPausedTimer: (taskId: string) =>
-    apiPost<{ finished: boolean }>("/api-logs/timers/finish-paused", { task_id: taskId }),
+  finishPausedTimer: (taskId: string, key?: string) =>
+    apiPost<{ finished: boolean }>("/api-logs/timers/finish-paused", { task_id: taskId }, { idempotencyKey: key }),
+
+  quickLog: (sessionId: string, payload: { category: string; description: string }, key?: string) =>
+    apiPost<{ id: string; exact_seconds: number }>(`/api-logs/timers/${sessionId}/quick-log`, payload, {
+      idempotencyKey: key,
+    }),
+
+  getCategories: () =>
+    apiGet<{ categories: Array<{ code: string; label: string; translations: any }> }>("/api-logs/categories"),
 
   markTimerLogged: (sessionId: string, dailyLogId: string, loggedHours: number) =>
     apiPost<{ session: TaskTimerSession }>(`/api-logs/timers/${sessionId}/mark-logged`, {
@@ -127,19 +137,28 @@ export const logsApi = {
   bulkDeleteDrafts: (ids: string[]) =>
     apiPost<{ deletedCount: number }>("/api-logs/drafts/bulk-delete", { ids }),
 
-  submitDrafts: (payload: {
-    items: Array<{ id: string; is_late: boolean; is_overtime: boolean }>;
-    submitted_at: string;
-    today_str: string;
-  }) =>
+  submitDrafts: (
+    payload: {
+      items: Array<{ id: string; is_late: boolean; is_overtime: boolean }>;
+      clock_out: boolean;
+    },
+    key?: string
+  ) =>
     apiPost<{ submittedCount: number; clockedOut: boolean; outcomeErrors: string[] }>(
       "/api-logs/submit",
-      payload
+      payload,
+      { idempotencyKey: key }
     ),
 
   // Logs Admin
-  getAdminDay: (date: string) =>
-    apiGet<AdminLogsDayResponse>("/api-logs/admin/day", { date }),
+  getAdminDay: (date: string, view?: AdminLogView) =>
+    apiGet<AdminLogsDayResponse>("/api-logs/admin/day", { date, view }),
+
+  getAdminLogHistory: (id: string) =>
+    apiGet<{ history: any[] }>(`/api-logs/admin/${id}/history`),
+
+  reviewAdminLog: (id: string, approve: boolean, reason?: string) =>
+    apiPost<unknown>(`/api-logs/admin/${id}/approval`, { approve, reason }),
 
   getAdminUserProjects: (userId: string) =>
     apiGet<{ projects: any[] }>(`/api-logs/admin/user-projects/${userId}`),

@@ -1,5 +1,5 @@
 // Users, attendance and daily logs of the admin portal. The pages keep their data and actions; these only draw them.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -75,7 +75,7 @@ export function AttendanceView({ users, records, loading, date, setDate, onExpor
   );
 }
 
-export function LogsView({ rows, loading, date, setDate, deadline, tab, setTab, onNames, onEdit, onFlag, onLock, onDelete, isLate, onExport, sel }: { rows: any[]; loading: boolean; date: string; setDate: (d: string) => void; /** When the row's day counts as missed, in ms. */ deadline: (userId: string) => number | null; tab: string; setTab: (t: string) => void; onNames: (k: "missed" | "added" | "late") => void; onEdit: (l: any) => void; onFlag: (l: any) => void; onLock: (l: any) => void; onDelete: (id: string) => void; isLate: (l: any) => boolean; onExport: (rows: any[]) => void; sel: Sel }) {
+export function LogsView({ rows, loading, date, setDate, deadline, tab, setTab, onNames, onEdit, onView, viewSelect, viewList, onFlag, onLock, onDelete, isLate, onExport, sel }: { rows: any[]; loading: boolean; date: string; setDate: (d: string) => void; /** When the row's day counts as missed, in ms. */ deadline: (userId: string) => number | null; tab: string; setTab: (t: string) => void; onNames: (k: "missed" | "added" | "late") => void; onEdit: (l: any) => void; onView: (l: any) => void; viewSelect: ReactNode; /** Replaces the table for drafts, removed and reviewed logs. */ viewList: ReactNode; onFlag: (l: any) => void; onLock: (l: any) => void; onDelete: (id: string) => void; isLate: (l: any) => boolean; onExport: (rows: any[]) => void; sel: Sel }) {
   const nav = useNavigate(), forms = useForms(), people = usePeople(), [open, setOpen] = useState<string | null>(null), { getDepartmentLabel } = useDepartments(), { language } = useLanguage(), today = getPKTDateString(), rules = tab === "rules";
   const u = (r: any) => people.by.get(r.userId), who = (r: any) => loc(u(r)) || r.name, deps = useDepartmentFilter((r) => u(r)?.department);
   const due = (r: any) => date > today || (date === today && Date.now() < (deadline(r.userId) ?? Infinity));
@@ -84,18 +84,19 @@ export function LogsView({ rows, loading, date, setDate, deadline, tab, setTab, 
   const entries = (r: any) => <div>
     {r.logs.length ? r.logs.map((l: any) => <div key={l.id} className="list-row"><input type="checkbox" aria-label={tx("Select entry")} checked={sel.ids.has(l.id)} onChange={() => { const s = new Set(sel.ids); if (!s.delete(l.id)) s.add(l.id); sel.set(s); }} /><div className="ico-box orange"><I n="file" /></div>
       <div className="grow"><h4>{loc(l.projects, "name") || "—"} · {tx(cap(l.category))} · {hrs(Number(l.hours))}{l.is_overtime && ` · ${tx("Overtime")}`}</h4><small>{stripHtml(loc(l, "description"))}{l.submitted_at && ` · ${tx("Submitted {{t}}", { t: hm(l.submitted_at) })}`}{l.admin_comment && ` · ${tx("Admin")}: ${loc(l, "admin_comment")}`}</small></div>
-      {isLate(l) && <Pill l="Late" />}{l.admin_flagged && <Pill l="Flagged" />}{l.is_locked && <Pill l="Locked" t="blue" />}
-      <Dots l="Entry actions" items={[{ i: "edit", l: "Edit log", on: () => onEdit(l) }, { i: "flag", l: l.admin_flagged ? "Remove flag" : "Flag", on: () => onFlag(l) }, { i: "lock", l: l.is_locked ? "Unlock" : "Lock", on: () => onLock(l) }, { i: "trash", l: "Delete log", on: () => onDelete(l.id), danger: true }]} /></div>) : <span className="muted">{tx("No logs for this day.")}</span>}
+      {isLate(l) && <Pill l="Late" />}{l.admin_flagged && <Pill l="Flagged" />}{l.is_locked && <Pill l="Locked" t="blue" />}{l.approval_status === "PENDING" && <Pill l="Pending approval" />}
+      <Dots l="Entry actions" items={[{ i: "eye", l: "Details and history", on: () => { setOpen(null); onView(l); } }, { i: "edit", l: "Edit log", on: () => onEdit(l) }, { i: "flag", l: l.admin_flagged ? "Remove flag" : "Flag", on: () => onFlag(l) }, { i: "lock", l: l.is_locked ? "Unlock" : "Lock", on: () => onLock(l) }, { i: "trash", l: "Delete log", on: () => onDelete(l.id), danger: true }]} /></div>) : <span className="muted">{tx("No logs for this day.")}</span>}
     {sel.ids.size > 0 && <Btn l={tx("Delete {{n}} selected", { n: sel.ids.size })} i="trash" c="sm danger" on={sel.del} />}</div>;
   return (
     <div className="z1">
       <Head t="Employee Daily Logs" s="Monitor time submissions, project activity and compliance."><Btn l={rules ? "Back to logs" : "Log settings"} i={rules ? "left" : "settings"} on={() => setTab(rules ? "logs" : "rules")} /><Btn l="Add work log" i="plus" c="primary" on={() => forms.open("log")} /></Head>
-      {!rules && <>
+      {!rules && viewList && <div className="section-gap"><div className="flex" style={{ marginBottom: 12 }}>{viewSelect}<input className="select" type="date" aria-label={tx("Log date")} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></div>{viewList}</div>}
+      {!rules && !viewList && <>
         <Stats mini items={[{ l: "Expected logs", v: list.filter((r) => !["On Leave", "Day off"].includes(status(r))).length, s: "Working day", i: "users", t: "blue" }, { l: "Complete", v: count("Complete"), s: "All expected hours", i: "checkcircle", t: "green", on: () => onNames("added") }, { l: "Partial", v: count("Partial"), s: "Hours outstanding", i: "clock", t: "orange", on: () => onNames("added") }, { l: "Due later", v: count("Due later"), s: "Deadline not passed", i: "calendar", t: "blue", on: () => onNames("missed") }, { l: "Missed", v: count("Missed"), s: "After submission deadline", i: "alert", t: "red", on: () => onNames("missed") }]} />
         <div className="notice section-gap"><I n="info" />{tx("Logs due today are not counted as missed until the submission deadline. Approved leave is excluded from expected compliance.")}</div>
         <div className="section-gap"><Table onExport={onExport} loading={loading} name="logs" ph="Search daily logs..." rows={list} onRow={(r) => setOpen(r.id)}
           filters={[{ all: "All statuses", opts: ["Complete", "Partial", "Due later", "Missed", "On Leave"], f: status }, deps]}
-          end={<input type="date" aria-label={tx("Log date")} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />}
+          end={<>{viewSelect}<input type="date" aria-label={tx("Log date")} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></>}
           act={(r) => <Dots l="View log entries" items={[{ i: "list", l: "View log entries", on: () => setOpen(r.id) }, { i: "user", l: "Open profile", on: () => nav(`/employees/${r.userId}`) }]} />}
           cols={[
             { h: "Employee", v: (r) => `${who(r)} ${r.logs.map((l: any) => stripHtml(l.description)).join(" ")}`, c: (r) => <Person n={who(r)} src={u(r)?.avatar_url} sub={getDepartmentLabel(u(r)?.department, language)} /> },

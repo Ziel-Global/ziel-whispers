@@ -1,4 +1,5 @@
 import { apiGet, apiPost, apiPatch, apiDelete } from "./client";
+import type { TaskTimerSession } from "@/lib/taskTimer";
 
 export const tasksApi = {
   // Task Types
@@ -143,6 +144,13 @@ export const tasksApi = {
 
   updateTask: (taskId: string, payload: Record<string, any>) =>
     apiPatch<{ id: string }>(`/api-tasks/${taskId}`, payload),
+
+  completeTask: (taskId: string, key?: string) =>
+    apiPost<{ task_id: string; status_id: string; session: TaskTimerSession | null }>(
+      `/api-tasks/${taskId}/complete`,
+      {},
+      { idempotencyKey: key }
+    ),
 
   deleteTask: (taskId: string) =>
     apiDelete<{

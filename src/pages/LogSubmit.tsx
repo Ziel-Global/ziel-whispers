@@ -141,6 +141,7 @@ export default function LogSubmitPage() {
         </div>
 
         <EmployeeDraftLogsCard
+          canClockOut={data.canClockOut}
           pendingLogs={data.pendingLogs}
           selectedDraftIds={data.selectedDraftIds}
           setSelectedDraftIds={data.setSelectedDraftIds}
@@ -163,7 +164,7 @@ export default function LogSubmitPage() {
           submitting={data.submitting}
           pendingLogs={data.pendingLogs}
           declaredMoves={data.declaredMoves}
-          logsAreAllForToday={data.logsAreAllForToday}
+          submitAndClockOut={data.submitAndClockOut}
           handleSubmitAll={data.handleSubmitAll}
           deleteConfirmId={data.deleteConfirmId}
           setDeleteConfirmId={data.setDeleteConfirmId}
@@ -235,6 +236,7 @@ export default function LogSubmitPage() {
 
       {/* Unsubmitted Pending Draft Logs */}
       <PendingDraftLogsList
+        canClockOut={data.canClockOut}
         pendingLogs={data.pendingLogs}
         selectedDraftIds={data.selectedDraftIds}
         setSelectedDraftIds={data.setSelectedDraftIds}
@@ -267,7 +269,7 @@ export default function LogSubmitPage() {
         submitting={data.submitting}
         pendingLogs={data.pendingLogs}
         declaredMoves={data.declaredMoves}
-        logsAreAllForToday={data.logsAreAllForToday}
+        submitAndClockOut={data.submitAndClockOut}
         handleSubmitAll={data.handleSubmitAll}
         deleteConfirmId={data.deleteConfirmId}
         setDeleteConfirmId={data.setDeleteConfirmId}

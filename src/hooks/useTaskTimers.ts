@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { logsApi } from "@/lib/api/logs";
+import { tasksApi } from "@/lib/api/tasks";
+import { getErrorGuidance } from "@/lib/api/sessionContracts";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkSession } from "@/contexts/WorkSessionContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { useServerClock } from "@/hooks/useServerClock";
 import {
@@ -16,11 +18,14 @@ import {
 
 export const TASK_TIMERS_QUERY_KEY = "my-task-timers";
 
+/** The step waiting for the open quick-log window, used by "Pause, Log & Switch". */
+export const afterQuickLog: { run: (() => void) | null } = { run: null };
+
 export function useTaskTimers() {
   const { user, profile, isSSA } = useAuth();
   const features = useTenantFeatures();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const { openQuickLog, refreshState, runIdempotentCommand } = useWorkSession();
   const { offsetMs } = useServerClock();
 
   const isEligible = Boolean(
@@ -105,88 +110,93 @@ export function useTaskTimers() {
     queryClient.invalidateQueries({ queryKey: [TASK_TIMERS_QUERY_KEY, user?.id] });
   }, [queryClient, user?.id]);
 
+  // Opens the quick-log window; without it the shared fallback opens the submit page
   const navigateToSubmitLog = useCallback(
-    (session: Pick<TaskTimerSession, "id">) => {
-      navigate(`/logs/submit?timerSessionId=${encodeURIComponent(session.id)}`);
-    },
-    [navigate]
+    (session: Pick<TaskTimerSession, "id">) => openQuickLog(session.id),
+    [openQuickLog]
   );
 
+  const onCommandError = (err: any) => {
+    toast.error(getErrorGuidance(err?.code, err?.message).message);
+    // The screen may be out of date, so show what the server has now
+    invalidateTimers();
+    void refreshState();
+  };
+
   const startMutation = useMutation({
-    mutationFn: async (taskId: string) => {
-      const res = await logsApi.startTimer(taskId);
-      return res.session;
-    },
+    mutationFn: async (taskId: string) =>
+      (await runIdempotentCommand("start_timer", (key) => logsApi.startTimer(taskId, key))).data.session,
     onSuccess: () => {
       invalidateTimers();
       toast.success("Task timer started");
     },
-    onError: (err: any) => {
-      toast.error(err?.message || "Failed to start task timer");
-    },
+    onError: onCommandError,
   });
 
   const pauseMutation = useMutation({
-    mutationFn: async (sessionId: string) => {
-      const res = await logsApi.pauseTimer(sessionId);
-      return res.session;
-    },
+    mutationFn: async (sessionId: string) =>
+      (await runIdempotentCommand("pause_timer", (key) => logsApi.pauseTimer(sessionId, key))).data.session,
     onSuccess: (pausedSession) => {
       invalidateTimers();
-      toast.info("Task paused. Please add your log entry for the recorded time.");
-      if (pausedSession?.id) {
-        navigateToSubmitLog(pausedSession);
-      }
+      if (pausedSession?.id) navigateToSubmitLog(pausedSession);
     },
-    onError: (err: any) => {
-      toast.error(err?.message || "Failed to pause task timer");
-    },
+    onError: onCommandError,
   });
 
   const resumeMutation = useMutation({
-    mutationFn: async (sessionId: string) => {
-      const res = await logsApi.resumeTimer(sessionId);
-      return res.session;
-    },
+    mutationFn: async (sessionId: string) =>
+      (await runIdempotentCommand("resume_timer", (key) => logsApi.resumeTimer(sessionId, key))).data.session,
     onSuccess: () => {
       invalidateTimers();
       toast.success("Task timer resumed");
     },
-    onError: (err: any) => {
-      toast.error(err?.message || "Failed to resume task timer");
-    },
+    onError: onCommandError,
   });
 
   const completeMutation = useMutation({
-    mutationFn: async (sessionId: string) => {
-      const res = await logsApi.completeTimer(sessionId);
-      return res.session;
-    },
+    mutationFn: async (sessionId: string) =>
+      (await runIdempotentCommand("finish_timer", (key) => logsApi.completeTimer(sessionId, key))).data.session,
     onSuccess: (completedSession) => {
       invalidateTimers();
-      toast.success("Task finished. Please add your log entry for the recorded time.");
-      if (completedSession?.id) {
-        navigateToSubmitLog(completedSession);
-      }
+      if (completedSession?.id) navigateToSubmitLog(completedSession);
     },
-    onError: (err: any) => {
-      toast.error(err?.message || "Failed to finish task timer");
-    },
+    onError: onCommandError,
   });
 
   const finishPausedMutation = useMutation({
-    mutationFn: async (taskId: string) => {
-      const res = await logsApi.finishPausedTimer(taskId);
-      return res.finished;
-    },
+    mutationFn: async (taskId: string) =>
+      (await runIdempotentCommand("finish_paused", (key) => logsApi.finishPausedTimer(taskId, key))).data.finished,
     onSuccess: () => {
       invalidateTimers();
-      toast.success("Task finished");
+      toast.success("Timer finished");
     },
-    onError: (err: any) => {
-      toast.error(err?.message || "Failed to finish task");
-    },
+    onError: onCommandError,
   });
+
+  const completeTaskMutation = useMutation({
+    mutationFn: async (taskId: string) =>
+      (await runIdempotentCommand("complete_task", (key) => tasksApi.completeTask(taskId, key))).data,
+    onSuccess: ({ session }) => {
+      invalidateTimers();
+      for (const key of ["project-tasks", "my-project-tasks", "tasks", "my-day-tasks"]) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+      toast.success("Task completed");
+      if (session && isPendingLogSession(session)) navigateToSubmitLog(session);
+    },
+    onError: onCommandError,
+  });
+
+  /** Pauses the running task, waits for its log, then runs the next step. */
+  const pauseLogAndSwitch = async (next: () => void) => {
+    if (!runningSession) return next();
+    afterQuickLog.run = next;
+    try {
+      await pauseMutation.mutateAsync(runningSession.id);
+    } catch {
+      afterQuickLog.run = null; // the error is already shown
+    }
+  };
 
   const markLoggedMutation = useMutation({
     mutationFn: async ({
@@ -231,7 +241,8 @@ export function useTaskTimers() {
     pauseMutation.isPending ||
     resumeMutation.isPending ||
     completeMutation.isPending ||
-    finishPausedMutation.isPending;
+    finishPausedMutation.isPending ||
+    completeTaskMutation.isPending;
 
   const runningCount = runningSession ? 1 : 0;
 
@@ -253,12 +264,13 @@ export function useTaskTimers() {
     getPriorLoggedSeconds,
     getTaskLoggedHours,
     refetchTimers,
-    startTimer: (taskId: string) => startMutation.mutateAsync(taskId),
-    pauseTimer: (sessionId: string) => pauseMutation.mutateAsync(sessionId),
-    resumeTimer: (sessionId: string) => resumeMutation.mutateAsync(sessionId),
-    finishRunningTimer: (sessionId: string) => completeMutation.mutateAsync(sessionId),
-    completeTimer: (sessionId: string) => completeMutation.mutateAsync(sessionId),
-    finishPausedTimer: (taskId: string) => finishPausedMutation.mutateAsync(taskId),
+    startTimer: (taskId: string) => startMutation.mutate(taskId),
+    pauseTimer: (sessionId: string) => pauseMutation.mutate(sessionId),
+    resumeTimer: (sessionId: string) => resumeMutation.mutate(sessionId),
+    finishRunningTimer: (sessionId: string) => completeMutation.mutate(sessionId),
+    completeTask: (taskId: string) => completeTaskMutation.mutate(taskId),
+    pauseLogAndSwitch,
+    finishPausedTimer: (taskId: string) => finishPausedMutation.mutate(taskId),
     markSessionLogged: (args: {
       sessionId: string;
       dailyLogId: string;

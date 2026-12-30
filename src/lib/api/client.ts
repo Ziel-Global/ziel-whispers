@@ -18,12 +18,19 @@ export interface ApiSessionTokens {
 export class ApiError extends Error {
   status: number;
   code: string;
+  details?: Record<string, unknown>;
 
-  constructor(message: string, status = 500, code = "API_ERROR") {
+  constructor(
+    message: string,
+    status = 500,
+    code = "API_ERROR",
+    details?: Record<string, unknown>
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    if (details) this.details = details;
   }
 }
 
@@ -155,6 +162,7 @@ export interface ApiRequestOptions {
   skipAuth?: boolean;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  idempotencyKey?: string;
 }
 
 function buildUrl(path: string, query?: ApiRequestOptions["query"]): string {
@@ -174,13 +182,24 @@ function buildUrl(path: string, query?: ApiRequestOptions["query"]): string {
 }
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { method = "GET", body, query, skipAuth = false, signal, headers: extraHeaders } = options;
+  const {
+    method = "GET",
+    body,
+    query,
+    skipAuth = false,
+    signal,
+    headers: extraHeaders,
+    idempotencyKey,
+  } = options;
   const url = buildUrl(path, query);
 
   const execute = async (token: string | null) => {
     const headers: Record<string, string> = {
       ...(extraHeaders || {}),
     };
+    if (idempotencyKey) {
+      headers["Idempotency-Key"] = idempotencyKey;
+    }
     if (body !== undefined && !(body instanceof FormData)) {
       headers["Content-Type"] = "application/json";
     }
@@ -233,7 +252,11 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       parsed?.message ||
       `Request failed with status ${res.status}`;
     const code = (typeof errObj === "object" && errObj?.code) || "API_ERROR";
-    throw new ApiError(message, res.status, code);
+    const details =
+      typeof errObj === "object" && errObj?.details && typeof errObj.details === "object"
+        ? (errObj.details as Record<string, unknown>)
+        : undefined;
+    throw new ApiError(message, res.status, code, details);
   }
 
   if (parsed && typeof parsed === "object" && "data" in parsed) {

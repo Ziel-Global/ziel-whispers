@@ -17,6 +17,13 @@ function addDaysToDateStr(dateStr: string, delta: number): string {
 // Employee Self-Service Attendance
 // ---------------------------------------------------------------------------
 
+app.get("/state", async (c) => {
+  const db = c.get("db");
+  const { data, error } = await db.rpc("get_canonical_work_state");
+  if (error) return handleDbError(c, error, "Failed to load canonical work session state");
+  return ok(c, { state: data });
+});
+
 app.get("/me/today", async (c) => {
   const auth = c.get("auth");
   const db = c.get("db");

@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { EmployeeNotificationBell } from "@/components/portal/EmployeeNotificationBell";
 import { ActiveTimersPopover } from "@/components/task-timer/ActiveTimersPopover";
+import { WorkSessionHeaderPill } from "@/components/session/WorkSessionSlots";
 import { ExpandableNavPill } from "./ExpandableNavPill";
 import { PortalAccountMenu } from "./PortalAccountMenu";
 
@@ -194,6 +195,7 @@ export function EmployeePortalTopBar() {
           </DropdownMenu>
         )}
 
+        <WorkSessionHeaderPill />
         <ActiveTimersPopover />
 
         {features.notifications && <EmployeeNotificationBell />}

@@ -5,6 +5,7 @@ import { TopBar } from "@/components/TopBar";
 import { EmployeePortalTopBar } from "@/components/portal/EmployeePortalTopBar";
 import { AutoClockoutAlert } from "@/components/AutoClockoutAlert";
 import { MissingLogAlert } from "@/components/MissingLogAlert";
+import { WorkSessionBannerSlot, WorkSessionGlobalModals } from "@/components/session/WorkSessionSlots";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { AdminSidebar, AdminTopBar, useAdminSkin } from "@/components/admin/AdminShell";
@@ -35,7 +36,8 @@ export default function AppLayout() {
               isDashboardPage ? "" : "pt-5 sm:pt-6 md:pt-7"
             }`}
           >
-            <div className="pt-3 empty:hidden">
+            <div className="pt-3 space-y-2 empty:hidden">
+              <WorkSessionBannerSlot />
               <AutoClockoutAlert />
               {showMissingLog && <MissingLogAlert />}
             </div>
@@ -44,6 +46,7 @@ export default function AppLayout() {
             </div>
           </div>
         </main>
+        <WorkSessionGlobalModals />
       </div>
     );
   }
@@ -56,6 +59,7 @@ export default function AppLayout() {
           {adminUi ? <AdminTopBar /> : <TopBar />}
           <main className={`flex-1 min-h-0 flex flex-col overflow-y-auto ${isClient ? "bg-[#F7F8FA]" : "bg-background"} ${adminUi ? "z1-main" : ""}`}>
             <div className={`flex-1 flex flex-col min-h-full ${isClient ? "p-4 md:p-[26px_22px_52px]" : adminUi ? "z1-content" : "p-3 md:p-6"}`}>
+              <WorkSessionBannerSlot />
               <AutoClockoutAlert />
               {showMissingLog && <MissingLogAlert />}
               {/* Pages marked data-fixed-header are capped to the viewport: their header stays put and only their list scrolls.
@@ -68,6 +72,7 @@ export default function AppLayout() {
         </div>
       </div>
       {adminUi && <AdminForms />}
+      <WorkSessionGlobalModals />
     </SidebarProvider>
   );
 }

@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { analyticsApi } from "@/lib/api/analytics";
 import { commsApi } from "@/lib/api/comms";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkSession } from "@/contexts/WorkSessionContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useSidebar } from "@/components/ui/sidebar";
 import { ActiveTimersPopover } from "@/components/task-timer/ActiveTimersPopover";
@@ -27,7 +28,15 @@ const NAV: [string, Nav[]][] = [
 const isOn = (path: string, u: string) => (u === "/" ? path === "/" || path === "/dashboard" : u === "/analytics" ? path === u : path === u || path.startsWith(u + "/"));
 const useNav = () => { const f = useTenantFeatures(); return NAV.map(([g, l]) => [g, l.filter((x) => !x.need || f[x.need])] as [string, Nav[]]).filter(([, l]) => l.length); };
 const useShell = () => { const { state, toggleSidebar, openMobile, setOpenMobile } = useSidebar(); return { toggleSidebar, openMobile, setOpenMobile, cls: `z1 shell ${state === "collapsed" ? "collapsed" : ""} ${openMobile ? "mobile-open" : ""}` }; };
-const useSignOut = () => { const { signOut } = useAuth(), nav = useNavigate(); return async () => { await signOut(); nav("/login", { replace: true }); }; };
+const useSignOut = () => {
+  const { signOut } = useAuth(), { requestSignOutWithGuard } = useWorkSession(), nav = useNavigate();
+  return async () => {
+    await requestSignOutWithGuard(async () => {
+      await signOut();
+      nav("/login", { replace: true });
+    });
+  };
+};
 
 /** Pages that use the new design from top to bottom, dialogs included (see .ziel-admin in admin.css). */
 export const isNewLook = (path: string) => path === "/" || /^\/(dashboard|employees|projects|clients|notifications)(\/|$)|^\/(attendance|logs\/all|leave\/requests)\/?$/.test(path);

@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Calendar, Clock, FileText } from "lucide-react";
+import { Calendar, Clock, FileText, LogOut, PlusCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PortalFeatureIcon } from "@/components/portal/PortalFeatureIcon";
 import { PortalStatusBadge } from "@/components/portal/PortalStatusBadge";
 import { PersonalAppraisalSummaryModal } from "./PersonalAppraisalSummaryModal";
-import { formatShiftTimeLocal } from "@/hooks/useWorkSettings";
+import { useWorkSession } from "@/contexts/WorkSessionContext";
+import { formatShiftTimeLocal, useWorkSettings } from "@/hooks/useWorkSettings";
+import { formatExactSecondsClock } from "@/lib/api/sessionContracts";
+import { formatTimeInZone12h } from "@/components/employee/attendance/attendanceFormatting";
 import { formatDate, formatHours, toArabicDigits } from "@/lib/formatters";
 
 export interface EmployeeDashboardHeroProps {
@@ -31,14 +34,6 @@ export interface EmployeeDashboardHeroProps {
   };
 }
 
-function formatDurationMs(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  const hrs = Math.floor(seconds / 3600);
-  const mins = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
-  return [hrs, mins, secs].map((v) => String(v).padStart(2, "0")).join(":");
-}
-
 export function EmployeeDashboardHero({
   profile,
   todayAttendance,
@@ -52,23 +47,32 @@ export function EmployeeDashboardHero({
 }: EmployeeDashboardHeroProps) {
   const navigate = useNavigate();
   const { t } = useTranslation("dashboard");
+  const {
+    state: sessionState,
+    attendanceElapsedSeconds,
+    closingCountdownSeconds,
+    isOffline,
+    openClockOutFlow,
+    openExtendSessionModal,
+  } = useWorkSession();
+  const { resolvedPolicy, timezone: policyTz } = useWorkSettings();
 
-  const isClockedIn = !!todayAttendance?.clock_in && !todayAttendance?.clock_out;
-  const isClockedOut = !!todayAttendance?.clock_out;
+  const liveAtt = sessionState?.attendance ?? null;
+  const activeBreak = sessionState?.active_break ?? null;
+  const effectiveAtt = liveAtt ?? todayAttendance;
+  const tz = effectiveAtt?.iana_timezone || resolvedPolicy?.iana_timezone || policyTz || "Asia/Karachi";
+
+  const isClosing = liveAtt?.status === "CLOSING";
+  // When authoritative WorkSessionContext state is loaded, trust it so hero flips immediately on clock-out
+  const isClockedIn = sessionState
+    ? Boolean(liveAtt && (liveAtt.status === "ACTIVE" || liveAtt.status === "CLOSING"))
+    : Boolean(todayAttendance?.clock_in && !todayAttendance?.clock_out);
+  const isClockedOut =
+    !isClockedIn &&
+    Boolean(todayAttendance?.clock_in || todayAttendance?.clock_out || todayAttendance?.effective_end_at);
   const isOnApprovedLeave = !isClockedIn && !isClockedOut && !!todayApprovedLeave;
 
-  const [elapsed, setElapsed] = useState<string>(() =>
-    isClockedIn ? formatDurationMs(Date.now() - new Date(todayAttendance.clock_in).getTime()) : "00:00:00"
-  );
-
-  useEffect(() => {
-    if (!isClockedIn || !todayAttendance?.clock_in) return;
-    const startMs = new Date(todayAttendance.clock_in).getTime();
-    const tick = () => setElapsed(formatDurationMs(Date.now() - startMs));
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, [isClockedIn, todayAttendance?.clock_in]);
+  const elapsed = formatExactSecondsClock(attendanceElapsedSeconds);
 
   const localizeWorkMode = (mode?: string) => {
     if (mode === "onsite" || mode === "office") return t("employee.strip.onsite");
@@ -76,13 +80,23 @@ export function EmployeeDashboardHero({
     return mode || "";
   };
 
-  const shiftBadgeLabel = isClockedIn
-    ? `${t("employee.strip.activeNow")} · ${localizeWorkMode(todayAttendance.work_mode)}`
+  const shiftBadgeLabel = isClosing
+    ? "Wrap-up window"
+    : activeBreak
+    ? "On Break"
+    : isClockedIn
+    ? `${t("employee.strip.activeNow")} · ${localizeWorkMode(effectiveAtt?.work_mode)}`
     : isClockedOut
     ? t("employee.strip.completed")
     : isOnApprovedLeave
     ? t("employee.strip.onLeave")
     : t("employee.strip.notClockedIn");
+
+  const refStart = resolvedPolicy?.reference_shift_start || shiftStart;
+  const refEnd = resolvedPolicy?.reference_shift_end || shiftEnd;
+  const plannedHours = resolvedPolicy
+    ? Math.round((resolvedPolicy.planned_duration_seconds / 3600) * 10) / 10
+    : shiftHours;
 
   const todayFormatted = formatDate(new Date(), "EEEE, d MMMM yyyy");
 
@@ -154,9 +168,13 @@ export function EmployeeDashboardHero({
 
         <div className="grid grid-cols-[auto_minmax(16px,1fr)_auto] gap-2.5 items-center my-3.5">
           <div className="grid gap-0.5">
-            <span className="text-[10px] text-[#c3c3c3]">Shift starts</span>
+            <span className="text-[10px] text-[#c3c3c3]">
+              {isClockedIn ? "Clocked in" : "Ref. shift (info)"}
+            </span>
             <strong className="text-[clamp(17px,1.6vw,22px)] font-semibold tracking-[-0.04em] whitespace-nowrap leading-[1.05] text-white tabular-nums">
-              {toArabicDigits(formatShiftTimeLocal(shiftStart))}
+              {isClockedIn
+                ? formatTimeInZone12h(effectiveAtt?.clock_in, tz)
+                : toArabicDigits(formatShiftTimeLocal(refStart))}
             </strong>
           </div>
 
@@ -166,31 +184,40 @@ export function EmployeeDashboardHero({
           />
 
           <div className="grid gap-0.5 text-end">
-            <span className="text-[10px] text-[#c3c3c3]">Shift ends</span>
+            <span className="text-[10px] text-[#c3c3c3]">
+              {isClockedIn ? "Expected end" : "Ref. end (info)"}
+            </span>
             <strong className="text-[clamp(17px,1.6vw,22px)] font-semibold tracking-[-0.04em] whitespace-nowrap leading-[1.05] text-white tabular-nums">
-              {toArabicDigits(formatShiftTimeLocal(shiftEnd))}
+              {isClockedIn && (effectiveAtt?.confirmed_end_at || effectiveAtt?.initial_expected_end_at)
+                ? formatTimeInZone12h(effectiveAtt.confirmed_end_at || effectiveAtt.initial_expected_end_at, tz)
+                : toArabicDigits(formatShiftTimeLocal(refEnd))}
             </strong>
           </div>
         </div>
 
         <footer className="flex items-center justify-between gap-2 flex-wrap pt-2.5 border-t border-[#414141]">
           <div className="text-[11px] text-[#c3c3c3] tabular-nums">
-            {isClockedIn ? (
-              <span className="inline-flex items-center gap-2">
+            {isClosing ? (
+              <span className="text-amber-300 font-medium">
+                Wrap-up closes{" "}
+                {typeof closingCountdownSeconds === "number"
+                  ? `in ${formatExactSecondsClock(closingCountdownSeconds)}`
+                  : "soon"}
+              </span>
+            ) : isClockedIn ? (
+              <span className="inline-flex items-center gap-1.5 flex-wrap">
                 <span className="text-white font-semibold text-[12px]">{toArabicDigits(elapsed)}</span>
-                <span>
-                  ·{" "}
-                  {t("employee.strip.clockedInAt", {
-                    time: formatDate(new Date(todayAttendance.clock_in), "h:mm a"),
-                    mode: localizeWorkMode(todayAttendance.work_mode),
-                  })}
-                </span>
+                {effectiveAtt?.max_end_at && (
+                  <span>· Cap {formatTimeInZone12h(effectiveAtt.max_end_at, tz)}</span>
+                )}
+                <span className="opacity-75">· {tz}</span>
               </span>
             ) : isClockedOut ? (
               <span>
-                {t("employee.strip.shiftEndedAt", {
-                  time: formatDate(new Date(todayAttendance.clock_out), "h:mm a"),
-                })}
+                Ended at{" "}
+                {formatTimeInZone12h(todayAttendance?.effective_end_at || todayAttendance?.clock_out, tz)}
+                {" · "}
+                {tz}
               </span>
             ) : isOnApprovedLeave ? (
               <span className="text-purple-300 font-medium">
@@ -201,29 +228,52 @@ export function EmployeeDashboardHero({
                 })}
               </span>
             ) : (
-              <span>{formatHours(shiftHours, 0)} scheduled</span>
+              <span>
+                {formatHours(plannedHours, 0)} planned · {tz}
+              </span>
             )}
           </div>
 
-          <Button
-            size="sm"
-            disabled={isOnApprovedLeave}
-            onClick={() => navigate("/attendance/my")}
-            className={
-              isClockedIn || isClockedOut
-                ? "h-[36px] rounded-[10px] px-3 text-[12px] font-medium bg-[#303033] hover:bg-[#414145] text-white border border-[#636369]"
-                : "h-[36px] rounded-[10px] px-3 text-[12px] font-semibold bg-primary hover:bg-primary/90 text-primary-foreground border border-primary"
-            }
-          >
-            <Clock className="h-3.5 w-3.5 me-1.5" />
-            {isClockedIn
-              ? t("employee.strip.endShift")
-              : isClockedOut
-              ? t("employee.strip.viewSummary")
-              : isOnApprovedLeave
-              ? t("employee.strip.onLeave")
-              : t("employee.strip.clockIn")}
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {isClockedIn && !isClosing && (
+              <Button
+                size="sm"
+                disabled={isOffline}
+                onClick={openExtendSessionModal}
+                className="h-[34px] rounded-[9px] px-2.5 text-[11.5px] font-medium bg-[#303033] hover:bg-[#414145] text-white border border-[#636369]"
+              >
+                <PlusCircle className="h-3.5 w-3.5 me-1" />
+                Extend
+              </Button>
+            )}
+            <Button
+              size="sm"
+              disabled={isOnApprovedLeave || (isClockedIn && isOffline)}
+              onClick={() => (isClockedIn ? openClockOutFlow() : navigate("/attendance/my"))}
+              className={
+                isClockedIn
+                  ? "h-[34px] rounded-[9px] px-3 text-[11.5px] font-semibold bg-[#EB5A1E] hover:bg-[#C64715] text-white border border-[#EB5A1E]"
+                  : isClockedOut
+                  ? "h-[34px] rounded-[9px] px-3 text-[11.5px] font-medium bg-[#303033] hover:bg-[#414145] text-white border border-[#636369]"
+                  : "h-[34px] rounded-[9px] px-3 text-[11.5px] font-semibold bg-primary hover:bg-primary/90 text-primary-foreground border border-primary"
+              }
+            >
+              {isClockedIn ? (
+                <LogOut className="h-3.5 w-3.5 me-1.5" />
+              ) : (
+                <Clock className="h-3.5 w-3.5 me-1.5" />
+              )}
+              {isClosing
+                ? "Wrap Up"
+                : isClockedIn
+                ? t("employee.strip.endShift")
+                : isClockedOut
+                ? "Split Shift / Summary"
+                : isOnApprovedLeave
+                ? t("employee.strip.onLeave")
+                : t("employee.strip.clockIn")}
+            </Button>
+          </div>
         </footer>
       </section>
     </header>

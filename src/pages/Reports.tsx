@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FileText, Plus } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
 import { useAnalyticsFilters } from "@/hooks/useAnalyticsFilters";
 import type { DateRangePreset } from "@/lib/analytics-filter-utils";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
@@ -21,21 +22,32 @@ import { AttendanceTrendReport } from "@/components/reports/tabs/AttendanceTrend
 import { DailyLogsReport } from "@/components/reports/tabs/DailyLogsReport";
 import { LeaveReport } from "@/components/reports/tabs/LeaveReport";
 import { MissedLogsReport } from "@/components/reports/tabs/MissedLogsReport";
+import { AttendanceVsWorkReport } from "@/components/reports/tabs/AttendanceVsWorkReport";
+import { ComplianceExceptionsReport } from "@/components/reports/tabs/ComplianceExceptionsReport";
+import { ProjectEffortExactReport } from "@/components/reports/tabs/ProjectEffortExactReport";
+import { OpsMonitoringTab } from "@/components/reports/tabs/OpsMonitoringTab";
 import { ReportGeneratorModal } from "@/components/reports/ReportGeneratorModal";
 import "@/styles/zielRedesign.css";
 
 export default function ReportsPage() {
   const { t } = useTranslation(["reports", "common"]);
+  const { profile } = useAuth();
   const features = useTenantFeatures();
   const { filters, setPreset } = useAnalyticsFilters();
+  const canViewOps = profile?.role === "admin" || profile?.role === "hr_manager";
 
   const visibleTabs = features.attendanceReportsOnly
     ? [
         { value: "attendance", label: "Attendance Trends" },
+        { value: "attendance-vs-work", label: "Attendance vs. Work" },
+        ...(canViewOps ? [{ value: "system-health", label: "System Health" }] : []),
         { value: "catalog", label: "Report library", count: 1 },
       ]
     : [
         { value: "catalog", label: "Report library", count: 13 },
+        { value: "attendance-vs-work", label: "Attendance vs. Work" },
+        { value: "compliance-exceptions", label: "Compliance & Exceptions" },
+        { value: "project-effort", label: "Project Effort" },
         { value: "utilization", label: "Utilization" },
         { value: "heatmap", label: "Heatmap" },
         { value: "monthly", label: "Monthly Summary" },
@@ -43,6 +55,7 @@ export default function ReportsPage() {
         { value: "logs", label: "Daily Logs" },
         { value: "leave", label: "Leave Report" },
         { value: "missed", label: "Missed Logs" },
+        ...(canViewOps ? [{ value: "system-health", label: "System Health" }] : []),
       ];
 
   const [tab, setTab] = useState<string>(
@@ -134,6 +147,9 @@ export default function ReportsPage() {
           {activeTab === "catalog" && (
             <CatalogReportTab onSelectReport={handleOpenGenerator} />
           )}
+          {activeTab === "attendance-vs-work" && <AttendanceVsWorkReport />}
+          {activeTab === "compliance-exceptions" && <ComplianceExceptionsReport />}
+          {activeTab === "project-effort" && <ProjectEffortExactReport />}
           {activeTab === "utilization" && <UtilizationReport />}
           {activeTab === "heatmap" && <HeatmapReport />}
           {activeTab === "monthly" && <MonthlySummaryReport />}
@@ -141,6 +157,7 @@ export default function ReportsPage() {
           {activeTab === "logs" && <DailyLogsReport />}
           {activeTab === "leave" && <LeaveReport />}
           {activeTab === "missed" && <MissedLogsReport />}
+          {activeTab === "system-health" && canViewOps && <OpsMonitoringTab />}
         </div>
       </div>
 

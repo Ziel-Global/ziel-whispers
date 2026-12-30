@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { settingsApi } from "@/lib/api";
+import { settingsApi, type ResolvedPolicyResponse, type WorkingPolicyDto } from "@/lib/api";
 import { calculateShiftHoursPerDay } from "@/lib/metrics";
 import { getTenantWorkingDayMinutes } from "@/lib/hourlyLeave";
 import { normalizeWorkingDaysOfWeek } from "@/lib/workingDays";
@@ -20,6 +20,9 @@ type WorkSettings = {
   hasCustomShift: boolean;
   annualLeaveEntitlement: number;
   timezone: string;
+  resolvedPolicy: WorkingPolicyDto | null;
+  policyResolution: ResolvedPolicyResponse | null;
+  policyConflict: string | null;
   workingDays: number;
   workingDaysOfWeek: number[];
   graceMinutes: number;
@@ -50,17 +53,23 @@ export function useWorkSettings() {
 
   const globalSettings = workContext?.globalSettings;
   const userShift = workContext?.userShift;
+  const policyResolution = workContext?.resolvedPolicy ?? null;
+  const resolvedPolicy = policyResolution?.ok ? (policyResolution.policy ?? null) : null;
+  const policyConflict = policyResolution?.conflict ? (policyResolution.message ?? "Conflicting working policies.") : null;
 
   const hasCustomShift = !!(userShift as any)?.has_custom_shift;
   // Settings come from DB (seeded). Empty strings used only while loading; UI uses formatTime12h which guards.
   const shiftStart = hasCustomShift
     ? (userShift?.shift_start ?? "")
-    : (globalSettings?.default_shift_start ?? "");
+    : (resolvedPolicy?.reference_shift_start ?? globalSettings?.default_shift_start ?? "");
   const shiftEnd = hasCustomShift
     ? (userShift?.shift_end ?? "")
-    : (globalSettings?.default_shift_end ?? "");
+    : (resolvedPolicy?.reference_shift_end ?? globalSettings?.default_shift_end ?? "");
   const annualLeaveEntitlement = Number(globalSettings?.annual_leave_entitlement ?? 0);
-  const timezone = "Asia/Karachi";
+  const timezone =
+    resolvedPolicy?.iana_timezone ||
+    globalSettings?.timezone ||
+    "Asia/Karachi";
   const graceMinutes = Number(globalSettings?.late_grace_minutes ?? 15);
   const breakMinutes = Number(globalSettings?.default_break_minutes ?? 60);
 
@@ -98,6 +107,9 @@ export function useWorkSettings() {
     hasCustomShift,
     annualLeaveEntitlement,
     timezone,
+    resolvedPolicy,
+    policyResolution,
+    policyConflict,
     workingDays: workingDaysOfWeek.length,
     workingDaysOfWeek,
     graceMinutes,

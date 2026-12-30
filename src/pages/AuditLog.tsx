@@ -14,6 +14,7 @@ import {
   type ZrDataTableFilter,
 } from "@/components/shared/ZrDataTable";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkSettings } from "@/hooks/useWorkSettings";
 import { settingsApi } from "@/lib/api";
 import { exportToCSV } from "@/lib/exportEngine";
 import { formatNumber } from "@/lib/formatters";
@@ -45,6 +46,26 @@ const ACTION_LABELS: Record<string, string> = {
   "attendance.clock_in": "Clocked In",
   "attendance.clock_out": "Clocked Out",
   "attendance.edited": "Attendance Edited",
+  "attendance.session_extended": "Session Extended",
+  "attendance.entered_closing": "Entered Wrap-Up Window",
+  "attendance.closed": "Session Closed",
+  "attendance.closed_with_missed_log": "Closed With Missed Log",
+  "attendance.break_started": "Break Started",
+  "attendance.break_ended": "Break Ended",
+  "attendance.admin_terminated": "Session Ended by Admin",
+  "attendance.admin_corrected": "Audited Attendance Correction",
+  "policy.created": "Working Policy Created",
+  "policy.updated": "Working Policy Updated",
+  "policy.assigned": "Working Policy Assigned",
+  "policy.unassigned": "Working Policy Unassigned",
+  "category.created": "Work Category Created",
+  "category.updated": "Work Category Updated",
+  "category.retired": "Work Category Retired",
+  "category.restored": "Work Category Restored",
+  "timer.frozen": "Task Timer Frozen",
+  "timer.stopped_zero_duration": "Zero-Duration Timer Closed",
+  "session.safe_pause_on_signout": "Timer Safely Paused on Sign Out",
+  "reconciliation.decided": "Reconciliation Case Reviewed",
   "leave.requested": "Leave Requested",
   "leave.approved": "Leave Approved",
   "leave.rejected": "Leave Rejected",
@@ -82,6 +103,10 @@ function deriveCategory(action: string, targetEntity: string): string {
     announcement: "Announcements",
     settings: "Settings",
     department: "Settings",
+    policy: "Policies",
+    category: "Categories",
+    timer: "Timers",
+    reconciliation: "Reconciliation",
   };
   if (map[prefix]) return map[prefix];
   if (targetEntity) {
@@ -92,23 +117,27 @@ function deriveCategory(action: string, targetEntity: string): string {
   return "System";
 }
 
-function formatPKTDateTimeHM(iso: string): string {
+function formatAuditDateTime12h(iso: string, timeZone: string): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "—";
   const d = new Date(ms);
-  const datePart = new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "Asia/Karachi",
-  }).format(d);
-  const timePart = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone: "Asia/Karachi",
-  }).format(d);
-  return `${datePart} · ${timePart}`;
+  try {
+    const datePart = new Intl.DateTimeFormat("en-US", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone,
+    }).format(d);
+    const timePart = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+      timeZone,
+    }).format(d);
+    return `${datePart} · ${timePart}`;
+  } catch {
+    return d.toLocaleString("en-US");
+  }
 }
 
 function formatMetadata(
@@ -138,6 +167,8 @@ function formatMetadata(
 export default function AuditLogPage() {
   const { t } = useTranslation(["communication", "common"]);
   const { isSSA } = useAuth();
+  const { timezone: policyTz } = useWorkSettings();
+  const displayTz = policyTz || "Asia/Karachi";
   const [selectedTenantId, setSelectedTenantId] = useState("all");
   const [activeEvent, setActiveEvent] = useState<AuditEventRecord | null>(null);
 
@@ -181,7 +212,8 @@ export default function AuditLogPage() {
       return {
         id: l.id,
         shortId: `AUD-${String(l.id).replace(/-/g, "").slice(0, 6).toUpperCase()}`,
-        timeLabel: formatPKTDateTimeHM(l.created_at),
+        timeLabel: formatAuditDateTime12h(l.created_at, displayTz),
+        timeZone: displayTz,
         actorName,
         actorRole,
         actionLabel,
@@ -189,11 +221,15 @@ export default function AuditLogPage() {
         targetLabel: resolvedTarget,
         category,
         result: isFailed ? "Failed" : "Success",
+        command: l.command || null,
+        reason: l.reason || null,
+        beforeState: l.before_state || null,
+        afterState: l.after_state || null,
         metadataSummary: formatMetadata(l.metadata, userNamesMap),
         rawMetadata: l.metadata,
       };
     });
-  }, [logs, userNamesMap]);
+  }, [logs, userNamesMap, displayTz]);
 
   const categories = useMemo(
     () => Array.from(new Set(rows.map((r) => r.category))).sort(),

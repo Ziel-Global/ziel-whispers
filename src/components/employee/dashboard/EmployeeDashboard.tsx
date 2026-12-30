@@ -4,6 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { useEmployeeDashboardData } from "@/hooks/useEmployeeDashboardData";
 import { EmployeeDashboardHero } from "./EmployeeDashboardHero";
+import { EmployeeLiveSessionRow } from "./EmployeeLiveSessionRow";
 import { EmployeeDailyStrip } from "./EmployeeDailyStrip";
 import { PersonalKpiCards } from "./PersonalKpiCards";
 import { MyTasksKanbanWidget } from "./MyTasksKanbanWidget";
@@ -55,6 +56,15 @@ export function EmployeeDashboard({ teamStatus = [] }: EmployeeDashboardProps) {
           estimateAccuracy: data.estimateAccuracy,
           projectsCount: data.myProjects.length,
         }}
+      />
+
+      {/* 1.5 Live Active Task, Separated Daily Work Breakdown & Actionable Next Steps */}
+      <EmployeeLiveSessionRow
+        todayAttendanceRecords={data.todayAttendanceRecords}
+        todayBreaks={data.todayBreaks}
+        todayLogs={data.todayLogs}
+        todayObligations={data.todayObligations}
+        attendanceOnly={features.isAttendanceOnly}
       />
 
       {/* 2. Daily Action Row (3 cards: Work Logging, Daily Standup, Team Today) */}

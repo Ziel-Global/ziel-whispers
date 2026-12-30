@@ -17,8 +17,7 @@ export default function ExceptionsPlaceholderPage() {
           Exceptions &amp; Missed Logs Reconciliation
         </h1>
         <p className="text-sm text-muted-foreground max-w-md mx-auto">
-          This route is registered as part of the v1.4 Foundation PR. The Pending Monitoring,
-          Missed Logs Queue, and Reconciliation Review UI will be connected here in Module B3.
+          Pending monitoring, missed work-log exceptions, and management reconciliation reviews will appear here.
         </p>
       </Card>
     </div>

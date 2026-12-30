@@ -3,8 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { Download, Info } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import { getPKTDateString } from "@/hooks/useWorkSettings";
+import { getPKTDateString, useWorkSettings } from "@/hooks/useWorkSettings";
 import { useTeamActivityData } from "@/hooks/useTeamActivityData";
+import { formatTimeInZone12h } from "@/components/employee/attendance/attendanceFormatting";
 import type {
   ActivityPeriod,
   ActivitySort,
@@ -53,6 +54,7 @@ function createInitialFilters(todayPKT: string): TeamActivityFilters {
 export default function TeamActivityPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
+  const { timezone: policyTz } = useWorkSettings();
   const todayPKT = getPKTDateString();
 
   const [filters, setFilters] = useState<TeamActivityFilters>(() =>
@@ -73,6 +75,7 @@ export default function TeamActivityPage() {
     tasks,
     filterOptions,
     isLoading,
+    lastSyncedAt,
     getUserSessions,
     getUserById,
     getTaskById,
@@ -178,7 +181,12 @@ export default function TeamActivityPage() {
         </span>
         <span className="ac-spacer" />
         <Info className="h-3.5 w-3.5" />
-        <span>Live timers &amp; submitted logs · PKT (UTC+05:00)</span>
+        <span>
+          Live timers &amp; confirmed logs · {policyTz || "Asia/Karachi"}
+          {lastSyncedAt
+            ? ` · Last sync ${formatTimeInZone12h(new Date(lastSyncedAt).toISOString(), policyTz || "Asia/Karachi")}`
+            : ""}
+        </span>
       </div>
 
       <ActivityFiltersBar

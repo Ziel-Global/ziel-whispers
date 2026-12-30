@@ -6,6 +6,8 @@ import {
   Bell,
   Building2,
   Check,
+  Clock,
+  ListChecks,
   MapPin,
   Shield,
   Sparkles,
@@ -15,6 +17,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { GlobalSettingsTab } from "@/components/settings/GlobalSettingsTab";
 import { TenantBrandingSettingsTab } from "@/components/settings/TenantBrandingSettingsTab";
+import { WorkingPoliciesTab } from "@/components/settings/WorkingPoliciesTab";
+import { WorkLogCategoriesTab } from "@/components/settings/WorkLogCategoriesTab";
 import { useAuth } from "@/contexts/AuthContext";
 import { settingsApi } from "@/lib/api";
 import { translateError } from "@/lib/errorTranslator";
@@ -25,6 +29,8 @@ type SettingsMap = Record<string, string>;
 
 type SettingsSectionId =
   | "organisation"
+  | "policies"
+  | "log-rules"
   | "attendance"
   | "notifications"
   | "security"
@@ -102,6 +108,20 @@ export default function SettingsPage() {
 
     if (!isSSA) {
       list.push({
+        id: "policies",
+        label: "Working Policies",
+        subtitle: "Flexible session caps, time zones, reminders and grace rules",
+        icon: Clock,
+      });
+      if (features.logs) {
+        list.push({
+          id: "log-rules",
+          label: "Log Rules & Categories",
+          subtitle: "Active work categories and retrospective logging safeguards",
+          icon: ListChecks,
+        });
+      }
+      list.push({
         id: "attendance",
         label: "Attendance",
         subtitle: "Geofencing and onsite network policy",
@@ -140,12 +160,14 @@ export default function SettingsPage() {
   // Support both ?section=... and legacy ?tab=global|branding links
   const requestedSection = searchParams.get("section") || searchParams.get("tab");
   const activeSection: SettingsSectionId = useMemo(() => {
+    if (requestedSection === "policies" && !isSSA) return "policies";
+    if (requestedSection === "log-rules" && !isSSA && features.logs) return "log-rules";
     if (requestedSection === "branding" && !isSSA) return "branding";
     if (requestedSection === "attendance" && !isSSA) return "attendance";
     if (requestedSection === "notifications" && features.notifications) return "notifications";
     if (requestedSection === "security") return "security";
     return "organisation";
-  }, [requestedSection, isSSA, features.notifications]);
+  }, [requestedSection, isSSA, features.notifications, features.logs]);
 
   const setActiveSection = (nextId: SettingsSectionId) => {
     const next = new URLSearchParams(searchParams);
@@ -209,7 +231,10 @@ export default function SettingsPage() {
 
   const activeNavMeta =
     navItems.find((item) => item.id === activeSection) ?? navItems[0];
-  const showSystemSave = activeSection !== "branding";
+  const showSystemSave =
+    activeSection !== "branding" &&
+    activeSection !== "policies" &&
+    activeSection !== "log-rules";
 
   if (isLoading) {
     return (
@@ -303,7 +328,7 @@ export default function SettingsPage() {
                     <input
                       type="text"
                       className="zr-input w-full bg-[#f8f7f5] text-[#6b6e74]"
-                      value="Asia/Karachi (PKT · UTC+05:00)"
+                      value={val("timezone", "Asia/Karachi") + " (managed in Working Policies)"}
                       readOnly
                     />
                   </div>
@@ -319,6 +344,12 @@ export default function SettingsPage() {
               )}
             </>
           )}
+
+          {/* WORKING POLICIES (v1.4 Module A1 — A04–A07) */}
+          {activeSection === "policies" && !isSSA && <WorkingPoliciesTab />}
+
+          {/* LOG RULES & CATEGORIES (v1.4 Module A1 — A08) */}
+          {activeSection === "log-rules" && !isSSA && features.logs && <WorkLogCategoriesTab />}
 
           {/* ATTENDANCE (Geofence + Onsite IP) */}
           {activeSection === "attendance" && !isSSA && (

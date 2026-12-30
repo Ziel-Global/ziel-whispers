@@ -18,6 +18,7 @@ import {
 import { getAvatarUrl, getInitials } from "@/lib/utils";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ActiveTimersPopover } from "@/components/task-timer/ActiveTimersPopover";
+import { WorkSessionHeaderPill } from "@/components/session/WorkSessionSlots";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 
 const LANGUAGE_META: Record<SupportedLanguage, { short: string; native: string }> = {
@@ -85,6 +86,7 @@ export function TopBar() {
         <span className="text-sm text-muted-foreground hidden sm:inline">
           {displayName}
         </span>
+        {!isSSA && <WorkSessionHeaderPill />}
         {!isSSA && <ActiveTimersPopover />}
         {!isSSA && features.notifications && <NotificationBell />}
         <DropdownMenu>

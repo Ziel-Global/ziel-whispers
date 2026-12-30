@@ -13,7 +13,13 @@ export function createApiApp(functionName: string) {
     cors({
       origin: "*",
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowHeaders: ["authorization", "content-type", "x-request-id", "x-client-info"],
+      allowHeaders: [
+        "authorization",
+        "content-type",
+        "x-request-id",
+        "x-client-info",
+        "idempotency-key",
+      ],
       maxAge: 86400,
     })
   );
@@ -24,8 +30,15 @@ export function createApiApp(functionName: string) {
     console.error(`[${functionName}] unhandled error:`, err);
     const safe = sanitizeError(err);
     return c.json(
-      { ok: false, error: { code: safe.code, message: safe.message } },
-      safe.status as 400 | 401 | 403 | 404 | 409 | 500
+      {
+        ok: false,
+        error: {
+          code: safe.code,
+          message: safe.message,
+          ...(safe.details ? { details: safe.details } : {}),
+        },
+      },
+      safe.status as 400 | 401 | 403 | 404 | 409 | 422 | 500 | 503
     );
   });
 
@@ -45,17 +58,35 @@ export function ok<T>(c: Context, data: T, status: 200 | 201 = 200) {
 
 export function fail(
   c: Context,
-  status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 500,
+  status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 503,
   message: string,
-  code = "BAD_REQUEST"
+  code = "BAD_REQUEST",
+  details?: Record<string, unknown>
 ) {
-  return c.json({ ok: false, error: { code, message } }, status);
+  return c.json(
+    {
+      ok: false,
+      error: {
+        code,
+        message,
+        ...(details ? { details } : {}),
+      },
+    },
+    status
+  );
 }
 
 export function handleDbError(c: Context, err: unknown, fallback = "Operation failed") {
   const safe = sanitizeError(err, fallback);
   return c.json(
-    { ok: false, error: { code: safe.code, message: safe.message } },
-    safe.status as 400 | 401 | 403 | 404 | 409 | 500
+    {
+      ok: false,
+      error: {
+        code: safe.code,
+        message: safe.message,
+        ...(safe.details ? { details: safe.details } : {}),
+      },
+    },
+    safe.status as 400 | 401 | 403 | 404 | 409 | 422 | 500 | 503
   );
 }

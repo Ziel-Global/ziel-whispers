@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { useAuth } from "@/contexts/AuthContext";
+import { WorkSessionProvider } from "@/contexts/WorkSessionContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { isClientRole } from "@/lib/workflow";
@@ -50,6 +51,7 @@ import PlatformAnalyticsPage from "@/pages/PlatformAnalyticsPage";
 import SuperAdminLoginPage from "@/pages/SuperAdminLogin";
 import { SuperAdminProtectedRoute } from "@/components/SuperAdminProtectedRoute";
 import { SSADashboard } from "@/components/platform-admin/SSADashboard";
+import ExceptionsPlaceholderPage from "@/pages/ExceptionsPlaceholder";
 import NotFound from "@/pages/NotFound";
 
 const queryClient = new QueryClient({
@@ -97,7 +99,8 @@ const App = () => (
     <TooltipProvider>
       <BrowserRouter>
         <AuthProvider>
-          <LanguageProvider>
+          <WorkSessionProvider>
+            <LanguageProvider>
             <Toaster />
             <Routes>
             <Route path="/login" element={<LoginPage />} />
@@ -138,6 +141,7 @@ const App = () => (
               <Route path="/logs/submit" element={<ProtectedRoute requiredFeature="logs"><LogSubmitPage /></ProtectedRoute>} />
               <Route path="/logs/my" element={<ProtectedRoute requiredFeature="logs"><MyLogsPage /></ProtectedRoute>} />
               <Route path="/logs/all" element={<ProtectedRoute requiredFeature="logs" allowedRoles={["admin", "hr_manager", "project_manager"]}><LogsAdminPage /></ProtectedRoute>} />
+              <Route path="/exceptions" element={<ProtectedRoute requiredFeature="logs" allowedRoles={["admin", "hr_manager", "project_manager"]}><ExceptionsPlaceholderPage /></ProtectedRoute>} />
               <Route path="/team-activity" element={<ProtectedRoute requiredFeature="logs" allowedRoles={["admin", "project_manager"]}><TeamActivityPage /></ProtectedRoute>} />
 
               {/* Leave */}
@@ -172,7 +176,8 @@ const App = () => (
 
               <Route path="*" element={<NotFound />} />
             </Routes>
-          </LanguageProvider>
+            </LanguageProvider>
+          </WorkSessionProvider>
         </AuthProvider>
       </BrowserRouter>
     </TooltipProvider>

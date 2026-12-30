@@ -92,12 +92,20 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
     const rawAttendance = activityQuery.data?.attendance ?? [];
 
     const attendanceByUser = new Map<string, string>();
+    const cutoffByUserMs = new Map<string, number>();
     rawAttendance.forEach((a: any) => {
       const existing = attendanceByUser.get(a.user_id);
-      if (!a.clock_out) {
+      if (a.status === "CLOSING") {
+        attendanceByUser.set(a.user_id, "Wrap-up window");
+      } else if (!a.clock_out || a.status === "ACTIVE") {
         attendanceByUser.set(a.user_id, a.work_mode === "remote" ? "Remote · In" : "Clocked in");
       } else if (!existing) {
         attendanceByUser.set(a.user_id, "Clocked out");
+      }
+      const cutoffIso = a.effective_end_at || a.confirmed_end_at || a.max_end_at;
+      if (cutoffIso && (!a.clock_out || a.status === "ACTIVE" || a.status === "CLOSING")) {
+        const ms = Date.parse(cutoffIso);
+        if (Number.isFinite(ms)) cutoffByUserMs.set(a.user_id, ms);
       }
     });
 
@@ -276,8 +284,11 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       const isDraftLogged = ts.status === "logged" && Boolean(ts.daily_log_id);
       const startMs = ts.started_at ? Date.parse(ts.started_at) : null;
       const resumedMs = ts.last_resumed_at ? Date.parse(ts.last_resumed_at) : startMs;
+      // Clamp live elapsed duration to the employee's attendance cutoff so live supervision never over-counts
+      const userCutoffMs = cutoffByUserMs.get(ts.user_id);
+      const clampedNowMs = userCutoffMs ? Math.min(nowMs, userCutoffMs) : nowMs;
       const liveDeltaSec =
-        isRunning && resumedMs != null ? Math.max(0, Math.floor((nowMs - resumedMs) / 1000)) : 0;
+        isRunning && resumedMs != null ? Math.max(0, Math.floor((clampedNowMs - resumedMs) / 1000)) : 0;
       const totalSec = Math.max(0, Math.floor(Number(ts.accumulated_seconds || 0) + liveDeltaSec));
       const durationSeconds = isRunning
         ? totalSec
@@ -597,6 +608,14 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
     const nominalDailyHours = workSettings.expectedDailyHours || 8;
     const capacityMinutes = groups.length * periodWeekdays * nominalDailyHours * 60;
 
+    // Separate confirmed submitted/approved seconds from unverified live/paused/draft seconds
+    const confirmedSeconds = records
+      .filter((r) => (r.source === "log" || r.source === "timer_log") && !r.isDraft && !r.running)
+      .reduce((sum, r) => sum + (r.durationSeconds ?? r.durationMinutes * 60), 0);
+    const unverifiedSeconds = records
+      .filter((r) => r.source === "timer" || r.isDraft || r.running)
+      .reduce((sum, r) => sum + (r.durationSeconds ?? r.durationMinutes * 60), 0);
+
     // All currently running sessions across the filtered scope (or workspace)
     const runningSessions = normalized.allSessions
       .filter((s) => s.running)
@@ -613,6 +632,8 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       exceptionsCount,
       capacityMinutes,
       totalMinutes,
+      confirmedSeconds,
+      unverifiedSeconds,
       runningSessions,
       taskTotalMinutes,
       taskTotalSeconds,
@@ -637,6 +658,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
     normalized.projects.find((p) => p.id === projectId) ?? null;
 
   const isLoading = activityQuery.isLoading;
+  const lastSyncedAt = activityQuery.dataUpdatedAt || null;
 
   return {
     computed,
@@ -645,6 +667,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
     tasks: normalized.tasks,
     filterOptions: normalized.filterOptions,
     isLoading,
+    lastSyncedAt,
     getUserSessions,
     getUserById,
     getTaskById,

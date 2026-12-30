@@ -1,9 +1,13 @@
 // Tabs of the user profile page: projects, work logs, logged hours, log edit days and access controls.
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PasswordInput } from "@/components/ui/password-input";
+import { settingsApi } from "@/lib/api/settings";
+import { translateError } from "@/lib/errorTranslator";
 import type { useEmployeeProfileData } from "@/hooks/useEmployeeProfileData";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { formatNumber, toArabicDigits } from "@/lib/formatters";
@@ -94,6 +98,153 @@ export function LogEditDaysTab({ d }: D) {
 
 const Toggle = ({ l, s, v, on, right, children }: { l: string; s: string; v?: boolean; on?: (v: boolean) => void; right?: ReactNode; children?: ReactNode }) => <><div className="toggle-row"><div><strong>{l}</strong><p>{s}</p></div>{on ? <Switch l={l} v={!!v} on={on} /> : right}</div>{v && children && <div className="form-grid" style={{ padding: "13px 0" }}>{children}</div>}</>;
 
+function sourceLabel(src?: string) {
+  if (src === "employee_override") return "Employee override";
+  if (src === "group") return "Department group";
+  if (src === "org_default") return "Organisation default";
+  return "Default";
+}
+
+function WorkingPolicyOverrideCard({ employeeId, isAdmin }: { employeeId: string; isAdmin: boolean }) {
+  const queryClient = useQueryClient();
+  const [selectedOverrideId, setSelectedOverrideId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const { data: catalog } = useQuery({
+    queryKey: ["working-policies"],
+    queryFn: () => settingsApi.listWorkingPolicies(),
+    enabled: isAdmin && Boolean(employeeId),
+  });
+
+  const { data: resolved, isLoading } = useQuery({
+    queryKey: ["working-policy-resolve", employeeId],
+    queryFn: () => settingsApi.resolveWorkingPolicyForUser(employeeId),
+    enabled: Boolean(employeeId),
+  });
+
+  const activePolicies = (catalog?.policies ?? []).filter((p) => p.is_active);
+  const currentOverride = (catalog?.assignments ?? []).find(
+    (a) => a.target_type === "employee" && a.target_user_id === employeeId
+  );
+  const dropdownValue = selectedOverrideId ?? currentOverride?.policy_id ?? "__inherit__";
+  const resolution = resolved?.resolution;
+  const resolvedPolicy = resolution?.policy;
+
+  const handleSaveOverride = async () => {
+    setSaving(true);
+    try {
+      if (dropdownValue === "__inherit__") {
+        await settingsApi.assignWorkingPolicy({
+          policy_id: currentOverride?.policy_id || activePolicies[0]?.id || "",
+          target_type: "employee",
+          target_user_id: employeeId,
+          remove: true,
+        });
+        toast.success("Employee policy override cleared. Inheriting department or organisation policy.");
+      } else {
+        await settingsApi.assignWorkingPolicy({
+          policy_id: dropdownValue,
+          target_type: "employee",
+          target_user_id: employeeId,
+        });
+        toast.success("Employee working policy override saved.");
+      }
+      setSelectedOverrideId(null);
+      queryClient.invalidateQueries({ queryKey: ["working-policies"] });
+      queryClient.invalidateQueries({ queryKey: ["working-policy-resolve", employeeId] });
+    } catch (err: any) {
+      toast.error(translateError(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="section-gap">
+      <Card
+        t="Working arrangement policy"
+        s="Precedence: Employee override > Department group > Organisation default"
+        a={
+          isAdmin ? (
+            <Btn
+              l={saving ? "Saving..." : "Save override"}
+              i="check"
+              c="primary sm"
+              disabled={saving || isLoading}
+              on={handleSaveOverride}
+            />
+          ) : undefined
+        }
+      >
+        {resolution?.conflict ? (
+          <div
+            className="notice"
+            style={{
+              background: "#fef2f2",
+              borderColor: "#fecaca",
+              color: "#991b1b",
+              marginBottom: 14,
+            }}
+          >
+            <I n="alert" />
+            <div>
+              <strong>Policy conflict detected:</strong> {resolution.message || "Multiple group policies apply to this employee's department."}
+              {Array.isArray(resolution.conflicting_policies) && resolution.conflicting_policies.length > 0 && (
+                <div style={{ marginTop: 4 }}>
+                  Conflicting policies: {resolution.conflicting_policies.map((cp) => cp.name).join(", ")}. Select an explicit override below or remove the duplicate department assignment in Settings.
+                </div>
+              )}
+            </div>
+          </div>
+        ) : resolvedPolicy ? (
+          <div className="task-details-card" style={{ marginBottom: 14 }}>
+            <Prop l="Effective policy" v={`${resolvedPolicy.name} (v${resolvedPolicy.version})`} />
+            <Prop l="Resolved via" v={sourceLabel(resolution?.source)} />
+            <Prop l="Time zone" v={resolvedPolicy.iana_timezone} />
+            <Prop
+              l="Planned / Max cap"
+              v={`${Math.round((resolvedPolicy.planned_duration_seconds / 3600) * 10) / 10}h / ${Math.round((resolvedPolicy.max_continuous_seconds / 3600) * 10) / 10}h (Grace ${resolvedPolicy.log_grace_minutes}m)`}
+            />
+          </div>
+        ) : isLoading ? (
+          <small style={{ display: "block", marginBottom: 12 }}>Loading effective policy...</small>
+        ) : null}
+
+        {isAdmin && (
+          <div className="form-grid">
+            <Field
+              l="Employee policy override"
+              s="Choose a specific policy for this person, or keep 'Inherit' to follow their department or organisation default."
+            >
+              <select
+                aria-label="Employee policy override"
+                value={dropdownValue}
+                onChange={(ev) => setSelectedOverrideId(ev.target.value)}
+                style={{
+                  width: "100%",
+                  height: 38,
+                  padding: "0 10px",
+                  borderRadius: 8,
+                  border: "1px solid #dcdcde",
+                  background: "#fff",
+                  fontSize: 13,
+                }}
+              >
+                <option value="__inherit__">Inherit from Department / Organisation Default</option>
+                {activePolicies.map((pol) => (
+                  <option key={pol.id} value={pol.id}>
+                    {pol.name} ({pol.iana_timezone})
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 export function AccessTab({ d }: D) {
   const { t } = useTranslation(["employees", "common"]), k = "employees:detail.accessControlsTab.", p = "employees:detail.profileTab.", e: any = d.employee, staff = ["employee", "project_manager", "hr_manager", "manager"].includes(e.role), timerEligible = ["employee", "project_manager", "hr_manager"].includes(e.role), showRequireAssignedTasks = staff && (!timerEligible || !d.employeeTaskTimerEnabled), edit = d.logEditDays === "" ? 1 : Number(d.logEditDays) || 0;
   const dates = (from: string, setFrom: (v: string) => void, to: string, setTo: (v: string) => void) => <>{([["From", from, setFrom], ["To", to, setTo]] as const).map(([l, v, set]) => <Field key={l} l={l}><input type="date" aria-label={tx(l)} value={v} onChange={(x) => set(x.target.value)} /></Field>)}</>;
@@ -109,6 +260,9 @@ export function AccessTab({ d }: D) {
         <Toggle l={low(t(`${k}overtimeLogging`))} s={t(`${k}overtimeLoggingDesc`)} right={<span className={`pill ${e.overtime_enabled ? "green" : ""}`}><i className="status-dot" />{t(`${k}${e.overtime_enabled ? "allowed" : "disabled"}`)}</span>} />
         <Toggle l={low(t(`${k}historicalLogEditing`))} s={String(t(`${k}historicalLogEditingDesc`, { days: formatNumber(edit) } as any))} right={<span className="pill"><i className="status-dot" />{t(`${k}configured`)}</span>} />
       </Card>
+      {e?.id && e.role !== "client" && (
+        <WorkingPolicyOverrideCard employeeId={e.id} isAdmin={Boolean(d.isAdmin)} />
+      )}
       <div className="grid2 section-gap">
         <Card t={low(t(`${k}summaryTitle`))} s={t(`${k}governanceSub`)}><div className="task-details-card"><Prop l={t(`${k}accountStatus`)} v={tx(cap(e.status))} /><Prop l={low(t(`${k}appRole`))} v={tx(e.role === "hr_manager" ? "HR Manager" : cap(e.role))} /><Prop l={t(`${k}remote`)} v={onOff(d.employeeRemoteAccess)} />{timerEligible && <Prop l={low(t(`${k}loggingMode`))} v={t(`${k}${d.employeeTaskTimerEnabled ? "taskTimer" : "manualLoggedHours"}`)} />}{showRequireAssignedTasks && <Prop l={low(t(`${k}requireAssignedTasks`))} v={onOff(d.employeeRestrictLogs)} />}<Prop l={low(t(`${k}leaveOverride`))} v={t(`${k}${d.employeeIsOnLeave ? "onLeave" : "working"}`)} /></div>
           <div className="notice section-gap"><I n="info" />{t(`${k}governanceNotice`)}</div></Card>

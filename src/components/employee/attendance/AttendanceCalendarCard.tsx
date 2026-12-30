@@ -1,11 +1,16 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { isSameDay } from "date-fns";
-import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { PortalStatusBadge, type PortalStatusTone } from "@/components/portal/PortalStatusBadge";
+import type {
+  AttendanceBreakSummaryDto,
+  AttendanceExtensionDto,
+  AttendanceObligationSummaryDto,
+} from "@/lib/api/attendance";
 import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
-import { formatLateness, formatPKTTime } from "@/hooks/useWorkSettings";
+import { SessionHistoryList } from "./SessionHistoryList";
 
 export interface AttendanceCalendarCardProps {
   calMonth: Date;
@@ -20,6 +25,12 @@ export interface AttendanceCalendarCardProps {
   getLeaveForDay: (d: Date) => any | undefined;
   getWfhForDay: (d: Date) => any | undefined;
   getLogIndicator: (d: Date) => { label: string; color: string } | null;
+  monthExtensions?: AttendanceExtensionDto[];
+  monthObligations?: AttendanceObligationSummaryDto[];
+  monthBreaks?: AttendanceBreakSummaryDto[];
+  policyTimezone?: string;
+  activeSessionId?: string | null;
+  activeElapsedSeconds?: number;
   workingDays: number;
   featuresLogs: boolean;
   featuresLeave: boolean;
@@ -40,6 +51,12 @@ export function AttendanceCalendarCard({
   getLeaveForDay,
   getWfhForDay,
   getLogIndicator,
+  monthExtensions = [],
+  monthObligations = [],
+  monthBreaks = [],
+  policyTimezone = "Asia/Karachi",
+  activeSessionId = null,
+  activeElapsedSeconds,
   workingDays,
   featuresLogs,
   featuresLeave,
@@ -232,75 +249,17 @@ export function AttendanceCalendarCard({
             )}
 
             {hasSessions ? (
-              <div className="space-y-2.5">
-                {selectedRecords.map((rec) => (
-                  <div
-                    key={rec.id}
-                    className="rounded-[10px] border border-[#ebebeb] dark:border-border bg-[#f9f9f8] dark:bg-muted/40 p-3 space-y-2"
-                  >
-                    <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-start">
-                      <div>
-                        <dt className="text-[11px] text-[#66666d] dark:text-muted-foreground">
-                          {t("my.calendar.clockInLabel").replace(/:$/, "")}
-                        </dt>
-                        <dd className="text-[12.5px] font-semibold text-[#17171a] dark:text-foreground tabular-nums mt-0.5">
-                          {toArabicDigits(formatPKTTime(rec.clock_in!))}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[11px] text-[#66666d] dark:text-muted-foreground">
-                          {t("my.calendar.clockOutLabel").replace(/:$/, "")}
-                        </dt>
-                        <dd className="text-[12.5px] font-semibold text-[#17171a] dark:text-foreground tabular-nums mt-0.5">
-                          {rec.clock_out ? toArabicDigits(formatPKTTime(rec.clock_out)) : t("my.calendar.active")}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[11px] text-[#66666d] dark:text-muted-foreground">
-                          {t("my.duration").replace(/:$/, "")}
-                        </dt>
-                        <dd className="text-[12.5px] font-semibold text-[#17171a] dark:text-foreground tabular-nums mt-0.5" dir="ltr">
-                          {rec.clock_in
-                            ? formatDuration(
-                                Math.floor(
-                                  ((rec.clock_out ? new Date(rec.clock_out) : new Date()).getTime() -
-                                    new Date(rec.clock_in).getTime()) /
-                                    1000
-                                )
-                              )
-                            : "—"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[11px] text-[#66666d] dark:text-muted-foreground">
-                          {t("my.workModeLabel")}
-                        </dt>
-                        <dd className="text-[12.5px] font-semibold text-[#17171a] dark:text-foreground capitalize mt-0.5">
-                          {localizeMode(rec.work_mode)}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    {rec.is_late && (
-                      <p className="text-[12px] text-amber-600 font-medium flex items-center gap-1 pt-0.5">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                        {t("my.calendar.lateBy", {
-                          lateness: toArabicDigits(formatLateness(rec.minutes_late ?? 0)),
-                        })}
-                      </p>
-                    )}
-
-                    {rec.notes && (
-                      <p className="text-[12px] text-[#66666d] dark:text-muted-foreground">
-                        <strong className="font-medium text-[#17171a] dark:text-foreground">
-                          {t("my.calendar.notesLabel")}
-                        </strong>{" "}
-                        {rec.notes}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
+              <SessionHistoryList
+                sessions={selectedRecords}
+                extensions={monthExtensions}
+                obligations={monthObligations}
+                breaks={monthBreaks}
+                defaultTimeZone={policyTimezone}
+                localizeMode={localizeMode}
+                formatDuration={formatDuration}
+                activeSessionId={activeSessionId}
+                activeElapsedSeconds={activeElapsedSeconds}
+              />
             ) : !leave && !wfh ? (
               <p className="text-[12.5px] text-[#66666d] dark:text-muted-foreground">
                 {featuresLeave

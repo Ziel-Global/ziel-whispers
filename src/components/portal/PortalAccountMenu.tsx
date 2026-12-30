@@ -3,6 +3,7 @@ import { ChevronDown, LogOut, User } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkSession } from "@/contexts/WorkSessionContext";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -15,6 +16,7 @@ import { getAvatarUrl, getInitials } from "@/lib/utils";
 
 export function PortalAccountMenu() {
   const { profile, signOut } = useAuth();
+  const { requestSignOutWithGuard } = useWorkSession();
   const navigate = useNavigate();
   const { t } = useTranslation("shell");
 
@@ -23,8 +25,10 @@ export function PortalAccountMenu() {
   const avatarUrl = getAvatarUrl((profile as any)?.avatar_url);
 
   const handleLogout = async () => {
-    await signOut();
-    navigate("/login", { replace: true });
+    await requestSignOutWithGuard(async () => {
+      await signOut();
+      navigate("/login", { replace: true });
+    });
   };
 
   return (

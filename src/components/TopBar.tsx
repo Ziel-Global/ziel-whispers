@@ -1,6 +1,7 @@
 import { LogOut, User, Languages, ChevronDown, Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkSession } from "@/contexts/WorkSessionContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
 import { SupportedLanguage } from "@/i18n";
@@ -29,6 +30,7 @@ const LANGUAGE_META: Record<SupportedLanguage, { short: string; native: string }
 
 export function TopBar() {
   const { profile, isSSA, signOut } = useAuth();
+  const { requestSignOutWithGuard } = useWorkSession();
   const features = useTenantFeatures();
   const { language, availableLanguages, canSwitchLanguage, setLanguage } = useLanguage();
   const { t } = useTranslation(["shell", "common"]);
@@ -41,8 +43,10 @@ export function TopBar() {
   const initials = getInitials(displayName);
 
   const handleLogout = async () => {
-    await signOut();
-    navigate(isSSA ? "/super-admin/login" : "/login", { replace: true });
+    await requestSignOutWithGuard(async () => {
+      await signOut();
+      navigate(isSSA ? "/super-admin/login" : "/login", { replace: true });
+    });
   };
 
   const avatarUrl = getAvatarUrl((profile as any)?.avatar_url);

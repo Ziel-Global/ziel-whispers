@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { ActivityView, ExceptionKey, TeamActivityComputed } from "./types";
 import { EXCEPTION_META, formatMinutesHM } from "./utils";
+import { formatCompactDuration } from "@/components/employee/attendance/attendanceFormatting";
 
 const VIEW_TABS: {
   id: ActivityView;
@@ -126,14 +127,22 @@ export function ActivityKpiStrip({
           onClick={() => onSelectView("Timeline")}
         >
           <div className="ac-stat-top">
-            <span className="ac-stat-label">Exact task time</span>
+            <span className="ac-stat-label">Confirmed task time</span>
             <span className="ac-stat-icon orange">
               <Clock className="h-4 w-4" />
             </span>
           </div>
-          <div className="ac-stat-value">{formatMinutesHM(computed.totalMinutes)}</div>
+          <div className="ac-stat-value">
+            {computed.confirmedSeconds != null
+              ? formatCompactDuration(computed.confirmedSeconds)
+              : formatMinutesHM(computed.totalMinutes)}
+          </div>
           <div className="ac-stat-bottom">
-            <span>Selected period</span>
+            <span>
+              {computed.unverifiedSeconds && computed.unverifiedSeconds > 0
+                ? `+ ${formatCompactDuration(computed.unverifiedSeconds)} live/unverified`
+                : "Confirmed logs only"}
+            </span>
             <ChevronRight className="h-3.5 w-3.5 ac-stat-link-icon" />
           </div>
         </button>

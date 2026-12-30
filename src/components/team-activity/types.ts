@@ -144,6 +144,8 @@ export interface TeamActivityComputed {
   exceptionsCount: number;
   capacityMinutes: number;
   totalMinutes: number;
+  confirmedSeconds?: number;
+  unverifiedSeconds?: number;
   runningSessions: ActivitySession[];
   taskTotalMinutes: Map<string, number>;
   taskTotalSeconds: Map<string, number>;

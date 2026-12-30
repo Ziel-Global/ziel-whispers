@@ -11,6 +11,86 @@ export interface DepartmentDto {
   translations?: TranslationsMap | null;
 }
 
+export interface WorkingPolicyDto {
+  id: string;
+  tenant_id: string;
+  name: string;
+  scope_type: "org" | "group" | "employee";
+  is_default: boolean;
+  iana_timezone: string;
+  planned_duration_seconds: number;
+  max_continuous_seconds: number;
+  allow_declared_end: boolean;
+  extension_increments_minutes: number[];
+  reminder_before_end_minutes: number[];
+  pending_reminder_minutes: number[];
+  log_grace_minutes: number;
+  auto_submit_valid_drafts: boolean;
+  approval_enabled: boolean;
+  manual_logs_enabled: boolean;
+  breaks_enabled: boolean;
+  reference_shift_start: string | null;
+  reference_shift_end: string | null;
+  review_reminder_business_days: number;
+  review_escalation_business_days: number;
+  version: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkingPolicyAssignmentDto {
+  id: string;
+  policy_id: string;
+  target_type: "group" | "employee";
+  target_department: string | null;
+  target_user_id: string | null;
+  created_at: string;
+  users?: {
+    id: string;
+    full_name: string;
+    department: string | null;
+  } | null;
+}
+
+export interface ResolvedPolicyResponse {
+  ok: boolean;
+  conflict: boolean;
+  source?: "employee_override" | "group" | "org_default";
+  policy?: WorkingPolicyDto;
+  error_code?: string;
+  message?: string;
+  conflicting_policies?: Array<{ id: string; name: string; version: number }>;
+}
+
+export interface PolicyPreviewResponse {
+  policy_id: string;
+  policy_version: number;
+  iana_timezone: string;
+  sample_clock_in_utc: string;
+  initial_expected_end_utc: string;
+  max_end_utc: string;
+  local_clock_in: string;
+  local_expected_end: string;
+  local_max_end: string;
+  log_grace_minutes: number;
+  reference_shift_start: string | null;
+  reference_shift_end: string | null;
+}
+
+export interface WorkLogCategoryDto {
+  id: string;
+  tenant_id: string;
+  code: string;
+  label: string;
+  translations?: TranslationsMap | null;
+  is_active: boolean;
+  retired_at: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface WorkContextResponse {
   globalSettings: Record<string, string>;
   userShift: {
@@ -20,6 +100,7 @@ export interface WorkContextResponse {
     working_days: number | null;
     working_days_of_week: number[] | null;
   } | null;
+  resolvedPolicy?: ResolvedPolicyResponse | null;
 }
 
 export interface BrandingPayload {
@@ -37,6 +118,11 @@ export interface AuditLogsResponse {
     action: string;
     target_entity: string;
     target_id: string | null;
+    command?: string | null;
+    idempotency_key?: string | null;
+    before_state?: any;
+    after_state?: any;
+    reason?: string | null;
     metadata: any;
     created_at: string;
     tenant_id?: string | null;
@@ -62,6 +148,66 @@ export const settingsApi = {
     apiPut<{ updated_keys: string[] }>("/api-settings/system", { settings }),
 
   getWorkContext: () => apiGet<WorkContextResponse>("/api-settings/work-context"),
+
+  // Working Policies (v1.4 Module A1)
+  listWorkingPolicies: () =>
+    apiGet<{
+      policies: WorkingPolicyDto[];
+      assignments: WorkingPolicyAssignmentDto[];
+      conflictingDepartments: string[];
+    }>("/api-settings/policies"),
+
+  resolveMyPolicy: () =>
+    apiGet<{ resolved: ResolvedPolicyResponse | null }>("/api-settings/policies/resolve/me"),
+
+  resolveEmployeePolicy: (userId: string) =>
+    apiGet<{ resolved: ResolvedPolicyResponse | null }>(
+      `/api-settings/policies/resolve/${encodeURIComponent(userId)}`
+    ),
+
+  createWorkingPolicy: (payload: Partial<WorkingPolicyDto>) =>
+    apiPost<{ policy: WorkingPolicyDto }>("/api-settings/policies", payload),
+
+  updateWorkingPolicy: (id: string, payload: Partial<WorkingPolicyDto>) =>
+    apiPut<{ policy: WorkingPolicyDto }>(`/api-settings/policies/${encodeURIComponent(id)}`, payload),
+
+  assignWorkingPolicy: (payload: {
+    policy_id?: string | null;
+    target_type: "group" | "employee";
+    target_department?: string | null;
+    target_user_id?: string | null;
+    remove?: boolean;
+  }) => apiPost<{ result: any }>("/api-settings/policies/assign", payload),
+
+  previewPolicyEffectiveEnd: (payload: {
+    policy_id: string;
+    sample_clock_in: string;
+    declared_end_at?: string | null;
+  }) => apiPost<{ preview: PolicyPreviewResponse }>("/api-settings/policies/preview", payload),
+
+  // Work Log Categories (v1.4 Module A1)
+  listWorkLogCategories: (includeRetired = false) =>
+    apiGet<{ categories: WorkLogCategoryDto[] }>("/api-settings/categories", {
+      includeRetired: includeRetired ? "true" : undefined,
+    }),
+
+  createWorkLogCategory: (payload: {
+    code: string;
+    label: string;
+    sort_order?: number;
+    translations?: TranslationsMap | null;
+  }) => apiPost<{ category: WorkLogCategoryDto }>("/api-settings/categories", payload),
+
+  updateWorkLogCategory: (
+    id: string,
+    payload: { label: string; sort_order?: number; translations?: TranslationsMap | null }
+  ) => apiPatch<{ category: WorkLogCategoryDto }>(`/api-settings/categories/${encodeURIComponent(id)}`, payload),
+
+  retireWorkLogCategory: (id: string) =>
+    apiPost<{ category: WorkLogCategoryDto }>(`/api-settings/categories/${encodeURIComponent(id)}/retire`, {}),
+
+  restoreWorkLogCategory: (id: string) =>
+    apiPost<{ category: WorkLogCategoryDto }>(`/api-settings/categories/${encodeURIComponent(id)}/restore`, {}),
 
   getBranding: () =>
     apiGet<{ branding: BrandingPayload | null }>("/api-settings/branding"),

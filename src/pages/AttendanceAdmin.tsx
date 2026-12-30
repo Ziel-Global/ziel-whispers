@@ -4,36 +4,23 @@ import { useTranslation } from "react-i18next";
 import { attendanceApi } from "@/lib/api/attendance";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { toast } from "sonner";
-import {
-  buildTranslationsPayload,
-  getFieldTranslation,
-  getLocalizedText,
-  validateLocalizedField,
-} from "@/lib/localizedContent";
+import { getLocalizedText } from "@/lib/localizedContent";
 import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
-import { translateError } from "@/lib/errorTranslator";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState } from "@/components/ui/empty-state";
-import { DataRow, RowPrimary, RowSecondary, RowDataGrid, RowDataItem, RowBadgeItem, RowActions, TableHeader, editButtonClass } from "@/components/ui/data-row";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { LocalizedTextarea } from "@/components/ui/localized-field";
-import { Download, Pencil, AlertTriangle, Search } from "lucide-react";
-import { format } from "date-fns";
+import { DataRow, RowPrimary, RowSecondary, RowDataGrid, RowDataItem, RowBadgeItem, RowActions, TableHeader } from "@/components/ui/data-row";
+import { Download, Pencil, AlertTriangle } from "lucide-react";
 import { formatLateness, getPKTDateString, formatPKTTime } from "@/hooks/useWorkSettings";
-import { msToPKTHHMM, toPKTDateString } from "@/lib/hourlyLeave";
 import { sortPresentFirst } from "@/lib/attendance";
 import { LateWaiveDialog, LateWaiveTarget } from "@/components/LateWaiveDialog";
 import { waiveReasonLabel, fetchLateDeductionPeriods, isDateInLateDeductionPeriods } from "@/lib/lateDeductions";
 import { AttendanceView } from "@/components/admin/PeopleViews";
-import { tx, useAdminUi } from "@/components/admin/kit";
+import { AttendanceSessionDetailDrawer } from "@/components/admin/AttendanceSessionDetailDrawer";
+import { AttendanceCorrectionDrawer } from "@/components/admin/AttendanceCorrectionDrawer";
+import { formatTimeInZone12h } from "@/components/employee/attendance/attendanceFormatting";
+import { useAdminUi } from "@/components/admin/kit";
 
 export default function AttendanceAdminPage() {
   const { user, profile } = useAuth();
@@ -48,28 +35,33 @@ export default function AttendanceAdminPage() {
     return mode || "—";
   };
   const queryClient = useQueryClient();
-  const [selectedDate, setSelectedDate] = useState(getPKTDateString());
+  const initialDate = getPKTDateString();
+  const [fromDate, setFromDate] = useState(initialDate);
+  const [toDate, setToDate] = useState(initialDate);
+  const selectedDate = fromDate;
   const [statusFilter, setStatusFilter] = useState("present");
   const [workModeFilter, setWorkModeFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [inspectSessionId, setInspectSessionId] = useState<string | null>(null);
   const [editRecord, setEditRecord] = useState<any>(null);
-  const [editClockIn, setEditClockIn] = useState("");
-  const [editClockOut, setEditClockOut] = useState("");
-  const [editNotes, setEditNotes] = useState("");
-  const [editNotesTranslated, setEditNotesTranslated] = useState("");
-  const [editWorkMode, setEditWorkMode] = useState("");
-  const [saving, setSaving] = useState(false);
   const [waiveTarget, setWaiveTarget] = useState<LateWaiveTarget | null>(null);
 
   const { data: dayBundle, isLoading } = useQuery({
-    queryKey: ["admin-attendance", selectedDate],
-    queryFn: async () => attendanceApi.getAdminDay(selectedDate),
+    queryKey: ["admin-attendance", fromDate, toDate],
+    queryFn: async () =>
+      fromDate === toDate
+        ? attendanceApi.getAdminDay(fromDate)
+        : attendanceApi.getAdminRange(fromDate, toDate),
   });
 
   const records = dayBundle?.records ?? [];
   const openSessions = dayBundle?.openSessions ?? [];
   const activeUsers = dayBundle?.activeUsers ?? [];
   const waivers: Record<string, any> = dayBundle?.waivers ?? {};
+  const fullDayLeaveUserIds = dayBundle?.fullDayLeaveUserIds ?? [];
+  const extensions = dayBundle?.extensions ?? [];
+  const breaks = dayBundle?.breaks ?? [];
+  const obligations = dayBundle?.obligations ?? [];
 
   // Enabled late-deduction periods for the current tenant (hide Waive on pre-enablement dates)
   const { data: latePeriods = [] } = useQuery({
@@ -161,84 +153,30 @@ export default function AttendanceAdminPage() {
 
   const openEdit = (rec: any) => {
     setEditRecord(rec);
-    setEditClockIn(pktHM(rec.clock_in));
-    setEditClockOut(pktHM(rec.clock_out));
-    setEditWorkMode(rec.work_mode || "onsite");
-    setEditNotes(rec.notes || "");
-    setEditNotesTranslated(getFieldTranslation(rec.translations, "notes", language));
-  };
-
-  const handleSaveEdit = async () => {
-    if (!editRecord) return;
-    const notesCheck = validateLocalizedField(editNotes, editNotesTranslated, language, {
-      required: false,
-    });
-    if (!notesCheck.valid) {
-      toast.error(notesCheck.error);
-      return;
-    }
-    setSaving(true);
-    try {
-      const dateStr = editRecord.date;
-      // Edit fields are always in PKT (+05:00). Unchanged fields preserve their stored timestamp,
-      // so an auto clock-out at 12:00 AM next day isn't pulled back onto the clock-in day.
-      const baseDate = editRecord.clock_in ? toPKTDateString(new Date(editRecord.clock_in).getTime()) : dateStr;
-      const clockIn = editClockIn && editClockIn !== pktHM(editRecord.clock_in)
-        ? new Date(`${baseDate}T${editClockIn}:00+05:00`).toISOString()
-        : editRecord.clock_in;
-      let clockOut: string | null = null;
-      if (editClockOut && editClockOut === pktHM(editRecord.clock_out)) {
-        clockOut = editRecord.clock_out;
-      } else if (editClockOut) {
-        const out = new Date(`${baseDate}T${editClockOut}:00+05:00`);
-        // Auto clock-out is 12:00 AM; editing only the hour keeps "AM" (e.g. 2:00 AM), which lands
-        // before clock-in and shows 0h 0m. Block it instead of saving a wrong time.
-        if (clockIn && out <= new Date(clockIn)) {
-          toast.error(t("attendance:admin.editDialog.clockOutBeforeIn", { time: toArabicDigits(to12Hour(editClockOut)) }));
-          setSaving(false);
-          return;
-        }
-        clockOut = out.toISOString();
-      }
-
-      const translationsPayload = buildTranslationsPayload(editRecord.translations, language, {
-        notes: editNotesTranslated,
-      });
-
-      // Database triggers are the single source of truth for is_late, minutes_late, and hours_late.
-      await attendanceApi.updateAdminRecord(editRecord.id, {
-        clock_in: clockIn,
-        clock_out: clockOut,
-        work_mode: editWorkMode,
-        notes: editNotes || null,
-        translations: translationsPayload,
-        employee_label: editRecord.users?.full_name || editRecord.user_id,
-        date: editRecord.date,
-      });
-
-      toast.success(t("attendance:admin.editDialog.updated"));
-      setEditRecord(null);
-      queryClient.invalidateQueries({ queryKey: ["admin-attendance"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-open-sessions"] });
-    } catch (err: any) { toast.error(translateError(err)); }
-    finally { setSaving(false); }
   };
 
   const exportCSV = (list: any[] = filtered) => {
-    const header = "Employee,Department,Clock In,Clock Out,Duration,Work Mode,Late,Minutes Late,Late Waived,Notes\n";
-    const rows = list.map((r: any) => {
-      const name = r.users?.full_name || "";
-      const dept = r.users?.department || "";
-      const ci = r.clock_in ? formatPKTTime(r.clock_in) : "";
-      const co = r.clock_out ? formatPKTTime(r.clock_out) : "";
-      const dur = r.clock_in ? formatDuration(r.clock_in, r.clock_out) : "";
-      const localizedNotes = getLocalizedText(r.notes, r.translations, "notes", language);
-      return `"${name}","${dept}","${ci}","${co}","${dur}","${r.work_mode || ""}","${r.is_late ? "Yes" : "No"}","${r.minutes_late ?? 0}","${waivers[r.id] ? "Yes" : "No"}","${localizedNotes}"`;
-    }).join("\n");
+    const header =
+      "Date,Session ID,Employee,Department,Time Zone,Work Mode,Clock In,Effective End,Duration,Status,Closure Reason,Late,Minutes Late,Late Waived,Corrected,Correction Reason,Notes\n";
+    const rows = list
+      .map((r: any) => {
+        const tz = r.iana_timezone || "Asia/Karachi";
+        const name = r.users?.full_name || "";
+        const dept = r.users?.department || "";
+        const ci = r.clock_in ? formatTimeInZone12h(r.clock_in, tz) : "";
+        const endIso = r.effective_end_at || r.clock_out;
+        const co = endIso ? formatTimeInZone12h(endIso, tz) : "";
+        const dur = r.clock_in ? formatDuration(r.clock_in, endIso) : "";
+        const localizedNotes = (getLocalizedText(r.notes, r.translations, "notes", language) || "").replace(/"/g, '""');
+        const corrReason = (r.correction_reason || "").replace(/"/g, '""');
+        const isCorrected = Boolean(r.original_clock_in || r.original_clock_out || r.correction_reason);
+        return `"${r.date || selectedDate}","${r.id || ""}","${name}","${dept}","${tz}","${r.work_mode || ""}","${ci}","${co}","${dur}","${r.status || ""}","${r.closure_reason || ""}","${r.is_late ? "Yes" : "No"}","${r.minutes_late ?? 0}","${waivers[r.id] ? "Yes" : "No"}","${isCorrected ? "Yes" : "No"}","${corrReason}","${localizedNotes}"`;
+      })
+      .join("\n");
     const blob = new Blob([header + rows], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `attendance_${selectedDate}.csv`;
+    a.download = fromDate === toDate ? `attendance_${fromDate}.csv` : `attendance_${fromDate}_to_${toDate}.csv`;
     a.click();
   };
 
@@ -251,11 +189,21 @@ export default function AttendanceAdminPage() {
         <AttendanceView
           users={activeUsers}
           records={records}
+          extensions={extensions}
+          breaks={breaks}
+          obligations={obligations}
           loading={isLoading}
-          date={selectedDate}
-          setDate={setSelectedDate}
+          fromDate={fromDate}
+          toDate={toDate}
+          setDateRange={(f, to) => {
+            setFromDate(f);
+            setToDate(to);
+          }}
+          fullDayLeaveUserIds={fullDayLeaveUserIds}
           onExport={exportCSV}
+          onInspect={(id) => setInspectSessionId(id)}
           onEdit={openEdit}
+          canManage={isPrivileged}
           canWaive={canWaive}
           waivers={waivers}
           stale={staleOpenSessions}
@@ -313,9 +261,28 @@ export default function AttendanceAdminPage() {
         <input
           type="date"
           dir="ltr"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          className="w-[160px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm focus:outline-none"
+          value={fromDate}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (!v) return;
+            setFromDate(v);
+            if (v > toDate) setToDate(v);
+          }}
+          className="w-[150px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm focus:outline-none"
+        />
+        <span className="text-xs text-muted-foreground">to</span>
+        <input
+          type="date"
+          dir="ltr"
+          value={toDate}
+          min={fromDate}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (!v) return;
+            setToDate(v);
+            if (v < fromDate) setFromDate(v);
+          }}
+          className="w-[150px] bg-white border border-black/[0.08] rounded-[10px] px-3 py-2 text-[13px] font-semibold text-[#4B4B52] hover:bg-[#F6F5F3] h-[38px] shadow-sm focus:outline-none"
         />
 
         <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -454,68 +421,17 @@ export default function AttendanceAdminPage() {
       </div>
       </>)}
 
-      <Dialog open={!!editRecord} onOpenChange={(o) => !o && setEditRecord(null)}>
-        <DialogContent className="z1-drawer">
-          <DialogHeader><DialogTitle>{adminUi ? tx("Attendance correction") : t("attendance:admin.editDialog.title")}</DialogTitle></DialogHeader>
-          <div className="z1-grid space-y-3">
-            {adminUi && (
-              <>
-                <div className="space-y-1">
-                  <Label>{tx("Employee")}</Label>
-                  <Select value={editRecord?.id} onValueChange={(v) => openEdit(records.find((r: any) => r.id === v))}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {records.filter((r: any) => r.clock_in).map((r: any) => (
-                        <SelectItem key={r.id} value={r.id}>{r.users?.full_name} · {toArabicDigits(to12Hour(pktHM(r.clock_in)))}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label>{tx("Date")}</Label>
-                  <Input type="date" value={editRecord?.date || ""} disabled />
-                </div>
-              </>
-            )}
-            <div className="space-y-1">
-              <Label>{t("attendance:admin.editDialog.clockIn")}</Label>
-              <Input type="time" value={editClockIn} onChange={(e) => setEditClockIn(e.target.value)} />
-              {editClockIn && <p className="text-xs text-muted-foreground">{toArabicDigits(to12Hour(editClockIn))}</p>}
-            </div>
-            <div className="space-y-1">
-              <Label>{t("attendance:admin.editDialog.clockOut")}</Label>
-              <Input type="time" value={editClockOut} onChange={(e) => setEditClockOut(e.target.value)} />
-              {editClockOut && <p className="text-xs text-muted-foreground">{toArabicDigits(to12Hour(editClockOut))}</p>}
-            </div>
-            <div className="space-y-1">
-              <Label>{t("attendance:admin.editDialog.workMode")}</Label>
-              <Select value={editWorkMode} onValueChange={setEditWorkMode}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t("attendance:admin.editDialog.workModePlaceholder")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="onsite">{t("attendance:admin.onsite")}</SelectItem>
-                  <SelectItem value="remote">{t("attendance:admin.remote")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="z1-full space-y-1">
-              <Label>{t("attendance:admin.editDialog.notes")}</Label>
-              <LocalizedTextarea
-                value={editNotes}
-                onChange={setEditNotes}
-                translatedValue={editNotesTranslated}
-                onTranslatedChange={setEditNotesTranslated}
-                placeholder={t("attendance:admin.editDialog.notesPlaceholder")}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditRecord(null)}>{t("attendance:admin.editDialog.cancel")}</Button>
-            <Button onClick={handleSaveEdit} disabled={saving}>{saving ? t("attendance:admin.editDialog.saving") : adminUi ? tx("Save correction") : t("attendance:admin.editDialog.save")}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <AttendanceSessionDetailDrawer
+        attendanceId={inspectSessionId}
+        onClose={() => setInspectSessionId(null)}
+        canManage={isPrivileged}
+        onOpenCorrection={(rec) => setEditRecord(rec)}
+      />
+
+      <AttendanceCorrectionDrawer
+        record={editRecord}
+        onClose={() => setEditRecord(null)}
+      />
 
       <LateWaiveDialog
         target={waiveTarget}

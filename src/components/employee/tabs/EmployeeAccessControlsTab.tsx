@@ -11,10 +11,23 @@
  *   - Overtime Logging badge ← Profile → Work Schedule (overtime_enabled)
  *   - Historical Log Editing badge ← Log Edit Days tab (log_edit_days)
  */
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { AlertTriangle } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { settingsApi } from "@/lib/api/settings";
+import { translateError } from "@/lib/errorTranslator";
 import { formatNumber } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +52,8 @@ export interface EmployeeAccessControlsTabProps {
   handleSaveAccessControls: () => Promise<void>;
   /** Read-only summary / badges */
   employee?: {
+    id?: string | null;
+    department?: string | null;
     status?: string | null;
     role?: string | null;
     overtime_enabled?: boolean | null;
@@ -128,6 +143,60 @@ export function EmployeeAccessControlsTab({
   handleUpdatePassword,
 }: EmployeeAccessControlsTabProps) {
   const { t } = useTranslation(["employees", "common"]);
+  const queryClient = useQueryClient();
+  const [savingPolicyOverride, setSavingPolicyOverride] = useState(false);
+
+  const employeeId = employee?.id ?? null;
+  const isWorkforceEmployee = ["employee", "project_manager", "hr_manager"].includes(
+    employee?.role ?? ""
+  );
+
+  const { data: policiesCatalog } = useQuery({
+    queryKey: ["working-policies"],
+    queryFn: () => settingsApi.listWorkingPolicies(),
+    enabled: Boolean(employeeId && isWorkforceEmployee),
+  });
+
+  const { data: resolvedPolicyData } = useQuery({
+    queryKey: ["employee-resolved-policy", employeeId],
+    queryFn: () => settingsApi.resolveEmployeePolicy(employeeId!),
+    enabled: Boolean(employeeId && isWorkforceEmployee),
+  });
+
+  const activePolicies = (policiesCatalog?.policies ?? []).filter((p) => p.is_active);
+  const currentOverrideAssignment = (policiesCatalog?.assignments ?? []).find(
+    (a) => a.target_type === "employee" && a.target_user_id === employeeId
+  );
+  const resolvedPolicy = resolvedPolicyData?.resolved ?? null;
+
+  const handlePolicyOverrideChange = async (value: string) => {
+    if (!employeeId) return;
+    setSavingPolicyOverride(true);
+    try {
+      if (value === "__inherit__") {
+        await settingsApi.assignWorkingPolicy({
+          target_type: "employee",
+          target_user_id: employeeId,
+          remove: true,
+        });
+        toast.success("Employee policy override cleared (inheriting group/org policy).");
+      } else {
+        await settingsApi.assignWorkingPolicy({
+          policy_id: value,
+          target_type: "employee",
+          target_user_id: employeeId,
+        });
+        toast.success("Employee working policy override saved.");
+      }
+      queryClient.invalidateQueries({ queryKey: ["working-policies"] });
+      queryClient.invalidateQueries({ queryKey: ["employee-resolved-policy", employeeId] });
+    } catch (err: any) {
+      toast.error(translateError(err));
+    } finally {
+      setSavingPolicyOverride(false);
+    }
+  };
+
   const otAllowed = !!employee?.overtime_enabled;
   const effectiveEditDays = logEditDays === "" ? 1 : Number(logEditDays) || 0;
   const tRole = (r?: string | null) =>
@@ -353,6 +422,70 @@ export function EmployeeAccessControlsTab({
             </div>
           </div>
         </section>
+
+        {/* Working Arrangement Policy Override (v1.4 Module A1 — A04) */}
+        {employeeId && isWorkforceEmployee && (
+          <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0 space-y-3">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="min-w-0">
+                <div className="text-[14px] font-bold tracking-[-0.15px] text-[#252529]">
+                  Working Arrangement Policy
+                </div>
+                <div className="text-[11.5px] text-[#8B8B92] leading-normal mt-[3px]">
+                  Controls flexible session duration, continuous safety cap, reporting time zone, reminders, and grace window. Self-extensions never require overtime approval.
+                </div>
+              </div>
+              {resolvedPolicy?.ok && resolvedPolicy.source && (
+                <span className="inline-flex items-center min-h-[22px] px-2.5 rounded-full text-[10px] font-semibold bg-[#FDECE3] text-[#C64715] shrink-0">
+                  {resolvedPolicy.source === "employee_override"
+                    ? "Employee Override"
+                    : resolvedPolicy.source === "group"
+                    ? "Department Policy"
+                    : "Org Default"}
+                </span>
+              )}
+            </div>
+
+            {resolvedPolicy?.conflict && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] text-red-800 flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-red-600" />
+                <span>{resolvedPolicy.message}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-center">
+              <Select
+                value={currentOverrideAssignment?.policy_id ?? "__inherit__"}
+                disabled={savingPolicyOverride}
+                onValueChange={handlePolicyOverrideChange}
+              >
+                <SelectTrigger className="h-9 text-[12px] rounded-[9px] border-black/10 bg-[#FBFBFA]">
+                  <SelectValue placeholder="Inherit department / org default" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__inherit__">
+                    Inherit department / organisation default
+                  </SelectItem>
+                  {activePolicies.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name} ({p.iana_timezone} · {Math.round((p.planned_duration_seconds / 3600) * 10) / 10}h / {Math.round((p.max_continuous_seconds / 3600) * 10) / 10}h cap)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {resolvedPolicy?.ok && resolvedPolicy.policy && (
+              <div className="rounded-lg border border-black/[0.06] bg-[#FBFBFA] px-3 py-2.5 text-[11px] text-[#4B4B52] flex flex-wrap gap-x-4 gap-y-1">
+                <span>Active: <strong>{resolvedPolicy.policy.name} (v{resolvedPolicy.policy.version})</strong></span>
+                <span>TZ: <strong>{resolvedPolicy.policy.iana_timezone}</strong></span>
+                <span>Planned: <strong>{Math.round((resolvedPolicy.policy.planned_duration_seconds / 3600) * 10) / 10}h</strong></span>
+                <span>Cap: <strong>{Math.round((resolvedPolicy.policy.max_continuous_seconds / 3600) * 10) / 10}h</strong></span>
+                <span>Grace: <strong>{resolvedPolicy.policy.log_grace_minutes}m</strong></span>
+              </div>
+            )}
+          </section>
+        )}
 
         {showPasswordCard && setAdminNewPassword && setAdminConfirmPassword && handleUpdatePassword && (
           <section className="bg-white border border-black/[0.08] rounded-[14px] p-[18px] min-w-0">

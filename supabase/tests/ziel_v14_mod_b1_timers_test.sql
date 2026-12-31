@@ -1,4 +1,4 @@
--- E1-T06 self-check. Run on DEV only, after 20271230020000_ziel_v14_mod_b1_timers.sql.
+-- E1-T06 self-check. Run on DEV only, after 20271230120000_ziel_v14_mod_b1_timers.sql.
 -- Everything is rolled back. A failed check stops with "FAILED: ...".
 -- Run it on a working day: the log rules refuse logs on days off.
 BEGIN;
@@ -131,7 +131,7 @@ BEGIN
   UPDATE public.task_timer_sessions SET started_at = now() - interval '1 hour', last_resumed_at = now() - interval '1 hour' WHERE id = s.id;
   UPDATE public.attendance SET clock_out = now() WHERE id = att;
   PERFORM pg_temp.ok((SELECT status = 'PENDING_LOG' FROM public.logging_obligations WHERE timer_session_id = s.id), 'clock-out owes a log');
-  -- NO_ACTIVE_ATTENDANCE, or SESSION_CLOSING once 20271230050000 is applied
+  -- NO_ACTIVE_ATTENDANCE, or SESSION_CLOSING once 20271230150000 is applied
   PERFORM pg_temp.fails(format('SELECT public.start_task_timer(%L)', b), '%', 'no start after clock-out');
 END $$;
 

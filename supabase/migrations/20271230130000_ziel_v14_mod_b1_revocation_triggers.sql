@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Ziel One (v1.4) — Module B1 (E1-T08): Stop Timers When Work Is Taken Away
 -- ----------------------------------------------------------------------------
--- Depends On: 20271230020000 (timers)
+-- Depends On: 20271230120000 (timers)
 --
 -- - Reassigning a task, removing a collaborator, closing a project or
 --   deactivating a person stops the affected running timer at that moment.

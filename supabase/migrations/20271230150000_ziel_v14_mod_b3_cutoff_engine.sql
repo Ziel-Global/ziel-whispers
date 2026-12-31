@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Ziel One (v1.4) — Module B3 (E1-T09): Cutoff Engine, Reminders, Notifications
 -- ----------------------------------------------------------------------------
--- Depends On: 20271230030000 (_notify_user)
+-- Depends On: 20271230130000 (_notify_user)
 --
 -- - Every clock-out path now closes the session properly. Older paths only set
 --   clock_out and left status ACTIVE, which blocked the next clock-in.

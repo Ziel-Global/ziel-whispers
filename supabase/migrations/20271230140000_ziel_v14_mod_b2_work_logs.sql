@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Ziel One (v1.4) — Module B2 (E1-T07): Work Log Commands
 -- ----------------------------------------------------------------------------
--- Depends On: 20271230020000 (timers)
+-- Depends On: 20271230120000 (timers)
 --
 -- - save_quick_log: save the draft and settle the timer in one step.
 -- - void_draft_logs / void_work_logs: logs are kept as "voided", never deleted.

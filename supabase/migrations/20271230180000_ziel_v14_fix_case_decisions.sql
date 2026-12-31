@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Ziel One (v1.4) — Safer request decisions (E1-T10, Sec. 8, 12.8, A16, D34, D36)
 -- ----------------------------------------------------------------------------
--- Depends On: 20271230060000 (reconciliation)
+-- Depends On: 20271230160000 (reconciliation)
 --
 -- - Every decision needs a reason and evidence.
 -- - Accepted time must fit the recorded timer, the attendance and the other logs.

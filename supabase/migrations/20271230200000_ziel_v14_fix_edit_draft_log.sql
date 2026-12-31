@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Ziel One (v1.4) — Editing a draft log (E1-T07, Sec. 6, 12.1)
 -- ----------------------------------------------------------------------------
--- Depends On: 20271230040000 (_require_log_*)
+-- Depends On: 20271230140000 (_require_log_*)
 --
 -- Only the category and the description can change, and only before the logging
 -- deadline. Adds one command; nothing that exists is changed.

@@ -1,4 +1,4 @@
--- Self-check for E1-T08, E1-T07, E1-T09 and E1-T10. Run on DEV only, after 20271230060000.
+-- Self-check for E1-T08, E1-T07, E1-T09 and E1-T10. Run on DEV only, after 20271230200000.
 -- Everything is rolled back. A failed check stops with "FAILED: ...".
 -- Run it on a working day: the log rules refuse logs on days off.
 BEGIN;
@@ -110,7 +110,9 @@ BEGIN
   PERFORM pg_temp.fails(format('SELECT public.revise_work_log(%L, ''{}'')', l), 'FORBIDDEN', 'an employee cannot revise logs');
   PERFORM pg_temp.fails(format('SELECT public.void_work_logs(ARRAY[%L]::uuid[])', l), 'FORBIDDEN', 'an employee cannot void submitted logs');
   PERFORM pg_temp.be(adm);
-  j := public.revise_work_log(l, jsonb_build_object('description', txt || ' changed', 'hours', 9));
+  PERFORM pg_temp.fails(format('SELECT public.revise_work_log(%L, ''{"description": "Another description"}'')', l), 'CONFIRM_REQUIRED', 'a changed log needs a reason');
+  PERFORM pg_temp.fails(format('SELECT public.void_work_logs(ARRAY[%L]::uuid[])', l), 'CONFIRM_REQUIRED', 'a delete needs a reason');
+  j := public.revise_work_log(l, jsonb_build_object('description', txt || ' changed', 'hours', 9), 'Typo');
   PERFORM pg_temp.ok((SELECT revision = 2 AND hours = 1 FROM public.daily_logs WHERE id = l), 'a revision is counted and cannot change hours');
   PERFORM pg_temp.ok((SELECT before_state->>'description' = txt FROM public.audit_logs WHERE action = 'log.revised' AND target_id::text = l::text), 'the old text is in the history');
   PERFORM pg_temp.fails(format('SELECT public.review_work_log_approval(%L, true)', l), 'STALE_STATE', 'approval only when it is waiting');
@@ -211,10 +213,11 @@ BEGIN
   PERFORM pg_temp.fails(format('SELECT public.decide_case(%L, ''CONFIRM'', NULL)', c.id), 'FORBIDDEN', 'nobody decides their own case');
   PERFORM pg_temp.be(adm);
   PERFORM pg_temp.fails(format('SELECT public.submit_case_explanation(%L, ''Not mine to explain'')', c.id), 'FORBIDDEN', 'only the employee explains');
-  PERFORM pg_temp.fails(format('SELECT public.decide_case(%L, ''REDUCE'', NULL, ''Too long'', 3600, ''development'', %L)', c.id, txt), 'CONFIRM_REQUIRED', 'reduce means less time');
-  PERFORM pg_temp.fails(format('SELECT public.decide_case(%L, ''REJECT'', NULL)', c.id), 'CONFIRM_REQUIRED', 'a rejection needs a reason');
-  j := public.decide_case(c.id, 'REDUCE', c.version + 1, 'Includes lunch', 1800, 'development', txt, NULL, 'd1');
-  PERFORM pg_temp.ok(j = public.decide_case(c.id, 'REDUCE', c.version + 1, 'Includes lunch', 1800, 'development', txt, NULL, 'd1'), 'same decision twice happens once');
+  PERFORM pg_temp.fails(format('SELECT public.decide_case(%L, ''REDUCE'', NULL, ''Too long'', NULL, ''development'', %L, ''Link'', NULL, %L, %L)', c.id, txt, t0 + interval '6 hours', t0 + interval '7 hours'), 'CONFIRM_REQUIRED', 'reduce means less time');
+  PERFORM pg_temp.fails(format('SELECT public.decide_case(%L, ''REDUCE'', NULL, ''Too long'', NULL, ''development'', %L, ''Link'', NULL, %L, %L)', c.id, txt, t0 + interval '5 hours 50 minutes', t0 + interval '6 hours 20 minutes'), 'CONFIRM_REQUIRED', 'only time inside the timer');
+  PERFORM pg_temp.fails(format('SELECT public.decide_case(%L, ''REJECT'', NULL, ''Not real'')', c.id), 'CONFIRM_REQUIRED', 'a decision needs evidence');
+  j := public.decide_case(c.id, 'REDUCE', c.version + 1, 'Includes lunch', NULL, 'development', txt, 'Link', 'd1', t0 + interval '6 hours', t0 + interval '6 hours 30 minutes');
+  PERFORM pg_temp.ok(j = public.decide_case(c.id, 'REDUCE', c.version + 1, 'Includes lunch', NULL, 'development', txt, 'Link', 'd1', t0 + interval '6 hours', t0 + interval '6 hours 30 minutes'), 'same decision twice happens once');
   PERFORM pg_temp.ok((SELECT source = 'ADMIN_RECONCILED' AND status = 'submitted' AND hours = 0.5 AND exact_seconds = 1800 AND user_id = u.id
     FROM public.daily_logs WHERE id = (j->>'reconciled_log_id')::uuid), 'the accepted time becomes a log');
   PERFORM pg_temp.ok((SELECT status = 'RECONCILED' AND reconciled_outcome = 'ADJUSTED' FROM public.logging_obligations WHERE id = c.obligation_id), 'the owed log is settled');
@@ -225,15 +228,16 @@ BEGIN
   PERFORM pg_temp.fails(format('SELECT public.request_correction(''FORGOTTEN_START'', %L, %L)', t0::date, txt), 'NOT_FOUND', 'a forgotten start needs a task');
   j := public.request_correction('FORGOTTEN_START', t0::date, 'Forgot to press start', NULL, b, NULL, 1200, 'r1');
   PERFORM pg_temp.be(adm);
-  j2 := public.decide_case((j->>'id')::uuid, 'CONFIRM', NULL, NULL, NULL, 'development', txt);
+  j2 := public.decide_case((j->>'id')::uuid, 'CONFIRM', NULL, 'Seen in the chat', NULL, 'development', txt, 'Link');
   PERFORM pg_temp.ok((SELECT exact_seconds = 1200 FROM public.daily_logs WHERE id = (j2->>'reconciled_log_id')::uuid), 'a forgotten start becomes a log');
   l := (j2->>'reconciled_log_id')::uuid;
   PERFORM pg_temp.be(u.id);
   j := public.request_correction('SUBMITTED_LOG_CORRECTION', NULL, 'It took longer than that', NULL, NULL, l, 2400);
   PERFORM pg_temp.fails(format('SELECT public.request_correction(''SUBMITTED_LOG_CORRECTION'', NULL, %L, NULL, NULL, %L, 2400)', txt, l), 'STALE_STATE', 'one open correction for a log');
   PERFORM pg_temp.be(adm);
-  PERFORM public.decide_case((j->>'id')::uuid, 'CONFIRM', NULL);
-  PERFORM pg_temp.ok((SELECT exact_seconds = 2400 AND revision = 2 FROM public.daily_logs WHERE id = l), 'the log is corrected in place');
+  j := public.decide_case((j->>'id')::uuid, 'CONFIRM', NULL, 'Checked', NULL, NULL, NULL, 'Link');
+  PERFORM pg_temp.ok((SELECT exact_seconds = 2400 AND revision = 2 AND parent_log_id = l AND status = 'submitted' FROM public.daily_logs WHERE id = (j->>'reconciled_log_id')::uuid), 'the correction is a new version');
+  PERFORM pg_temp.ok((SELECT status = 'voided' AND exact_seconds = 1200 FROM public.daily_logs WHERE id = l), 'the old version is kept');
 
   -- Slow reviews
   PERFORM pg_temp.be(u.id);

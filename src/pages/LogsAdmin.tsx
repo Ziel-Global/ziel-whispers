@@ -38,6 +38,7 @@ import { isWorkingDay } from "@/lib/workingDays";
 import { formatHours, MISC_PROJECT_ID, getInitials, stripHtml } from "@/lib/utils";
 import { formatHours as formatLocalizedHours, formatNumber } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
+import { useLogCategories } from "@/components/log-submit/QuickLogHost";
 import { isClientRole } from "@/lib/workflow";
 import { LogsSummaryModal } from "@/components/logs-admin/LogsSummaryModal";
 import { LogsFilterBar } from "@/components/logs-admin/LogsFilterBar";
@@ -102,7 +103,16 @@ export default function LogsAdminPage() {
   const [editDescription, setEditDescription] = useState("");
   const [editDescriptionTranslated, setEditDescriptionTranslated] = useState("");
 
-  const CATEGORIES = ["development", "meeting", "bug_fix", "code_review", "deployment", "documentation", "testing", "marketing", "seo", "research", "posting", "designing", "outbound_calls", "other"];
+  /** Why a log is being changed or deleted. Shared by the edit and delete windows; only one is open at a time. */
+  const [reason, setReason] = useState("");
+  const editingLog = logs.find((l: any) => l.id === editingLogId);
+  const categories = useLogCategories(isAdmin, editingLog?.category);
+  const needsReason =
+    !!editingLog &&
+    (editProjectId !== editingLog.project_id ||
+      editCategory !== editingLog.category ||
+      editDescription !== (editingLog.description || "") ||
+      editDescriptionTranslated !== getFieldTranslation(editingLog.translations, "description", language));
 
   const handleEditLog = async (logId: string) => {
     const descCheck = validateLocalizedField(
@@ -141,6 +151,7 @@ export default function LogsAdminPage() {
         description: editDescription,
         admin_comment: comment || null,
         translations: translationsPayload,
+        reason: needsReason ? reason.trim() : undefined,
       });
       toast.success(t("logs:admin.toasts.logUpdated"));
       setEditingLogId(null);
@@ -407,9 +418,10 @@ export default function LogsAdminPage() {
     if (!deleteId) return;
     setDeleting(true);
     try {
-      await logsApi.deleteAdminLog(deleteId);
+      await logsApi.deleteAdminLog(deleteId, reason.trim());
       toast.success(t("logs:admin.toasts.logDeleted"));
       setDeleteId(null);
+      setReason("");
       queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
     } catch (error: any) {
       toast.error(translateError(error));
@@ -423,7 +435,7 @@ export default function LogsAdminPage() {
     if (!ids.length) return;
     setDeleting(true);
     try {
-      await logsApi.bulkDeleteAdminLogs(ids);
+      await logsApi.bulkDeleteAdminLogs(ids, reason.trim());
       toast.success(
         t(ids.length === 1 ? "logs:admin.toasts.bulkDeleted" : "logs:admin.toasts.bulkDeletedPlural", {
           count: formatNumber(ids.length),
@@ -431,6 +443,7 @@ export default function LogsAdminPage() {
       );
       setSelectedLogIds(new Set());
       setBulkDeleteLogOpen(false);
+      setReason("");
       queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
     } catch (error: any) {
       toast.error(translateError(error));
@@ -499,6 +512,7 @@ export default function LogsAdminPage() {
   );
   const startEditLog = (log: any) => {
     setEditingLogId(log.id);
+    setReason("");
     setEditProjectId(log.project_id);
     setEditCategory(log.category);
     setEditDescription(log.description || "");
@@ -669,12 +683,15 @@ export default function LogsAdminPage() {
         open={editLogOpen}
         onOpenChange={(open) => {
           setEditLogOpen(open);
-          if (!open) setEditingLogId(null);
+          if (!open) {
+            setEditingLogId(null);
+            setReason("");
+          }
         }}
-        editLog={(logs || []).find((l: any) => l.id === editingLogId)}
-        editEmpName={employees.find((e: any) => e.id === (logs || []).find((l: any) => l.id === editingLogId)?.user_id)?.full_name}
+        editLog={editingLog}
+        editEmpName={employees.find((e: any) => e.id === editingLog?.user_id)?.full_name}
         allProjects={allProjects as any[]}
-        categories={CATEGORIES}
+        categories={categories}
         editProjectId={editProjectId}
         setEditProjectId={setEditProjectId}
         editCategory={editCategory}
@@ -687,22 +704,39 @@ export default function LogsAdminPage() {
         setComment={setComment}
         commentTranslated={commentTranslated}
         setCommentTranslated={setCommentTranslated}
+        reason={reason}
+        setReason={setReason}
+        needsReason={needsReason}
         onSave={(logId) => handleEditLog(logId)}
       />
 
       <ConfirmDialog
         open={!!deleteId}
-        onOpenChange={(o) => !o && setDeleteId(null)}
+        onOpenChange={(o) => {
+          if (o) return;
+          setDeleteId(null);
+          setReason("");
+        }}
+        confirmDisabled={!reason.trim()}
         title={t("logs:admin.deleteDialog.title")}
         description={t("logs:admin.deleteDialog.description")}
         confirmLabel={t("common:delete")}
         loading={deleting}
         onConfirm={handleDeleteLog}
-      />
+      >
+        <div className="space-y-2">
+          <Label htmlFor="delete-reason">{t("logs:admin.reason.delete")}</Label>
+          <Textarea id="delete-reason" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={bulkDeleteLogOpen}
-        onOpenChange={setBulkDeleteLogOpen}
+        onOpenChange={(o) => {
+          setBulkDeleteLogOpen(o);
+          setReason("");
+        }}
+        confirmDisabled={!reason.trim()}
         title={t(
           selectedLogIds.size === 1
             ? "logs:admin.deleteDialog.bulkTitle"
@@ -718,7 +752,12 @@ export default function LogsAdminPage() {
         confirmLabel={t("logs:admin.deleteDialog.deleteAll")}
         loading={deleting}
         onConfirm={handleBulkDeleteLogs}
-      />
+      >
+        <div className="space-y-2">
+          <Label htmlFor="bulk-delete-reason">{t("logs:admin.reason.delete")}</Label>
+          <Textarea id="bulk-delete-reason" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

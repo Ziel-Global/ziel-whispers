@@ -43,7 +43,7 @@ app.get("/cases/:id", async (c) => {
   if (error) return handleDbError(c, error, "Failed to load request");
   if (!data) return fail(c, 404, "Request not found", "NOT_FOUND");
 
-  const [timer, attendance, log] = await Promise.all([
+  const [timer, attendance, log, day] = await Promise.all([
     data.timer_session_id
       ? db
           .from("task_timer_sessions")
@@ -54,7 +54,7 @@ app.get("/cases/:id", async (c) => {
     data.attendance_id
       ? db
           .from("attendance")
-          .select("id, date, clock_in, clock_out, status, version")
+          .select("id, date, clock_in, clock_out, status, version, iana_timezone")
           .eq("id", data.attendance_id)
           .maybeSingle()
       : { data: null },
@@ -65,8 +65,10 @@ app.get("/cases/:id", async (c) => {
           .eq("id", data.reconciled_log_id)
           .maybeSingle()
       : { data: null },
+    // Only the reviewer or an admin gets these; for the employee it is an error, and stays null
+    OPEN_STATES.includes(data.review_state) ? db.rpc("get_case_day_totals", { p_case_id: data.id }) : { data: null },
   ]);
-  return ok(c, { case: data, timer: timer.data, attendance: attendance.data, log: log.data });
+  return ok(c, { case: data, timer: timer.data, attendance: attendance.data, log: log.data, day: day.data ?? null });
 });
 
 app.post("/cases", async (c) => {
@@ -111,6 +113,8 @@ app.post("/cases/:id/decision", async (c) => {
     p_summary: body.summary || null,
     p_evidence: body.evidence || null,
     p_idempotency_key: key(c),
+    p_accepted_start: body.accepted_start || null,
+    p_accepted_end: body.accepted_end || null,
   });
   if (error) return handleDbError(c, error, "Failed to save decision");
   return ok(c, { case: data });

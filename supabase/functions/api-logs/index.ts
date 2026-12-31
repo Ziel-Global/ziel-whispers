@@ -608,84 +608,28 @@ app.get("/categories", async (c) => {
   return ok(c, { categories: data ?? [] });
 });
 
+// Every log comes from a timer. Hours and dates cannot be typed in.
 app.post("/drafts", async (c) => {
-  const auth = c.get("auth");
-  const db = c.get("db");
   const body = await c.req.json().catch(() => null);
-
-  if (!body?.project_id || !body?.category || !body?.log_date) {
-    return fail(c, 400, "Missing required log fields", "INVALID_INPUT");
+  if (typeof body?.timer_session_id !== "string" || !body.timer_session_id) {
+    return fail(c, 403, "Logs come from your task timer. If you forgot to start it, ask for a correction.", "FORBIDDEN");
   }
-
-  // A draft for a timer is saved and linked in one database step
-  if (typeof body.timer_session_id === "string" && body.timer_session_id) {
-    const { data, error } = await saveQuickLog(c, db, body.timer_session_id, body);
-    if (error) return handleDbError(c, error, "Failed to add draft log");
-    return ok(c, { id: data.id }, 201);
-  }
-
-  const insertRow: Record<string, unknown> = {
-    user_id: auth.userId,
-    project_id: body.project_id,
-    category: body.category,
-    hours: Number(body.hours),
-    description: body.description ?? "",
-    log_date: body.log_date,
-    status: "draft",
-    is_late: false,
-    is_overtime: Boolean(body.is_overtime),
-    task_id: body.task_id ?? null,
-    hours_status_id: body.hours_status_id ?? null,
-    declared_transition_to: body.declared_transition_to ?? null,
-    declared_outcome_status_id: body.declared_outcome_status_id ?? null,
-  };
-  if (body.translations !== undefined) {
-    insertRow.translations = body.translations;
-  }
-
-  const { data: inserted, error } = await db
-    .from("daily_logs")
-    .insert(insertRow)
-    .select("id")
-    .single();
+  const { data, error } = await saveQuickLog(c, c.get("db"), body.timer_session_id, body);
   if (error) return handleDbError(c, error, "Failed to add draft log");
-
-  return ok(c, { id: inserted.id }, 201);
+  return ok(c, { id: data.id }, 201);
 });
 
+const EDITABLE_DRAFT_FIELDS = ["category", "description", "translations"];
+
 app.patch("/drafts/:id", async (c) => {
-  const auth = c.get("auth");
-  const db = c.get("db");
-  const id = c.req.param("id");
   const body = await c.req.json().catch(() => null);
   if (!body || typeof body !== "object") return fail(c, 400, "Invalid payload", "INVALID_INPUT");
-
-  const updateRow: Record<string, unknown> = {};
-  const allowedFields = [
-    "project_id",
-    "category",
-    "hours",
-    "description",
-    "log_date",
-    "task_id",
-    "hours_status_id",
-    "declared_transition_to",
-    "declared_outcome_status_id",
-    "translations",
-  ];
-  for (const field of allowedFields) {
-    if (field in body) updateRow[field] = body[field];
+  if (Object.keys(body).some((k) => !EDITABLE_DRAFT_FIELDS.includes(k))) {
+    return fail(c, 400, "Only the category and description of a log can be changed.", "INVALID_INPUT");
   }
-
-  const { error } = await db
-    .from("daily_logs")
-    .update(updateRow)
-    .eq("id", id)
-    .eq("user_id", auth.userId)
-    .eq("status", "draft");
+  const { data, error } = await c.get("db").rpc("edit_draft_log", { p_log_id: c.req.param("id"), p_patch: body });
   if (error) return handleDbError(c, error, "Failed to update draft log");
-
-  return ok(c, { id });
+  return ok(c, data);
 });
 
 app.delete("/drafts/:id", async (c) => {
@@ -826,6 +770,9 @@ app.post(
     if (!body?.user_id || !body?.project_id || !body?.category || !body?.log_date) {
       return fail(c, 400, "Missing required fields", "INVALID_INPUT");
     }
+    if (body.user_id === auth.userId) {
+      return fail(c, 403, "You cannot add a log for yourself. Ask for a correction instead.", "FORBIDDEN");
+    }
 
     let isOvertime = false;
     if (body.overtime_enabled) {
@@ -958,7 +905,11 @@ app.post(
 
 // Removed logs are voided, not erased, so the record and its history stay
 app.delete("/admin/:id", requireRoles(["admin"]), async (c) => {
-  const { error } = await c.get("db").rpc("void_work_logs", { p_log_ids: [c.req.param("id")] });
+  const body = await c.req.json().catch(() => null);
+  const { error } = await c.get("db").rpc("void_work_logs", {
+    p_log_ids: [c.req.param("id")],
+    p_reason: body?.reason || null,
+  });
   if (error) return handleDbError(c, error, "Failed to delete log");
   return ok(c, { deleted: true });
 });
@@ -970,7 +921,7 @@ app.post("/admin/bulk-delete", requireRoles(["admin"]), async (c) => {
     : [];
   if (ids.length === 0) return fail(c, 400, "No log IDs provided", "INVALID_INPUT");
 
-  const { data, error } = await c.get("db").rpc("void_work_logs", { p_log_ids: ids });
+  const { data, error } = await c.get("db").rpc("void_work_logs", { p_log_ids: ids, p_reason: body.reason || null });
   if (error) return handleDbError(c, error, "Failed to delete logs");
   return ok(c, { deletedCount: data });
 });

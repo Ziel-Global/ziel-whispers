@@ -24,10 +24,15 @@ export const isOpenCase = (state: ReconciliationReviewState) => state !== "RESOL
 export const textToHtml = (text: string) =>
   text.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
 
-/** ISO time to the value of a datetime-local input, in Pakistan time, and back. */
-export const toPktInput = (iso: string | null | undefined) =>
-  iso ? new Date(Date.parse(iso) + 5 * 3_600_000).toISOString().slice(0, 16) : "";
-export const fromPktInput = (value: string) => new Date(`${value}:00+05:00`).toISOString();
+/** ISO time to the value of a datetime-local input in the session's time zone, and back. */
+export const toZonedInput = (iso: string | null | undefined, timeZone: string) =>
+  iso ? new Date(iso).toLocaleString("sv-SE", { timeZone }).replace(" ", "T") : "";
+export const fromZonedInput = (value: string, timeZone: string) => {
+  const wall = Date.parse(`${value}Z`);
+  const offset = (at: number) => Date.parse(`${toZonedInput(new Date(at).toISOString(), timeZone)}Z`) - at;
+  // The second look settles times close to a clock change
+  return new Date(wall - offset(wall - offset(wall))).toISOString();
+};
 
 /** Where a session, timer, log or review notification opens. Null means it has no page of its own. */
 export function sessionNotificationPath(type: string, meta: any, role?: string | null): string | null {

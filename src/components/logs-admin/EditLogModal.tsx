@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { LocalizedTextarea } from "@/components/ui/localized-field";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ export interface EditLogModalProps {
   editLog: any;
   editEmpName?: string;
   allProjects: any[];
-  categories: string[];
+  categories: Array<{ code: string; label: string }>;
   editProjectId: string | null;
   setEditProjectId: (id: string | null) => void;
   editCategory: string;
@@ -28,6 +29,10 @@ export interface EditLogModalProps {
   setComment: (comm: string) => void;
   commentTranslated?: string;
   setCommentTranslated?: (comm: string) => void;
+  reason: string;
+  setReason: (reason: string) => void;
+  /** The log itself changed, not only the comment */
+  needsReason: boolean;
   onSave: (logId: string) => void;
 }
 
@@ -50,15 +55,15 @@ export function EditLogModal({
   setComment,
   commentTranslated = "",
   setCommentTranslated,
+  reason,
+  setReason,
+  needsReason,
   onSave,
 }: EditLogModalProps) {
   const { t } = useTranslation(["logs", "common"]);
   const { language } = useLanguage();
   const activeMeta = getLanguageMeta(language);
   if (!editLog) return null;
-
-  const tCategory = (c: string) =>
-    t(`logs:categories.${c}`, { defaultValue: c.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()) });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -169,7 +174,7 @@ export function EditLogModal({
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {categories.map((c) => (
-                  <SelectItem key={c} value={c}>{tCategory(c)}</SelectItem>
+                  <SelectItem key={c.code} value={c.code}>{c.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -185,11 +190,19 @@ export function EditLogModal({
               onTranslatedChange={(v) => setCommentTranslated?.(v)}
             />
           </div>
+          {needsReason && (
+            <div className="space-y-2">
+              <Label htmlFor="edit-log-reason" className="text-sm font-medium">
+                {t("logs:admin.reason.edit")}
+              </Label>
+              <Textarea id="edit-log-reason" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
+            </div>
+          )}
           <DialogFooter className="pt-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               {t("common:cancel")}
             </Button>
-            <Button onClick={() => onSave(editLog.id)}>
+            <Button disabled={needsReason && !reason.trim()} onClick={() => onSave(editLog.id)}>
               {t("logs:admin.editModal.saveChanges")}
             </Button>
           </DialogFooter>

@@ -1,9 +1,7 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertCircle } from "lucide-react";
-import { logsApi } from "@/lib/api/logs";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useLogSubmitData } from "@/hooks/useLogSubmitData";
@@ -29,7 +27,6 @@ export default function LogSubmitPage() {
   const { t } = useTranslation("logs");
   const { profile } = useAuth();
   const { language } = useLanguage();
-  const queryClient = useQueryClient();
   const data = useLogSubmitData();
   const isEmployeePortal = profile?.role === "employee";
   const [descTranslated, setDescTranslated] = useState("");
@@ -58,28 +55,16 @@ export default function LogSubmitPage() {
       }
     }
 
-    const currentEditId = data.editId;
-    const existingDraft = currentEditId
-      ? data.pendingLogs.find((l: any) => l.id === currentEditId)
-      : null;
-    const prevDraftIds = new Set(data.pendingLogs.map((l: any) => l.id));
-
-    const savedDraftId = await data.onAddLog(formData);
+    const existingDraft = data.pendingLogs.find((l: any) => l.id === data.editId);
+    await data.onAddLog(
+      formData,
+      language === "en"
+        ? undefined
+        : buildTranslationsPayload(existingDraft?.translations, language, { description: descTranslated })
+    );
 
     // data.onAddLog resets description to "" on success
     if (data.form.getValues("description") === "") {
-      if (language !== "en") {
-        const translationsPayload = buildTranslationsPayload(
-          existingDraft?.translations,
-          language,
-          { description: descTranslated }
-        );
-        const targetId = currentEditId || savedDraftId;
-        if (targetId) {
-          await logsApi.updateDraft(targetId, { translations: translationsPayload });
-        }
-        queryClient.invalidateQueries({ queryKey: ["my-draft-logs"] });
-      }
       setDescTranslated("");
     }
   };
@@ -123,7 +108,7 @@ export default function LogSubmitPage() {
             descValue={data.descValue}
             selectedDate={data.selectedDate}
             totalHoursForSelectedDate={data.totalHoursForSelectedDate}
-            onAddLog={data.onAddLog}
+            onAddLog={(formData) => data.onAddLog(formData)}
             cancelEdit={data.cancelEdit}
             navigate={data.navigate}
           />

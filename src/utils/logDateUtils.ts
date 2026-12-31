@@ -6,23 +6,6 @@ import {
   normalizeWorkingDaysOfWeek,
 } from "@/lib/workingDays";
 
-export const CATEGORIES = [
-  "development",
-  "meeting",
-  "bug_fix",
-  "code_review",
-  "deployment",
-  "documentation",
-  "testing",
-  "marketing",
-  "seo",
-  "research",
-  "posting",
-  "designing",
-  "outbound_calls",
-  "other",
-];
-
 export function getMinDateStr(days: number): string {
   const d = new Date(getPKTDateString());
   d.setDate(d.getDate() - days);

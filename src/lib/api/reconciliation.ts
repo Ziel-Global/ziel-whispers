@@ -22,6 +22,7 @@ export interface ReconciliationCase {
   review_state: ReconciliationReviewState;
   decision: CaseDecision | null;
   decision_reason: string | null;
+  decision_evidence: string | null;
   decided_at: string | null;
   employee_explanation: string | null;
   employee_evidence: string | null;
@@ -46,8 +47,10 @@ export interface CaseDetail {
     accumulated_seconds: number;
     closure_reason: string | null;
   } | null;
-  attendance: { id: string; date: string; clock_in: string | null; clock_out: string | null; status: string; version: number } | null;
+  attendance: { id: string; date: string; clock_in: string | null; clock_out: string | null; status: string; version: number; iana_timezone: string } | null;
   log: { id: string; hours: number; exact_seconds: number | null; category: string; description: string; status: string } | null;
+  /** Totals for the work date, sent to the reviewer only. current_seconds is the log being corrected. */
+  day: { attendance_seconds: number; credited_seconds: number; current_seconds: number } | null;
 }
 
 export interface PendingMonitor {
@@ -100,8 +103,12 @@ export const reconciliationApi = {
     payload: {
       decision: CaseDecision;
       version: number;
-      reason?: string;
+      reason: string;
+      evidence: string;
       accepted_seconds?: number;
+      /** The part of a recorded timer to accept */
+      accepted_start?: string;
+      accepted_end?: string;
       category?: string;
       summary?: string;
     },

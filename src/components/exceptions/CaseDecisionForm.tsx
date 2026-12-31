@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useLogCategories } from "@/components/log-submit/QuickLogHost";
-import { fromPktInput, textToHtml, toPktInput } from "@/components/exceptions/exceptionUtils";
+import { fromZonedInput, textToHtml, toZonedInput } from "@/components/exceptions/exceptionUtils";
 import { reconciliationApi, type CaseDecision, type CaseDetail } from "@/lib/api/reconciliation";
 import { createOperationKey, formatExactSecondsHuman, getErrorGuidance } from "@/lib/api/sessionContracts";
 
@@ -35,19 +35,37 @@ export function CaseDecisionForm({
   const [reason, setReason] = useState("");
   const [category, setCategory] = useState("");
   const [summary, setSummary] = useState(c.employee_explanation ?? "");
+  const [evidence, setEvidence] = useState("");
   const [hours, setHours] = useState(c.captured_seconds / 3600);
   const [saving, setSaving] = useState(false);
   const retryKey = useRef<string | null>(null);
-  const [clockIn, setClockIn] = useState(toPktInput(detail.attendance?.clock_in));
-  const [clockOut, setClockOut] = useState(toPktInput(detail.attendance?.clock_out));
+  const timeZone = detail.attendance?.iana_timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const [clockIn, setClockIn] = useState(toZonedInput(detail.attendance?.clock_in, timeZone));
+  const [clockOut, setClockOut] = useState(toZonedInput(detail.attendance?.clock_out, timeZone));
+  // A recorded timer is shortened by choosing which part of it to accept
+  const timer = makesNewLog ? detail.timer : null;
+  const [from, setFrom] = useState(toZonedInput(timer?.started_at, timeZone));
+  const [to, setTo] = useState(toZonedInput(timer?.effective_end_at || timer?.ended_at, timeZone));
 
   const accepts = decision === "CONFIRM" || decision === "REDUCE";
-  const seconds = Math.round(hours * 3600);
+  const lessSeconds = !timer
+    ? Math.round(hours * 3600)
+    : from && to
+    ? (Date.parse(fromZonedInput(to, timeZone)) - Date.parse(fromZonedInput(from, timeZone))) / 1000
+    : 0;
+  const acceptedSeconds = decision === "REDUCE" ? lessSeconds : c.captured_seconds;
+  const day = isAttendance ? null : detail.day;
+  const before = day ? day.credited_seconds + day.current_seconds : 0;
+  const after = day && accepts ? day.credited_seconds + Math.max(0, acceptedSeconds) : before;
   const problem =
-    decision !== "CONFIRM" && !reason.trim()
+    !reason.trim()
       ? t("exceptions.needReason", { defaultValue: "Give a reason." })
-      : decision === "REDUCE" && (seconds < 60 || seconds >= c.captured_seconds)
+      : !evidence.trim()
+      ? t("exceptions.needEvidence", { defaultValue: "Add a link or proof." })
+      : decision === "REDUCE" && (lessSeconds < 60 || lessSeconds >= c.captured_seconds)
       ? t("exceptions.needLess", { defaultValue: "Enter less time than was recorded." })
+      : day && accepts && after > day.attendance_seconds
+      ? t("exceptions.overAttendance", { defaultValue: "This is more than the attendance for that day." })
       : accepts && makesNewLog && !category
       ? t("exceptions.needCategory", { defaultValue: "Choose a category." })
       : accepts && makesNewLog && summary.trim().length < 10
@@ -79,8 +97,11 @@ export function CaseDecisionForm({
           {
             decision,
             version: c.version,
-            reason: reason.trim() || undefined,
-            accepted_seconds: decision === "REDUCE" ? seconds : undefined,
+            reason: reason.trim(),
+            evidence: evidence.trim(),
+            accepted_seconds: decision === "REDUCE" && !timer ? lessSeconds : undefined,
+            accepted_start: decision === "REDUCE" && timer ? fromZonedInput(from, timeZone) : undefined,
+            accepted_end: decision === "REDUCE" && timer ? fromZonedInput(to, timeZone) : undefined,
             category: accepts && makesNewLog ? category : undefined,
             summary: accepts && makesNewLog ? textToHtml(summary) : undefined,
           },
@@ -105,12 +126,12 @@ export function CaseDecisionForm({
           <h3 className="text-sm font-semibold">{t("exceptions.fixAttendance", { defaultValue: "1. Correct the times" })}</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="case-in">{t("exceptions.clockIn", { defaultValue: "Clock in" })}</Label>
-              <Input id="case-in" type="datetime-local" value={clockIn} onChange={(e) => setClockIn(e.target.value)} />
+              <Label htmlFor="case-in">{t("exceptions.clockIn", { defaultValue: "Clock in" })} ({timeZone})</Label>
+              <Input id="case-in" type="datetime-local" step={1} value={clockIn} onChange={(e) => setClockIn(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="case-out">{t("exceptions.clockOut", { defaultValue: "Clock out" })}</Label>
-              <Input id="case-out" type="datetime-local" value={clockOut} onChange={(e) => setClockOut(e.target.value)} />
+              <Label htmlFor="case-out">{t("exceptions.clockOut", { defaultValue: "Clock out" })} ({timeZone})</Label>
+              <Input id="case-out" type="datetime-local" step={1} value={clockOut} onChange={(e) => setClockOut(e.target.value)} />
             </div>
           </div>
           <Button
@@ -122,8 +143,8 @@ export function CaseDecisionForm({
               void run(
                 () =>
                   reconciliationApi.correctAttendance(detail.attendance!.id, {
-                    clock_in: fromPktInput(clockIn),
-                    clock_out: fromPktInput(clockOut),
+                    clock_in: fromZonedInput(clockIn, timeZone),
+                    clock_out: fromZonedInput(clockOut, timeZone),
                     reason: c.employee_explanation || CASE_REASON,
                     version: detail.attendance!.version,
                   }),
@@ -169,8 +190,35 @@ export function CaseDecisionForm({
               defaultValue: `Accepted time (recorded: ${formatExactSecondsHuman(c.captured_seconds)})`,
             })}
           </Label>
-          <DurationInput value={hours} onChange={setHours} />
+          {timer ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="case-from">{t("exceptions.from", { defaultValue: "From" })} ({timeZone})</Label>
+                <Input id="case-from" type="datetime-local" step={1} value={from} onChange={(e) => setFrom(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="case-to">{t("exceptions.to", { defaultValue: "To" })} ({timeZone})</Label>
+                <Input id="case-to" type="datetime-local" step={1} value={to} onChange={(e) => setTo(e.target.value)} />
+              </div>
+            </div>
+          ) : (
+            <DurationInput value={hours} onChange={setHours} />
+          )}
         </div>
+      )}
+      {day && (
+        <dl className="grid grid-cols-3 gap-2 rounded-lg bg-muted/50 p-3 text-sm">
+          {[
+            [t("exceptions.dayBefore", { defaultValue: "Logged now" }), before],
+            [t("exceptions.dayAfter", { defaultValue: "After this decision" }), after],
+            [t("exceptions.dayAttendance", { defaultValue: "Attendance" }), day.attendance_seconds],
+          ].map(([label, secs]) => (
+            <div key={label}>
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="font-medium">{formatExactSecondsHuman(Number(secs))}</dd>
+            </div>
+          ))}
+        </dl>
       )}
       {accepts && makesNewLog && (
         <>
@@ -197,11 +245,13 @@ export function CaseDecisionForm({
       )}
       <div className="space-y-1.5">
         <Label htmlFor="case-reason">
-          {decision === "CONFIRM"
-            ? t("exceptions.noteOptional", { defaultValue: "Note (optional)" })
-            : t("exceptions.reason", { defaultValue: "Reason (the employee sees this)" })}
+          {t("exceptions.reason", { defaultValue: "Reason (the employee sees this)" })}
         </Label>
         <Textarea id="case-reason" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="case-proof">{t("exceptions.decisionEvidence", { defaultValue: "Link or proof (required)" })}</Label>
+        <Input id="case-proof" maxLength={2000} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3">
         {problem && <span className="text-xs text-muted-foreground">{problem}</span>}

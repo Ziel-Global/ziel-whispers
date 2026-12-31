@@ -169,10 +169,11 @@ export const logsApi = {
   updateAdminLog: (id: string, payload: Record<string, unknown>) =>
     apiPatch<{ id: string }>(`/api-logs/admin/${id}`, payload),
 
-  deleteAdminLog: (id: string) => apiDelete<{ deleted: boolean }>(`/api-logs/admin/${id}`),
+  deleteAdminLog: (id: string, reason: string) =>
+    apiDelete<{ deleted: boolean }>(`/api-logs/admin/${id}`, { reason }),
 
-  bulkDeleteAdminLogs: (ids: string[]) =>
-    apiPost<{ deletedCount: number }>("/api-logs/admin/bulk-delete", { ids }),
+  bulkDeleteAdminLogs: (ids: string[], reason: string) =>
+    apiPost<{ deletedCount: number }>("/api-logs/admin/bulk-delete", { ids, reason }),
 
   saveLogRules: (settings: Record<string, string>) =>
     apiPut<{ saved: boolean }>("/api-logs/admin/rules", { settings }),

@@ -25,7 +25,8 @@ import { formatExactSecondsClock, formatExactSecondsHuman, getErrorGuidance } fr
 const MIN_TEXT = 10;
 const MAX_TEXT = 2000;
 
-export function useLogCategories(enabled = true) {
+/** The company's active categories. `current` keeps an old log's retired category in the list. */
+export function useLogCategories(enabled = true, current?: string | null) {
   const { t } = useTranslation("logs");
   const { data = [] } = useQuery({
     queryKey: ["work-log-categories"],
@@ -33,7 +34,10 @@ export function useLogCategories(enabled = true) {
     enabled,
     staleTime: 5 * 60_000,
   });
-  return data.map((c) => ({ code: c.code, label: t(`categories.${c.code}`, { defaultValue: c.label }) }));
+  const all = !current || data.some((c) => c.code === current)
+    ? data
+    : [...data, { code: current, label: current.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()) }];
+  return all.map((c) => ({ code: c.code, label: t(`categories.${c.code}`, { defaultValue: c.label }) }));
 }
 
 /** Amber bar shown on every page while a log is owed or a missed log has no explanation yet. */

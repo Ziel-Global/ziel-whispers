@@ -261,6 +261,10 @@
         "addedSuccess": "Journal ajouté avec succès"
       }
     },
+    "reason": {
+      "edit": "Motif de la modification (obligatoire)",
+      "delete": "Motif de la suppression (obligatoire)"
+    },
     "deleteDialog": {
       "title": "Supprimer le journal ?",
       "description": "Êtes-vous sûr de vouloir supprimer ce journal ? Cette action est irréversible.",

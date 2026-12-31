@@ -139,6 +139,7 @@ export function MissedLogDetailDrawer({ caseId, onClose }: { caseId: string | nu
                   </p>
                 ) : null}
                 {c.decision_reason && <p className="whitespace-pre-wrap break-words">{c.decision_reason}</p>}
+                {c.decision_evidence && <p className="break-words text-xs text-muted-foreground">{c.decision_evidence}</p>}
               </div>
             )}
 

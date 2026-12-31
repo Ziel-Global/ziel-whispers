@@ -1,4 +1,4 @@
-import { Clock, Globe, Layers, Shield, Target, User } from "lucide-react";
+import { Clock, FileDiff, Globe, Layers, Shield, Target, Terminal, User } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -11,6 +11,7 @@ export interface AuditEventRecord {
   id: string;
   shortId: string;
   timeLabel: string;
+  timeZone?: string;
   actorName: string;
   actorRole: string;
   actionLabel: string;
@@ -18,6 +19,10 @@ export interface AuditEventRecord {
   targetLabel: string;
   category: string;
   result: "Success" | "Failed";
+  command?: string | null;
+  reason?: string | null;
+  beforeState?: Record<string, any> | null;
+  afterState?: Record<string, any> | null;
   metadataSummary: string;
   rawMetadata: any;
 }
@@ -27,6 +32,31 @@ interface AuditEventDrawerProps {
   onClose: () => void;
 }
 
+function computeStateDiff(
+  before: Record<string, any> | null | undefined,
+  after: Record<string, any> | null | undefined
+): Array<{ key: string; before: string; after: string; changed: boolean }> {
+  const b = before && typeof before === "object" ? before : {};
+  const a = after && typeof after === "object" ? after : {};
+  const keys = Array.from(new Set([...Object.keys(b), ...Object.keys(a)])).filter(
+    (k) => !["policy_snapshot", "translations", "updated_at"].includes(k)
+  );
+  const fmt = (v: any) =>
+    v === undefined || v === null
+      ? "—"
+      : typeof v === "object"
+      ? JSON.stringify(v)
+      : String(v);
+  return keys
+    .map((key) => {
+      const bv = fmt(b[key]);
+      const av = fmt(a[key]);
+      return { key, before: bv, after: av, changed: bv !== av };
+    })
+    .filter((row) => row.changed || (!before && after))
+    .slice(0, 20);
+}
+
 export function AuditEventDrawer({ event, onClose }: AuditEventDrawerProps) {
   if (!event) return null;
 
@@ -34,16 +64,19 @@ export function AuditEventDrawer({ event, onClose }: AuditEventDrawerProps) {
     { icon: User, label: "Actor", value: event.actorName },
     { icon: Target, label: "Target", value: event.targetLabel },
     { icon: Layers, label: "Category", value: event.category, isPill: true },
+    ...(event.command ? [{ icon: Terminal, label: "Command", value: event.command }] : []),
     { icon: Clock, label: "Date and time", value: event.timeLabel },
-    { icon: Globe, label: "Time zone", value: "PKT (UTC+05:00)" },
+    { icon: Globe, label: "Time zone", value: event.timeZone || "Asia/Karachi" },
   ];
+
+  const diffRows = computeStateDiff(event.beforeState, event.afterState);
 
   return (
     <Sheet open={!!event} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
         overlayClassName="zr-dialog-overlay"
-        className="zr-page w-full sm:max-w-[500px] flex flex-col p-0 overflow-hidden"
+        className="zr-page w-full sm:max-w-[540px] flex flex-col p-0 overflow-hidden"
       >
         <SheetHeader className="px-5 py-4 border-b border-[#e9e8e5]">
           <SheetTitle className="text-base font-semibold text-[#1a1b1e]">
@@ -102,6 +135,43 @@ export function AuditEventDrawer({ event, onClose }: AuditEventDrawerProps) {
               </div>
             ))}
           </div>
+
+          {/* Recorded Reason */}
+          {event.reason && (
+            <div className="zr-card p-3.5">
+              <div className="text-[11.5px] font-semibold text-[#222225] mb-1">
+                Recorded reason
+              </div>
+              <p className="text-[11.5px] text-[#5c5f66] leading-relaxed break-words">
+                {event.reason}
+              </p>
+            </div>
+          )}
+
+          {/* Before / After State Diff */}
+          {diffRows.length > 0 && (
+            <div className="zr-card p-3.5 space-y-2">
+              <div className="text-[11.5px] font-semibold text-[#222225] flex items-center gap-1.5">
+                <FileDiff className="h-3.5 w-3.5 text-[#EB5A1E]" />
+                Before / After state changes
+              </div>
+              <div className="divide-y divide-[#efeeec] rounded-lg border border-[#e9e8e5] overflow-hidden text-[11px]">
+                {diffRows.map((row) => (
+                  <div key={row.key} className="px-2.5 py-1.5 bg-white grid grid-cols-[120px_1fr] gap-2">
+                    <span className="font-mono text-[#737579] truncate" title={row.key}>
+                      {row.key}
+                    </span>
+                    <div className="space-y-0.5 min-w-0 break-all">
+                      {event.beforeState && (
+                        <div className="text-red-700/90 line-through">{row.before}</div>
+                      )}
+                      <div className="text-emerald-700 font-medium">{row.after}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Metadata Details */}
           {event.metadataSummary && event.metadataSummary !== "—" && (

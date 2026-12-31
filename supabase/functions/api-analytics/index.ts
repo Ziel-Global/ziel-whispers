@@ -1,5 +1,5 @@
 import { createApiApp, ok, fail, handleDbError } from "../_shared/app.ts";
-import { requireAuth } from "../_shared/auth.ts";
+import { requireAuth, requireRoles } from "../_shared/auth.ts";
 import { createAdminClient, createCallerClient } from "../_shared/db.ts";
 
 const app = createApiApp("api-analytics");
@@ -518,7 +518,23 @@ app.get("/dashboard/admin-overview", async (c) => {
   }
 
   try {
-    const [staff, attendance, logs, leaves, remote, holidaysRes, auditRes] = await Promise.all([
+    const [
+      staff,
+      attendance,
+      openAttendance,
+      logs,
+      todayDraftsRes,
+      todayConfirmedRes,
+      activeBreaksRes,
+      runningTimersRes,
+      pendingObsRes,
+      missedObsRes,
+      openCasesRes,
+      leaves,
+      remote,
+      holidaysRes,
+      auditRes,
+    ] = await Promise.all([
       fetchAllRows(() =>
         db
           .from("users")
@@ -529,20 +545,55 @@ app.get("/dashboard/admin-overview", async (c) => {
       fetchAllRows(() =>
         db
           .from("attendance")
-          .select("id, user_id, work_mode, is_late")
+          .select("id, user_id, work_mode, is_late, status, closure_reason, confirmed_end_at, max_end_at, effective_end_at, clock_in, clock_out, iana_timezone")
           .eq("date", today)
           .not("clock_in", "is", null)
       ),
+      db
+        .from("attendance")
+        .select("id, user_id, status, work_mode, confirmed_end_at, max_end_at")
+        .in("status", ["ACTIVE", "CLOSING"]),
       includeLogs
         ? fetchAllRows(() =>
             db
               .from("daily_logs")
-              .select("id, user_id, log_date, hours")
+              .select("id, user_id, log_date, hours, exact_seconds, source, status")
               .gte("log_date", from)
               .lte("log_date", today)
               .in("status", ["submitted", "approved"])
+              .is("voided_at", null)
           )
         : Promise.resolve([]),
+      includeLogs
+        ? db
+            .from("daily_logs")
+            .select("id, hours, exact_seconds")
+            .eq("log_date", today)
+            .eq("status", "draft")
+            .is("voided_at", null)
+        : Promise.resolve({ data: [], error: null }),
+      includeLogs
+        ? db
+            .from("daily_logs")
+            .select("id, hours, exact_seconds, source")
+            .eq("log_date", today)
+            .in("status", ["submitted", "approved"])
+            .is("voided_at", null)
+        : Promise.resolve({ data: [], error: null }),
+      db.from("attendance_breaks").select("id, user_id").is("end_at", null),
+      db.from("task_timer_sessions").select("id, user_id").eq("status", "running"),
+      db
+        .from("logging_obligations")
+        .select("id, captured_seconds")
+        .eq("status", "PENDING_LOG"),
+      db
+        .from("logging_obligations")
+        .select("id, captured_seconds")
+        .eq("status", "MISSED_LOG"),
+      db
+        .from("reconciliation_cases")
+        .select("id, review_state")
+        .in("review_state", ["OPEN", "IN_REVIEW", "ESCALATED"]),
       includeLeave
         ? fetchAllRows(() =>
             db
@@ -569,7 +620,32 @@ app.get("/dashboard/admin-overview", async (c) => {
     const filteredStaff = staff.filter(
       (u: any) => isWorkforceMember(u) && (!u.join_date || u.join_date <= today)
     );
+    const staffIdSet = new Set(filteredStaff.map((u: any) => u.id));
     const holidays = (holidaysRes.data || []).map((h: any) => h.date);
+
+    const openList = (openAttendance.data || []).filter((a: any) => staffIdSet.has(a.user_id));
+    const activeCount = openList.filter((a: any) => a.status === "ACTIVE").length;
+    const closingCount = openList.filter((a: any) => a.status === "CLOSING").length;
+    const onBreakCount = (activeBreaksRes.data || []).filter((b: any) => staffIdSet.has(b.user_id)).length;
+    const autoClosedTodayCount = attendance.filter(
+      (a: any) => staffIdSet.has(a.user_id) && a.closure_reason === "AUTO_CUTOFF"
+    ).length;
+    const runningTimersCount = (runningTimersRes.data || []).filter((t: any) => staffIdSet.has(t.user_id)).length;
+
+    const pendingObs = pendingObsRes.data || [];
+    const missedObs = missedObsRes.data || [];
+    const draftRows = todayDraftsRes.data || [];
+    const confirmedRows = todayConfirmedRes.data || [];
+
+    const secsOf = (row: any) =>
+      row.exact_seconds != null ? Number(row.exact_seconds) : Math.round(Number(row.hours || 0) * 3600);
+
+    const submittedSeconds = confirmedRows
+      .filter((r: any) => r.source !== "ADMIN_RECONCILED")
+      .reduce((sum: number, r: any) => sum + secsOf(r), 0);
+    const reconciledSeconds = confirmedRows
+      .filter((r: any) => r.source === "ADMIN_RECONCILED")
+      .reduce((sum: number, r: any) => sum + secsOf(r), 0);
 
     return ok(c, {
       staff: filteredStaff,
@@ -579,6 +655,23 @@ app.get("/dashboard/admin-overview", async (c) => {
       remote,
       holidays,
       audit: auditRes.error ? [] : auditRes.data || [],
+      liveSummary: {
+        serverNow: new Date().toISOString(),
+        activeCount,
+        closingCount,
+        onBreakCount,
+        autoClosedTodayCount,
+        runningTimersCount,
+        pendingObligationsCount: pendingObs.length,
+        pendingUnverifiedSeconds: pendingObs.reduce((s: number, o: any) => s + Number(o.captured_seconds || 0), 0),
+        missedObligationsCount: missedObs.length,
+        missedUnverifiedSeconds: missedObs.reduce((s: number, o: any) => s + Number(o.captured_seconds || 0), 0),
+        openReconciliationCount: (openCasesRes.data || []).length,
+        draftLogsCount: draftRows.length,
+        draftSeconds: draftRows.reduce((s: number, r: any) => s + secsOf(r), 0),
+        submittedSeconds,
+        reconciledSeconds,
+      },
     });
   } catch (err) {
     return handleDbError(c, err, "Failed to load admin dashboard");
@@ -608,7 +701,7 @@ app.get("/dashboard/employee-hub", async (c) => {
 
   const [
     holidaysRes,
-    todayAttRes,
+    todayAttAllRes,
     todayLeavesRes,
     monthAttRes,
     standupRes,
@@ -619,6 +712,7 @@ app.get("/dashboard/employee-hub", async (c) => {
     monthLeavesRes,
     yearLeavesRes,
     yestAutoClockRes,
+    myObligationsRes,
   ] = await Promise.all([
     db.from("holidays").select("date, name").gte("date", yearStart).lte("date", yearEnd),
     db
@@ -626,9 +720,7 @@ app.get("/dashboard/employee-hub", async (c) => {
       .select("*")
       .eq("user_id", auth.userId)
       .eq("date", today)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+      .order("clock_in", { ascending: true }),
     db
       .from("leave_requests")
       .select("id, start_date, end_date, days_count, hours, start_time, end_time, status, leave_types(name)")
@@ -652,16 +744,18 @@ app.get("/dashboard/employee-hub", async (c) => {
       .from("daily_logs")
       .select("*, projects(name)")
       .eq("user_id", auth.userId)
-      .eq("log_date", today),
+      .eq("log_date", today)
+      .is("voided_at", null),
     db
       .from("daily_logs")
       .select(
-        "id, hours, category, log_date, project_id, task_id, is_late, status, submitted_at, projects(name)"
+        "id, hours, exact_seconds, category, log_date, project_id, task_id, is_late, status, source, submitted_at, projects(name)"
       )
       .eq("user_id", auth.userId)
       .gte("log_date", monthStart)
       .lte("log_date", monthEnd)
-      .eq("status", "submitted"),
+      .in("status", ["submitted", "approved"])
+      .is("voided_at", null),
     db
       .from("tasks")
       .select(
@@ -698,12 +792,26 @@ app.get("/dashboard/employee-hub", async (c) => {
       .order("clock_in", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    db
+      .from("logging_obligations")
+      .select("id, attendance_id, timer_session_id, project_id, task_id, original_work_date, captured_seconds, status, deadline_at, tasks(title), projects(name)")
+      .eq("user_id", auth.userId)
+      .in("status", ["PENDING_LOG", "MISSED_LOG"])
+      .order("created_at", { ascending: false })
+      .limit(50),
   ]);
+
+  const todayAttendanceRecords = todayAttAllRes.data || [];
+  const todayAttendance =
+    todayAttendanceRecords.find((a: any) => a.status === "ACTIVE" || a.status === "CLOSING" || !a.clock_out) ??
+    todayAttendanceRecords[todayAttendanceRecords.length - 1] ??
+    null;
+  const todayAttIds = todayAttendanceRecords.map((a: any) => a.id).filter(Boolean);
 
   const myProjects = myProjectsRes.data || [];
   const projectIds = myProjects.map((p: any) => p.project_id).filter(Boolean);
 
-  const [teammatesRes, ackRes] = await Promise.all([
+  const [teammatesRes, ackRes, todayBreaksRes] = await Promise.all([
     projectIds.length > 0
       ? db
           .from("project_members")
@@ -719,11 +827,20 @@ app.get("/dashboard/employee-hub", async (c) => {
           .eq("attendance_id", yestAutoClockRes.data.id)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    todayAttIds.length > 0
+      ? db
+          .from("attendance_breaks")
+          .select("id, attendance_id, start_at, end_at")
+          .in("attendance_id", todayAttIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   return ok(c, {
     holidays: holidaysRes.error ? [] : holidaysRes.data || [],
-    todayAttendance: todayAttRes.data ?? null,
+    todayAttendance,
+    todayAttendanceRecords,
+    todayBreaks: todayBreaksRes.data || [],
+    todayObligations: myObligationsRes.data || [],
     todayApprovedLeaves: todayLeavesRes.data || [],
     monthAttendance: monthAttRes.data || [],
     todayStandup: standupRes.data ?? null,
@@ -1074,7 +1191,7 @@ app.get("/executive/overview", async (c) => {
   let logsQuery = db
     .from("daily_logs")
     .select(
-      "id, user_id, project_id, task_id, log_date, hours, category, status, submitted_at, users(department), projects(client_id, is_billable, name, clients(name))"
+      "id, user_id, project_id, task_id, log_date, hours, category, status, submitted_at, users:user_id(department), projects(client_id, is_billable, name, clients(name))"
     )
     .gte("log_date", startDate)
     .lte("log_date", endDate)
@@ -1194,7 +1311,7 @@ app.get("/portfolio/delivery", async (c) => {
       ),
     db
       .from("daily_logs")
-      .select("id, user_id, project_id, hours, log_date, category, status, users(department)")
+      .select("id, user_id, project_id, hours, log_date, category, status, users:user_id(department)")
       .in("status", ["submitted", "approved"]),
     db.from("workflow_statuses").select("id, name, category, color, sort_order"),
     db
@@ -1400,7 +1517,7 @@ app.get("/financials/overview", async (c) => {
 
   let logsQuery = db
     .from("daily_logs")
-    .select("id, user_id, project_id, hours, log_date, users(department)");
+    .select("id, user_id, project_id, hours, log_date, users:user_id(department)");
 
   if (includeApproved) {
     logsQuery = logsQuery.in("status", ["submitted", "approved"]);
@@ -1646,6 +1763,92 @@ app.get("/reports/preview", async (c) => {
     logs: logsRes.data || [],
   });
 });
+
+// ---------------------------------------------------------------------------
+// Exact-Second Canonical Reporting & Operational Monitoring Endpoints
+// ---------------------------------------------------------------------------
+
+app.get(
+  "/reports/attendance-vs-work",
+  requireRoles(["admin", "hr_manager", "project_manager"]),
+  async (c) => {
+    const db = c.get("db");
+    const from = c.req.query("from");
+    const to = c.req.query("to");
+    const department = c.req.query("department") || null;
+    const userId = c.req.query("userId") || null;
+
+    if (!from || !to) {
+      return fail(c, 400, "from and to dates are required", "INVALID_INPUT");
+    }
+
+    const { data, error } = await db.rpc("report_attendance_vs_work", {
+      p_from: from,
+      p_to: to,
+      p_department: department && department !== "all" ? department : null,
+      p_user_id: userId,
+    });
+    if (error) return handleDbError(c, error, "Failed to generate attendance vs. work report");
+    return ok(c, { report: data });
+  }
+);
+
+app.get(
+  "/reports/compliance-exceptions",
+  requireRoles(["admin", "hr_manager", "project_manager"]),
+  async (c) => {
+    const db = c.get("db");
+    const from = c.req.query("from");
+    const to = c.req.query("to");
+    const department = c.req.query("department") || null;
+
+    if (!from || !to) {
+      return fail(c, 400, "from and to dates are required", "INVALID_INPUT");
+    }
+
+    const { data, error } = await db.rpc("report_compliance_and_exceptions", {
+      p_from: from,
+      p_to: to,
+      p_department: department && department !== "all" ? department : null,
+    });
+    if (error) return handleDbError(c, error, "Failed to generate compliance & exceptions report");
+    return ok(c, { report: data });
+  }
+);
+
+app.get(
+  "/reports/project-effort",
+  requireRoles(["admin", "hr_manager", "project_manager"]),
+  async (c) => {
+    const db = c.get("db");
+    const from = c.req.query("from");
+    const to = c.req.query("to");
+    const projectId = c.req.query("projectId") || null;
+
+    if (!from || !to) {
+      return fail(c, 400, "from and to dates are required", "INVALID_INPUT");
+    }
+
+    const { data, error } = await db.rpc("report_project_effort", {
+      p_from: from,
+      p_to: to,
+      p_project_id: projectId && projectId !== "all" ? projectId : null,
+    });
+    if (error) return handleDbError(c, error, "Failed to generate project effort report");
+    return ok(c, { report: data });
+  }
+);
+
+app.get(
+  "/ops/monitoring",
+  requireRoles(["admin", "hr_manager"]),
+  async (c) => {
+    const db = c.get("db");
+    const { data, error } = await db.rpc("get_ops_monitoring_summary");
+    if (error) return handleDbError(c, error, "Failed to load operational monitoring summary");
+    return ok(c, { monitoring: data });
+  }
+);
 
 // ===========================================================================
 // 6. Admin Portal Shell (usePeople, useProjectMetrics, Global Directory Search)

@@ -1,5 +1,7 @@
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Users } from "lucide-react";
 import { formatTimerDuration } from "@/lib/taskTimer";
+import { useWorkSettings } from "@/hooks/useWorkSettings";
+import { formatCompactDuration } from "@/components/employee/attendance/attendanceFormatting";
 import {
   Sheet,
   SheetContent,
@@ -44,6 +46,7 @@ export function TaskActivityDrawer({
   onClose,
   onOpenTaskInProject,
 }: TaskActivityDrawerProps) {
+  const { timezone: policyTz } = useWorkSettings();
   if (!task) return null;
 
   const selectedSessions = allTaskSessions.filter(
@@ -58,6 +61,35 @@ export function TaskActivityDrawer({
   const latest = getLatestSession(allTaskSessions);
   const runningSession = allTaskSessions.find((s) => s.running);
   const isRunning = Boolean(runningSession);
+
+  // Individual vs. Team Effort breakdown across all contributors on this task
+  const contributorBreakdown = Array.from(
+    allTaskSessions.reduce((map, s) => {
+      const key = s.userId || s.userName;
+      const cur = map.get(key) ?? {
+        userId: s.userId,
+        userName: s.userName,
+        totalSeconds: 0,
+        confirmedSeconds: 0,
+        unverifiedSeconds: 0,
+        sessionCount: 0,
+        isRunning: false,
+      };
+      const secs = s.durationSeconds ?? s.durationMinutes * 60;
+      cur.totalSeconds += secs;
+      if ((s.source === "log" || s.source === "timer_log") && !s.isDraft && !s.running) {
+        cur.confirmedSeconds += secs;
+      } else {
+        cur.unverifiedSeconds += secs;
+      }
+      cur.sessionCount += 1;
+      if (s.running) cur.isRunning = true;
+      map.set(key, cur);
+      return map;
+    }, new Map<string, { userId: string; userName: string; totalSeconds: number; confirmedSeconds: number; unverifiedSeconds: number; sessionCount: number; isRunning: boolean }>())
+  )
+    .map(([, v]) => v)
+    .sort((a, b) => b.totalSeconds - a.totalSeconds);
 
   const periodSummaries = (["Today", "This week", "This month"] as const).map((p) => {
     const [a, b] = getPeriodRange(p, todayPKT, todayPKT, todayPKT);
@@ -107,7 +139,7 @@ export function TaskActivityDrawer({
         <SheetHeader className="px-5 py-4 border-b">
           <SheetTitle className="text-base font-semibold">Task activity</SheetTitle>
           <SheetDescription className="text-xs">
-            Task-level activity · PKT (UTC+05:00)
+            Task-level activity · {policyTz || "Asia/Karachi"}
           </SheetDescription>
         </SheetHeader>
 
@@ -158,6 +190,55 @@ export function TaskActivityDrawer({
             liveTotalSeconds={isRunning ? lifetimeSeconds : undefined}
             liveSessionSeconds={runningSession?.durationSeconds}
           />
+
+          {contributorBreakdown.length > 0 && (
+            <>
+              <div className="ac-drawer-heading">
+                <h3 className="flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5 text-muted-foreground" />
+                  Individual vs. Team Effort ({contributorBreakdown.length})
+                </h3>
+                <strong className="text-xs font-semibold">
+                  Team total: {formatCompactDuration(lifetimeSeconds)}
+                </strong>
+              </div>
+              <div className="divide-y divide-border rounded-xl border border-border overflow-hidden mb-3 text-xs">
+                {contributorBreakdown.map((c) => {
+                  const pct =
+                    lifetimeSeconds > 0
+                      ? Math.round((c.totalSeconds / lifetimeSeconds) * 100)
+                      : 0;
+                  return (
+                    <div
+                      key={c.userId || c.userName}
+                      className="px-3 py-2 bg-card flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-foreground truncate flex items-center gap-1.5">
+                          <span>{c.userName}</span>
+                          {c.isRunning && (
+                            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500" title="Currently running" />
+                          )}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {c.sessionCount} session{c.sessionCount === 1 ? "" : "s"}
+                          {c.unverifiedSeconds > 0
+                            ? ` · ${formatCompactDuration(c.confirmedSeconds)} confirmed / ${formatCompactDuration(c.unverifiedSeconds)} live or unverified`
+                            : " · Confirmed"}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 tabular-nums">
+                        <div className="font-semibold text-foreground">
+                          {formatCompactDuration(c.totalSeconds)}
+                        </div>
+                        <div className="text-[10.5px] text-muted-foreground">{pct}% share</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
 
           <div className="ac-drawer-heading">
             <h3>Work sessions</h3>

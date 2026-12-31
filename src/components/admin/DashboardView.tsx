@@ -10,6 +10,7 @@ import { formatDate, toArabicDigits } from "@/lib/formatters";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { toSlug } from "@/lib/utils";
 import { isWorkingDay } from "@/lib/workingDays";
+import { formatCompactDuration } from "@/components/employee/attendance/attendanceFormatting";
 import { donut, lineChart } from "./art";
 import { chartText, Btn, Card, GhostBtn, Head, HealthPill, I, IconBtn, PBar, PIcon, Pill, Row, Seg, Stats, cap, hm, hrs, loc, num, pc, tx, useForms, type Stat } from "./kit";
 import { usePeople, useProjectMetrics } from "./useAdminData";
@@ -43,6 +44,7 @@ export function DashboardView() {
     refetchInterval: 60000,
   });
   const audit = data?.audit || [];
+  const live = data?.liveSummary;
 
   const v = useMemo(() => {
     const staff: any[] = data?.staff || [], ids = new Set(staff.map((u) => u.id)), off = new Set(data?.holidays || []), logs: any[] = (data?.logs || []).filter((l: any) => ids.has(l.user_id));
@@ -79,6 +81,69 @@ export function DashboardView() {
         <div className="hero-actions">{(actions.filter(Boolean) as string[][]).map(([i, a, b, to]) => <button key={to} type="button" className="hero-action" onClick={() => nav(to)}><span className="hero-action-icon"><I n={i} /></span><span className="hero-action-copy"><strong>{a}</strong><small>{tx(b)}</small></span><span className="hero-arrow"><I n="arrowright" sm /></span></button>)}</div>
       </section>
       <Stats link items={stats.filter(Boolean) as Stat[]} />
+      {live && (
+        <div className="section-gap">
+          <Card
+            t="Live operations & work status"
+            s="Real-time attendance states and separated confirmed vs. unverified work today"
+            a={<GhostBtn l="Open Team Activity" on={() => nav("/team-activity")} />}
+          >
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+              <div className="box" style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #e6e6e9", background: "#fafafa" }}>
+                <small style={{ color: "#707076" }}>Active / Wrap-up</small>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>
+                  {num(live.activeCount)} <span style={{ fontSize: 12, fontWeight: 500, color: "#a9720b" }}>/ {num(live.closingCount)} closing</span>
+                </div>
+                <small style={{ color: "#707076" }}>{num(live.onBreakCount)} on break · {num(live.autoClosedTodayCount)} auto-closed</small>
+              </div>
+              <div className="box" style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #e6e6e9", background: "#fafafa" }}>
+                <small style={{ color: "#707076" }}>Running Timers</small>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>{num(live.runningTimersCount)}</div>
+                <small style={{ color: "#707076" }}>Live task captures</small>
+              </div>
+              <div className="box" style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #d1fae5", background: "#ecfdf5" }}>
+                <small style={{ color: "#065f46" }}>Confirmed Work Today</small>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2, color: "#047857" }}>
+                  {formatCompactDuration(live.submittedSeconds + live.reconciledSeconds)}
+                </div>
+                <small style={{ color: "#065f46" }}>
+                  Submitted {formatCompactDuration(live.submittedSeconds)} · Reconciled {formatCompactDuration(live.reconciledSeconds)}
+                </small>
+              </div>
+              <div className="box" style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #dbeafe", background: "#eff6ff" }}>
+                <small style={{ color: "#1e40af" }}>Saved Drafts</small>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2, color: "#1d4ed8" }}>
+                  {num(live.draftLogsCount)} · {formatCompactDuration(live.draftSeconds)}
+                </div>
+                <small style={{ color: "#1e40af" }}>Awaiting submission</small>
+              </div>
+              <div className="box" style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #fde68a", background: "#fffbeb" }}>
+                <small style={{ color: "#92400e" }}>Pending (Unverified)</small>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2, color: "#b45309" }}>
+                  {num(live.pendingObligationsCount)} · {formatCompactDuration(live.pendingUnverifiedSeconds)}
+                </div>
+                <small style={{ color: "#92400e" }}>Not counted as confirmed</small>
+              </div>
+              <div
+                className="box"
+                role="button"
+                tabIndex={0}
+                onClick={() => nav("/exceptions")}
+                onKeyDown={(e) => e.key === "Enter" && nav("/exceptions")}
+                style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #fecaca", background: "#fef2f2", cursor: "pointer" }}
+              >
+                <small style={{ color: "#991b1b" }}>Missed-Log Backlog</small>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2, color: "#b91c1c" }}>
+                  {num(live.openReconciliationCount)} open
+                </div>
+                <small style={{ color: "#991b1b" }}>
+                  {num(live.missedObligationsCount)} missed · {formatCompactDuration(live.missedUnverifiedSeconds)} unverified
+                </small>
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
       <div className={`${f.logs ? "layout-2-1" : ""} section-gap`}>
         {f.logs && <Card t="Workforce activity" s="Hours logged against expected working hours" a={<Seg cur={period} on={setPeriod} items={[{ l: "Week", i: "calendar" }, { l: "Month", i: "calendar" }]} />}>
           <div className="chart-kpis"><div><small>{tx("Hours logged")}</small><strong>{hrs(sum(v.logged))}</strong></div><div><small>{tx("Coverage")}</small><strong className="chart-coverage">{num(`${pc(sum(v.logged), sum(v.exp))}%`)}</strong></div></div>
@@ -96,7 +161,17 @@ export function DashboardView() {
         <Card t="Needs your attention" s="Prioritised operational exceptions" a={<GhostBtn l="View alerts" on={() => nav("/analytics")} />}>
           <Row i="alert" c="red" t={tx("Project timeline at risk")} s={tx(pm.atRisk === 1 ? "{{n}} project requires review" : "{{n}} projects require review", { n: pm.atRisk })} r={<Pill l="High" />} on={() => nav("/projects")} />
           <Row i="calendar" c="orange" t={tx("{{n}} pending approvals", { n: v.pending })} s={tx("Leave and remote working")} r={<Pill l="Pending" />} on={() => nav("/leave/requests")} />
-          <Row i="clock" c="blue" t={tx("Outstanding daily logs")} s={tx("Review only after submission deadline")} r={<I n="right" sm />} on={() => nav("/logs/all")} />
+          {live && live.openReconciliationCount > 0 && (
+            <Row
+              i="shield"
+              c="red"
+              t={`${live.openReconciliationCount} missed-log exception${live.openReconciliationCount === 1 ? "" : "s"}`}
+              s={`${formatCompactDuration(live.missedUnverifiedSeconds)} unverified awaiting manager review`}
+              r={<Pill t="red" l="Review" />}
+              on={() => nav("/exceptions")}
+            />
+          )}
+          <Row i="clock" c="blue" t={tx("Outstanding daily logs")} s={live ? `${live.pendingObligationsCount} pending · ${live.draftLogsCount} drafts today` : tx("Review only after submission deadline")} r={<I n="right" sm />} on={() => nav("/logs/all")} />
           <Row i="users" c="green" t={tx("Review resource allocation")} s={`${busiest || tx("Teams")} · ${tx("Capacity review")}`} r={<I n="right" sm />} on={() => nav("/analytics/department")} />
         </Card>
       </div>}

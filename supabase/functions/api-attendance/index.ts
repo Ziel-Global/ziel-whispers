@@ -38,7 +38,7 @@ app.get("/me/today", async (c) => {
       .from("attendance")
       .select("*")
       .eq("user_id", auth.userId)
-      .is("clock_out", null)
+      .or("status.in.(ACTIVE,CLOSING),and(status.is.null,clock_out.is.null)")
       .not("clock_in", "is", null)
       .order("clock_in", { ascending: false })
       .limit(1)
@@ -69,9 +69,45 @@ app.get("/me/today", async (c) => {
 
   if (openRes.error) return handleDbError(c, openRes.error, "Failed to load attendance status");
 
+  const sessionIds = Array.from(
+    new Set([
+      ...(todayRes.data ?? []).map((r: any) => r.id),
+      ...(openRes.data?.id ? [openRes.data.id] : []),
+    ])
+  );
+
+  let extensions: any[] = [];
+  let obligations: any[] = [];
+  let breaks: any[] = [];
+
+  if (sessionIds.length > 0) {
+    const [extRes, obRes, brkRes] = await Promise.all([
+      db
+        .from("attendance_extensions")
+        .select("id, attendance_id, old_confirmed_end_at, new_confirmed_end_at, reason, created_at")
+        .in("attendance_id", sessionIds)
+        .order("created_at", { ascending: true }),
+      db
+        .from("logging_obligations")
+        .select("id, attendance_id, status, captured_seconds, deadline_at")
+        .in("attendance_id", sessionIds),
+      db
+        .from("attendance_breaks")
+        .select("id, attendance_id, start_at, end_at, closure_reason")
+        .in("attendance_id", sessionIds)
+        .order("start_at", { ascending: true }),
+    ]);
+    extensions = extRes.data ?? [];
+    obligations = obRes.data ?? [];
+    breaks = brkRes.data ?? [];
+  }
+
   return ok(c, {
     openSession: openRes.data ?? null,
     todayRecords: todayRes.data ?? [],
+    extensions,
+    obligations,
+    breaks,
     isTodayHoliday: (holidayRes.data?.length ?? 0) > 0,
     todayApprovedLeaves: leavesRes.data ?? [],
     hasApprovedWfh: Boolean(wfhRes.data),
@@ -95,13 +131,14 @@ app.get("/me/month", async (c) => {
       .select("*")
       .eq("user_id", auth.userId)
       .gte("date", monthStart)
-      .lte("date", monthEnd),
+      .lte("date", monthEnd)
+      .order("clock_in", { ascending: true }),
     includeLogs
       ? db
           .from("daily_logs")
-          .select("log_date, is_late, hours, submitted_at")
+          .select("log_date, is_late, hours, exact_seconds, status, submitted_at")
           .eq("user_id", auth.userId)
-          .eq("status", "submitted")
+          .in("status", ["submitted", "approved"])
           .gte("log_date", monthStart)
           .lte("log_date", monthEnd)
       : Promise.resolve({ data: [], error: null }),
@@ -122,8 +159,40 @@ app.get("/me/month", async (c) => {
 
   if (attRes.error) return handleDbError(c, attRes.error, "Failed to load monthly attendance");
 
+  const monthRecords = attRes.data ?? [];
+  const monthSessionIds = monthRecords.map((r: any) => r.id).filter(Boolean);
+
+  let monthExtensions: any[] = [];
+  let monthObligations: any[] = [];
+  let monthBreaks: any[] = [];
+
+  if (monthSessionIds.length > 0) {
+    const [extRes, obRes, brkRes] = await Promise.all([
+      db
+        .from("attendance_extensions")
+        .select("id, attendance_id, old_confirmed_end_at, new_confirmed_end_at, reason, created_at")
+        .in("attendance_id", monthSessionIds)
+        .order("created_at", { ascending: true }),
+      db
+        .from("logging_obligations")
+        .select("id, attendance_id, status, captured_seconds, deadline_at")
+        .in("attendance_id", monthSessionIds),
+      db
+        .from("attendance_breaks")
+        .select("id, attendance_id, start_at, end_at, closure_reason")
+        .in("attendance_id", monthSessionIds)
+        .order("start_at", { ascending: true }),
+    ]);
+    monthExtensions = extRes.data ?? [];
+    monthObligations = obRes.data ?? [];
+    monthBreaks = brkRes.data ?? [];
+  }
+
   return ok(c, {
-    monthRecords: attRes.data ?? [],
+    monthRecords,
+    monthExtensions,
+    monthObligations,
+    monthBreaks,
     monthLogs: logsRes.data ?? [],
     monthLeaves: leavesRes.data ?? [],
     monthWfh: wfhRes.data ?? [],
@@ -148,69 +217,153 @@ app.get("/me/day-logs", async (c) => {
 });
 
 app.post("/clock-in", async (c) => {
-  const auth = c.get("auth");
   const db = c.get("db");
   const body = await c.req.json().catch(() => null);
+  const idempotencyKey = c.req.header("idempotency-key") || null;
 
-  if (!body?.date || !body?.clock_in || !body?.work_mode) {
-    return fail(c, 400, "date, clock_in, and work_mode are required", "INVALID_INPUT");
+  if (!body?.work_mode) {
+    return fail(c, 400, "work_mode is required", "INVALID_INPUT");
   }
 
-  const { error } = await db.from("attendance").insert({
-    user_id: auth.userId,
-    date: body.date,
-    clock_in: body.clock_in,
-    work_mode: body.work_mode,
-    notes: body.notes || null,
-    translations: body.translations ?? {},
-    log_reminder_time: body.log_reminder_time ?? null,
+  // Server UTC is authoritative — client clock_in / date values are intentionally ignored
+  const { data, error } = await db.rpc("clock_in_session", {
+    p_work_mode: body.work_mode,
+    p_declared_end_at: body.declared_end_at ?? null,
+    p_notes: body.notes ?? null,
+    p_translations: body.translations ?? {},
+    p_ip_address: body.ip_address ?? null,
+    p_idempotency_key: idempotencyKey,
   });
 
   if (error) return handleDbError(c, error, "Failed to clock in");
-
-  await db.from("audit_logs").insert({
-    actor_id: auth.userId,
-    action: "attendance.clocked_in",
-    target_entity: "attendance",
-    metadata: {
-      clock_in: body.clock_in,
-      work_mode: body.work_mode,
-      notes: body.notes || null,
-      date: body.date,
-      ...(body.ip_address ? { ip_address: body.ip_address } : {}),
-    },
-  });
-
-  return ok(c, { clockedIn: true }, 201);
+  return ok(c, data ?? { clockedIn: true }, 201);
 });
 
-app.post("/clock-out/:id", async (c) => {
-  const auth = c.get("auth");
+app.post("/sessions/:id/extend", async (c) => {
   const db = c.get("db");
   const id = c.req.param("id");
   const body = await c.req.json().catch(() => null);
-  const clockOut = typeof body?.clock_out === "string" ? body.clock_out : new Date().toISOString();
+  const idempotencyKey = c.req.header("idempotency-key") || null;
 
-  const { error } = await db
-    .from("attendance")
-    .update({ clock_out: clockOut })
-    .eq("id", id)
-    .eq("user_id", auth.userId);
-
-  if (error) return handleDbError(c, error, "Failed to clock out");
-
-  await db.from("audit_logs").insert({
-    actor_id: auth.userId,
-    action: "attendance.clocked_out",
-    target_entity: "attendance",
-    target_id: id,
-    metadata: {
-      clock_out: clockOut,
-      date: body?.date || null,
-    },
+  const { data, error } = await db.rpc("extend_attendance_session", {
+    p_attendance_id: id,
+    p_expected_version: body?.expected_version ?? null,
+    p_add_minutes: body?.add_minutes ?? null,
+    p_new_end_at: body?.new_end_at ?? null,
+    p_reason: body?.reason ?? null,
+    p_idempotency_key: idempotencyKey,
   });
 
-  return ok(c, { clockedOut: true });
+  if (error) return handleDbError(c, error, "Failed to extend working session");
+  return ok(c, data);
+});
+
+app.get("/sessions/clock-out/preview", async (c) => {
+  const db = c.get("db");
+  const attendanceId = c.req.query("attendanceId") || null;
+
+  const { data, error } = await db.rpc("preview_clock_out", {
+    p_attendance_id: attendanceId,
+  });
+
+  if (error) return handleDbError(c, error, "Failed to preview clock-out");
+  return ok(c, { preview: data });
+});
+
+app.post("/sessions/:id/clock-out", async (c) => {
+  const db = c.get("db");
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => null);
+  const idempotencyKey = c.req.header("idempotency-key") || null;
+
+  const { data, error } = await db.rpc("confirm_clock_out", {
+    p_attendance_id: id,
+    p_expected_version: body?.expected_version ?? null,
+    p_timer_action: body?.timer_action ?? "PAUSE",
+    p_confirm: Boolean(body?.confirm),
+    p_submit_drafts: Boolean(body?.submit_drafts),
+    p_idempotency_key: idempotencyKey,
+  });
+
+  if (error) return handleDbError(c, error, "Failed to clock out");
+  return ok(c, data);
+});
+
+app.post("/sessions/:id/close-with-missed-log", async (c) => {
+  const db = c.get("db");
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => null);
+  const idempotencyKey = c.req.header("idempotency-key") || null;
+
+  const { data, error } = await db.rpc("close_with_missed_log", {
+    p_attendance_id: id,
+    p_expected_version: body?.expected_version ?? null,
+    p_confirm: Boolean(body?.confirm),
+    p_idempotency_key: idempotencyKey,
+  });
+
+  if (error) return handleDbError(c, error, "Failed to close session");
+  return ok(c, data);
+});
+
+app.post("/breaks/start", async (c) => {
+  const db = c.get("db");
+  const body = await c.req.json().catch(() => null);
+  const idempotencyKey = c.req.header("idempotency-key") || null;
+
+  const { data, error } = await db.rpc("start_break", {
+    p_attendance_id: body?.attendance_id ?? null,
+    p_expected_version: body?.expected_version ?? null,
+    p_idempotency_key: idempotencyKey,
+  });
+
+  if (error) return handleDbError(c, error, "Failed to start break");
+  return ok(c, data, 201);
+});
+
+app.post("/breaks/end", async (c) => {
+  const db = c.get("db");
+  const body = await c.req.json().catch(() => null);
+  const idempotencyKey = c.req.header("idempotency-key") || null;
+
+  const { data, error } = await db.rpc("end_break", {
+    p_break_id: body?.break_id ?? null,
+    p_idempotency_key: idempotencyKey,
+  });
+
+  if (error) return handleDbError(c, error, "Failed to end break");
+  return ok(c, data);
+});
+
+app.post("/sign-out-safe-pause", async (c) => {
+  const db = c.get("db");
+  const idempotencyKey = c.req.header("idempotency-key") || null;
+
+  const { data, error } = await db.rpc("safe_pause_on_signout", {
+    p_idempotency_key: idempotencyKey,
+  });
+
+  if (error) return handleDbError(c, error, "Failed to pause active timer before sign-out");
+  return ok(c, data);
+});
+
+app.post("/clock-out/:id", async (c) => {
+  const db = c.get("db");
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => null);
+  const idempotencyKey = c.req.header("idempotency-key") || null;
+
+  const { data, error } = await db.rpc("confirm_clock_out", {
+    p_attendance_id: id,
+    p_expected_version: body?.expected_version ?? null,
+    p_timer_action: body?.timer_action ?? "PAUSE",
+    p_confirm: true,
+    p_submit_drafts: Boolean(body?.submit_drafts),
+    p_idempotency_key: idempotencyKey,
+  });
+
+  if (error) return handleDbError(c, error, "Failed to clock out");
+  return ok(c, { clockedOut: true, ...(data ?? {}) });
 });
 
 // ---------------------------------------------------------------------------
@@ -263,6 +416,113 @@ app.post("/auto-clockouts/:attendanceId/ack", async (c) => {
 // Attendance Admin
 // ---------------------------------------------------------------------------
 
+async function fetchAdminAttendanceBundle(
+  db: any,
+  auth: any,
+  fromDate: string,
+  toDate: string
+) {
+  const isPrivileged = auth.role === "admin" || auth.role === "hr_manager";
+
+  const [recordsRes, openRes, usersRes, waiversRes, fullLeavesRes] = await Promise.all([
+    db
+      .from("attendance")
+      .select(
+        "*, users!attendance_user_id_fkey(full_name, department, email, role, is_oversight, shift_start, has_custom_shift)"
+      )
+      .gte("date", fromDate)
+      .lte("date", toDate)
+      .order("date", { ascending: false })
+      .order("clock_in", { ascending: true }),
+    db
+      .from("attendance")
+      .select("*, users!attendance_user_id_fkey(full_name, department, role, is_oversight)")
+      .or("status.in.(ACTIVE,CLOSING),and(status.is.null,clock_out.is.null)")
+      .not("clock_in", "is", null)
+      .order("clock_in", { ascending: true }),
+    db
+      .from("users")
+      .select("id, full_name, department, role, is_oversight, shift_start, has_custom_shift")
+      .eq("status", "active")
+      .in("role", ALLOWED_ATTENDANCE_ROLES)
+      .lte("join_date", toDate),
+    isPrivileged
+      ? (() => {
+          let q = db
+            .from("late_waivers")
+            .select("attendance_id, reason, note, waived_at, waiver:users!late_waivers_waived_by_fkey(full_name)")
+            .gte("attendance_date", fromDate)
+            .lte("attendance_date", toDate)
+            .is("unwaived_at", null);
+          if (auth.tenantId) q = q.eq("tenant_id", auth.tenantId);
+          return q;
+        })()
+      : Promise.resolve({ data: [], error: null }),
+    db
+      .from("leave_requests")
+      .select("user_id, start_date, end_date")
+      .eq("status", "approved")
+      .is("hours", null)
+      .lte("start_date", toDate)
+      .gte("end_date", fromDate),
+  ]);
+
+  if (recordsRes.error) return { error: recordsRes.error };
+
+  const records = (recordsRes.data ?? []).filter((r: any) =>
+    ALLOWED_ATTENDANCE_ROLES.includes(r.users?.role)
+  );
+  const openSessions = (openRes.data ?? []).filter((s: any) =>
+    ALLOWED_ATTENDANCE_ROLES.includes(s.users?.role)
+  );
+  const waivers = waiversRes.error
+    ? {}
+    : Object.fromEntries((waiversRes.data ?? []).map((w: any) => [w.attendance_id, w]));
+
+  const sessionIds = Array.from(new Set(records.map((r: any) => r.id).filter(Boolean)));
+  let extensions: any[] = [];
+  let breaks: any[] = [];
+  let obligations: any[] = [];
+
+  if (sessionIds.length > 0) {
+    const [extRes, brkRes, obRes] = await Promise.all([
+      db
+        .from("attendance_extensions")
+        .select("id, attendance_id, old_confirmed_end_at, new_confirmed_end_at, reason, created_at")
+        .in("attendance_id", sessionIds)
+        .order("created_at", { ascending: true }),
+      db
+        .from("attendance_breaks")
+        .select("id, attendance_id, start_at, end_at, closure_reason")
+        .in("attendance_id", sessionIds)
+        .order("start_at", { ascending: true }),
+      db
+        .from("logging_obligations")
+        .select("id, attendance_id, status, captured_seconds, deadline_at")
+        .in("attendance_id", sessionIds),
+    ]);
+    extensions = extRes.data ?? [];
+    breaks = brkRes.data ?? [];
+    obligations = obRes.data ?? [];
+  }
+
+  return {
+    error: null,
+    data: {
+      from: fromDate,
+      to: toDate,
+      records,
+      openSessions,
+      activeUsers: usersRes.data ?? [],
+      waivers,
+      fullDayLeaveUserIds: Array.from(new Set((fullLeavesRes.data ?? []).map((l: any) => l.user_id))),
+      extensions,
+      breaks,
+      obligations,
+    },
+  };
+}
+
 app.get(
   "/admin/day",
   requireRoles(["admin", "hr_manager", "project_manager"]),
@@ -272,67 +532,114 @@ app.get(
     const date = c.req.query("date");
     if (!date) return fail(c, 400, "date is required", "INVALID_INPUT");
 
-    const isPrivileged = auth.role === "admin" || auth.role === "hr_manager";
+    const res = await fetchAdminAttendanceBundle(db, auth, date, date);
+    if (res.error) return handleDbError(c, res.error, "Failed to load attendance records");
+    return ok(c, res.data);
+  }
+);
 
-    const [recordsRes, openRes, usersRes, waiversRes, fullLeavesRes] = await Promise.all([
+app.get(
+  "/admin/range",
+  requireRoles(["admin", "hr_manager", "project_manager"]),
+  async (c) => {
+    const auth = c.get("auth");
+    const db = c.get("db");
+    const from = c.req.query("from") || c.req.query("date");
+    const to = c.req.query("to") || from;
+    if (!from || !to) return fail(c, 400, "from and to dates are required", "INVALID_INPUT");
+    if (from > to) return fail(c, 400, "from date cannot be after to date", "INVALID_INPUT");
+
+    const res = await fetchAdminAttendanceBundle(db, auth, from, to);
+    if (res.error) return handleDbError(c, res.error, "Failed to load attendance records");
+    return ok(c, res.data);
+  }
+);
+
+app.get(
+  "/admin/:id/detail",
+  requireRoles(["admin", "hr_manager", "project_manager"]),
+  async (c) => {
+    const db = c.get("db");
+    const id = c.req.param("id");
+
+    const { data: attendance, error: attErr } = await db
+      .from("attendance")
+      .select(
+        "*, users!attendance_user_id_fkey(id, full_name, department, email, role, designation, avatar_url)"
+      )
+      .eq("id", id)
+      .maybeSingle();
+
+    if (attErr) return handleDbError(c, attErr, "Failed to load attendance session");
+    if (!attendance) return fail(c, 404, "Attendance session not found", "NOT_FOUND");
+
+    const [extRes, brkRes, segRes, obRes, logRes, auditRes] = await Promise.all([
       db
-        .from("attendance")
-        .select(
-          "*, users!attendance_user_id_fkey(full_name, department, email, role, is_oversight, shift_start, has_custom_shift)"
-        )
-        .eq("date", date)
-        .order("clock_in", { ascending: true }),
+        .from("attendance_extensions")
+        .select("*, actor:users!attendance_extensions_actor_id_fkey(full_name)")
+        .eq("attendance_id", id)
+        .order("created_at", { ascending: true }),
       db
-        .from("attendance")
-        .select("*, users!attendance_user_id_fkey(full_name, department, role, is_oversight)")
-        .is("clock_out", null)
-        .not("clock_in", "is", null)
-        .order("clock_in", { ascending: true }),
+        .from("attendance_breaks")
+        .select("*")
+        .eq("attendance_id", id)
+        .order("start_at", { ascending: true }),
       db
-        .from("users")
-        .select("id, full_name, department, role, is_oversight, shift_start, has_custom_shift")
-        .eq("status", "active")
-        .in("role", ALLOWED_ATTENDANCE_ROLES)
-        .lte("join_date", date),
-      isPrivileged
-        ? (() => {
-            let q = db
-              .from("late_waivers")
-              .select("attendance_id, reason, note, waived_at, waiver:users!late_waivers_waived_by_fkey(full_name)")
-              .eq("attendance_date", date)
-              .is("unwaived_at", null);
-            if (auth.tenantId) q = q.eq("tenant_id", auth.tenantId);
-            return q;
-          })()
-        : Promise.resolve({ data: [], error: null }),
+        .from("task_timer_sessions")
+        .select("id, task_id, project_id, status, started_at, ended_at, effective_end_at, accumulated_seconds, closure_reason, tasks(title), projects(name)")
+        .eq("attendance_id", id)
+        .order("started_at", { ascending: true }),
       db
-        .from("leave_requests")
-        .select("user_id")
-        .eq("status", "approved")
-        .is("hours", null)
-        .lte("start_date", date)
-        .gte("end_date", date),
+        .from("logging_obligations")
+        .select("id, timer_session_id, project_id, task_id, original_work_date, captured_seconds, status, deadline_at, reconciled_outcome, tasks(title), projects(name)")
+        .eq("attendance_id", id)
+        .order("created_at", { ascending: true }),
+      db
+        .from("daily_logs")
+        .select("id, log_date, project_id, task_id, category, hours, exact_seconds, status, source, submitted_by_actor, description, submitted_at, voided_at, projects(name), tasks(title)")
+        .eq("attendance_id", id)
+        .order("created_at", { ascending: true }),
+      db
+        .from("audit_logs")
+        .select("id, action, command, reason, created_at, actor_id, before_state, after_state, metadata, actor:users!audit_logs_actor_id_fkey(full_name)")
+        .eq("target_id", id)
+        .order("created_at", { ascending: false })
+        .limit(25),
     ]);
 
-    if (recordsRes.error) return handleDbError(c, recordsRes.error, "Failed to load attendance records");
-
-    const records = (recordsRes.data ?? []).filter((r: any) =>
-      ALLOWED_ATTENDANCE_ROLES.includes(r.users?.role)
-    );
-    const openSessions = (openRes.data ?? []).filter((s: any) =>
-      ALLOWED_ATTENDANCE_ROLES.includes(s.users?.role)
-    );
-    const waivers = waiversRes.error
-      ? {}
-      : Object.fromEntries((waiversRes.data ?? []).map((w: any) => [w.attendance_id, w]));
-
     return ok(c, {
-      records,
-      openSessions,
-      activeUsers: usersRes.data ?? [],
-      waivers,
-      fullDayLeaveUserIds: (fullLeavesRes.data ?? []).map((l: any) => l.user_id),
+      detail: {
+        attendance,
+        extensions: extRes.data ?? [],
+        breaks: brkRes.data ?? [],
+        timerSegments: segRes.data ?? [],
+        obligations: obRes.data ?? [],
+        linkedLogs: logRes.data ?? [],
+        auditTrail: auditRes.data ?? [],
+      },
     });
+  }
+);
+
+app.post(
+  "/admin/:id/terminate",
+  requireRoles(["admin", "hr_manager"]),
+  async (c) => {
+    const db = c.get("db");
+    const id = c.req.param("id");
+    const body = await c.req.json().catch(() => null);
+    const idempotencyKey = c.req.header("idempotency-key") || null;
+
+    const { data, error } = await db.rpc("admin_terminate_attendance", {
+      p_attendance_id: id,
+      p_effective_end_at: body?.effective_end_at ?? null,
+      p_reason: body?.reason ?? null,
+      p_evidence: body?.evidence ?? null,
+      p_idempotency_key: idempotencyKey,
+    });
+
+    if (error) return handleDbError(c, error, "Failed to end attendance session");
+    return ok(c, data);
   }
 );
 
@@ -357,42 +664,27 @@ app.get(
 );
 
 app.patch("/admin/:id", requireRoles(["admin", "hr_manager"]), async (c) => {
-  const auth = c.get("auth");
   const db = c.get("db");
   const id = c.req.param("id");
   const body = await c.req.json().catch(() => null);
+  const idempotencyKey = c.req.header("idempotency-key") || null;
   if (!body || typeof body !== "object") return fail(c, 400, "Invalid payload", "INVALID_INPUT");
 
-  const { error } = await db
-    .from("attendance")
-    .update({
-      clock_in: body.clock_in,
-      clock_out: body.clock_out ?? null,
-      work_mode: body.work_mode,
-      notes: body.notes || null,
-      translations: body.translations ?? {},
-      edited_by: auth.userId,
-    })
-    .eq("id", id);
-
-  if (error) return handleDbError(c, error, "Failed to update attendance record");
-
-  await db.from("audit_logs").insert({
-    actor_id: auth.userId,
-    action: "attendance.edited",
-    target_entity: "attendance",
-    target_id: id,
-    metadata: {
-      employee: body.employee_label || null,
-      date: body.date || null,
-      new_clock_in: body.clock_in,
-      new_clock_out: body.clock_out ?? null,
-      work_mode: body.work_mode,
-      notes: body.notes || null,
-    },
+  const { data, error } = await db.rpc("admin_correct_attendance", {
+    p_attendance_id: id,
+    p_clock_in: body.clock_in,
+    p_clock_out: body.clock_out ?? null,
+    p_work_mode: body.work_mode ?? null,
+    p_notes: body.notes ?? null,
+    p_translations: body.translations ?? null,
+    p_reason: body.reason ?? null,
+    p_evidence: body.evidence ?? null,
+    p_expected_version: body.expected_version ?? null,
+    p_idempotency_key: idempotencyKey,
   });
 
-  return ok(c, { id });
+  if (error) return handleDbError(c, error, "Failed to update attendance record");
+  return ok(c, data ?? { id });
 });
 
 // ---------------------------------------------------------------------------

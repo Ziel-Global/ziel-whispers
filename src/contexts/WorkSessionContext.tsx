@@ -331,16 +331,19 @@ export function WorkSessionProvider({ children }: { children: React.ReactNode })
 
   const requestSignOutWithGuard = useCallback(
     async (onProceedSignOut: () => Promise<void>) => {
-      const hasRunningOrPending = Boolean(
-        state?.running_timer || (state?.pending_count ?? 0) > 0
+      const hasActiveWork = Boolean(
+        (state?.attendance &&
+          (state.attendance.status === "ACTIVE" || state.attendance.status === "CLOSING")) ||
+          state?.running_timer ||
+          (state?.pending_count ?? 0) > 0
       );
-      if (hasRunningOrPending && signOutGuardHandlerRef.current) {
+      if (hasActiveWork && signOutGuardHandlerRef.current) {
         signOutGuardHandlerRef.current(onProceedSignOut);
         return;
       }
       await onProceedSignOut();
     },
-    [state?.running_timer, state?.pending_count]
+    [state?.attendance, state?.running_timer, state?.pending_count]
   );
 
   const registerQuickLogHandler = useCallback((handler: QuickLogHandler | null) => {

@@ -3,7 +3,8 @@ import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { attendanceApi } from "@/lib/api/attendance";
+import { attendanceApi, type AttendanceBreakSummaryDto, type AttendanceExtensionDto, type AttendanceObligationSummaryDto } from "@/lib/api/attendance";
+import { formatCompactDuration, formatSessionEndReason, formatTimeInZone12h } from "@/components/employee/attendance/attendanceFormatting";
 import i18n from "@/i18n";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useDepartments } from "@/hooks/useDepartments";
@@ -46,31 +47,470 @@ export function UsersView({ staff, clients, loading, tab, setTab, onImport, onSt
   );
 }
 
-export function AttendanceView({ users, records, loading, date, setDate, onExport, onEdit, canWaive, waivers, onWaive, stale }: { users: any[]; records: any[]; loading: boolean; date: string; setDate: (d: string) => void; onExport: (rows: any[]) => void; onEdit: (r: any) => void; canWaive: (r: any) => boolean; waivers: Record<string, any>; onWaive: (r: any) => void; stale: any[] }) {
-  const people = usePeople(), f = useTenantFeatures(), { getDepartmentLabel } = useDepartments(), { language } = useLanguage();
-  const { data: leave = [] } = useQuery({
-    queryKey: ["admin-full-leaves", date],
-    queryFn: async () => { const res = await attendanceApi.getAdminDay(date); return res.fullDayLeaveUserIds; },
-    enabled: f.leave && !!date,
+function isOvernightInZone(clockIn?: string | null, endIso?: string | null, tz = "Asia/Karachi"): boolean {
+  if (!clockIn || !endIso) return false;
+  try {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    return fmt.format(new Date(clockIn)) !== fmt.format(new Date(endIso));
+  } catch {
+    return false;
+  }
+}
+
+export function AttendanceView({
+  users,
+  records,
+  extensions = [],
+  breaks = [],
+  obligations = [],
+  loading,
+  fromDate,
+  toDate,
+  setDateRange,
+  fullDayLeaveUserIds = [],
+  onExport,
+  onInspect,
+  onEdit,
+  canManage = false,
+  canWaive,
+  waivers,
+  onWaive,
+  stale,
+}: {
+  users: any[];
+  records: any[];
+  extensions?: AttendanceExtensionDto[];
+  breaks?: AttendanceBreakSummaryDto[];
+  obligations?: AttendanceObligationSummaryDto[];
+  loading: boolean;
+  fromDate: string;
+  toDate: string;
+  setDateRange: (from: string, to: string) => void;
+  fullDayLeaveUserIds?: string[];
+  onExport: (rows: any[]) => void;
+  onInspect: (attendanceId: string) => void;
+  onEdit: (r: any) => void;
+  canManage?: boolean;
+  canWaive: (r: any) => boolean;
+  waivers: Record<string, any>;
+  onWaive: (r: any) => void;
+  stale: any[];
+}) {
+  const people = usePeople(), { getDepartmentLabel } = useDepartments(), { language } = useLanguage();
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  const isSingleDay = fromDate === toDate;
+
+  const breaksByAtt = new Map<string, number>();
+  for (const b of breaks) {
+    if (!b.start_at) continue;
+    const secs = Math.max(0, Math.floor(((b.end_at ? Date.parse(b.end_at) : Date.now()) - Date.parse(b.start_at)) / 1000));
+    breaksByAtt.set(b.attendance_id, (breaksByAtt.get(b.attendance_id) ?? 0) + secs);
+  }
+
+  const extCountByAtt = new Map<string, number>();
+  for (const e of extensions) {
+    extCountByAtt.set(e.attendance_id, (extCountByAtt.get(e.attendance_id) ?? 0) + 1);
+  }
+
+  const obsByAtt = new Map<string, { pending: number; missed: number }>();
+  for (const o of obligations) {
+    const cur = obsByAtt.get(o.attendance_id) ?? { pending: 0, missed: 0 };
+    if (o.status === "PENDING_LOG") cur.pending += 1;
+    if (o.status === "MISSED_LOG") cur.missed += 1;
+    obsByAtt.set(o.attendance_id, cur);
+  }
+
+  // Group sessions by (user_id, date) so split shifts display cleanly with expand/inspect
+  const groupMap = new Map<string, any[]>();
+  for (const r of records) {
+    const key = `${r.user_id}::${r.date}`;
+    const arr = groupMap.get(key) ?? [];
+    arr.push(r);
+    groupMap.set(key, arr);
+  }
+
+  const groupedPresentRows = Array.from(groupMap.entries()).map(([groupKey, sessions]) => {
+    const sorted = [...sessions].sort((a, b) => String(a.clock_in || "").localeCompare(String(b.clock_in || "")));
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    const tz = last.iana_timezone || first.iana_timezone || "Asia/Karachi";
+    const totalGrossSecs = sorted.reduce((sum, s) => {
+      if (!s.clock_in) return sum;
+      const endIso = s.effective_end_at || s.clock_out;
+      const endMs = endIso ? Date.parse(endIso) : Date.now();
+      return sum + Math.max(0, Math.floor((endMs - Date.parse(s.clock_in)) / 1000));
+    }, 0);
+    const totalBreakSecs = sorted.reduce((sum, s) => sum + (breaksByAtt.get(s.id) ?? 0), 0);
+    const totalNetSecs = Math.max(0, totalGrossSecs - totalBreakSecs);
+    const hasOvernight = sorted.some((s) => isOvernightInZone(s.clock_in, s.effective_end_at || s.clock_out, s.iana_timezone || tz));
+    const hasCorrected = sorted.some((s) => Boolean(s.original_clock_in || s.original_clock_out || s.correction_reason));
+    const totalExts = sorted.reduce((sum, s) => sum + (extCountByAtt.get(s.id) ?? 0), 0);
+    const pendingLogs = sorted.reduce((sum, s) => sum + (obsByAtt.get(s.id)?.pending ?? 0), 0);
+    const missedLogs = sorted.reduce((sum, s) => sum + (obsByAtt.get(s.id)?.missed ?? 0), 0);
+    const openBlock = sorted.find((s) => s.status === "ACTIVE" || s.status === "CLOSING" || !s.clock_out) ?? null;
+
+    return {
+      ...last,
+      id: first.id,
+      groupKey,
+      sessions: sorted,
+      primarySession: openBlock || last,
+      firstClockIn: first.clock_in,
+      lastEffectiveEnd: openBlock ? null : (last.effective_end_at || last.clock_out || null),
+      tz,
+      totalGrossSecs,
+      totalBreakSecs,
+      totalNetSecs,
+      hasOvernight,
+      hasCorrected,
+      totalExts,
+      pendingLogs,
+      missedLogs,
+      is_late: sorted.some((s) => s.is_late),
+      minutes_late: Math.max(...sorted.map((s) => Number(s.minutes_late ?? 0))),
+      status: openBlock ? openBlock.status : last.status,
+      closure_reason: openBlock ? null : last.closure_reason,
+    };
   });
-  const seen = new Set(records.map((r) => r.user_id)), rows = [...records, ...users.filter((u) => !seen.has(u.id)).map((u) => ({ id: "absent-" + u.id, user_id: u.id, users: u, date, clock_in: null, clock_out: null }))];
-  const status = (r: any) => (r.clock_in ? (r.is_late ? "Late" : "Present") : leave.includes(r.user_id) ? "On Leave" : "Absent"), here = new Map<string, any>(rows.map((r) => [r.user_id, r])), count = (...k: string[]) => [...here.values()].filter((r) => k.includes(status(r))).length;
-  const worked = (r: any) => (r.clock_in ? Math.max(0, ((r.clock_out ? +new Date(r.clock_out) : Date.now()) - +new Date(r.clock_in)) / 36e5) : 0), who = (r: any) => loc(people.by.get(r.user_id)) || r.users?.full_name, dep = (r: any) => getDepartmentLabel(r.users?.department, language);
-  const correct = (r?: any) => (r?.clock_in ? onEdit(r) : toast.info(tx("There is no clock-in to correct for this day.")));
+
+  const seenSingleDayUsers = new Set(records.map((r) => r.user_id));
+  const absentRows = isSingleDay
+    ? users
+        .filter((u) => !seenSingleDayUsers.has(u.id))
+        .map((u) => ({
+          id: "absent-" + u.id,
+          groupKey: `absent::${u.id}`,
+          user_id: u.id,
+          users: u,
+          date: fromDate,
+          clock_in: null,
+          clock_out: null,
+          sessions: [],
+          primarySession: null,
+          firstClockIn: null,
+          lastEffectiveEnd: null,
+          tz: "Asia/Karachi",
+          totalGrossSecs: 0,
+          totalBreakSecs: 0,
+          totalNetSecs: 0,
+          hasOvernight: false,
+          hasCorrected: false,
+          totalExts: 0,
+          pendingLogs: 0,
+          missedLogs: 0,
+        }))
+    : [];
+
+  const rows = [...groupedPresentRows, ...absentRows];
+
+  const status = (r: any) => {
+    if (!r.firstClockIn) return fullDayLeaveUserIds.includes(r.user_id) ? "On Leave" : "Absent";
+    if (r.status === "CLOSING") return "Wrap-up";
+    if (r.status === "ACTIVE") return "Active";
+    return r.is_late ? "Late" : "Present";
+  };
+
+  const count = (...k: string[]) => rows.filter((r) => k.includes(status(r))).length;
+  const who = (r: any) => loc(people.by.get(r.user_id)) || r.users?.full_name;
+  const dep = (r: any) => getDepartmentLabel(r.users?.department, language);
+
+  const toggleExpand = (groupKey: string) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
+      return next;
+    });
+  };
+
+  const applyPreset = (daysBack: number) => {
+    const todayStr = getPKTDateString();
+    if (daysBack === 0) {
+      setDateRange(todayStr, todayStr);
+      return;
+    }
+    const [y, m, d] = todayStr.split("-").map(Number);
+    const start = new Date(Date.UTC(y, m - 1, d - daysBack));
+    setDateRange(start.toISOString().slice(0, 10), todayStr);
+  };
+
+  const openDetailOrInfo = (r?: any) => {
+    if (r?.primarySession?.id) onInspect(r.primarySession.id);
+    else toast.info(tx("There is no recorded session to inspect for this row."));
+  };
+
   return (
     <div className="z1">
-      <Head t="Attendance" s="Review daily attendance, working patterns and exceptions."><Btn l="Export attendance" i="download" on={() => onExport(rows)} /><Btn l="Attendance correction" i="plus" c="primary" on={() => correct(records.find((r) => r.clock_in))} /></Head>
-      <Stats mini items={[{ l: "Expected", v: here.size, s: "Active workforce", i: "users", t: "blue" }, { l: "Present", v: count("Present", "Late"), s: "Clocked in", i: "checkcircle", t: "green" }, { l: "Remote", v: [...here.values()].filter((r) => r.clock_in && r.work_mode === "remote").length, s: "Working remotely", i: "home", t: "blue" }, { l: "On leave", v: count("On Leave"), s: "Approved leave", i: "calendar", t: "orange" }, { l: "Absent / Late", v: count("Absent", "Late"), s: "Requires review", i: "alert", t: "red" }]} />
-      {stale.length > 0 && <div className="alert-box section-gap"><I n="alert" /><div><strong>{tx("Open sessions from earlier days")}</strong>{stale.map((s) => <p key={s.id}>{tx("{{name}}: clocked in {{date}} at {{time}}, no clock out", { name: who(s), date: toArabicDigits(s.date), time: hm(s.clock_in) })}</p>)}</div></div>}
-      <div className="section-gap"><Table onExport={onExport} loading={loading} name="attendance" ph="Search records..." rows={rows} onRow={correct} filters={[{ all: "All statuses", opts: ["Present", "Late", "Absent", "On Leave"], f: status }, { all: "All working modes", opts: ["On-site", "Remote"], f: (r) => modeLabel(r.work_mode) }]}
-        end={<input type="date" aria-label={tx("Attendance date")} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />}
-        act={(r) => (r.clock_in ? <div className="action-row"><IconBtn l="Correct attendance" i="edit" on={() => onEdit(r)} />{canWaive(r) && <Btn c="sm" l={waivers[r.id] ? "Unwaive" : "Waive"} on={() => onWaive(r)} />}</div> : null)}
-        cols={[
-          { h: "Employee", v: (r) => `${who(r)} ${dep(r)}`, c: (r) => <Person n={who(r)} src={people.by.get(r.user_id)?.avatar_url} sub={<>{dep(r)}{r.notes && ` · ${loc(r, "notes")}`}{r.auto_clocked_out && ` · ${tx("Clocked out automatically")}`}</>} /> },
-          { h: "Mode", v: (r) => tx(modeLabel(r.work_mode)), c: (r) => (r.work_mode ? <span className="flex"><I n={r.work_mode === "remote" ? "home" : "building"} />{tx(modeLabel(r.work_mode))}</span> : "—") },
-          { h: "Clock in", v: (r) => hm(r.clock_in) }, { h: "Clock out", v: (r) => hm(r.clock_out) }, { h: "Hours", v: worked, c: (r) => hrs(worked(r)) },
-          { h: "Status", v: (r) => tx(status(r)), c: (r) => <span className="flex"><Pill t={status(r) === "Late" ? "amber" : undefined} l={status(r) === "Late" ? tx("Late · {{n}}m", { n: r.minutes_late ?? 0 }) : status(r)} />{waivers[r.id] && <span title={[i18n.t(`attendance:waive.reasons.${waivers[r.id].reason}` as any, { defaultValue: cap(waivers[r.id].reason) }), waivers[r.id].waiver?.full_name].filter(Boolean).join(" · ")}><Pill l="Waived" t="blue" /></span>}</span> },
-        ]} /></div>
+      <Head t="Attendance" s="Review attendance sessions, split blocks, breaks, and audited corrections.">
+        <Btn l="Export attendance" i="download" on={() => onExport(records)} />
+        {canManage && (
+          <Btn
+            l="Attendance correction"
+            i="plus"
+            c="primary"
+            on={() => {
+              const first = records.find((r) => r.clock_in);
+              if (first) onEdit(first);
+              else toast.info(tx("There is no clock-in to correct in the selected date range."));
+            }}
+          />
+        )}
+      </Head>
+
+      <Stats
+        mini
+        items={[
+          { l: isSingleDay ? "Expected" : "Employee-days", v: rows.length, s: isSingleDay ? "Active workforce" : `${fromDate} → ${toDate}`, i: "users", t: "blue" },
+          { l: "Present / Active", v: count("Present", "Active", "Late", "Wrap-up"), s: `${records.length} total session${records.length === 1 ? "" : "s"}`, i: "checkcircle", t: "green" },
+          { l: "Split / Overnight", v: groupedPresentRows.filter((r) => r.sessions.length > 1 || r.hasOvernight).length, s: "Multi-block or overnight", i: "clock", t: "blue" },
+          { l: "Auto-closed / Admin", v: records.filter((r) => ["AUTO_CUTOFF", "ADMIN_TERMINATION", "EXCEPTION_CLOSURE"].includes(r.closure_reason)).length, s: "System or admin closures", i: "shield", t: "orange" },
+          { l: isSingleDay ? "Absent / Late" : "Late / Missed logs", v: isSingleDay ? count("Absent", "Late") : groupedPresentRows.filter((r) => r.is_late || r.missedLogs > 0).length, s: "Requires review", i: "alert", t: "red" },
+        ]}
+      />
+
+      {stale.length > 0 && (
+        <div className="alert-box section-gap">
+          <I n="alert" />
+          <div>
+            <strong>{tx("Open sessions from earlier days")}</strong>
+            {stale.map((s) => (
+              <p key={s.id} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span>
+                  {who(s)}: clocked in {toArabicDigits(s.date)} at {formatTimeInZone12h(s.clock_in, s.iana_timezone || "Asia/Karachi")} ({s.status === "CLOSING" ? "Wrap-up" : "Active"})
+                </span>
+                <button type="button" className="link" onClick={() => onInspect(s.id)}>
+                  Inspect / End Early →
+                </button>
+              </p>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="section-gap">
+        <Table
+          onExport={() => onExport(records)}
+          loading={loading}
+          name="attendance"
+          ph="Search employee, department, or notes..."
+          rows={rows}
+          onRow={(r) => {
+            if (r.sessions?.length > 1) toggleExpand(r.groupKey);
+            else openDetailOrInfo(r);
+          }}
+          filters={[
+            { all: "All statuses", opts: ["Active", "Wrap-up", "Present", "Late", "Absent", "On Leave"], f: status },
+            { all: "All working modes", opts: ["On-site", "Remote"], f: (r) => modeLabel(r.work_mode) },
+          ]}
+          end={
+            <div className="flex" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <button type="button" className="btn sm" onClick={() => applyPreset(0)}>Today</button>
+              <button type="button" className="btn sm" onClick={() => applyPreset(6)}>7d</button>
+              <button type="button" className="btn sm" onClick={() => applyPreset(29)}>30d</button>
+              <input
+                type="date"
+                aria-label="From date"
+                value={fromDate}
+                onChange={(e) => {
+                  const nextFrom = e.target.value;
+                  if (!nextFrom) return;
+                  setDateRange(nextFrom, nextFrom > toDate ? nextFrom : toDate);
+                }}
+              />
+              <span style={{ fontSize: 11, color: "#707076" }}>to</span>
+              <input
+                type="date"
+                aria-label="To date"
+                value={toDate}
+                min={fromDate}
+                onChange={(e) => {
+                  const nextTo = e.target.value;
+                  if (!nextTo) return;
+                  setDateRange(fromDate > nextTo ? nextTo : fromDate, nextTo);
+                }}
+              />
+            </div>
+          }
+          act={(r) =>
+            r.primarySession ? (
+              <div className="action-row" onClick={(e) => e.stopPropagation()}>
+                {r.sessions.length > 1 && (
+                  <Btn
+                    c="sm"
+                    l={expandedKeys.has(r.groupKey) ? "Hide splits" : `${r.sessions.length} splits`}
+                    on={() => toggleExpand(r.groupKey)}
+                  />
+                )}
+                <IconBtn l="Inspect session detail" i="list" on={() => onInspect(r.primarySession.id)} />
+                {canManage && (
+                  <IconBtn l="Correct attendance" i="edit" on={() => onEdit(r.primarySession)} />
+                )}
+                {canWaive(r.primarySession) && (
+                  <Btn
+                    c="sm"
+                    l={waivers[r.primarySession.id] ? "Unwaive" : "Waive"}
+                    on={() => onWaive(r.primarySession)}
+                  />
+                )}
+              </div>
+            ) : null
+          }
+          cols={[
+            {
+              h: "Employee",
+              v: (r) => `${who(r)} ${dep(r)} ${r.date}`,
+              c: (r) => (
+                <div>
+                  <Person
+                    n={who(r)}
+                    src={people.by.get(r.user_id)?.avatar_url}
+                    sub={
+                      <>
+                        {dep(r)}
+                        {!isSingleDay && ` · ${r.date}`}
+                        {r.sessions.length > 1 && ` · ${r.sessions.length} split sessions`}
+                        {r.hasOvernight && " · Overnight"}
+                        {r.totalBreakSecs > 0 && ` · Break ${formatCompactDuration(r.totalBreakSecs)}`}
+                      </>
+                    }
+                  />
+                  {r.sessions.length > 1 && expandedKeys.has(r.groupKey) && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        marginTop: 8,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        background: "#f7f7f9",
+                        border: "1px solid #e6e6e9",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                      }}
+                    >
+                      {r.sessions.map((s: any, idx: number) => {
+                        const sTz = s.iana_timezone || r.tz;
+                        const sEnd = s.effective_end_at || s.clock_out;
+                        const sReason = formatSessionEndReason(s.closure_reason, s.status);
+                        return (
+                          <div
+                            key={s.id}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 8,
+                              fontSize: 11.5,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <span>
+                              <strong>Session {idx + 1}:</strong>{" "}
+                              {formatTimeInZone12h(s.clock_in, sTz)} –{" "}
+                              {sEnd ? formatTimeInZone12h(sEnd, sTz) : "Active"}{" "}
+                              <span style={{ color: "#707076" }}>({sReason.label})</span>
+                            </span>
+                            <span style={{ display: "inline-flex", gap: 6 }}>
+                              <button type="button" className="link" onClick={() => onInspect(s.id)}>
+                                Detail
+                              </button>
+                              {canManage && (
+                                <button type="button" className="link" onClick={() => onEdit(s)}>
+                                  Correct
+                                </button>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+            {
+              h: "Mode",
+              v: (r) => tx(modeLabel(r.work_mode)),
+              c: (r) =>
+                r.work_mode ? (
+                  <span className="flex">
+                    <I n={r.work_mode === "remote" ? "home" : "building"} />
+                    {tx(modeLabel(r.work_mode))}
+                  </span>
+                ) : (
+                  "—"
+                ),
+            },
+            {
+              h: "Clock in",
+              v: (r) => (r.firstClockIn ? formatTimeInZone12h(r.firstClockIn, r.tz) : "—"),
+            },
+            {
+              h: "Effective end",
+              v: (r) =>
+                r.firstClockIn
+                  ? r.lastEffectiveEnd
+                    ? formatTimeInZone12h(r.lastEffectiveEnd, r.tz)
+                    : r.status === "CLOSING"
+                    ? "Wrap-up"
+                    : "Active"
+                  : "—",
+            },
+            {
+              h: "Net hours",
+              v: (r) => r.totalNetSecs,
+              c: (r) => (r.firstClockIn ? formatCompactDuration(r.totalNetSecs) : "—"),
+            },
+            {
+              h: "Status & Closure",
+              v: (r) => `${status(r)} ${r.closure_reason || ""}`,
+              c: (r) => {
+                const st = status(r);
+                const endReason = r.firstClockIn
+                  ? formatSessionEndReason(r.closure_reason, r.status)
+                  : null;
+                return (
+                  <span className="flex" style={{ flexWrap: "wrap", gap: 4 }}>
+                    <Pill
+                      t={st === "Late" || st === "Wrap-up" ? "amber" : st === "Active" ? "green" : undefined}
+                      l={st === "Late" ? tx("Late · {{n}}m", { n: r.minutes_late ?? 0 }) : st}
+                    />
+                    {endReason && r.closure_reason && r.closure_reason !== "EXPLICIT_CLOCK_OUT" && (
+                      <Pill
+                        t={endReason.tone === "negative" ? "red" : "amber"}
+                        l={endReason.label}
+                      />
+                    )}
+                    {r.hasOvernight && <Pill t="blue" l="Overnight" />}
+                    {r.hasCorrected && <Pill t="blue" l="Corrected" />}
+                    {r.totalExts > 0 && <Pill t="blue" l={`Extended (${r.totalExts})`} />}
+                    {r.missedLogs > 0 && <Pill t="red" l={`${r.missedLogs} missed`} />}
+                    {r.primarySession && waivers[r.primarySession.id] && (
+                      <span
+                        title={[
+                          i18n.t(`attendance:waive.reasons.${waivers[r.primarySession.id].reason}` as any, {
+                            defaultValue: cap(waivers[r.primarySession.id].reason),
+                          }),
+                          waivers[r.primarySession.id].waiver?.full_name,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      >
+                        <Pill l="Waived" t="blue" />
+                      </span>
+                    )}
+                  </span>
+                );
+              },
+            },
+          ]}
+        />
+      </div>
     </div>
   );
 }

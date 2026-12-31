@@ -4,6 +4,9 @@ import { Clock, Coffee, AlertTriangle, WifiOff, ArrowRight } from "lucide-react"
 import { useWorkSession } from "@/contexts/WorkSessionContext";
 import { formatExactSecondsClock } from "@/lib/api/sessionContracts";
 import { Button } from "@/components/ui/button";
+import { ContinueWorkingDrawer } from "@/components/employee/attendance/ContinueWorkingDrawer";
+import { ClockOutFlowDrawer } from "@/components/employee/attendance/ClockOutFlowDrawer";
+import { SignOutGuardDrawer } from "@/components/employee/attendance/SignOutGuardDrawer";
 import { cn } from "@/lib/utils";
 
 /**
@@ -167,12 +170,18 @@ export function WorkSessionBannerSlot() {
  * and Dev B (QuickLogModal) without editing AppLayout.tsx again.
  */
 export function WorkSessionGlobalModals() {
-  const { globalModalRenderers } = useWorkSession();
+  const { globalModalRenderers, isEligible } = useWorkSession();
   const entries = Object.entries(globalModalRenderers);
-  if (entries.length === 0) return null;
 
   return (
     <>
+      {isEligible && (
+        <>
+          <ContinueWorkingDrawer />
+          <ClockOutFlowDrawer />
+          <SignOutGuardDrawer />
+        </>
+      )}
       {entries.map(([id, render]) => (
         <React.Fragment key={id}>{render()}</React.Fragment>
       ))}

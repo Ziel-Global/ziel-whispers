@@ -116,6 +116,23 @@ export const analyticsApi = {
       remote: any[];
       holidays: string[];
       audit: any[];
+      liveSummary?: {
+        serverNow: string;
+        activeCount: number;
+        closingCount: number;
+        onBreakCount: number;
+        autoClosedTodayCount: number;
+        runningTimersCount: number;
+        pendingObligationsCount: number;
+        pendingUnverifiedSeconds: number;
+        missedObligationsCount: number;
+        missedUnverifiedSeconds: number;
+        openReconciliationCount: number;
+        draftLogsCount: number;
+        draftSeconds: number;
+        submittedSeconds: number;
+        reconciledSeconds: number;
+      };
     }>("/api-analytics/dashboard/admin-overview", {
       today: params.today,
       from: params.from,
@@ -136,6 +153,21 @@ export const analyticsApi = {
     apiGet<{
       holidays: Array<{ date: string; name: string }>;
       todayAttendance: any | null;
+      todayAttendanceRecords?: any[];
+      todayBreaks?: Array<{ id: string; attendance_id: string; start_at: string; end_at: string | null }>;
+      todayObligations?: Array<{
+        id: string;
+        attendance_id: string | null;
+        timer_session_id: string;
+        project_id: string;
+        task_id: string;
+        original_work_date: string;
+        captured_seconds: number;
+        status: string;
+        deadline_at: string | null;
+        tasks?: { title?: string } | null;
+        projects?: { name?: string } | null;
+      }>;
       todayApprovedLeaves: any[];
       monthAttendance: any[];
       todayStandup: any | null;
@@ -340,6 +372,195 @@ export const analyticsApi = {
       startDate,
       endDate,
     }),
+
+  getAttendanceVsWorkReport: (params: {
+    from: string;
+    to: string;
+    department?: string;
+    userId?: string;
+  }) =>
+    apiGet<{
+      report: {
+        from: string;
+        to: string;
+        units: "exact_seconds";
+        rows: Array<{
+          user_id: string;
+          full_name: string;
+          department: string | null;
+          local_date: string;
+          iana_timezone: string;
+          session_count: number;
+          extension_count: number;
+          gross_attendance_seconds: number;
+          break_seconds: number;
+          net_attendance_seconds: number;
+          draft_seconds: number;
+          submitted_seconds: number;
+          approved_seconds: number;
+          reconciled_seconds: number;
+          confirmed_work_seconds: number;
+          pending_unverified_seconds: number;
+          missed_unverified_seconds: number;
+          unallocated_net_seconds: number;
+          unallocated_integrity_flag: boolean;
+          auto_cutoff_sessions: number;
+          exception_closure_sessions: number;
+          admin_terminated_sessions: number;
+        }>;
+        totals: {
+          row_count: number;
+          gross_attendance_seconds: number;
+          break_seconds: number;
+          net_attendance_seconds: number;
+          confirmed_work_seconds: number;
+          submitted_seconds: number;
+          approved_seconds: number;
+          reconciled_seconds: number;
+          draft_seconds: number;
+          pending_unverified_seconds: number;
+          missed_unverified_seconds: number;
+          unallocated_net_seconds: number;
+          integrity_anomaly_rows: number;
+        };
+      };
+    }>("/api-analytics/reports/attendance-vs-work", {
+      from: params.from,
+      to: params.to,
+      department: params.department || undefined,
+      userId: params.userId || undefined,
+    }),
+
+  getComplianceAndExceptionsReport: (params: {
+    from: string;
+    to: string;
+    department?: string;
+  }) =>
+    apiGet<{
+      report: {
+        from: string;
+        to: string;
+        rows: Array<{
+          user_id: string;
+          full_name: string;
+          department: string | null;
+          total_sessions: number;
+          explicit_clock_outs: number;
+          auto_cutoffs: number;
+          exception_closures: number;
+          admin_terminations: number;
+          corrected_sessions: number;
+          extension_count: number;
+          total_obligations: number;
+          timely_logged_count: number;
+          pending_now_count: number;
+          missed_log_count: number;
+          reconciled_count: number;
+          reconciled_accepted_count: number;
+          reconciled_adjusted_count: number;
+          reconciled_rejected_count: number;
+          open_cases_count: number;
+          escalated_cases_count: number;
+          timely_compliance_pct: number | null;
+        }>;
+        totals: {
+          employee_count: number;
+          total_sessions: number;
+          auto_cutoffs: number;
+          exception_closures: number;
+          admin_terminations: number;
+          corrected_sessions: number;
+          extension_count: number;
+          total_obligations: number;
+          timely_logged_count: number;
+          missed_log_count: number;
+          reconciled_count: number;
+          open_cases_count: number;
+          escalated_cases_count: number;
+          timely_compliance_pct: number | null;
+        };
+      };
+    }>("/api-analytics/reports/compliance-exceptions", {
+      from: params.from,
+      to: params.to,
+      department: params.department || undefined,
+    }),
+
+  getProjectEffortReport: (params: {
+    from: string;
+    to: string;
+    projectId?: string;
+  }) =>
+    apiGet<{
+      report: {
+        from: string;
+        to: string;
+        units: "exact_seconds";
+        rows: Array<{
+          project_id: string;
+          project_name: string;
+          client_name: string;
+          contributor_count: number;
+          confirmed_seconds: number;
+          reconciled_seconds: number;
+          draft_seconds: number;
+          pending_unverified_seconds: number;
+          missed_unverified_seconds: number;
+          contributors: Array<{
+            user_id: string;
+            full_name: string;
+            department: string | null;
+            confirmed_seconds: number;
+            reconciled_seconds: number;
+            draft_seconds: number;
+            pending_unverified_seconds: number;
+            missed_unverified_seconds: number;
+          }>;
+        }>;
+        totals: {
+          project_count: number;
+          confirmed_seconds: number;
+          reconciled_seconds: number;
+          draft_seconds: number;
+          pending_unverified_seconds: number;
+          missed_unverified_seconds: number;
+        };
+      };
+    }>("/api-analytics/reports/project-effort", {
+      from: params.from,
+      to: params.to,
+      projectId: params.projectId || undefined,
+    }),
+
+  getOpsMonitoringSummary: () =>
+    apiGet<{
+      monitoring: {
+        server_now: string;
+        healthy: boolean;
+        overdue_cutoffs_count: number;
+        overdue_cutoffs: Array<{
+          attendance_id: string;
+          user_id: string;
+          full_name: string;
+          clock_in: string;
+          cutoff_at: string;
+          overdue_seconds: number;
+        }>;
+        overdue_closing_count: number;
+        failed_outbox_count: number;
+        pending_outbox_count: number;
+        recent_failed_outbox: Array<{
+          id: string;
+          event_type: string;
+          status: string;
+          attempts: number;
+          last_error: string | null;
+          created_at: string;
+        }>;
+        unassigned_exceptions_count: number;
+        policy_conflict_departments: string[];
+      };
+    }>("/api-analytics/ops/monitoring"),
 
   // Admin Shell Shared Data
   getAdminPeople: () => apiGet<{ people: any[] }>("/api-analytics/admin/people"),

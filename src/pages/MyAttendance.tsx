@@ -3,26 +3,26 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { attendanceApi } from "@/lib/api/attendance";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkSession } from "@/contexts/WorkSessionContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
-import { useWorkSettings, formatShiftTime, formatShiftTimeLocal, formatLateness, getPKTDateString, getPKTISOString, formatPKTTime, getLatenessInfo, isAttendanceLate, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { useWorkSettings, formatShiftTimeLocal, formatLateness, getPKTISOString, formatPKTTime, isLogSubmissionLate } from "@/hooks/useWorkSettings";
 import { isWorkingDay } from "@/lib/workingDays";
 import { useServerClock } from "@/hooks/useServerClock";
 import {
-  addDaysToDateStr,
   formatHourlyLeaveWindow,
   getActiveHourlyLeave,
   getFullDayLeaveForDate,
   isFullDayLeave,
-  isTimedHourlyLeave,
   calculateAttendanceLatenessWithLeaves,
 } from "@/lib/hourlyLeave";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { LocalizedTextarea } from "@/components/ui/localized-field";
 import {
   buildTranslationsPayload,
@@ -32,12 +32,17 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Clock, LogIn, LogOut, ChevronLeft, ChevronRight, AlertTriangle, Loader2, CalendarOff } from "lucide-react";
+import { Clock, Coffee, LogIn, LogOut, ChevronLeft, ChevronRight, AlertTriangle, Loader2, CalendarOff, Play, PlusCircle } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isWeekend, isSameDay, addMonths, subMonths } from "date-fns";
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths } from "date-fns";
 import { AttendanceHeader } from "@/components/employee/attendance/AttendanceHeader";
 import { TodayAttendanceCard } from "@/components/employee/attendance/TodayAttendanceCard";
 import { AttendanceCalendarCard } from "@/components/employee/attendance/AttendanceCalendarCard";
+import { SessionHistoryList } from "@/components/employee/attendance/SessionHistoryList";
+import {
+  formatTimeInZone12h,
+  resolveDeclaredLocalTimeToUtcIso,
+} from "@/components/employee/attendance/attendanceFormatting";
 
 export default function MyAttendancePage() {
   const { user, profile } = useAuth();
@@ -50,9 +55,45 @@ export default function MyAttendancePage() {
     return mode || "—";
   };
   const queryClient = useQueryClient();
-  const { shiftStart, shiftEnd, workingDays, workingDaysOfWeek, graceMinutes, onsiteLatitude, onsiteLongitude, geofenceRadiusMeters, geofenceEnabled, onsiteIp, onsiteIpEnabled } = useWorkSettings();
+  const {
+    state: canonicalState,
+    serverNowMs: sessionServerNowMs,
+    attendanceElapsedSeconds,
+    closingCountdownSeconds,
+    isOffline,
+    inFlightCommands,
+    runIdempotentCommand,
+    openClockOutFlow,
+    openExtendSessionModal,
+    refreshState,
+  } = useWorkSession();
+  const {
+    shiftStart,
+    shiftEnd,
+    workingDays,
+    workingDaysOfWeek,
+    graceMinutes,
+    onsiteLatitude,
+    onsiteLongitude,
+    geofenceRadiusMeters,
+    geofenceEnabled,
+    onsiteIp,
+    onsiteIpEnabled,
+    timezone: workSettingsTimezone,
+    resolvedPolicy: settingsResolvedPolicy,
+    policyResolution,
+    policyConflict,
+  } = useWorkSettings();
+  const resolvedPolicy = (canonicalState?.policy as any) || settingsResolvedPolicy || null;
+  const effectiveTimezone =
+    canonicalState?.attendance?.iana_timezone ||
+    resolvedPolicy?.iana_timezone ||
+    workSettingsTimezone ||
+    "Asia/Karachi";
+
   const verifiedIpRef = useRef<string | null>(null);
   const [workMode, setWorkMode] = useState("");
+  const [declaredEndTime, setDeclaredEndTime] = useState("");
   const [notes, setNotes] = useState("");
   const [notesTranslated, setNotesTranslated] = useState("");
   const [loading, setLoading] = useState(false);
@@ -62,7 +103,18 @@ export default function MyAttendancePage() {
   const [clockOutConfirmOpen, setClockOutConfirmOpen] = useState(false);
   const [lateConfirmOpen, setLateConfirmOpen] = useState(false);
   const [earlyClockOutInfo, setEarlyClockOutInfo] = useState<{ isEarly: boolean; remainingText: string } | null>(null);
-  const today = getPKTDateString();
+  const today = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: effectiveTimezone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(sessionServerNowMs || Date.now()));
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }, [effectiveTimezone, sessionServerNowMs]);
 
   // Aggregated today attendance status, open session, holiday, leaves, and WFH check
   const { data: todayBundle, isLoading: isLoadingTodayBundle } = useQuery({
@@ -76,8 +128,12 @@ export default function MyAttendancePage() {
   const isLoadingOpen = isLoadingTodayBundle;
   const isLoadingToday = isLoadingTodayBundle;
   const isLoadingTodayLeave = isLoadingTodayBundle;
-  const openSession = todayBundle?.openSession ?? null;
+  const openSession = canonicalState?.attendance ?? todayBundle?.openSession ?? null;
+  const activeBreak = canonicalState?.active_break ?? null;
   const todayRecords = todayBundle?.todayRecords ?? [];
+  const todayExtensions = todayBundle?.extensions ?? [];
+  const todayObligations = todayBundle?.obligations ?? [];
+  const todayBreaks = todayBundle?.breaks ?? [];
   const isTodayHoliday = todayBundle?.isTodayHoliday ?? false;
   const todayApprovedLeaves = (todayBundle?.todayApprovedLeaves ?? []) as any[];
   const hasApprovedWfh = todayBundle?.hasApprovedWfh ?? false;
@@ -97,24 +153,24 @@ export default function MyAttendancePage() {
   });
 
   const monthRecords = monthBundle?.monthRecords ?? [];
+  const monthExtensions = monthBundle?.monthExtensions ?? [];
+  const monthObligations = monthBundle?.monthObligations ?? [];
+  const monthBreaks = monthBundle?.monthBreaks ?? [];
   const monthLogs = monthBundle?.monthLogs ?? [];
   const monthLeaves = monthBundle?.monthLeaves ?? [];
   const monthWfh = monthBundle?.monthWfh ?? [];
 
-  const { serverNowMs } = useServerClock(todayApprovedLeaves);
+  const { serverNowMs: fallbackClockMs } = useServerClock(todayApprovedLeaves);
+  const effectiveNowMs = canonicalState?.server_now ? sessionServerNowMs : fallbackClockMs;
   const activeFullDayLeave = useMemo(
     () => getFullDayLeaveForDate(todayApprovedLeaves, today),
     [todayApprovedLeaves, today]
   );
   const activeHourlyLeave = useMemo(
-    () => getActiveHourlyLeave(todayApprovedLeaves, serverNowMs),
-    [todayApprovedLeaves, serverNowMs]
+    () => getActiveHourlyLeave(todayApprovedLeaves, effectiveNowMs),
+    [todayApprovedLeaves, effectiveNowMs]
   );
   const todayApprovedLeave = activeFullDayLeave || activeHourlyLeave;
-  const hasTimedHourlyLeaveToday = useMemo(
-    () => todayApprovedLeaves.some((l) => isTimedHourlyLeave(l) && l.start_date === today),
-    [todayApprovedLeaves, today]
-  );
 
   const getLeaveForDay = (d: Date) => {
     const dateStr = format(d, "yyyy-MM-dd");
@@ -162,15 +218,22 @@ export default function MyAttendancePage() {
     enabled: !!user?.id && !!selectedDay,
   });
 
-  // Live timer
+  // Live timer (prefer monotonic server-anchored & cutoff-clamped elapsed from WorkSessionContext)
   useEffect(() => {
-    if (!openSession?.clock_in) return;
+    if (canonicalState?.attendance) {
+      setElapsed(attendanceElapsedSeconds);
+      return;
+    }
+    if (!openSession?.clock_in) {
+      setElapsed(0);
+      return;
+    }
     const start = new Date(openSession.clock_in).getTime();
-    const tick = () => setElapsed(Math.floor((new Date().getTime() - start) / 1000));
+    const tick = () => setElapsed(Math.floor((Date.now() - start) / 1000));
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [openSession]);
+  }, [canonicalState?.attendance, attendanceElapsedSeconds, openSession]);
 
   const formatDuration = (secs: number) => {
     const s = Math.max(0, secs);
@@ -324,44 +387,55 @@ export default function MyAttendancePage() {
       toast.error(t("my.errors.cannotClockInLeave"));
       return;
     }
+    if (policyConflict) {
+      toast.error(
+        policyResolution?.message ||
+          "Multiple working policies conflict for your department. Contact an administrator."
+      );
+      return;
+    }
     setLoading(true);
     setLateConfirmOpen(false);
     try {
-      // Calculate reminder time = shift end - 15 minutes (PKT)
-      let reminderTime: string | null = null;
-      if (shiftEnd) {
-        const [endHour, endMin] = shiftEnd.split(":").map(Number);
-        if (!isNaN(endHour) && !isNaN(endMin)) {
-          const shiftEndTrimmed = shiftEnd.substring(0, 5);
-          const reminderDate = new Date(`${today}T${shiftEndTrimmed}:00+05:00`);
-          if (shiftStart && shiftEnd < shiftStart) {
-            reminderDate.setDate(reminderDate.getDate() + 1);
-          }
-          reminderDate.setMinutes(reminderDate.getMinutes() - 15);
-          reminderTime = reminderDate.toISOString();
-        }
-      }
-
       const notesTranslations = buildTranslationsPayload(null, language, {
         notes: notesTranslated,
       });
-      await attendanceApi.clockIn({
-        date: today,
-        clock_in: getPKTISOString(),
-        work_mode: workMode,
-        notes: notes || null,
-        translations: notesTranslations,
-        log_reminder_time: reminderTime,
-        ip_address: verifiedIpRef.current,
-      });
+      const declaredEndUtc =
+        declaredEndTime && (resolvedPolicy?.allow_declared_end ?? true)
+          ? resolveDeclaredLocalTimeToUtcIso(declaredEndTime, effectiveNowMs, effectiveTimezone)
+          : null;
+
+      const { data: result } = await runIdempotentCommand("clock_in", (idempotencyKey) =>
+        attendanceApi.clockIn(
+          {
+            work_mode: workMode,
+            declared_end_at: declaredEndUtc,
+            notes: notes || null,
+            translations: notesTranslations,
+            ip_address: verifiedIpRef.current,
+          },
+          idempotencyKey
+        )
+      );
       setNotes("");
       setNotesTranslated("");
-      toast.success(t("my.toasts.clockedIn"));
+      setDeclaredEndTime("");
+      if (result?.clamped_to_cap) {
+        toast.success(
+          `${t("my.toasts.clockedIn")} Expected end was clamped to your policy's maximum continuous cap.`
+        );
+      } else {
+        toast.success(t("my.toasts.clockedIn"));
+      }
       queryClient.invalidateQueries({ queryKey: ["attendance-today"] });
       queryClient.invalidateQueries({ queryKey: ["attendance-month"] });
       queryClient.invalidateQueries({ queryKey: ["attendance-open-session"] });
-    } catch (err: any) { toast.error(translateError(err)); }
-    finally { setLoading(false); }
+      void refreshState();
+    } catch (err: any) {
+      toast.error(translateError(err));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleClockIn = async () => {
@@ -406,7 +480,7 @@ export default function MyAttendancePage() {
     }
 
     const { isLate } = calculateAttendanceLatenessWithLeaves({
-      clockInIso: new Date(serverNowMs).toISOString(),
+      clockInIso: new Date(effectiveNowMs).toISOString(),
       attendanceDate: today,
       shiftStart,
       shiftEnd,
@@ -454,13 +528,45 @@ export default function MyAttendancePage() {
     return { isEarly: false, remainingText: "" };
   };
 
-  const onClockOutClick = async () => {
-    const info = getEarlyClockOutData();
-    if (info.isEarly) {
-      setEarlyClockOutInfo(info);
-      setClockOutConfirmOpen(true);
-    } else {
-      handleClockOut();
+  const onClockOutClick = () => {
+    openClockOutFlow();
+  };
+
+  const breakBusy = inFlightCommands.has("start_break") || inFlightCommands.has("end_break");
+
+  const handleStartBreak = async () => {
+    if (!openSession) return;
+    try {
+      const { data } = await runIdempotentCommand("start_break", (key) =>
+        attendanceApi.startBreak(
+          { attendance_id: openSession.id, expected_version: openSession.version },
+          key
+        )
+      );
+      toast.success(
+        data?.frozen_timer?.frozen
+          ? "Break started. Your active task timer has been paused."
+          : "Break started."
+      );
+      queryClient.invalidateQueries({ queryKey: ["attendance-today"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance-month"] });
+      void refreshState();
+    } catch (err: any) {
+      toast.error(translateError(err));
+    }
+  };
+
+  const handleEndBreak = async () => {
+    try {
+      await runIdempotentCommand("end_break", (key) =>
+        attendanceApi.endBreak({ break_id: activeBreak?.id }, key)
+      );
+      toast.success("Break ended. Welcome back!");
+      queryClient.invalidateQueries({ queryKey: ["attendance-today"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance-month"] });
+      void refreshState();
+    } catch (err: any) {
+      toast.error(translateError(err));
     }
   };
 
@@ -477,17 +583,24 @@ export default function MyAttendancePage() {
       queryClient.invalidateQueries({ queryKey: ["attendance-today"] });
       queryClient.invalidateQueries({ queryKey: ["attendance-month"] });
       queryClient.invalidateQueries({ queryKey: ["attendance-open-session"] });
+      void refreshState();
     } catch (err: any) { toast.error(translateError(err)); }
     finally { setLoading(false); }
   };
 
-  const hasOpenSession = !!openSession?.clock_in && !openSession?.clock_out;
+  const hasOpenSession = Boolean(
+    openSession?.clock_in &&
+      (openSession?.status === "ACTIVE" ||
+        openSession?.status === "CLOSING" ||
+        !openSession?.clock_out)
+  );
   const isOpenSessionFromDifferentDay = hasOpenSession && openSession?.date !== today;
   const isOnApprovedLeaveToday = !!activeFullDayLeave || !!activeHourlyLeave;
+  // Unlock multiple non-overlapping split sessions per day whenever no session is open
   const canClockIn =
     !hasOpenSession &&
     !isOnApprovedLeaveToday &&
-    (!todayRecord || hasTimedHourlyLeaveToday || (todayRecord as any)?.clockout_reason === "hourly_leave");
+    !policyConflict;
 
   // Calendar
   const days = eachDayOfInterval({ start: startOfMonth(calMonth), end: endOfMonth(calMonth) });
@@ -592,12 +705,12 @@ export default function MyAttendancePage() {
   const calendarWeekdays = t("my.calendar.weekdays", { returnObjects: true }) as string[];
   const todayFormatted = toArabicDigits(
     new Intl.DateTimeFormat(isArabic ? "ar-EG" : isFrench ? "fr-FR" : "en-US", {
-      timeZone: "Asia/Karachi",
+      timeZone: effectiveTimezone,
       weekday: "long",
       month: "long",
       day: "numeric",
       year: "numeric",
-    }).format(new Date())
+    }).format(new Date(effectiveNowMs))
   );
 
   const isEmployeePortal = profile?.role === "employee";
@@ -610,6 +723,8 @@ export default function MyAttendancePage() {
             shiftStart={shiftStart}
             shiftEnd={shiftEnd}
             todayLateRecord={todayLateRecord}
+            resolvedPolicy={resolvedPolicy}
+            policyTimezone={effectiveTimezone}
           />
 
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(300px,0.8fr)_minmax(0,1.35fr)] gap-4 items-start">
@@ -622,6 +737,11 @@ export default function MyAttendancePage() {
               todayRecord={todayRecord}
               todayFirstRecord={todayFirstRecord}
               todayRecords={todayRecords}
+              todayExtensions={todayExtensions}
+              todayObligations={todayObligations}
+              todayBreaks={todayBreaks}
+              activeBreak={activeBreak}
+              breakBusy={breakBusy}
               isOnApprovedLeaveToday={isOnApprovedLeaveToday}
               activeHourlyLeave={activeHourlyLeave}
               todayApprovedLeave={todayApprovedLeave}
@@ -630,15 +750,27 @@ export default function MyAttendancePage() {
               featuresLogs={features.logs}
               featuresLeave={features.leave}
               elapsed={elapsed}
+              serverNowMs={effectiveNowMs}
+              closingCountdownSeconds={closingCountdownSeconds}
+              resolvedPolicy={resolvedPolicy}
+              policyConflict={policyConflict}
+              policyConflictMessage={policyResolution?.message ?? null}
+              policyTimezone={effectiveTimezone}
               workMode={workMode}
               setWorkMode={setWorkMode}
+              declaredEndTime={declaredEndTime}
+              setDeclaredEndTime={setDeclaredEndTime}
               notes={notes}
               setNotes={setNotes}
               loading={loading}
+              isOffline={isOffline}
               formatDuration={formatDuration}
               localizeMode={localizeMode}
               onClockIn={handleClockIn}
               onClockOutClick={onClockOutClick}
+              onExtendClick={openExtendSessionModal}
+              onStartBreak={handleStartBreak}
+              onEndBreak={handleEndBreak}
             />
 
             <AttendanceCalendarCard
@@ -654,6 +786,12 @@ export default function MyAttendancePage() {
               getLeaveForDay={getLeaveForDay}
               getWfhForDay={getWfhForDay}
               getLogIndicator={getLogIndicator}
+              monthExtensions={monthExtensions}
+              monthObligations={monthObligations}
+              monthBreaks={monthBreaks}
+              policyTimezone={effectiveTimezone}
+              activeSessionId={openSession?.id ?? null}
+              activeElapsedSeconds={elapsed}
               workingDays={workingDays}
               featuresLogs={features.logs}
               featuresLeave={features.leave}
@@ -715,24 +853,76 @@ export default function MyAttendancePage() {
                   )}
                   <div className="text-5xl font-mono font-bold text-foreground" dir="ltr">{formatDuration(elapsed)}</div>
                   <Badge className="bg-green-100 text-green-800">
-                    {t("my.activeSession", { mode: localizeMode(openSession?.work_mode) })}
+                    {openSession?.status === "CLOSING"
+                      ? "Wrap-up logging window"
+                      : t("my.activeSession", { mode: localizeMode(openSession?.work_mode) })}
                   </Badge>
-                  {!features.logs && (
-                    <Button
-                      onClick={onClockOutClick}
-                      disabled={loading}
-                      size="lg"
-                      variant="destructive"
-                      className="w-full max-w-xs rounded-button mt-2"
-                    >
-                      {loading ? (
-                        <Loader2 className="h-5 w-5 me-2 animate-spin" />
-                      ) : (
-                        <LogOut className="h-5 w-5 me-2" />
+                  {openSession?.confirmed_end_at && (
+                    <p className="text-xs text-muted-foreground">
+                      Expected end: <strong>{formatTimeInZone12h(openSession.confirmed_end_at, effectiveTimezone)}</strong>
+                      {openSession.max_end_at && (
+                        <> · Safety cap: <strong>{formatTimeInZone12h(openSession.max_end_at, effectiveTimezone)}</strong></>
                       )}
-                      {t("my.clockOut")}
-                    </Button>
+                    </p>
                   )}
+                  {activeBreak && openSession?.status !== "CLOSING" && (
+                    <div className="w-full max-w-xs rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 flex items-center justify-between gap-2 text-xs text-blue-900">
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        <Coffee className="h-3.5 w-3.5 text-blue-600" />
+                        On Break
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={breakBusy || isOffline}
+                        onClick={handleEndBreak}
+                        className="h-7 gap-1 bg-blue-600 hover:bg-blue-700 text-white text-xs"
+                      >
+                        <Play className="h-3 w-3" />
+                        End Break
+                      </Button>
+                    </div>
+                  )}
+                  {openSession?.status !== "CLOSING" && (
+                    <div className="w-full max-w-xs flex flex-col gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isOffline}
+                        onClick={openExtendSessionModal}
+                        className="w-full gap-1.5"
+                      >
+                        <PlusCircle className="h-4 w-4 text-primary" />
+                        Continue Working (Extend Session)
+                      </Button>
+                      {(resolvedPolicy?.breaks_enabled ?? true) && !activeBreak && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={breakBusy || isOffline}
+                          onClick={handleStartBreak}
+                          className="w-full gap-1.5"
+                        >
+                          <Coffee className="h-4 w-4 text-blue-600" />
+                          Take a Break
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  <Button
+                    onClick={onClockOutClick}
+                    disabled={loading || isOffline}
+                    size="lg"
+                    variant={openSession?.status === "CLOSING" ? "default" : "destructive"}
+                    className="w-full max-w-xs rounded-button mt-1"
+                  >
+                    {loading ? (
+                      <Loader2 className="h-5 w-5 me-2 animate-spin" />
+                    ) : (
+                      <LogOut className="h-5 w-5 me-2" />
+                    )}
+                    {openSession?.status === "CLOSING" ? "Complete Wrap-Up / Clock Out" : t("my.clockOut")}
+                  </Button>
                 </>
               )}
 
@@ -816,6 +1006,16 @@ export default function MyAttendancePage() {
                         </p>
                       )}
                     </div>
+                    {(resolvedPolicy?.allow_declared_end ?? true) && (
+                      <div className="space-y-1">
+                        <Label>Expected End Time (optional)</Label>
+                        <Input
+                          type="time"
+                          value={declaredEndTime}
+                          onChange={(e) => setDeclaredEndTime(e.target.value)}
+                        />
+                      </div>
+                    )}
                     <div className="space-y-1">
                       <Label>{t("my.notesLabel")}</Label>
                       <LocalizedTextarea
@@ -827,12 +1027,28 @@ export default function MyAttendancePage() {
                         rows={2}
                       />
                     </div>
-                    <Button onClick={handleClockIn} disabled={loading} size="lg" className="w-full rounded-button">
+                    <Button onClick={handleClockIn} disabled={loading || isOffline || policyConflict} size="lg" className="w-full rounded-button">
                       <LogIn className="h-5 w-5 me-2" />
-                      {t("my.clockIn")}
+                      {todayRecords.length > 0 ? "Start Split Session" : t("my.clockIn")}
                     </Button>
                   </div>
                 </>
+              )}
+
+              {todayRecords.length > 0 && (
+                <div className="w-full max-w-lg pt-3 border-t">
+                  <SessionHistoryList
+                    sessions={todayRecords}
+                    extensions={todayExtensions}
+                    obligations={todayObligations}
+                    breaks={todayBreaks}
+                    defaultTimeZone={effectiveTimezone}
+                    localizeMode={localizeMode}
+                    formatDuration={formatDuration}
+                    activeElapsedSeconds={elapsed}
+                    activeSessionId={openSession?.id ?? null}
+                  />
+                </div>
               )}
             </>
           )}
@@ -923,41 +1139,17 @@ export default function MyAttendancePage() {
               )}
 
               {hasSessions && (
-                <div className="space-y-3">
-                  {selectedRecords.map((rec) => (
-                    <div key={rec.id} className="p-3 bg-muted rounded-md space-y-1 text-sm relative">
-                      <Badge variant="outline" className="absolute top-3 end-3 text-[10px] capitalize">{localizeMode(rec.work_mode)}</Badge>
-                      <p><strong>{t("my.calendar.clockInLabel")}</strong> {toArabicDigits(formatPKTTime(rec.clock_in!))}</p>
-                      <p><strong>{t("my.calendar.clockOutLabel")}</strong> {rec.clock_out ? toArabicDigits(formatPKTTime(rec.clock_out)) : t("my.calendar.active")}</p>
-                      {rec.clock_in && (
-                        <p>
-                          <strong>{t("my.duration")}</strong>{" "}
-                          <span dir="ltr">
-                            {formatDuration(
-                              Math.floor(
-                                ((rec.clock_out ? new Date(rec.clock_out) : new Date()).getTime() -
-                                  new Date(rec.clock_in).getTime()) /
-                                  1000
-                              )
-                            )}
-                          </span>
-                          {!rec.clock_out && ` ${t("my.soFar")}`}
-                        </p>
-                      )}
-                      {rec.is_late && (
-                        <p className="text-amber-600 font-medium flex items-center gap-1">
-                          <AlertTriangle className="w-3.5 h-3.5" /> {t("my.calendar.lateBy", { lateness: toArabicDigits(formatLateness(rec.minutes_late ?? 0)) })}
-                        </p>
-                      )}
-                      {rec.notes && (
-                        <p>
-                          <strong>{t("my.calendar.notesLabel")}</strong>{" "}
-                          {getLocalizedText(rec.notes, (rec as any).translations, "notes", language)}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                <SessionHistoryList
+                  sessions={selectedRecords}
+                  extensions={monthExtensions}
+                  obligations={monthObligations}
+                  breaks={monthBreaks}
+                  defaultTimeZone={effectiveTimezone}
+                  localizeMode={localizeMode}
+                  formatDuration={formatDuration}
+                  activeSessionId={openSession?.id ?? null}
+                  activeElapsedSeconds={elapsed}
+                />
               )}
 
                 {features.logs && (() => {

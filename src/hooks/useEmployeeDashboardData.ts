@@ -93,6 +93,9 @@ export function useEmployeeDashboardData() {
   const holidays = hub?.holidays || [];
   const holidayDateStrings = useMemo(() => holidays.map((h) => h.date), [holidays]);
   const todayAttendance = hub?.todayAttendance ?? null;
+  const todayAttendanceRecords = hub?.todayAttendanceRecords || (todayAttendance ? [todayAttendance] : []);
+  const todayBreaks = hub?.todayBreaks || [];
+  const todayObligations = hub?.todayObligations || [];
   const monthAttendance = hub?.monthAttendance || [];
   const todayStandup = hub?.todayStandup ?? null;
   const todayLogs = hub?.todayLogs || [];
@@ -403,6 +406,9 @@ export function useEmployeeDashboardData() {
     shiftEnd,
     shiftHours,
     todayAttendance,
+    todayAttendanceRecords,
+    todayBreaks,
+    todayObligations,
     todayApprovedLeave,
     todayHourlyLeaveCap,
     loadingAttendance,

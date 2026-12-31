@@ -1,3 +1,4 @@
+import { sessionNotificationPath } from "@/components/exceptions/exceptionUtils";
 "use client";
 import {
   Bell,
@@ -134,7 +135,8 @@ export function NotificationBell() {
                   className={`p-4 hover:bg-accent/50 cursor-pointer transition-colors ${!notification.read ? "bg-blue-50" : ""}`}
                   onClick={() => {
                     if (!notification.read) markAsRead(notification.id);
-                    if (meta?.project_id) { setIsOpen(false); navigate(`/projects/${meta.project_id}`); }
+                    const path = sessionNotificationPath(notification.type, meta, profile?.role) || (meta?.project_id ? `/projects/${meta.project_id}` : null);
+                    if (path) { setIsOpen(false); navigate(path); }
                   }}
                 >
                   <div className="flex gap-3">

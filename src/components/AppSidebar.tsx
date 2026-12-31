@@ -1,5 +1,5 @@
 import { TruncatedTitle } from "@/components/ui/truncated-title";
-import {
+import { AlertTriangle,
   LayoutDashboard,
   Users,
   FileText,
@@ -250,6 +250,7 @@ export function AppSidebar() {
             { title: t("sidebar.items.activeUsers"), url: "/employees", icon: Users },
             { title: t("sidebar.items.attendanceAdmin"), url: "/attendance", icon: Clock },
             { title: t("sidebar.items.employeesDailyLog"), url: "/logs/all", icon: FileText },
+            { title: t("sidebar.items.exceptions", { defaultValue: "Exceptions" }), url: "/exceptions", icon: AlertTriangle },
             { title: t("sidebar.items.teamActivity"), url: "/team-activity", icon: Network },
             { title: t("sidebar.items.leaveApprovals"), url: "/leave/requests", icon: Calendar },
             { title: t("sidebar.items.projects"), url: "/projects", icon: FolderKanban },
@@ -296,6 +297,7 @@ export function AppSidebar() {
           items: [
             { title: t("sidebar.items.attendanceAdmin"), url: "/attendance", icon: Clock },
             { title: t("sidebar.items.employeesDailyLog"), url: "/logs/all", icon: FileText },
+            { title: t("sidebar.items.exceptions", { defaultValue: "Exceptions" }), url: "/exceptions", icon: AlertTriangle },
             { title: t("sidebar.items.teamActivity"), url: "/team-activity", icon: Network },
             { title: t("sidebar.items.leaveApprovals"), url: "/leave/requests", icon: Calendar },
           ],
@@ -335,6 +337,7 @@ export function AppSidebar() {
           items: [
             { title: t("sidebar.items.projects"), url: "/projects", icon: FolderKanban },
             { title: t("sidebar.items.logsReview"), url: "/logs/all", icon: FileText },
+            { title: t("sidebar.items.exceptions", { defaultValue: "Exceptions" }), url: "/exceptions", icon: AlertTriangle },
             { title: t("sidebar.items.teamActivity"), url: "/team-activity", icon: Network },
             { title: t("sidebar.items.clients"), url: "/clients", icon: Briefcase },
             { title: t("sidebar.items.workflow"), url: "/workflow-templates", icon: GitBranch },

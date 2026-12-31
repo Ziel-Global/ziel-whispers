@@ -128,13 +128,19 @@ app.get("/timers/pending", async (c) => {
   return ok(c, { session: data ?? null });
 });
 
+const idempotencyKey = (c: { req: { header: (name: string) => string | undefined } }) =>
+  c.req.header("Idempotency-Key")?.slice(0, 200) || null;
+
 app.post("/timers/start", async (c) => {
   const db = c.get("db");
   const body = await c.req.json().catch(() => null);
   const taskId = typeof body?.task_id === "string" ? body.task_id : "";
   if (!taskId) return fail(c, 400, "Task ID is required", "INVALID_INPUT");
 
-  const { data, error } = await db.rpc("start_task_timer", { p_task_id: taskId });
+  const { data, error } = await db.rpc("start_task_timer", {
+    p_task_id: taskId,
+    p_idempotency_key: idempotencyKey(c),
+  });
   if (error) return handleDbError(c, error, "Failed to start task timer");
   return ok(c, { session: data });
 });
@@ -142,7 +148,10 @@ app.post("/timers/start", async (c) => {
 app.post("/timers/:id/pause", async (c) => {
   const db = c.get("db");
   const sessionId = c.req.param("id");
-  const { data, error } = await db.rpc("pause_task_timer", { p_session_id: sessionId });
+  const { data, error } = await db.rpc("pause_task_timer", {
+    p_session_id: sessionId,
+    p_idempotency_key: idempotencyKey(c),
+  });
   if (error) return handleDbError(c, error, "Failed to pause task timer");
   return ok(c, { session: data });
 });
@@ -150,7 +159,10 @@ app.post("/timers/:id/pause", async (c) => {
 app.post("/timers/:id/resume", async (c) => {
   const db = c.get("db");
   const sessionId = c.req.param("id");
-  const { data, error } = await db.rpc("resume_task_timer", { p_session_id: sessionId });
+  const { data, error } = await db.rpc("resume_task_timer", {
+    p_session_id: sessionId,
+    p_idempotency_key: idempotencyKey(c),
+  });
   if (error) return handleDbError(c, error, "Failed to resume task timer");
   return ok(c, { session: data });
 });
@@ -158,9 +170,29 @@ app.post("/timers/:id/resume", async (c) => {
 app.post("/timers/:id/complete", async (c) => {
   const db = c.get("db");
   const sessionId = c.req.param("id");
-  const { data, error } = await db.rpc("complete_task_timer", { p_session_id: sessionId });
+  const { data, error } = await db.rpc("complete_task_timer", {
+    p_session_id: sessionId,
+    p_idempotency_key: idempotencyKey(c),
+  });
   if (error) return handleDbError(c, error, "Failed to finish task timer");
   return ok(c, { session: data });
+});
+
+app.post("/timers/:id/switch", async (c) => {
+  const db = c.get("db");
+  const body = await c.req.json().catch(() => null);
+  const taskId = typeof body?.task_id === "string" ? body.task_id : "";
+  if (!taskId) return fail(c, 400, "Task ID is required", "INVALID_INPUT");
+
+  const { data, error } = await db.rpc("switch_task_timer", {
+    p_from_session_id: c.req.param("id"),
+    p_to_task_id: taskId,
+    p_category: typeof body?.category === "string" ? body.category : null,
+    p_description: typeof body?.description === "string" ? body.description : null,
+    p_idempotency_key: idempotencyKey(c),
+  });
+  if (error) return handleDbError(c, error, "Failed to switch task");
+  return ok(c, data);
 });
 
 app.post("/timers/finish-paused", async (c) => {
@@ -542,290 +574,106 @@ app.post("/declared-moves", async (c) => {
   return ok(c, { moves });
 });
 
-app.post("/drafts", async (c) => {
-  const auth = c.get("auth");
+const saveQuickLog = (c: any, db: any, sessionId: string, body: any) =>
+  db.rpc("save_quick_log", {
+    p_timer_session_id: sessionId,
+    p_category: body.category ?? "",
+    p_description: body.description ?? "",
+    p_options: {
+      is_overtime: Boolean(body.is_overtime),
+      hours_status_id: body.hours_status_id || null,
+      declared_outcome_status_id: body.declared_outcome_status_id || null,
+      translations: body.translations ?? {},
+    },
+    p_idempotency_key: idempotencyKey(c),
+  });
+
+app.post("/timers/:id/quick-log", async (c) => {
   const db = c.get("db");
   const body = await c.req.json().catch(() => null);
-
-  if (!body?.project_id || !body?.category || !body?.log_date) {
-    return fail(c, 400, "Missing required log fields", "INVALID_INPUT");
-  }
-
-  const insertRow: Record<string, unknown> = {
-    user_id: auth.userId,
-    project_id: body.project_id,
-    category: body.category,
-    hours: Number(body.hours),
-    description: body.description ?? "",
-    log_date: body.log_date,
-    status: "draft",
-    is_late: false,
-    is_overtime: Boolean(body.is_overtime),
-    task_id: body.task_id ?? null,
-    hours_status_id: body.hours_status_id ?? null,
-    declared_transition_to: body.declared_transition_to ?? null,
-    declared_outcome_status_id: body.declared_outcome_status_id ?? null,
-  };
-  if (body.translations !== undefined) {
-    insertRow.translations = body.translations;
-  }
-
-  const { data: inserted, error } = await db
-    .from("daily_logs")
-    .insert(insertRow)
-    .select("id")
-    .single();
-  if (error) return handleDbError(c, error, "Failed to add draft log");
-
-  // Atomically link & archive active Task Timer session if provided
-  if (typeof body.timer_session_id === "string" && body.timer_session_id && inserted?.id) {
-    const { error: timerErr } = await db.rpc("mark_task_timer_session_logged", {
-      p_session_id: body.timer_session_id,
-      p_daily_log_id: inserted.id,
-      p_logged_hours: Number(body.hours),
-    });
-    if (timerErr) {
-      // Roll back the orphaned draft
-      await db.from("daily_logs").delete().eq("id", inserted.id).eq("status", "draft");
-      return handleDbError(c, timerErr, "Failed to link task timer session");
-    }
-  }
-
-  return ok(c, { id: inserted.id }, 201);
+  const { data, error } = await saveQuickLog(c, db, c.req.param("id"), body ?? {});
+  if (error) return handleDbError(c, error, "Failed to save log");
+  return ok(c, data, 201);
 });
 
+app.get("/categories", async (c) => {
+  const { data, error } = await c
+    .get("db")
+    .from("work_log_categories")
+    .select("code, label, translations")
+    .eq("is_active", true)
+    .order("sort_order")
+    .order("label");
+  if (error) return handleDbError(c, error, "Failed to load categories");
+  return ok(c, { categories: data ?? [] });
+});
+
+// Every log comes from a timer. Hours and dates cannot be typed in.
+app.post("/drafts", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (typeof body?.timer_session_id !== "string" || !body.timer_session_id) {
+    return fail(c, 403, "Logs come from your task timer. If you forgot to start it, ask for a correction.", "FORBIDDEN");
+  }
+  const { data, error } = await saveQuickLog(c, c.get("db"), body.timer_session_id, body);
+  if (error) return handleDbError(c, error, "Failed to add draft log");
+  return ok(c, { id: data.id }, 201);
+});
+
+const EDITABLE_DRAFT_FIELDS = ["category", "description", "translations"];
+
 app.patch("/drafts/:id", async (c) => {
-  const auth = c.get("auth");
-  const db = c.get("db");
-  const id = c.req.param("id");
   const body = await c.req.json().catch(() => null);
   if (!body || typeof body !== "object") return fail(c, 400, "Invalid payload", "INVALID_INPUT");
-
-  const updateRow: Record<string, unknown> = {};
-  const allowedFields = [
-    "project_id",
-    "category",
-    "hours",
-    "description",
-    "log_date",
-    "task_id",
-    "hours_status_id",
-    "declared_transition_to",
-    "declared_outcome_status_id",
-    "translations",
-  ];
-  for (const field of allowedFields) {
-    if (field in body) updateRow[field] = body[field];
+  if (Object.keys(body).some((k) => !EDITABLE_DRAFT_FIELDS.includes(k))) {
+    return fail(c, 400, "Only the category and description of a log can be changed.", "INVALID_INPUT");
   }
-
-  const { error } = await db
-    .from("daily_logs")
-    .update(updateRow)
-    .eq("id", id)
-    .eq("user_id", auth.userId)
-    .eq("status", "draft");
+  const { data, error } = await c.get("db").rpc("edit_draft_log", { p_log_id: c.req.param("id"), p_patch: body });
   if (error) return handleDbError(c, error, "Failed to update draft log");
-
-  return ok(c, { id });
+  return ok(c, data);
 });
 
 app.delete("/drafts/:id", async (c) => {
-  const auth = c.get("auth");
-  const db = c.get("db");
-  const id = c.req.param("id");
-
-  const { error } = await db
-    .from("daily_logs")
-    .delete()
-    .eq("id", id)
-    .eq("user_id", auth.userId)
-    .eq("status", "draft");
+  const { error } = await c.get("db").rpc("void_draft_logs", {
+    p_log_ids: [c.req.param("id")],
+    p_idempotency_key: idempotencyKey(c),
+  });
   if (error) return handleDbError(c, error, "Failed to delete draft log");
-
   return ok(c, { deleted: true });
 });
 
 app.post("/drafts/bulk-delete", async (c) => {
-  const auth = c.get("auth");
-  const db = c.get("db");
   const body = await c.req.json().catch(() => null);
   const ids = Array.isArray(body?.ids)
     ? body.ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0)
     : [];
   if (ids.length === 0) return fail(c, 400, "No draft IDs provided", "INVALID_INPUT");
 
-  const { error } = await db
-    .from("daily_logs")
-    .delete()
-    .in("id", ids)
-    .eq("user_id", auth.userId)
-    .eq("status", "draft");
+  const { data, error } = await c.get("db").rpc("void_draft_logs", {
+    p_log_ids: ids,
+    p_idempotency_key: idempotencyKey(c),
+  });
   if (error) return handleDbError(c, error, "Failed to delete draft logs");
-
-  return ok(c, { deletedCount: ids.length });
+  return ok(c, { deletedCount: data.voided });
 });
 
+// Clocks out only when clock_out is true. Submitting on its own keeps the session open.
 app.post("/submit", async (c) => {
-  const auth = c.get("auth");
-  const db = c.get("db");
   const body = await c.req.json().catch(() => null);
-
   const items = Array.isArray(body?.items) ? body.items : [];
-  const submittedAt = typeof body?.submitted_at === "string" ? body.submitted_at : new Date().toISOString();
-  const todayStr = typeof body?.today_str === "string" ? body.today_str : "";
+  const clockOut = body?.clock_out === true;
+  if (items.length === 0 && !clockOut) return fail(c, 400, "No logs to submit", "INVALID_INPUT");
 
-  if (items.length === 0) return fail(c, 400, "No logs to submit", "INVALID_INPUT");
-
-  const draftIds = items.map((i: any) => i.id).filter(Boolean);
-  const { data: pendingLogs, error: fetchErr } = await db
-    .from("daily_logs")
-    .select("*")
-    .in("id", draftIds)
-    .eq("user_id", auth.userId)
-    .eq("status", "draft");
-  if (fetchErr) return handleDbError(c, fetchErr, "Failed to load drafts for submission");
-  if (!pendingLogs || pendingLogs.length === 0) {
-    return fail(c, 404, "No pending drafts found to submit", "NOT_FOUND");
-  }
-
-  const itemById = new Map<string, any>(items.map((i: any) => [i.id, i]));
-
-  // 1. Auto-create tasks for "Other" project logs if allowed
-  const createdOtherTasks: Record<string, { taskId: string; statusId: string | null }> = {};
-  const otherProjectLogs = pendingLogs.filter(
-    (l: any) => l.project_id && !l.task_id && (l.declared_outcome_status_id || l.declared_transition_to)
-  );
-
-  for (const log of otherProjectLogs) {
-    const targetStatusId =
-      log.declared_outcome_status_id || log.declared_transition_to || log.hours_status_id || null;
-    let rpcRes = await db.rpc("create_task_for_other_log", {
-      p_project_id: log.project_id,
-      p_description: log.description || "",
-      p_status_id: targetStatusId,
-    });
-    if (rpcRes.error && (rpcRes.error.code === "PGRST202" || rpcRes.error.message?.includes("schema cache"))) {
-      rpcRes = await db.rpc("create_task_for_other_log", {
-        p_project_id: log.project_id,
-        p_description: log.description || "",
-      });
-    }
-    if (rpcRes.error) return handleDbError(c, rpcRes.error, "Failed to create task for log");
-    const row = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
-    if (row?.task_id) {
-      createdOtherTasks[log.id] = { taskId: row.task_id, statusId: row.status_id || null };
-    }
-  }
-
-  // 2. Snapshot current task statuses
-  const touchedTaskIds = [
-    ...new Set(pendingLogs.filter((l: any) => l.task_id).map((l: any) => l.task_id)),
-  ] as string[];
-  const taskStatusMap: Record<string, string | null> = {};
-  if (touchedTaskIds.length > 0) {
-    const { data: taskStatuses } = await db
-      .from("tasks")
-      .select("id, status_id")
-      .in("id", touchedTaskIds);
-    for (const t of taskStatuses ?? []) {
-      taskStatusMap[t.id] = t.status_id;
-    }
-  }
-
-  // 3. Submit each draft log
-  for (const log of pendingLogs) {
-    const meta = itemById.get(log.id) || {};
-    const createdTask = createdOtherTasks[log.id];
-    const resolvedTaskId = createdTask ? createdTask.taskId : log.task_id || null;
-    const activeStatusId = createdTask
-      ? createdTask.statusId
-      : log.task_id
-        ? taskStatusMap[log.task_id] || null
-        : null;
-    const transitionTarget = log.declared_transition_to || log.declared_outcome_status_id || null;
-
-    const { error: updErr } = await db
-      .from("daily_logs")
-      .update({
-        status: "submitted",
-        is_late: Boolean(meta.is_late),
-        is_overtime: Boolean(meta.is_overtime),
-        submitted_at: submittedAt,
-        task_id: resolvedTaskId,
-        status_id: activeStatusId,
-        hours_status_id: log.hours_status_id || activeStatusId,
-        declared_transition_to: transitionTarget,
-      })
-      .eq("id", log.id)
-      .eq("status", "draft");
-    if (updErr) return handleDbError(c, updErr, "Failed to submit daily log");
-  }
-
-  // 4. Advance declared task stages via validated RPC
-  const outcomeErrors: string[] = [];
-  const declaredByTask: Record<string, string> = {};
-  for (const log of pendingLogs) {
-    if (log.declared_outcome_status_id && log.task_id && !declaredByTask[log.task_id]) {
-      declaredByTask[log.task_id] = log.declared_outcome_status_id;
-    }
-  }
-  for (const [taskId, toStatusId] of Object.entries(declaredByTask)) {
-    const { error } = await db.rpc("declare_stage_outcome", {
-      p_task_id: taskId,
-      p_to_status_id: toStatusId,
-      p_trigger_source: "admin",
-    });
-    if (error) outcomeErrors.push(error.message);
-  }
-
-  // 5. Auto clock-out if submitting today's logs with an open attendance session
-  const hasTodayLogs = Boolean(todayStr) && pendingLogs.some((l: any) => l.log_date === todayStr);
-  let clockedOut = false;
-  if (hasTodayLogs) {
-    const { data: openSession } = await db
-      .from("attendance")
-      .select("id, date")
-      .eq("user_id", auth.userId)
-      .is("clock_out", null)
-      .not("clock_in", "is", null)
-      .order("clock_in", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (openSession && openSession.date === todayStr) {
-      const { error: clockOutErr } = await db
-        .from("attendance")
-        .update({ clock_out: submittedAt })
-        .eq("id", openSession.id);
-      if (clockOutErr) return handleDbError(c, clockOutErr, "Failed to auto clock-out");
-
-      await db.from("audit_logs").insert({
-        actor_id: auth.userId,
-        action: "attendance.clocked_out",
-        target_entity: "attendance",
-        target_id: openSession.id,
-        metadata: {
-          clock_out: submittedAt,
-          date: openSession.date,
-          trigger: "log_submission",
-        },
-      });
-      clockedOut = true;
-    }
-  }
-
-  await db.from("audit_logs").insert({
-    actor_id: auth.userId,
-    action: "log.bulk_submitted",
-    target_entity: "daily_logs",
-    metadata: { count: pendingLogs.length },
+  const { data, error } = await c.get("db").rpc("submit_work_logs", {
+    p_items: items.map((i: any) => ({
+      id: i.id,
+      is_late: Boolean(i.is_late),
+      is_overtime: Boolean(i.is_overtime),
+    })),
+    p_clock_out: clockOut,
+    p_idempotency_key: idempotencyKey(c),
   });
-
-  return ok(c, {
-    submittedCount: pendingLogs.length,
-    clockedOut,
-    outcomeErrors,
-  });
+  if (error) return handleDbError(c, error, "Failed to submit daily logs");
+  return ok(c, data);
 });
 
 // ---------------------------------------------------------------------------
@@ -839,6 +687,10 @@ app.get(
     const db = c.get("db");
     const date = c.req.query("date");
     if (!date) return fail(c, 400, "date is required", "INVALID_INPUT");
+    const view = c.req.query("view") || "submitted";
+    if (!["submitted", "draft", "voided", "reconciled"].includes(view)) {
+      return fail(c, 400, "Unknown log view", "INVALID_INPUT");
+    }
 
     const [logsRes, employeesRes, projectsRes, attRes, standupsRes, leavesRes] = await Promise.all([
       db
@@ -847,7 +699,7 @@ app.get(
           "*, users!daily_logs_user_id_fkey(full_name, email, shift_start, shift_end, has_custom_shift, overtime_enabled), projects(name, translations)"
         )
         .eq("log_date", date)
-        .eq("status", "submitted")
+        .match(view === "reconciled" ? { status: "submitted", source: "ADMIN_RECONCILED" } : { status: view })
         .order("submitted_at", { ascending: false }),
       db
         .from("users")
@@ -918,6 +770,9 @@ app.post(
     if (!body?.user_id || !body?.project_id || !body?.category || !body?.log_date) {
       return fail(c, 400, "Missing required fields", "INVALID_INPUT");
     }
+    if (body.user_id === auth.userId) {
+      return fail(c, 403, "You cannot add a log for yourself. Ask for a correction instead.", "FORBIDDEN");
+    }
 
     let isOvertime = false;
     if (body.overtime_enabled) {
@@ -959,7 +814,7 @@ app.post(
       const res = await db.rpc("declare_stage_outcome", {
         p_task_id: finalTaskId,
         p_to_status_id: declaredTarget,
-        p_trigger_source: "admin",
+        p_changed_by_type: "admin",
       });
       if (res.error) outcomeError = res.error.message;
     }
@@ -1000,57 +855,75 @@ app.patch(
       "admin_flagged",
       "is_locked",
     ];
-    const updateRow: Record<string, unknown> = {};
+    const patch: Record<string, unknown> = {};
     for (const f of allowedFields) {
-      if (f in body) updateRow[f] = body[f];
+      if (f in body) patch[f] = body[f];
     }
 
-    const { error } = await db.from("daily_logs").update(updateRow).eq("id", id);
+    const { data, error } = await db.rpc("revise_work_log", {
+      p_log_id: id,
+      p_patch: patch,
+      p_reason: body.reason || null,
+    });
     if (error) return handleDbError(c, error, "Failed to update log");
-    return ok(c, { id });
+    return ok(c, data);
   }
 );
 
+app.get(
+  "/admin/:id/history",
+  requireRoles(["admin", "hr_manager", "project_manager"]),
+  async (c) => {
+    const { data, error } = await c
+      .get("db")
+      .from("audit_logs")
+      .select("id, action, before_state, after_state, reason, created_at, users:actor_id(full_name)")
+      .eq("target_entity", "daily_logs")
+      .eq("target_id", c.req.param("id"))
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) return handleDbError(c, error, "Failed to load log history");
+    return ok(c, { history: data ?? [] });
+  }
+);
+
+app.post(
+  "/admin/:id/approval",
+  requireRoles(["admin", "hr_manager", "project_manager"]),
+  async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.approve !== "boolean") return fail(c, 400, "approve is required", "INVALID_INPUT");
+    const { data, error } = await c.get("db").rpc("review_work_log_approval", {
+      p_log_id: c.req.param("id"),
+      p_approve: body.approve,
+      p_reason: body.reason || null,
+    });
+    if (error) return handleDbError(c, error, "Failed to review log");
+    return ok(c, data);
+  }
+);
+
+// Removed logs are voided, not erased, so the record and its history stay
 app.delete("/admin/:id", requireRoles(["admin"]), async (c) => {
-  const auth = c.get("auth");
-  const db = c.get("db");
-  const id = c.req.param("id");
-
-  const { error } = await db.from("daily_logs").delete().eq("id", id);
-  if (error) return handleDbError(c, error, "Failed to delete log");
-
-  await db.from("audit_logs").insert({
-    actor_id: auth.userId,
-    action: "log.deleted",
-    target_entity: "daily_logs",
-    target_id: id,
+  const body = await c.req.json().catch(() => null);
+  const { error } = await c.get("db").rpc("void_work_logs", {
+    p_log_ids: [c.req.param("id")],
+    p_reason: body?.reason || null,
   });
-
+  if (error) return handleDbError(c, error, "Failed to delete log");
   return ok(c, { deleted: true });
 });
 
 app.post("/admin/bulk-delete", requireRoles(["admin"]), async (c) => {
-  const auth = c.get("auth");
-  const db = c.get("db");
   const body = await c.req.json().catch(() => null);
   const ids = Array.isArray(body?.ids)
     ? body.ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0)
     : [];
   if (ids.length === 0) return fail(c, 400, "No log IDs provided", "INVALID_INPUT");
 
-  const { error } = await db.from("daily_logs").delete().in("id", ids);
+  const { data, error } = await c.get("db").rpc("void_work_logs", { p_log_ids: ids, p_reason: body.reason || null });
   if (error) return handleDbError(c, error, "Failed to delete logs");
-
-  await db.from("audit_logs").insert(
-    ids.map((id: string) => ({
-      actor_id: auth.userId,
-      action: "log.deleted",
-      target_entity: "daily_logs",
-      target_id: id,
-    }))
-  );
-
-  return ok(c, { deletedCount: ids.length });
+  return ok(c, { deletedCount: data });
 });
 
 app.put("/admin/rules", requireRoles(["admin"]), async (c) => {

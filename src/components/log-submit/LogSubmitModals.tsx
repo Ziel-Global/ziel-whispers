@@ -21,7 +21,7 @@ export interface LogSubmitModalsProps {
   submitting: boolean;
   pendingLogs: any[];
   declaredMoves: any[];
-  logsAreAllForToday: boolean;
+  submitAndClockOut: boolean;
   handleSubmitAll: () => Promise<void>;
   deleteConfirmId: string | null;
   setDeleteConfirmId: (id: string | null) => void;
@@ -38,7 +38,7 @@ export function LogSubmitModals({
   submitting,
   pendingLogs,
   declaredMoves,
-  logsAreAllForToday,
+  submitAndClockOut,
   handleSubmitAll,
   deleteConfirmId,
   setDeleteConfirmId,
@@ -105,17 +105,19 @@ export function LogSubmitModals({
                         </div>
                       </div>
                     )}
-                    {logsAreAllForToday && (
-                      <div className="bg-amber-50 border border-amber-200 p-3 rounded-md text-amber-800 text-xs flex gap-3">
-                        <AlertCircle className="h-5 w-5 shrink-0" />
-                        <div className="space-y-1">
-                          <p>
-                            <strong>{t("logs:submit.modals.warningLabel")}</strong> {t("logs:submit.modals.irreversible")}
-                          </p>
-                          <p>{t("logs:submit.modals.autoClockoutNotice")}</p>
-                        </div>
+                    <div className="bg-amber-50 border border-amber-200 p-3 rounded-md text-amber-800 text-xs flex gap-3">
+                      <AlertCircle className="h-5 w-5 shrink-0" />
+                      <div className="space-y-1">
+                        <p>
+                          <strong>{t("logs:submit.modals.warningLabel")}</strong> {t("logs:submit.modals.irreversible")}
+                        </p>
+                        <p>
+                          {submitAndClockOut
+                            ? t("logs:submit.modals.willClockOut", { defaultValue: "You will also be clocked out." })
+                            : t("logs:submit.modals.staysClockedIn", { defaultValue: "You stay clocked in and can keep working." })}
+                        </p>
                       </div>
-                    )}
+                    </div>
                   </>
                 )}
               </div>
@@ -137,7 +139,9 @@ export function LogSubmitModals({
                   {t("logs:submit.pending.submitting")}
                 </>
               ) : (
-                t("common:confirm")
+                submitAndClockOut
+                  ? t("logs:submit.pending.submitAndClockOut", { defaultValue: "Submit & Clock Out" })
+                  : t("common:confirm")
               )}
             </AlertDialogAction>
           </AlertDialogFooter>

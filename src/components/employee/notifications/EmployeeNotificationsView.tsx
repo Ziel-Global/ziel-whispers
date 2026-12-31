@@ -6,6 +6,7 @@ import {
   Bell,
   Calendar,
   Check,
+  Clock,
   ChevronLeft,
   ChevronRight,
   FolderKanban,
@@ -13,6 +14,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { sessionNotificationPath } from "@/components/exceptions/exceptionUtils";
 import { PortalFeatureIcon } from "@/components/portal/PortalFeatureIcon";
 import { formatNumber, formatRelativeTime } from "@/lib/formatters";
 import { translateNotificationMessage, translateNotificationTitle } from "@/lib/notificationTranslator";
@@ -28,6 +30,10 @@ export interface EmployeeNotificationsViewProps {
 }
 
 function getRowIcon(type: string, isBulk?: boolean, hasProject?: boolean) {
+  if (/^(timer|session|attendance|log|exception)\./.test(type)) {
+    if (type.startsWith("exception.") || type === "log.rejected") return <AlertTriangle className="h-4 w-4 text-amber-600" />;
+    return <Clock className="h-4 w-4 text-primary" />;
+  }
   if (hasProject || isBulk || type === "task_created_bulk" || type === "action_item_created" || type === "project_update") {
     return <FolderKanban className="h-4 w-4 text-primary" />;
   }
@@ -152,7 +158,8 @@ export function EmployeeNotificationsView({
                       type="button"
                       onClick={() => {
                         if (isUnread) markAsRead(notification.id);
-                        if (meta?.project_id) navigate(`/projects/${meta.project_id}`);
+                        const path = sessionNotificationPath(notification.type, meta, "employee") || (meta?.project_id ? `/projects/${meta.project_id}` : null);
+                        if (path) navigate(path);
                       }}
                       className={`w-full flex items-start gap-3 px-3.5 py-3.5 rounded-[9px] text-start transition-colors ${
                         isUnread

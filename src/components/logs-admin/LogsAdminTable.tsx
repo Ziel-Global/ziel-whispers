@@ -4,11 +4,12 @@ import { TruncatedTitle } from "@/components/ui/truncated-title";
 import { Badge } from "@/components/ui/badge";
 import { getInitials } from "@/lib/utils";
 import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
+import { LogBadges } from "@/components/employee/logs/LogBadges";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { isLogSubmissionLate } from "@/hooks/useWorkSettings";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
-import { Flag, Trash2, Pencil, Lock, ChevronDown, ChevronRight } from "lucide-react";
+import { Eye, Flag, Trash2, Pencil, Lock, ChevronDown, ChevronRight } from "lucide-react";
 
 export interface LogsAdminTableProps {
   groupedRows: any[];
@@ -22,6 +23,7 @@ export interface LogsAdminTableProps {
   globalShiftEnd: string;
   selectedDate: string;
   onEditLog: (log: any) => void;
+  onViewLog: (log: any) => void;
   toggleFlag: (log: any) => void;
   toggleLock: (log: any) => void;
   onDeleteLog: (id: string) => void;
@@ -39,6 +41,7 @@ export function LogsAdminTable({
   globalShiftEnd,
   selectedDate,
   onEditLog,
+  onViewLog,
   toggleFlag,
   toggleLock,
   onDeleteLog,
@@ -205,6 +208,7 @@ export function LogsAdminTable({
                                     {tCategory(log.category)}
                                   </Badge>
                                   <span className="text-xs font-bold text-[#17171A]">{formatHours(log.hours)}</span>
+                                  <LogBadges log={log} />
                                   {isLate && (
                                     <Badge className="bg-[#FDF3E3] text-[#A9720B] text-[10px] font-bold border-0">
                                       {t("admin.table.late")}
@@ -242,6 +246,13 @@ export function LogsAdminTable({
                                 )}
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  onClick={() => onViewLog(log)}
+                                  className="w-7 h-7 rounded-[8px] bg-[#F6F5F3] hover:bg-[#EBEBEB] text-[#4B4B52] flex items-center justify-center transition-colors"
+                                  title={t("admin.table.viewLog", { defaultValue: "Details and history" })}
+                                >
+                                  <Eye className="h-3.5 w-3.5 text-[#4B4B52]" />
+                                </button>
                                 <button
                                   onClick={() => onEditLog(log)}
                                   className="w-7 h-7 rounded-[8px] bg-[#F6F5F3] hover:bg-[#EBEBEB] text-[#4B4B52] flex items-center justify-center transition-colors"

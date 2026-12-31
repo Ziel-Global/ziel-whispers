@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { logsApi } from "@/lib/api/logs";
+import { logsApi, type AdminLogView } from "@/lib/api/logs";
 import { settingsApi } from "@/lib/api/settings";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -38,10 +38,12 @@ import { isWorkingDay } from "@/lib/workingDays";
 import { formatHours, MISC_PROJECT_ID, getInitials, stripHtml } from "@/lib/utils";
 import { formatHours as formatLocalizedHours, formatNumber } from "@/lib/formatters";
 import { translateError } from "@/lib/errorTranslator";
+import { useLogCategories } from "@/components/log-submit/QuickLogHost";
 import { isClientRole } from "@/lib/workflow";
 import { LogsSummaryModal } from "@/components/logs-admin/LogsSummaryModal";
 import { LogsFilterBar } from "@/components/logs-admin/LogsFilterBar";
 import { LogsAdminTable } from "@/components/logs-admin/LogsAdminTable";
+import { LogDetailDrawer, LogViewList, LogViewSelect } from "@/components/logs-admin/LogDetailDrawer";
 import { LogRulesTab } from "@/components/logs-admin/LogRulesTab";
 import { EditLogModal } from "@/components/logs-admin/EditLogModal";
 import { LogsView } from "@/components/admin/PeopleViews";
@@ -78,9 +80,12 @@ export default function LogsAdminPage() {
   const [selectedLogIds, setSelectedLogIds] = useState<Set<string>>(new Set());
   const [bulkDeleteLogOpen, setBulkDeleteLogOpen] = useState(false);
 
+  const [logView, setLogView] = useState<AdminLogView>("submitted");
+  const [detailLog, setDetailLog] = useState<any>(null);
+
   const { data: dayData, isLoading } = useQuery({
-    queryKey: ["admin-logs", selectedDate],
-    queryFn: async () => logsApi.getAdminDay(selectedDate),
+    queryKey: ["admin-logs", selectedDate, logView],
+    queryFn: async () => logsApi.getAdminDay(selectedDate, logView),
     enabled: isAdmin,
   });
 
@@ -98,7 +103,16 @@ export default function LogsAdminPage() {
   const [editDescription, setEditDescription] = useState("");
   const [editDescriptionTranslated, setEditDescriptionTranslated] = useState("");
 
-  const CATEGORIES = ["development", "meeting", "bug_fix", "code_review", "deployment", "documentation", "testing", "marketing", "seo", "research", "posting", "designing", "outbound_calls", "other"];
+  /** Why a log is being changed or deleted. Shared by the edit and delete windows; only one is open at a time. */
+  const [reason, setReason] = useState("");
+  const editingLog = logs.find((l: any) => l.id === editingLogId);
+  const categories = useLogCategories(isAdmin, editingLog?.category);
+  const needsReason =
+    !!editingLog &&
+    (editProjectId !== editingLog.project_id ||
+      editCategory !== editingLog.category ||
+      editDescription !== (editingLog.description || "") ||
+      editDescriptionTranslated !== getFieldTranslation(editingLog.translations, "description", language));
 
   const handleEditLog = async (logId: string) => {
     const descCheck = validateLocalizedField(
@@ -137,6 +151,7 @@ export default function LogsAdminPage() {
         description: editDescription,
         admin_comment: comment || null,
         translations: translationsPayload,
+        reason: needsReason ? reason.trim() : undefined,
       });
       toast.success(t("logs:admin.toasts.logUpdated"));
       setEditingLogId(null);
@@ -403,9 +418,10 @@ export default function LogsAdminPage() {
     if (!deleteId) return;
     setDeleting(true);
     try {
-      await logsApi.deleteAdminLog(deleteId);
+      await logsApi.deleteAdminLog(deleteId, reason.trim());
       toast.success(t("logs:admin.toasts.logDeleted"));
       setDeleteId(null);
+      setReason("");
       queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
     } catch (error: any) {
       toast.error(translateError(error));
@@ -419,7 +435,7 @@ export default function LogsAdminPage() {
     if (!ids.length) return;
     setDeleting(true);
     try {
-      await logsApi.bulkDeleteAdminLogs(ids);
+      await logsApi.bulkDeleteAdminLogs(ids, reason.trim());
       toast.success(
         t(ids.length === 1 ? "logs:admin.toasts.bulkDeleted" : "logs:admin.toasts.bulkDeletedPlural", {
           count: formatNumber(ids.length),
@@ -427,6 +443,7 @@ export default function LogsAdminPage() {
       );
       setSelectedLogIds(new Set());
       setBulkDeleteLogOpen(false);
+      setReason("");
       queryClient.invalidateQueries({ queryKey: ["admin-logs"] });
     } catch (error: any) {
       toast.error(translateError(error));
@@ -495,6 +512,7 @@ export default function LogsAdminPage() {
   );
   const startEditLog = (log: any) => {
     setEditingLogId(log.id);
+    setReason("");
     setEditProjectId(log.project_id);
     setEditCategory(log.category);
     setEditDescription(log.description || "");
@@ -503,6 +521,9 @@ export default function LogsAdminPage() {
     setCommentTranslated(getFieldTranslation(log.translations, "admin_comment", language));
     setEditLogOpen(true);
   };
+  const viewSelect = <LogViewSelect value={logView} onChange={(v) => { setLogView(v); setSelectedLogIds(new Set()); }} />;
+  // Missed, late and partial only make sense for submitted logs, so other views are a plain list
+  const viewList = logView === "submitted" ? null : <LogViewList logs={logs} loading={isLoading} onOpen={setDetailLog} />;
   /** Admin screen: when the selected day's log is due for this person, in ms (same rule as isLogSubmissionLate). */
   const logDeadline = (userId: string): number | null => {
     const emp: any = employees.find((e: any) => e.id === userId);
@@ -527,6 +548,9 @@ export default function LogsAdminPage() {
             setTab={setAdminTab}
             onNames={setModalType}
             onEdit={startEditLog}
+            onView={setDetailLog}
+            viewSelect={viewSelect}
+            viewList={viewList}
             onFlag={toggleFlag}
             onLock={toggleLock}
             onDelete={setDeleteId}
@@ -573,7 +597,7 @@ export default function LogsAdminPage() {
         </TabsList>
 
         <TabsContent value="logs" className="mt-0 flex-1 min-h-0 flex flex-col gap-4 overflow-hidden data-[state=inactive]:hidden">
-          <MetricGroup columns={3}>
+          {!viewList && <MetricGroup columns={3}>
             <MetricCard
               variant="row"
               icon={<FileX className="h-4.5 w-4.5 text-[#E5484D]" />}
@@ -598,11 +622,15 @@ export default function LogsAdminPage() {
               value={formatNumber(lateList.length)}
               onClick={() => setModalType("late")}
             />
-          </MetricGroup>
+          </MetricGroup>}
 
           {summaryModal}
 
-          <LogsFilterBar
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            {viewSelect}
+            {viewList && <Input type="date" value={selectedDate} onChange={(e) => e.target.value && setSelectedDate(e.target.value)} className="w-[180px]" />}
+          </div>
+          {!viewList && <LogsFilterBar
             searchQ={searchQ}
             setSearchQ={setSearchQ}
             selectedDate={selectedDate}
@@ -612,9 +640,11 @@ export default function LogsAdminPage() {
             statusFilter={statusFilter}
             setStatusFilter={setStatusFilter}
             employees={employees}
-          />
+          />}
 
-          {isLoading ? (
+          {viewList ? (
+            <div className="min-h-0 overflow-y-auto">{viewList}</div>
+          ) : isLoading ? (
             <EmptyState isLoading message={t("common:loading")} />
           ) : groupedRows.length === 0 ? (
             <EmptyState message={t("logs:admin.empty")} />
@@ -631,6 +661,7 @@ export default function LogsAdminPage() {
               globalShiftEnd={globalShiftEnd}
               selectedDate={selectedDate}
               onEditLog={startEditLog}
+              onViewLog={setDetailLog}
               toggleFlag={toggleFlag}
               toggleLock={toggleLock}
               onDeleteLog={(id) => setDeleteId(id)}
@@ -646,16 +677,21 @@ export default function LogsAdminPage() {
       </Tabs>
       </>)}
 
+      <LogDetailDrawer log={detailLog} employeeName={employees.find((e: any) => e.id === detailLog?.user_id)?.full_name} onClose={() => setDetailLog(null)} />
+
       <EditLogModal
         open={editLogOpen}
         onOpenChange={(open) => {
           setEditLogOpen(open);
-          if (!open) setEditingLogId(null);
+          if (!open) {
+            setEditingLogId(null);
+            setReason("");
+          }
         }}
-        editLog={(logs || []).find((l: any) => l.id === editingLogId)}
-        editEmpName={employees.find((e: any) => e.id === (logs || []).find((l: any) => l.id === editingLogId)?.user_id)?.full_name}
+        editLog={editingLog}
+        editEmpName={employees.find((e: any) => e.id === editingLog?.user_id)?.full_name}
         allProjects={allProjects as any[]}
-        categories={CATEGORIES}
+        categories={categories}
         editProjectId={editProjectId}
         setEditProjectId={setEditProjectId}
         editCategory={editCategory}
@@ -668,22 +704,39 @@ export default function LogsAdminPage() {
         setComment={setComment}
         commentTranslated={commentTranslated}
         setCommentTranslated={setCommentTranslated}
+        reason={reason}
+        setReason={setReason}
+        needsReason={needsReason}
         onSave={(logId) => handleEditLog(logId)}
       />
 
       <ConfirmDialog
         open={!!deleteId}
-        onOpenChange={(o) => !o && setDeleteId(null)}
+        onOpenChange={(o) => {
+          if (o) return;
+          setDeleteId(null);
+          setReason("");
+        }}
+        confirmDisabled={!reason.trim()}
         title={t("logs:admin.deleteDialog.title")}
         description={t("logs:admin.deleteDialog.description")}
         confirmLabel={t("common:delete")}
         loading={deleting}
         onConfirm={handleDeleteLog}
-      />
+      >
+        <div className="space-y-2">
+          <Label htmlFor="delete-reason">{t("logs:admin.reason.delete")}</Label>
+          <Textarea id="delete-reason" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={bulkDeleteLogOpen}
-        onOpenChange={setBulkDeleteLogOpen}
+        onOpenChange={(o) => {
+          setBulkDeleteLogOpen(o);
+          setReason("");
+        }}
+        confirmDisabled={!reason.trim()}
         title={t(
           selectedLogIds.size === 1
             ? "logs:admin.deleteDialog.bulkTitle"
@@ -699,7 +752,12 @@ export default function LogsAdminPage() {
         confirmLabel={t("logs:admin.deleteDialog.deleteAll")}
         loading={deleting}
         onConfirm={handleBulkDeleteLogs}
-      />
+      >
+        <div className="space-y-2">
+          <Label htmlFor="bulk-delete-reason">{t("logs:admin.reason.delete")}</Label>
+          <Textarea id="bulk-delete-reason" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

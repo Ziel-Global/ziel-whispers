@@ -31,7 +31,7 @@ import {
 import { Download, Trash2 } from "lucide-react";
 import { MISC_PROJECT_ID, getProjectName, stripHtml, cn } from "@/lib/utils";
 import { formatDate, formatHours, formatNumber } from "@/lib/formatters";
-import { CATEGORIES } from "@/utils/logDateUtils";
+import { useLogCategories } from "@/components/log-submit/QuickLogHost";
 
 export interface EmployeeWorkLogsTabProps {
   totalLoggedHours: number;
@@ -89,6 +89,7 @@ export function EmployeeWorkLogsTab({
   handleBulkDeleteLogs,
 }: EmployeeWorkLogsTabProps) {
   const { t } = useTranslation(["employees", "common"]);
+  const categories = useLogCategories();
   const stats = useMemo(() => {
     const count = workLogs.length;
     const hours = totalLoggedHours;
@@ -222,9 +223,9 @@ export function EmployeeWorkLogsTab({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{t("employees:detail.workLogsTab.allActivityTypes")}</SelectItem>
-              {CATEGORIES.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {categoryLabel(c)}
+              {categories.map((c) => (
+                <SelectItem key={c.code} value={c.code}>
+                  {c.label}
                 </SelectItem>
               ))}
             </SelectContent>

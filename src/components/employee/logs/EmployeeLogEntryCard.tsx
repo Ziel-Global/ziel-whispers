@@ -7,13 +7,15 @@ import { Badge } from "@/components/ui/badge";
 import { ClassicEditor } from "@/components/ui/classic-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff, Timer, ArrowRight, Loader2 } from "lucide-react";
+import { Calendar as CalendarIcon, Lock, AlertTriangle, CalendarOff, Loader2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { cn, getPlainTextLength } from "@/lib/utils";
 import { formatDate, formatHours, formatNumber, toArabicDigits } from "@/lib/formatters";
-import { CATEGORIES, isWithinLogEditWindow } from "@/utils/logDateUtils";
+import { isWithinLogEditWindow } from "@/utils/logDateUtils";
+import { useLogCategories } from "@/components/log-submit/QuickLogHost";
+import { ManualLogBlocked } from "@/components/log-submit/ManualLogBlocked";
 import { useAuth } from "@/contexts/AuthContext";
 import { isTaskTimerEligibleRole } from "@/lib/taskTimer";
 import { PRIORITY_COLORS, getStatusDisplay, getStatusColor } from "@/lib/workflow";
@@ -60,10 +62,7 @@ export function EmployeeLogEntryCard({
   const restrictLogs = isTaskBasedMode || profile?.restrict_logs !== false;
   const isFormDisabled = isLocked || isOnApprovedLeaveForSelectedDate;
   const hasNoProjects = (!projects || projects.length === 0) && profile?.role !== "admin";
-  const tCategory = (c: string) =>
-    t(`logs:categories.${c}`, {
-      defaultValue: c.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
-    });
+  const categories = useLogCategories(!isManualEntryBlocked, editId ? form.watch("category") : null);
   const tPriority = (p: string) => t(`common:priorities.${p}`, { defaultValue: p });
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -91,34 +90,7 @@ export function EmployeeLogEntryCard({
   if (isManualEntryBlocked) {
     return (
       <section className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-6 min-w-0">
-        <div className="flex flex-col items-center text-center py-6 px-3 space-y-3">
-          <div className="w-11 h-11 rounded-xl bg-[#FDECE3] text-[#EB5A1E] flex items-center justify-center">
-            <Timer className="h-5 w-5" />
-          </div>
-          <div className="space-y-1 max-w-md">
-            <h2 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#17171a] dark:text-foreground">
-              {t("common:taskTimer.manualBlockedTitle", {
-                defaultValue: "Task Based Logs Active",
-              })}
-            </h2>
-            <p className="text-[13px] text-[#66666d] dark:text-muted-foreground leading-relaxed">
-              {t("common:taskTimer.manualBlockedDesc", {
-                defaultValue:
-                  "Manual hour entry is disabled for your account. Start a timer on one of your assigned tasks, then click Pause or Finish to log your recorded time.",
-              })}
-            </p>
-          </div>
-          <Button
-            type="button"
-            onClick={() => navigate("/dashboard")}
-            className="gap-1.5 h-[38px] rounded-[10px] px-4 text-[12.5px] font-semibold bg-[#EB5A1E] text-white hover:bg-[#C64715] hover:text-white"
-          >
-            <span>
-              {t("common:taskTimer.goToTasks", { defaultValue: "Go to My Tasks" })}
-            </span>
-            <ArrowRight className="h-4 w-4 rtl:rotate-180" />
-          </Button>
-        </div>
+        <ManualLogBlocked usesTimer={isTaskBasedMode} onTasks={() => navigate("/dashboard")} onCorrection={() => navigate("/leave/my?tab=corrections")} />
       </section>
     );
   }
@@ -200,9 +172,9 @@ export function EmployeeLogEntryCard({
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {CATEGORIES.map((c) => (
-                        <SelectItem key={c} value={c}>
-                          {tCategory(c)}
+                      {categories.map((c) => (
+                        <SelectItem key={c.code} value={c.code}>
+                          {c.label}
                         </SelectItem>
                       ))}
                     </SelectContent>

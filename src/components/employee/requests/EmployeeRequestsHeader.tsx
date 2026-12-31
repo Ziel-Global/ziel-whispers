@@ -1,14 +1,18 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 
+type RequestTab = "leave" | "wfh" | "corrections";
+
 export interface EmployeeRequestsHeaderProps {
-  activeTab: "leave" | "wfh";
-  onTabChange: (tab: "leave" | "wfh") => void;
+  activeTab: RequestTab;
+  onTabChange: (tab: RequestTab) => void;
+  showCorrections?: boolean;
 }
 
 export function EmployeeRequestsHeader({
   activeTab,
   onTabChange,
+  showCorrections,
 }: EmployeeRequestsHeaderProps) {
   const { t } = useTranslation("leave");
 
@@ -55,6 +59,21 @@ export function EmployeeRequestsHeader({
         >
           {t("my.tabs.wfh")}
         </button>
+        {showCorrections && (
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "corrections"}
+          onClick={() => onTabChange("corrections")}
+          className={`px-3.5 py-1.5 rounded-[7px] text-[12.5px] font-medium transition-all ${
+            activeTab === "corrections"
+              ? "bg-white dark:bg-card text-[#17171a] dark:text-foreground shadow-xs font-semibold"
+              : "text-[#66666d] hover:text-[#17171a] dark:text-muted-foreground dark:hover:text-foreground"
+          }`}
+        >
+          {t("my.tabs.corrections", { defaultValue: "Missed logs & corrections" })}
+        </button>
+        )}
       </div>
     </div>
   );

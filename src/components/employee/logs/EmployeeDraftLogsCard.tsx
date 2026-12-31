@@ -13,6 +13,7 @@ export function EmployeeDraftLogsCard({
   setSelectedDraftIds,
   setBulkDeleteDraftOpen,
   setShowSubmitConfirm,
+  canClockOut,
   submitting,
   startEdit,
   setDeleteConfirmId,
@@ -50,6 +51,17 @@ export function EmployeeDraftLogsCard({
         </div>
 
         {pendingLogs.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+          {canClockOut && (
+            <Button
+              variant="outline"
+              onClick={() => setShowSubmitConfirm(true, true)}
+              disabled={submitting}
+              className="h-[38px] rounded-[10px] px-4 text-[12.5px] font-medium"
+            >
+              {t("submit.pending.submitAndClockOut", { defaultValue: "Submit & Clock Out" })}
+            </Button>
+          )}
           <Button
             onClick={() => setShowSubmitConfirm(true)}
             disabled={submitting}
@@ -58,6 +70,7 @@ export function EmployeeDraftLogsCard({
             <Check className="h-4 w-4 me-1.5" />
             {submitting ? t("submit.pending.submitting") : t("submit.pending.submitAll")}
           </Button>
+          </div>
         )}
       </div>
 

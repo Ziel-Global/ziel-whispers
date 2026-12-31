@@ -909,6 +909,16 @@ app.patch("/:taskId", async (c) => {
   return ok(c, { id: taskId });
 });
 
+app.post("/:taskId/complete", async (c) => {
+  const db = c.get("db");
+  const { data, error } = await db.rpc("complete_project_task", {
+    p_task_id: c.req.param("taskId"),
+    p_idempotency_key: c.req.header("Idempotency-Key")?.slice(0, 200) || null,
+  });
+  if (error) return handleDbError(c, error, "Failed to complete task");
+  return ok(c, data);
+});
+
 app.delete("/:taskId", async (c) => {
   const db = c.get("db");
   const taskId = c.req.param("taskId");

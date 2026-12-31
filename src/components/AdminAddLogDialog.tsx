@@ -16,7 +16,7 @@ import { z } from "zod";
 import { Plus } from "lucide-react";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { translateError } from "@/lib/errorTranslator";
-import { CATEGORIES } from "@/utils/logDateUtils";
+import { useLogCategories } from "@/components/log-submit/QuickLogHost";
 import { isWorkingDay } from "@/lib/workingDays";
 import { useEmployeeProjectTasks } from "@/hooks/useEmployeeProjectTasks";
 import { TaskOutcomeSelector } from "@/components/log-submit/TaskOutcomeSelector";
@@ -76,8 +76,7 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
     },
   });
 
-  const tCategory = (c: string) =>
-    t(`logs:categories.${c}`, { defaultValue: c.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()) });
+  const categories = useLogCategories();
 
   const selectedUserId = form.watch("user_id");
   const selectedProjectId = form.watch("project_id");
@@ -330,9 +329,9 @@ export function AdminAddLogDialog({ employees, preset }: { employees: any[]; pre
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          {CATEGORIES.map((c) => (
-                            <SelectItem key={c} value={c}>
-                              {tCategory(c)}
+                          {categories.map((c) => (
+                            <SelectItem key={c.code} value={c.code}>
+                              {c.label}
                             </SelectItem>
                           ))}
                         </SelectContent>

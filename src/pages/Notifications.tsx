@@ -26,6 +26,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmployeeNotificationsView } from "@/components/employee/notifications/EmployeeNotificationsView";
 import { useAuth } from "@/contexts/AuthContext";
+import { sessionNotificationPath } from "@/components/exceptions/exceptionUtils";
 import { getPKTDateString } from "@/hooks/useWorkSettings";
 import { useNotifications } from "@/lib/notifications";
 import {
@@ -63,6 +64,7 @@ interface NormalizedNotification {
   tone: "orange" | "blue" | "green" | "red" | "purple";
   type: string;
   projectId?: string;
+  path?: string | null;
 }
 
 const ITEMS_PER_PAGE = 20;
@@ -73,6 +75,7 @@ function inferCategory(
 ): Exclude<NotificationCategory, "All categories"> {
   const t = (type || "").toLowerCase();
   if (t.includes("leave") || t.includes("remote") || t.includes("wfh")) return "Leave";
+  if (/^(timer|session|exception)\./.test(t)) return "Attendance";
   if (t.includes("attendance") || t.includes("clock") || t.includes("log")) return "Attendance";
   if (isBulk || t.includes("task") || t.includes("blocker") || t.includes("action_item")) {
     return "Tasks";
@@ -195,9 +198,10 @@ export default function NotificationsPage() {
         tone,
         type: n.type,
         projectId: meta?.project_id,
+        path: sessionNotificationPath(n.type, meta, profile?.role),
       };
     });
-  }, [notifications, t, todayPKT, yesterdayPKT]);
+  }, [notifications, t, todayPKT, yesterdayPKT, profile?.role]);
 
   // Keep Employee Portal view untouched for employee role
   if (profile?.role === "employee") {
@@ -248,6 +252,9 @@ export default function NotificationsPage() {
   ).sort((a, b) => a - b);
 
   const getDestination = (item: NormalizedNotification) => {
+    if (item.path) {
+      return { label: item.path.startsWith("/exceptions") ? "Open Review" : "Open", path: item.path };
+    }
     if (item.projectId) {
       return { label: "Open Project", path: `/projects/${item.projectId}` };
     }

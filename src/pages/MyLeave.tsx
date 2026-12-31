@@ -23,6 +23,9 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Plus, X, Eye, Calendar } from "lucide-react";
+import { CorrectionsTab } from "@/components/exceptions/CorrectionsTab";
+import { useTenantFeatures } from "@/lib/tenantFeatures";
+import { useSearchParams } from "react-router-dom";
 import { EmployeeRequestsHeader } from "@/components/employee/requests/EmployeeRequestsHeader";
 import { EmployeeLeaveTab } from "@/components/employee/requests/EmployeeLeaveTab";
 import { EmployeeWfhTab } from "@/components/employee/requests/EmployeeWfhTab";
@@ -65,7 +68,11 @@ export default function MyLeavePage() {
   const { user, profile } = useAuth();
   const { language } = useLanguage();
   const isEmployeePortal = profile?.role === "employee";
-  const [activeTab, setActiveTab] = useState<"leave" | "wfh">("leave");
+  const { logs: logsEnabled } = useTenantFeatures();
+  const [params, setParams] = useSearchParams();
+  const tabParam = params.get("tab");
+  const activeTab = tabParam === "wfh" ? "wfh" : tabParam === "corrections" && logsEnabled ? "corrections" : "leave";
+  const setActiveTab = (tab: string) => setParams(tab === "leave" ? {} : { tab }, { replace: true });
   const [typeFilter, setTypeFilter] = useState("all");
   const queryClient = useQueryClient();
   const tLeaveType = (name: string) => t(`leave:categories.${name}`, { defaultValue: name });
@@ -505,9 +512,11 @@ export default function MyLeavePage() {
     <div className="space-y-5">
       {isEmployeePortal ? (
         <>
-          <EmployeeRequestsHeader activeTab={activeTab} onTabChange={setActiveTab} />
+          <EmployeeRequestsHeader activeTab={activeTab} onTabChange={setActiveTab} showCorrections={logsEnabled} />
 
-          {activeTab === "leave" ? (
+          {activeTab === "corrections" ? (
+            <CorrectionsTab />
+          ) : activeTab === "leave" ? (
             <EmployeeLeaveTab
               currentLeaveYear={currentLeaveYear}
               remainingDays={remainingDays}
@@ -554,11 +563,20 @@ export default function MyLeavePage() {
             <h1 className="text-2xl font-bold tracking-tight">{t("leave:my.title")}</h1>
           </div>
 
-          <Tabs defaultValue="leave" className="space-y-6">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
             <TabsList>
               <TabsTrigger value="leave">{t("leave:my.tabs.leave")}</TabsTrigger>
               <TabsTrigger value="wfh">{t("leave:my.tabs.wfh")}</TabsTrigger>
+              {logsEnabled && (
+                <TabsTrigger value="corrections">{t("leave:my.tabs.corrections", { defaultValue: "Missed logs & corrections" })}</TabsTrigger>
+              )}
             </TabsList>
+
+            {logsEnabled && (
+              <TabsContent value="corrections" className="mt-0">
+                <CorrectionsTab />
+              </TabsContent>
+            )}
 
             <TabsContent value="leave" className="space-y-6 mt-0">
               <div className="flex items-center justify-between">

@@ -7,7 +7,7 @@ import {
   roundSecondsToLogHours,
   type TaskTimerSession,
 } from "@/lib/taskTimer";
-import { useWorkSettings, getPKTDateString, getPKTISOString, isPastLogGrace } from "@/hooks/useWorkSettings";
+import { useWorkSettings, getPKTDateString, isPastLogGrace } from "@/hooks/useWorkSettings";
 import { useServerClock } from "@/hooks/useServerClock";
 import {
   addDaysToDateStr,
@@ -21,7 +21,9 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { logsApi } from "@/lib/api/logs";
+import { getErrorGuidance } from "@/lib/api/sessionContracts";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkSession } from "@/contexts/WorkSessionContext";
 import { toast } from "sonner";
 import { MISC_PROJECT_ID, formatDecimal, getPlainTextLength } from "@/lib/utils";
 import { getAllowedTransitions, getStatusDisplay } from "@/lib/workflow";
@@ -35,6 +37,7 @@ export function useLogSubmitData() {
   const timerSessionId = searchParams.get("timerSessionId");
   const { user, profile } = useAuth();
   const queryClient = useQueryClient();
+  const { state: workState, refreshState, runIdempotentCommand } = useWorkSession();
   const { shiftStart, shiftEnd: resolvedShiftEnd, workingDays, workingDaysOfWeek, expectedDailyHours, breakMinutes } = useWorkSettings();
   const overtimeEnabled = profile?.overtime_enabled ?? false;
 
@@ -50,6 +53,8 @@ export function useLogSubmitData() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [submitAndClockOut, setSubmitAndClockOut] = useState(false);
+  const submitRetryKey = useRef<string | undefined>(undefined);
   const [declareOutcome, setDeclareOutcome] = useState(false);
   const [selectedOutcomeStatusId, setSelectedOutcomeStatusId] = useState<string>("");
   const [dependencyWarning, setDependencyWarning] = useState("");
@@ -190,8 +195,10 @@ export function useLogSubmitData() {
     path: ["task_id"],
   });
 
+  const editSchema = z.object({ category: schema.innerType().shape.category, description: schema.innerType().shape.description }).passthrough();
+
   const form = useForm({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(editId ? editSchema : schema),
     defaultValues: { project_id: "", category: "", hours: 1, description: "", log_date: today, task_id: null },
   });
 
@@ -258,15 +265,8 @@ export function useLogSubmitData() {
     [editId, allPendingLogs]
   );
   const editingTaskId = editingLog?.task_id || null;
-  const editingTimerSession = editingLog?._timer_session || null;
-  const isTimerLocked = Boolean(
-    (!editId && activeTimerSession) || (editId && editingTimerSession)
-  );
-  const lockedTimerHours = !editId && activeTimerSession
-    ? roundSecondsToLogHours(activeTimerSession.accumulated_seconds)
-    : editId && editingTimerSession
-    ? (Number(editingTimerSession.logged_hours) || roundSecondsToLogHours(editingTimerSession.accumulated_seconds))
-    : null;
+  // Time, date, project and task always come from the timer. An edit changes only category and description.
+  const isTimerLocked = Boolean(editId || activeTimerSession);
 
   // 7-9. Aggregated Project Context (workflow statuses, transitions, user project role, available tasks)
   const effectiveContextTaskId = editingTaskId || activeTimerSession?.task_id || null;
@@ -312,11 +312,6 @@ export function useLogSubmitData() {
   );
 
   const totalHoursForSelectedDate = submittedHours + pendingHoursForSelectedDate;
-  const logsAreAllForToday = useMemo(() =>
-    pendingLogs.length > 0 && pendingLogs.every((log: any) => log.log_date === today),
-    [pendingLogs, today]
-  );
-
   const tasksWithRemaining = useMemo(() => {
     const pendingMap: Record<string, number> = {};
     allPendingLogs.forEach((l: any) => {
@@ -434,27 +429,35 @@ export function useLogSubmitData() {
     !!activeHourlyLeaveNow || (!!selectedDateFullDayLeave && profile?.role !== "admin");
   const selectedDateCap = getDailyCapForDate(selectedDate);
 
-  const isManualEntryBlocked = isTaskBasedMode && !activeTimerSession && !editId;
+  const isManualEntryBlocked = !activeTimerSession && !editId;
 
-  const onAddLog = async (data: any) => {
-    if (isTaskBasedMode && !activeTimerSession && !editId) {
-      toast.error("Task Based Logs is active. Please start and pause or finish a task timer to add a log entry.");
-      return;
-    }
+  const onAddLog = async (data: any, translations?: Record<string, unknown>) => {
     if (activeHourlyLeaveNow) {
       toast.error(`Work log actions are paused during your approved hourly leave (${formatHourlyLeaveWindow(activeHourlyLeaveNow)}).`);
       return;
     }
+    if (editId) {
+      try {
+        await logsApi.updateDraft(editId, { category: data.category, description: data.description, ...(translations && { translations }) });
+        setEditId(null);
+        toast.success("Log updated");
+        queryClient.invalidateQueries({ queryKey: ["my-draft-logs"] });
+        form.reset({ ...form.getValues(), hours: 1, description: "", task_id: null });
+        setDeclareOutcome(false);
+        setSelectedOutcomeStatusId("");
+      } catch (err: any) {
+        toast.error(getErrorGuidance(err?.code, err?.message).message);
+      }
+      return;
+    }
+    if (!activeTimerSession) return;
     if (profile?.role !== "admin" && getApprovedFullDayLeaveForDate(data.log_date)) {
       toast.error("You cannot add work logs on an approved full-day leave.");
       return;
     }
-    const enforcedHours =
-      lockedTimerHours !== null ? lockedTimerHours : Number(data.hours);
-    const currentHours = enforcedHours;
+    const currentHours = roundSecondsToLogHours(activeTimerSession.accumulated_seconds);
     const maxDaily = 24;
-    const prevEditHours = editingLog && editingLog.log_date === data.log_date ? Number(editingLog.hours) : 0;
-    const effectivePending = Math.max(0, pendingHoursForSelectedDate - prevEditHours);
+    const effectivePending = pendingHoursForSelectedDate;
 
     if (submittedHours + effectivePending + currentHours > maxDaily + 0.01 && profile?.role !== "admin") {
       toast.error(`You can only log up to ${maxDaily} hours per day. You have already logged ${formatDecimal(submittedHours)}h and have ${formatDecimal(effectivePending)}h pending.`);
@@ -466,8 +469,7 @@ export function useLogSubmitData() {
     let markAsOvertime = false;
     if (dateCap) {
       const projectedTotal = submittedHours + effectivePending + currentHours;
-      const isReducingDraft = !!editingLog && currentHours < prevEditHours;
-      if (projectedTotal > dateCap.maxRegularHours + 0.001 && !isReducingDraft) {
+      if (projectedTotal > dateCap.maxRegularHours + 0.001) {
         if (overtimeEnabled) {
           markAsOvertime = true;
         } else {
@@ -486,85 +488,31 @@ export function useLogSubmitData() {
       toast.error(`Cannot declare stage outcome for "${selectedTask.title}" — it is blocked by an active blocker.`);
       return;
     }
-    const isOther = data.task_id === "other";
-    if (isOther && !selectedOutcomeStatusId && workflowStatuses && workflowStatuses.length > 0) {
-      toast.error("Please select a status for the task before adding the log.");
-      return;
-    }
-    const declaredTarget = isOther
-      ? (selectedOutcomeStatusId || null)
-      : (declareOutcome
-        ? (selectedOutcomeStatusId || (allowedTransitions.length === 1 ? allowedTransitions[0].id : ""))
-        : "");
+    const declaredTarget = declareOutcome
+      ? (selectedOutcomeStatusId || (allowedTransitions.length === 1 ? allowedTransitions[0].id : ""))
+      : "";
 
     try {
-      const resolvedProjectId = !editId && activeTimerSession
-        ? activeTimerSession.project_id
-        : editId && editingTimerSession
-        ? editingTimerSession.project_id
-        : data.project_id;
-      const resolvedTaskIdRaw = !editId && activeTimerSession
-        ? activeTimerSession.task_id
-        : editId && editingTimerSession
-        ? editingTimerSession.task_id
-        : (isOther ? null : (data.task_id || null));
-
-      if (!resolvedProjectId || resolvedProjectId === MISC_PROJECT_ID) {
-        toast.error("Please select an assigned project.");
-        return;
-      }
-      const finalTaskId = resolvedTaskIdRaw;
-      const cleanProjectId = resolvedProjectId;
-
-      let savedDraftId: string | null = null;
-      if (editId) {
-        const hoursStatusId = isOther ? (declaredTarget || null) : (selectedTask?.status_id || null);
-        await logsApi.updateDraft(editId, {
-          project_id: cleanProjectId,
-          category: data.category,
-          hours: enforcedHours,
-          description: data.description,
-          log_date: data.log_date,
-          task_id: finalTaskId,
-          hours_status_id: hoursStatusId,
-          declared_transition_to: declaredTarget || null,
-          declared_outcome_status_id: declaredTarget || null,
-        });
-        savedDraftId = editId;
-        setEditId(null);
-        toast.success("Log updated");
-      } else {
-        const hoursStatusId = isOther ? (declaredTarget || null) : (selectedTask?.status_id || null);
-        const insertedLog = await logsApi.createDraft({
-          project_id: cleanProjectId,
-          category: data.category,
-          hours: enforcedHours,
-          description: data.description,
-          log_date: data.log_date,
-          is_overtime: markAsOvertime,
-          task_id: finalTaskId,
-          hours_status_id: hoursStatusId,
-          declared_transition_to: declaredTarget || null,
-          declared_outcome_status_id: declaredTarget || null,
-          timer_session_id: activeTimerSession?.id || undefined,
-        });
-        savedDraftId = insertedLog.id;
-
-        if (activeTimerSession) {
-          queryClient.invalidateQueries({ queryKey: [TASK_TIMERS_QUERY_KEY, user?.id] });
-          queryClient.invalidateQueries({ queryKey: ["log-submit-timer-session", user?.id] });
-          clearTimerPrefill();
-        }
-        toast.success("Log added to list");
-      }
+      await logsApi.createDraft({
+        timer_session_id: activeTimerSession.id,
+        category: data.category,
+        description: data.description,
+        is_overtime: markAsOvertime,
+        hours_status_id: selectedTask?.status_id || null,
+        declared_outcome_status_id: declaredTarget || null,
+        ...(translations && { translations }),
+      });
+      queryClient.invalidateQueries({ queryKey: [TASK_TIMERS_QUERY_KEY, user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["log-submit-timer-session", user?.id] });
+      void refreshState();
+      clearTimerPrefill();
+      toast.success("Log added to list");
       queryClient.invalidateQueries({ queryKey: ["my-draft-logs"] });
       form.reset({ ...form.getValues(), hours: 1, description: "", task_id: null });
       setDeclareOutcome(false);
       setSelectedOutcomeStatusId("");
-      return savedDraftId;
     } catch (err: any) {
       toast.error(err.message);
-      return null;
     }
   };
 
@@ -648,7 +596,6 @@ export function useLogSubmitData() {
     }
     setSubmitting(true);
     try {
-      const nowPKTStr = getPKTISOString(new Date(serverNowMs));
       const nowPKT = new Date(serverNowMs);
       const todayStr = getPKTDateString(new Date(serverNowMs));
 
@@ -705,15 +652,25 @@ export function useLogSubmitData() {
         }
       }
 
-      const submitRes = await logsApi.submitDrafts({
-        items: pendingLogs.map((log: any) => ({
-          id: log.id,
-          is_late: isLateForDate(log.log_date),
-          is_overtime: overtimeFlags[log.id] || false,
-        })),
-        submitted_at: nowPKTStr,
-        today_str: todayStr,
-      });
+      const { data: submitRes } = await runIdempotentCommand(
+        "submit_logs",
+        (key) => {
+          submitRetryKey.current = key;
+          return logsApi.submitDrafts(
+            {
+              items: pendingLogs.map((log: any) => ({
+                id: log.id,
+                is_late: isLateForDate(log.log_date),
+                is_overtime: overtimeFlags[log.id] || false,
+              })),
+              clock_out: submitAndClockOut,
+            },
+            key
+          );
+        },
+        { reuseKey: submitRetryKey.current }
+      );
+      submitRetryKey.current = undefined;
 
       const outcomeErrors = submitRes.outcomeErrors || [];
       const clockedOut = submitRes.clockedOut;
@@ -763,8 +720,11 @@ export function useLogSubmitData() {
         await queryClient.invalidateQueries({ queryKey: ["log-submit-timer-session", user?.id] });
       }
       setShowSubmitConfirm(false);
+      void refreshState();
     } catch (err: any) {
-      toast.error(err.message);
+      if (err?.code !== "UNKNOWN_OUTCOME") submitRetryKey.current = undefined;
+      toast.error(getErrorGuidance(err?.code, err?.message).message);
+      void refreshState();
     } finally {
       setSubmitting(false);
     }
@@ -803,7 +763,10 @@ export function useLogSubmitData() {
     setDeleteId,
     editId,
     showSubmitConfirm,
-    setShowSubmitConfirm,
+    setShowSubmitConfirm: (open: boolean, clockOut = false) => {
+      setSubmitAndClockOut(open && clockOut);
+      setShowSubmitConfirm(open);
+    },
     declareOutcome,
     setDeclareOutcome,
     selectedOutcomeStatusId,
@@ -819,13 +782,16 @@ export function useLogSubmitData() {
     descValue,
     selectedDate,
     selectedProjectId,
-    workflowStatuses,
+    // A stage move is chosen when the log is added, so an edit does not offer it
+    workflowStatuses: editId ? null : workflowStatuses,
     availableTasks,
     dateLogs,
     submittedHours,
     pendingHoursForSelectedDate,
     totalHoursForSelectedDate,
-    logsAreAllForToday,
+    submitAndClockOut,
+    // Clocking out needs an open session with no running timer and no unlogged time
+    canClockOut: Boolean(workState?.allowed_actions?.can_clock_out && !workState.running_timer && workState.pending_count === 0),
     tasksWithRemaining,
     isLoadingTasks,
     selectedTask,

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PortalStatusBadge } from "@/components/portal/PortalStatusBadge";
+import { LogBadges } from "@/components/employee/logs/LogBadges";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
 import { isLogSubmissionLate } from "@/hooks/useWorkSettings";
 import { MISC_PROJECT_ID, getProjectName } from "@/lib/utils";
@@ -216,6 +217,7 @@ export function EmployeeLogHistoryView({
                                 <p className="text-[11.5px] text-[#66666d] dark:text-muted-foreground">
                                   {tCategory(log.category)}
                                 </p>
+                                <div className="mt-1 flex flex-wrap gap-1 empty:hidden"><LogBadges log={log} /></div>
                               </td>
                               <td className="px-4 py-3 font-semibold tabular-nums text-[#17171a] dark:text-foreground">
                                 {formatHours(log.hours)}

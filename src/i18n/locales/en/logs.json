@@ -261,6 +261,10 @@
         "addedSuccess": "Log added successfully"
       }
     },
+    "reason": {
+      "edit": "Reason for the change (required)",
+      "delete": "Reason for deleting (required)"
+    },
     "deleteDialog": {
       "title": "Delete Log?",
       "description": "Are you sure you want to delete this log? This action cannot be undone.",

@@ -22,6 +22,7 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   variant?: "destructive" | "default";
   loading?: boolean;
+  confirmDisabled?: boolean;
   onConfirm: () => void | Promise<void>;
   children?: React.ReactNode;
   className?: string;
@@ -36,6 +37,7 @@ export function ConfirmDialog({
   cancelLabel,
   variant = "destructive",
   loading = false,
+  confirmDisabled = false,
   onConfirm,
   children,
   className,
@@ -71,7 +73,7 @@ export function ConfirmDialog({
               e.preventDefault();
               onConfirm();
             }}
-            disabled={loading}
+            disabled={loading || confirmDisabled}
             className={cn(
               "font-semibold rounded-[10px] px-4 text-[13px]",
               variant === "destructive"

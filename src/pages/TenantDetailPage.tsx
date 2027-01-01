@@ -1,7 +1,12 @@
+import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { platformApi } from "@/lib/api/platform";
 import { useAuth } from "@/contexts/AuthContext";
+import {
+  getTenantAiEnabledOverride,
+  setTenantAiEnabledOverride,
+} from "@/lib/tenantFeatures";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -36,6 +41,25 @@ export default function TenantDetailPage() {
   });
 
   const tenant = tenants.find((t) => t.id === tenantId) || null;
+
+  const [aiEnabledLocal, setAiEnabledLocal] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (!tenant) return;
+    const override = getTenantAiEnabledOverride(tenant.id);
+    setAiEnabledLocal(override !== null ? override : tenant.ai_enabled !== false);
+  }, [tenant]);
+
+  const handleToggleAi = (enabled: boolean) => {
+    if (!tenant) return;
+    setTenantAiEnabledOverride(tenant.id, enabled);
+    setAiEnabledLocal(enabled);
+    toast.success(
+      enabled
+        ? "AI Command Centre enabled for this workspace (local UI setting)"
+        : "AI Command Centre disabled for this workspace (local UI setting)"
+    );
+  };
 
   const statusMutation = useMutation({
     mutationFn: async (newStatus: "active" | "suspended") => {
@@ -177,6 +201,8 @@ export default function TenantDetailPage() {
             frenchEnabled={Boolean(tenant.french_enabled)}
             isSavingFrench={frenchMutation.isPending}
             onToggleFrench={(enabled) => frenchMutation.mutate(enabled)}
+            aiEnabled={aiEnabledLocal}
+            onToggleAi={handleToggleAi}
           />
           <TenantIdentityAndBrandingCard tenant={tenant} />
         </TabsContent>

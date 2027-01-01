@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Sliders, Layers, Clock, Languages, Loader2, CheckCircle2 } from "lucide-react";
+import { Sliders, Layers, Clock, Languages, Sparkles, Loader2, CheckCircle2 } from "lucide-react";
 import { TenantFeatureMode } from "@/lib/tenantTheme";
 
 interface TenantFeatureTogglesCardProps {
@@ -14,6 +14,9 @@ interface TenantFeatureTogglesCardProps {
   frenchEnabled: boolean;
   isSavingFrench: boolean;
   onToggleFrench: (enabled: boolean) => void;
+  aiEnabled: boolean;
+  isSavingAi?: boolean;
+  onToggleAi: (enabled: boolean) => void;
 }
 
 export function TenantFeatureTogglesCard({
@@ -26,10 +29,13 @@ export function TenantFeatureTogglesCard({
   frenchEnabled,
   isSavingFrench,
   onToggleFrench,
+  aiEnabled,
+  isSavingAi = false,
+  onToggleAi,
 }: TenantFeatureTogglesCardProps) {
   const isAllActive = featureMode === "all";
   const isAttendanceActive = featureMode === "attendance_only";
-  const anySaving = isSaving || isSavingArabic || isSavingFrench;
+  const anySaving = isSaving || isSavingArabic || isSavingFrench || isSavingAi;
 
   const handleToggleAll = (checked: boolean) => {
     if (isSaving) return;
@@ -249,6 +255,51 @@ export function TenantFeatureTogglesCard({
                 if (!isSavingFrench) onToggleFrench(checked);
               }}
               aria-label="Enable French Language"
+            />
+          </div>
+        </div>
+
+        {/* Toggle 5: Ziel AI Command Centre (Independent, UI Mock Toggle) */}
+        <div
+          className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-all ${
+            aiEnabled
+              ? "border-orange-500/50 bg-orange-500/[0.04] shadow-xs"
+              : "border-border bg-card hover:border-border/80"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div
+                className={`p-2 rounded-lg shrink-0 ${
+                  aiEnabled
+                    ? "bg-orange-500/15 text-orange-600"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="text-sm font-bold text-foreground">AI Command Centre</h4>
+                  {aiEnabled && (
+                    <Badge className="bg-orange-500/15 text-orange-700 hover:bg-orange-500/15 border border-orange-500/25 text-[10px] gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Active
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  Enables the global Ziel AI floating launcher and command workspace across Admin, Manager, Employee, and Client Member portals for this workspace.
+                </p>
+              </div>
+            </div>
+
+            <Switch
+              checked={aiEnabled}
+              disabled={isSavingAi}
+              onCheckedChange={(checked) => {
+                if (!isSavingAi) onToggleAi(checked);
+              }}
+              aria-label="Enable AI Command Centre"
             />
           </div>
         </div>

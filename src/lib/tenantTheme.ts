@@ -21,6 +21,7 @@ export interface TenantInfo {
   feature_mode?: TenantFeatureMode;
   arabic_enabled?: boolean;
   french_enabled?: boolean;
+  ai_enabled?: boolean;
 }
 
 /**

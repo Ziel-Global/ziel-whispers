@@ -11,6 +11,7 @@ import { useTenantFeatures } from "@/lib/tenantFeatures";
 import { AdminSidebar, AdminTopBar, useAdminSkin } from "@/components/admin/AdminShell";
 import { AdminForms } from "@/components/admin/AdminForms";
 import { useAdminUi } from "@/components/admin/kit";
+import { AiCommandCentre } from "@/components/ai/AiCommandCentre";
 
 export default function AppLayout() {
   const { profile, isSSA } = useAuth();
@@ -47,6 +48,7 @@ export default function AppLayout() {
           </div>
         </main>
         <WorkSessionGlobalModals />
+        <AiCommandCentre />
       </div>
     );
   }
@@ -73,6 +75,7 @@ export default function AppLayout() {
       </div>
       {adminUi && <AdminForms />}
       <WorkSessionGlobalModals />
+      <AiCommandCentre />
     </SidebarProvider>
   );
 }

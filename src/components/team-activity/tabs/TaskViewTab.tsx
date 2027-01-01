@@ -80,7 +80,7 @@ export function TaskViewTab({
               <th>Project / task</th>
               <th>Period time</th>
               <th>Task total / estimate</th>
-              <th>Latest session (PKT)</th>
+              <th>Latest session</th>
               <th>Status</th>
               <th />
             </tr>

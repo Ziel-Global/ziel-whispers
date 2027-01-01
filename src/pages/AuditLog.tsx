@@ -107,6 +107,7 @@ function deriveCategory(action: string, targetEntity: string): string {
     category: "Categories",
     timer: "Timers",
     reconciliation: "Reconciliation",
+    exception: "Reconciliation",
   };
   if (map[prefix]) return map[prefix];
   if (targetEntity) {
@@ -116,6 +117,24 @@ function deriveCategory(action: string, targetEntity: string): string {
   }
   return "System";
 }
+
+const CANONICAL_AUDIT_CATEGORIES = [
+  "Announcements",
+  "Attendance",
+  "Categories",
+  "Clients",
+  "Leave",
+  "Policies",
+  "Projects",
+  "Reconciliation",
+  "Security",
+  "Settings",
+  "System",
+  "Tasks",
+  "Timers",
+  "Users",
+  "Work Logs",
+];
 
 function formatAuditDateTime12h(iso: string, timeZone: string): string {
   const ms = Date.parse(iso);
@@ -232,7 +251,10 @@ export default function AuditLogPage() {
   }, [logs, userNamesMap, displayTz]);
 
   const categories = useMemo(
-    () => Array.from(new Set(rows.map((r) => r.category))).sort(),
+    () =>
+      Array.from(
+        new Set([...CANONICAL_AUDIT_CATEGORIES, ...rows.map((r) => r.category)])
+      ).sort(),
     [rows]
   );
 

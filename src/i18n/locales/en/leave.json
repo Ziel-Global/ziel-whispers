@@ -28,7 +28,8 @@
     "title": "Leave & Requests",
     "tabs": {
       "leave": "Leave",
-      "wfh": "Work From Home"
+      "wfh": "Work From Home",
+      "corrections": "Missed logs & corrections"
     },
     "myLeaveTitle": "My Leave",
     "applyForLeave": "Apply for Leave",

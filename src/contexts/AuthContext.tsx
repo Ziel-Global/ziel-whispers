@@ -74,6 +74,8 @@ const DEFAULT_THEME: TenantBranding = {
   primaryColor: "17 84% 52%",
   secondaryColor: "40 8% 96%",
   appName: "Ziel Whispers",
+  logoUrl: null,
+  faviconUrl: null,
 };
 
 function buildSession(

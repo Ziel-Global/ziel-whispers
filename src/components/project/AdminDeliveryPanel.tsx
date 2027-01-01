@@ -218,7 +218,7 @@ export function AdminDeliveryPanel({
                       PRIORITY_COLORS[task.priority] || "bg-[#F6F5F3] text-[#6B6B72]"
                     }`}
                   >
-                    {t(`common:priorities.${task.priority}`, task.priority)}
+                    {t(`common:priorities.${task.priority}`, { defaultValue: String(task.priority) })}
                   </span>
                 )}
               </div>

@@ -27,7 +27,7 @@ export interface SprintModalsProps {
   sprintStartDate: string; setSprintStartDate: (v: string) => void;
   sprintEndDate: string; setSprintEndDate: (v: string) => void;
   sprintPhaseId: string; setSprintPhaseId: (v: string) => void;
-  sprintTaskIds: string[]; setSprintTaskIds: (v: string[]) => void;
+  sprintTaskIds: string[]; setSprintTaskIds: React.Dispatch<React.SetStateAction<string[]>>;
   sprintTaskSearch: string; setSprintTaskSearch: (v: string) => void;
   editSprintId: string | null; setEditSprintId: (v: string | null) => void;
   editSprintName: string; setEditSprintName: (v: string) => void;
@@ -36,7 +36,7 @@ export interface SprintModalsProps {
   editSprintEndDate: string; setEditSprintEndDate: (v: string) => void;
   editSprintStatus: string; setEditSprintStatus: (v: string) => void;
   editSprintPhaseId: string; setEditSprintPhaseId: (v: string) => void;
-  editSprintTaskIds: string[]; setEditSprintTaskIds: (v: string[]) => void;
+  editSprintTaskIds: string[]; setEditSprintTaskIds: React.Dispatch<React.SetStateAction<string[]>>;
   createSprint: (e: React.FormEvent) => void;
   handleEditSprintSave: (e: React.FormEvent) => void;
   tasks: any[];

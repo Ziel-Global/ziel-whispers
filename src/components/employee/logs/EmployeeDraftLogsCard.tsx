@@ -34,6 +34,15 @@ export function EmployeeDraftLogsCard({
   }, [pendingLogs]);
 
   const allSelected = pendingLogs.length > 0 && selectedDraftIds.size === pendingLogs.length;
+  const selectedTimerDraftCount = useMemo(
+    () =>
+      pendingLogs.filter(
+        (log: any) =>
+          selectedDraftIds.has(log.id) && (Boolean(log.timer_session_id) || log.source === "TIMER")
+      ).length,
+    [pendingLogs, selectedDraftIds]
+  );
+  const bulkTimerDeleteBlocked = selectedTimerDraftCount > 1;
 
   return (
     <section className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-5 space-y-4">
@@ -104,10 +113,17 @@ export function EmployeeDraftLogsCard({
               Select all draft logs
             </label>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-[#66666d] dark:text-muted-foreground tabular-nums">
                 {formatNumber(selectedDraftIds.size)} selected
               </span>
+              {bulkTimerDeleteBlocked && (
+                <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                  {t("submit.pending.deleteOneTimerHint", {
+                    defaultValue: "Delete timer drafts one at a time.",
+                  })}
+                </span>
+              )}
               {selectedDraftIds.size > 0 && (
                 <>
                   <button
@@ -119,8 +135,16 @@ export function EmployeeDraftLogsCard({
                   </button>
                   <button
                     type="button"
+                    disabled={bulkTimerDeleteBlocked}
                     onClick={() => setBulkDeleteDraftOpen(true)}
-                    className="px-2.5 py-1 rounded-[7px] bg-destructive text-destructive-foreground hover:bg-destructive/90 text-[11.5px] font-medium inline-flex items-center gap-1 transition-colors"
+                    title={
+                      bulkTimerDeleteBlocked
+                        ? t("submit.pending.deleteOneTimerHint", {
+                            defaultValue: "Delete timer drafts one at a time.",
+                          })
+                        : undefined
+                    }
+                    className="px-2.5 py-1 rounded-[7px] bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50 disabled:cursor-not-allowed text-[11.5px] font-medium inline-flex items-center gap-1 transition-colors"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     {t("submit.pending.deleteSelected")}

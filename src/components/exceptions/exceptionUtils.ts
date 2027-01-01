@@ -39,9 +39,13 @@ export function sessionNotificationPath(type: string, meta: any, role?: string |
   const kind = type.split(".")[0];
   if (kind === "exception") {
     const isManager = role === "admin" || role === "hr_manager" || role === "project_manager";
-    const caseParam = meta?.case_id ? `case=${encodeURIComponent(meta.case_id)}` : "";
-    if (meta?.review && isManager) return `/exceptions${caseParam && `?${caseParam}`}`;
-    return `/leave/my?tab=corrections${caseParam && `&${caseParam}`}`;
+    const targetParam = meta?.case_id
+      ? `case=${encodeURIComponent(meta.case_id)}`
+      : meta?.obligation_id
+      ? `obligation=${encodeURIComponent(meta.obligation_id)}`
+      : "";
+    if (meta?.review && isManager) return `/exceptions${targetParam && `?${targetParam}`}`;
+    return `/leave/my?tab=corrections${targetParam && `&${targetParam}`}`;
   }
   if (type === "timer.revoked" || type === "log.pending_reminder") {
     return meta?.timer_session_id

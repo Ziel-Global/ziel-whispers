@@ -738,7 +738,7 @@ export function ProjectOverviewTab({
             { label: t("overview.endDate"), value: project.end_date ? formatDate(new Date(project.end_date), "MMM d, yyyy") : "—" },
             {
               label: t("overview.status"),
-              value: t(`common:statuses.${project.status}`, project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase())),
+              value: t(`common:statuses.${project.status}`, { defaultValue: project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase()) }),
             },
             {
               label: t("overview.workflow"),
@@ -896,7 +896,7 @@ export function ProjectOverviewTab({
           </div>
           <div><span className="text-muted-foreground block">{t("overview.startDateTitle")}</span><span className="font-medium">{formatDate(new Date(project.start_date), "MMM d, yyyy")}</span></div>
           <div><span className="text-muted-foreground block">{t("overview.endDateTitle")}</span><span className="font-medium">{project.end_date ? formatDate(new Date(project.end_date), "MMM d, yyyy") : "—"}</span></div>
-          <div><span className="text-muted-foreground block">{t("overview.status")}</span><span className="font-medium">{t(`common:statuses.${project.status}`, project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase()))}</span></div>
+          <div><span className="text-muted-foreground block">{t("overview.status")}</span><span className="font-medium">{t(`common:statuses.${project.status}`, { defaultValue: project.status.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase()) })}</span></div>
           <div>
             <span className="text-muted-foreground block">{t("overview.health")}</span>
             {latestHealth ? (
@@ -905,7 +905,7 @@ export function ProjectOverviewTab({
                   latestHealth.health_status === "at_risk" ? "bg-yellow-100 text-yellow-800" :
                     "bg-red-100 text-red-800"
               }>
-                {t(`health.${latestHealth.health_status}`, latestHealth.health_status.replace(/_/g, " "))}
+                {t(`health.${latestHealth.health_status}`, { defaultValue: String(latestHealth.health_status).replace(/_/g, " ") })}
               </Badge>
             ) : (
               <span className="text-muted-foreground">—</span>
@@ -1027,9 +1027,13 @@ export function ProjectOverviewTab({
                           <span className="text-xs font-semibold">{u.author?.full_name || (u.author_type === "ai" ? t("common.ai") : t("common.unknown"))}</span>
                           <span className="text-[10px] text-muted-foreground">{formatDate(new Date(u.created_at), "MMM d, h:mm a")}</span>
                           {u.visible_to_client ? (
-                            <Eye className="h-3 w-3 text-muted-foreground" title={t("overview.visibleToClient")} />
+                            <span title={t("overview.visibleToClient")} className="inline-flex">
+                              <Eye className="h-3 w-3 text-muted-foreground" />
+                            </span>
                           ) : (
-                            <EyeOff className="h-3 w-3 text-muted-foreground" title={t("overview.internalOnly")} />
+                            <span title={t("overview.internalOnly")} className="inline-flex">
+                              <EyeOff className="h-3 w-3 text-muted-foreground" />
+                            </span>
                           )}
                         </div>
                         <RichTextDisplay

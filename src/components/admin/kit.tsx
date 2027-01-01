@@ -31,7 +31,28 @@ export const cap = (s?: string | null) => (s || "").replace(/_/g, " ").replace(/
 export const taskRef = (id: string) => "TASK-" + id.replace(/-/g, "").slice(0, 6).toUpperCase();
 export const pc = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 export const hrs = (n: number) => tx("{{n}}h", { n: Math.round(n * 10) / 10 });
-export const hm = (t?: string | null) => (t ? toArabicDigits(new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Karachi" })) : "—");
+export const hm = (t?: string | null, timeZone?: string | null) => {
+  if (!t) return "—";
+  const tz = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  try {
+    return toArabicDigits(
+      new Date(t).toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+        timeZone: tz,
+      })
+    );
+  } catch {
+    return toArabicDigits(
+      new Date(t).toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      })
+    );
+  }
+};
 export const modeLabel = (m?: string | null) => (m === "remote" || m === "wfh" ? "Remote" : m ? "On-site" : "—");
 
 export function csv(name: string, rows: unknown[][]) {

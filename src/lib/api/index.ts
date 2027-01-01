@@ -17,7 +17,7 @@ export {
 
 export { authApi } from "./auth";
 export { storageApi } from "./storage";
-export { settingsApi } from "./settings";
+export { settingsApi, type ResolvedPolicyResponse, type WorkingPolicyDto } from "./settings";
 export { commsApi } from "./comms";
 export { logsApi } from "./logs";
 export { attendanceApi } from "./attendance";

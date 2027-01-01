@@ -93,7 +93,9 @@
       "deleteSelected": "حذف المحدد",
       "willMoveNextStage": "· سينتقل إلى المرحلة التالية",
       "editTitle": "تعديل",
-      "removeTitle": "إزالة"
+      "removeTitle": "إزالة",
+      "submitAndClockOut": "إرسال وتسجيل الانصراف",
+      "deleteOneTimerHint": "احذف مسودات المؤقت واحدة تلو الأخرى."
     },
     "history": {
       "title": "السجلات المُرسلة ليوم {{date}}",
@@ -280,6 +282,41 @@
       "logDeleted": "تم حذف السجل",
       "bulkDeleted": "تم حذف سجل واحد ({{count}})",
       "bulkDeletedPlural": "تم حذف {{count}} سجلات"
+    },
+    "view": {
+      "label": "عرض السجلات",
+      "submitted": "المقدمة",
+      "draft": "المسودات",
+      "reconciled": "أُضيفت بعد المراجعة",
+      "voided": "المحذوفة",
+      "empty": "لا توجد سجلات من هذا النوع في هذا اليوم."
+    },
+    "detail": {
+      "approvedToast": "تمت الموافقة على السجل",
+      "rejectedToast": "تم رفض السجل",
+      "reason": "السبب (مطلوب للرفض)",
+      "reject": "رفض",
+      "approve": "موافقة",
+      "history": "السجل التاريخي",
+      "noHistory": "لا توجد تغييرات منذ التقديم.",
+      "field": {
+        "hours": "الساعات",
+        "category": "الفئة",
+        "description": "الوصف",
+        "admin_comment": "التعليق"
+      }
     }
-  }
+  },
+  "badges": {
+    "voided": "محذوف",
+    "auto": "مُرسَل تلقائياً",
+    "reconciled": "أُضيف بعد المراجعة",
+    "pending": "بانتظار الموافقة",
+    "approved": "موافق عليه",
+    "rejected": "مرفوض"
+  },
+  "admin.detail.action.log.revised": "تم التعديل",
+  "admin.detail.action.log.voided": "تم الحذف",
+  "admin.detail.action.log.approved": "تمت الموافقة",
+  "admin.detail.action.log.rejected": "تم الرفض"
 }

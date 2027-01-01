@@ -563,9 +563,11 @@ app.get("/projects/:projectId/logs", async (c) => {
 
   const { data, error } = await db
     .from("daily_logs")
-    .select("*, users(full_name), tasks(title)")
+    .select("*, users:users!daily_logs_user_id_fkey(full_name), tasks(title)")
     .eq("project_id", projectId)
     .in("status", ["submitted", "approved"])
+    .is("voided_at", null)
+    .or("approval_status.is.null,approval_status.neq.REJECTED")
     .order("log_date", { ascending: false });
 
   if (error) return handleDbError(c, error, "Failed to load project logs");

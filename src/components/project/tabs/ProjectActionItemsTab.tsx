@@ -330,14 +330,14 @@ export function ProjectActionItemsTab({
                               className={`inline-flex items-center rounded-full px-2 py-0.5 text-[8px] font-semibold capitalize max-w-full truncate ${PRIORITY_PILL_CLASS[a.priority] || "bg-[#F0F0F2] text-[#55555B]"
                                 }`}
                             >
-                              {t(`common:priorities.${a.priority || "medium"}`, a.priority || "medium")}
+                              {t(`common:priorities.${a.priority || "medium"}`, { defaultValue: String(a.priority || "medium") })}
                             </span>
                           </td>
                           <td className="px-2.5 py-3 align-middle">
                             <span
                               className={`inline-flex items-center min-h-[22px] px-1.5 rounded-md text-[8px] font-semibold capitalize max-w-full truncate ${statusTone}`}
                             >
-                              {t(`common:statuses.${a.status || "pending"}`, a.status || "pending")}
+                              {t(`common:statuses.${a.status || "pending"}`, { defaultValue: String(a.status || "pending") })}
                             </span>
                           </td>
                           <td className="px-2.5 py-3 align-middle text-[9px] text-[#4C4C53] truncate">
@@ -530,7 +530,7 @@ export function ProjectActionItemsTab({
                       </div>
                       <RowBadgeItem label={t("actionItems.colPriority")}>
                         <Badge className={PRIORITY_COLORS[a.priority] || "bg-gray-100 text-gray-800"}>
-                          {t(`common:priorities.${a.priority || "medium"}`, a.priority || "medium")}
+                          {t(`common:priorities.${a.priority || "medium"}`, { defaultValue: String(a.priority || "medium") })}
                         </Badge>
                       </RowBadgeItem>
                       <RowBadgeItem label={t("actionItems.colStatus")}>
@@ -543,7 +543,7 @@ export function ProjectActionItemsTab({
                                 : "bg-yellow-100 text-yellow-800"
                           }
                         >
-                          {t(`common:statuses.${a.status}`, a.status)}
+                          {t(`common:statuses.${a.status}`, { defaultValue: String(a.status) })}
                         </Badge>
                       </RowBadgeItem>
                       <RowDataItem label={t("actionItems.colDueDate")}>{due ? formatDate(new Date(due + "T00:00:00"), "MMM d, yyyy") : "—"}</RowDataItem>
@@ -616,7 +616,7 @@ export function ProjectActionItemsTab({
                                   <div className="flex items-center gap-2">
                                     <span className="text-xs font-semibold">{m.sender?.full_name || t("common.unknown")}</span>
                                     <Badge className="text-[9px] bg-blue-100 text-blue-800">
-                                      {m.sender?.role ? t(`common:roles.${m.sender.role}`, m.sender.role) : t("common.member")}
+                                      {m.sender?.role ? t(`common:roles.${m.sender.role}`, { defaultValue: String(m.sender.role) }) : t("common.member")}
                                     </Badge>
                                     <span className="text-[10px] text-muted-foreground">{formatDate(new Date(m.created_at), "MMM d, h:mm a")}</span>
                                   </div>

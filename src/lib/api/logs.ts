@@ -48,6 +48,8 @@ export interface TeamActivityResponse {
   logs: any[];
   timers: any[];
   attendance: any[];
+  openBreaks?: any[];
+  obligations?: any[];
 }
 
 export const logsApi = {

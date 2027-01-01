@@ -1253,6 +1253,7 @@ export type Database = {
           end_date: string
           id: string
           name: string
+          phase_id: string | null
           project_id: string
           start_date: string
           status: string
@@ -1262,6 +1263,7 @@ export type Database = {
           end_date: string
           id?: string
           name: string
+          phase_id?: string | null
           project_id: string
           start_date: string
           status?: string
@@ -1271,6 +1273,7 @@ export type Database = {
           end_date?: string
           id?: string
           name?: string
+          phase_id?: string | null
           project_id?: string
           start_date?: string
           status?: string
@@ -1281,6 +1284,13 @@ export type Database = {
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sprints_phase_id_fkey"
+            columns: ["phase_id"]
+            isOneToOne: false
+            referencedRelation: "project_phases"
             referencedColumns: ["id"]
           },
         ]
@@ -1583,54 +1593,6 @@ export type Database = {
             columns: ["depends_on_task_id"]
             isOneToOne: false
             referencedRelation: "tasks"
-            referencedColumns: ["id"]
-          },
-        ]
-      },
-      sprints: {
-        Row: {
-          id: string
-          project_id: string
-          phase_id: string
-          name: string
-          start_date: string
-          end_date: string
-          status: string
-          created_at: string
-        }
-        Insert: {
-          id?: string
-          project_id: string
-          phase_id?: string
-          name: string
-          start_date: string
-          end_date: string
-          status?: string
-          created_at?: string
-        }
-        Update: {
-          id?: string
-          project_id?: string
-          phase_id?: string
-          name?: string
-          start_date?: string
-          end_date?: string
-          status?: string
-          created_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "task_dependencies_task_id_fkey"
-            columns: ["task_id"]
-            isOneToOne: false
-            referencedRelation: "tasks"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "sprints_phase_id_fkey"
-            columns: ["phase_id"]
-            isOneToOne: false
-            referencedRelation: "project_phases"
             referencedColumns: ["id"]
           },
         ]

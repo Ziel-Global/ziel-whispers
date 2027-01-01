@@ -377,7 +377,7 @@ export function AdminTasksPanel({
           style={{ color: pColor }}
         >
           <BarChart2 className="h-[13px] w-[13px] shrink-0" strokeWidth={2} />
-          {t.priority ? tr(`common:priorities.${t.priority}`, t.priority) : "—"}
+          {t.priority ? tr(`common:priorities.${t.priority}`, { defaultValue: String(t.priority) }) : "—"}
         </div>
         <div
           className="flex items-center gap-1.5 text-[12.5px] font-semibold capitalize"

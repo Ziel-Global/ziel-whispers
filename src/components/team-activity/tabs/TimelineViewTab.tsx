@@ -6,8 +6,8 @@ import {
   formatMinutesHM,
   formatSessionRangeHM,
   formatShortDate,
-  PKT_OFFSET_MS,
-  PKT_OFFSET_STR,
+  formatTimeInZone12hMs,
+  getZonedMidnightMs,
   PROJECT_PALETTE,
 } from "../utils";
 import { CardFooter, EmptyState, PersonAvatar } from "../ActivitySharedParts";
@@ -39,7 +39,8 @@ export function TimelineViewTab({
 
   // Single-day exact time-of-day lanes
   if (rangeFrom === rangeTo) {
-    const dayStart = Date.parse(`${rangeFrom}T00:00:00${PKT_OFFSET_STR}`);
+    const activeTz = computed.policyTimezone || "Asia/Karachi";
+    const dayStart = getZonedMidnightMs(rangeFrom, activeTz);
     const dayEnd = dayStart + 86400000;
     const timedRecords = computed.records.filter(
       (r) => r.startAt != null && r.endAt != null
@@ -74,7 +75,7 @@ export function TimelineViewTab({
           <div>
             <h2>Daily work timeline</h2>
             <p>
-              Actual start and stop times · {formatShortDate(rangeFrom)} · PKT (UTC+05:00)
+              Actual start and stop times · {formatShortDate(rangeFrom)} · {activeTz}
             </p>
           </div>
         </div>
@@ -95,10 +96,15 @@ export function TimelineViewTab({
             <div className="ac-tl-head ac-tl-person">Employee</div>
             <div className="ac-day-head">
               {Array.from({ length: cols + 1 }, (_, i) => {
-                const hour = new Date(fromMs + PKT_OFFSET_MS + i * 3600000).getUTCHours();
+                const tickMs = fromMs + i * 3600000;
+                const label = new Intl.DateTimeFormat("en-US", {
+                  hour: "numeric",
+                  hour12: true,
+                  timeZone: activeTz,
+                }).format(new Date(tickMs));
                 return (
                   <span key={i} style={{ left: `${(i / cols) * 100}%` }}>
-                    {String(hour).padStart(2, "0")}:00
+                    {label}
                   </span>
                 );
               })}
@@ -145,7 +151,8 @@ export function TimelineViewTab({
                             background: projectColor(r.projectId),
                           }}
                           title={`${r.task?.title || r.projectName} · ${formatSessionRangeHM(
-                            r
+                            r,
+                            activeTz
                           )} · ${formatMinutesHM(r.durationMinutes)}`}
                           onClick={() =>
                             r.taskId ? onOpenTask(r.taskId) : onOpenEmployee(g.user.id)

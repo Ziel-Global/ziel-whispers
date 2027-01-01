@@ -169,7 +169,7 @@ export function useLogSubmitData() {
       .refine((v) => v !== MISC_PROJECT_ID, "Please select an assigned project"),
     category: z.string().min(1, "Category is required"),
     hours: z.number().min(0.016, "Min 1 minute").max(24, "Max 24 hours"),
-    description: z.string().refine((v) => getPlainTextLength(v) >= 20, "Min 20 characters"),
+    description: z.string().refine((v) => getPlainTextLength(v) >= 10, "Min 10 characters"),
     log_date: z.string().min(1, "Date is required").refine((v) => {
       if (overtimeEnabled) return true;
       return isWorkingDay(v, profileWorkingDaysOfWeek);
@@ -417,7 +417,7 @@ export function useLogSubmitData() {
     };
   }, [pendingOutcomeStatusId, selectedTask?.id, workflowStatuses]);
 
-  const isLocked = !overtimeEnabled && profile?.role !== "admin" && (
+  const isLocked = !editId && !activeTimerSession && !overtimeEnabled && profile?.role !== "admin" && (
     selectedDate === today
       ? submittedHours > 0
       : submittedHours >= 8
@@ -573,6 +573,14 @@ export function useLogSubmitData() {
     }
     const ids = Array.from(selectedDraftIds);
     if (!ids.length) return;
+    const selectedTimerCount = pendingLogs.filter(
+      (l: any) => selectedDraftIds.has(l.id) && (Boolean(l.timer_session_id) || l.source === "TIMER")
+    ).length;
+    if (selectedTimerCount > 1) {
+      toast.error("Delete timer drafts one at a time so each recorded time can be logged before removing another.");
+      setBulkDeleteDraftOpen(false);
+      return;
+    }
     try {
       await logsApi.bulkDeleteDrafts(ids);
       toast.success(`${ids.length} draft log${ids.length > 1 ? "s" : ""} deleted`);

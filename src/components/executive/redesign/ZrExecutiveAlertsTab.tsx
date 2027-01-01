@@ -89,7 +89,7 @@ export function ZrExecutiveAlertsTab() {
                       {alert.title}
                     </div>
                     <div className="text-[11px] text-[#737579] truncate">
-                      {alert.category} · {alert.message}
+                      {alert.category} · {alert.description}
                     </div>
                   </div>
                   <span className={`zr-pill ${isHigh ? "red" : "amber"}`}>
@@ -98,7 +98,7 @@ export function ZrExecutiveAlertsTab() {
                   <button
                     type="button"
                     className="zr-btn sm"
-                    onClick={() => navigate(alert.link || "/analytics/department")}
+                    onClick={() => navigate(alert.actionHref || "/analytics/department")}
                   >
                     <Eye className="h-3.5 w-3.5" />
                     Review
@@ -108,7 +108,7 @@ export function ZrExecutiveAlertsTab() {
                     className="zr-btn sm ghost"
                     title="Snooze alert"
                     aria-label="Snooze alert"
-                    onClick={() => snoozeAlert(alert.id)}
+                    onClick={() => snoozeAlert(alert.id, 1)}
                   >
                     <Clock className="h-3.5 w-3.5" />
                   </button>

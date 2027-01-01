@@ -1316,7 +1316,7 @@ export default function ProjectDetailPage() {
                       : STATUS_COLORS[project.status] || ""
                   }
                 >
-                  {t(`common:statuses.${project.status}`, project.status)}
+                  {t(`common:statuses.${project.status}`, { defaultValue: String(project.status) })}
                 </Badge>
                 <span className={isClient ? "text-[12px] text-[#8B8B92] font-medium" : "text-muted-foreground text-sm"}>
                   {getLocalizedText((project.clients as any)?.name, (project.clients as any)?.translations, "name", language)}

@@ -319,6 +319,7 @@ export function AppSidebar() {
             { title: t("sidebar.items.reports"), url: "/reports", icon: BarChart3 },
             { title: t("sidebar.items.announcements"), url: "/announcements", icon: Megaphone },
             { title: t("sidebar.items.notifications"), url: "/notifications", icon: Bell },
+            ...(features.audit ? [{ title: t("sidebar.items.auditLog"), url: "/audit", icon: Shield }] : []),
           ],
         },
       ];
@@ -395,7 +396,7 @@ export function AppSidebar() {
   };
 
     return getBase();
-  }, [role, isClient, isSSA, features.isAttendanceOnly, t]);
+  }, [role, isClient, isSSA, features.isAttendanceOnly, features.audit, t]);
 
   const portalSubtitle = useMemo(() => {
     if (isSSA) return "Multi-Tenant Console";

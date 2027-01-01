@@ -147,7 +147,7 @@ export default function TeamActivityPage() {
   };
 
   const handleExport = () => {
-    const ok = exportTeamActivityCSV(computed.records, computed.range[0]);
+    const ok = exportTeamActivityCSV(computed.records, computed.range[0], policyTz);
     if (ok) {
       toast.success("Team activity exported to CSV.");
     } else {

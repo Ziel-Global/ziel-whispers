@@ -47,7 +47,10 @@
       "submitLog": "Submit Log",
       "myLogs": "My Logs",
       "myAttendance": "My Attendance",
-      "leaveAndRequests": "Leave & Requests"
+      "leaveAndRequests": "Leave & Requests",
+      "exceptions": "Exceptions",
+      "logWork": "Log Work",
+      "requests": "Requests"
     },
     "clientGroups": {
       "project": "Project",

@@ -138,7 +138,6 @@ export default function AnnouncementsPage() {
       <EmployeeAnnouncementsView
         announcements={announcements}
         isLoading={isLoading}
-        userId={user?.id}
       />
     );
   }

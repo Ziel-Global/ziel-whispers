@@ -1,6 +1,7 @@
 import { Calendar, RefreshCw, Search } from "lucide-react";
 import { formatTimerDuration } from "@/lib/taskTimer";
 import { useFilterDepartments } from "@/hooks/useDepartments";
+import { useWorkSettings } from "@/hooks/useWorkSettings";
 import type {
   ActivityPeriod,
   ActivityProject,
@@ -8,7 +9,7 @@ import type {
   ActivityUser,
   TeamActivityFilters,
 } from "./types";
-import { formatMinutesHM, formatPKTTimeHM, formatShortDate } from "./utils";
+import { formatMinutesHM, formatShortDate, formatTimeInZone12hMs } from "./utils";
 
 const PERIODS: ActivityPeriod[] = [
   "Today",
@@ -53,6 +54,7 @@ export function ActivityFiltersBar({
   onOpenTask,
 }: ActivityFiltersBarProps) {
   const { filterDepartments = [], getDepartmentLabel } = useFilterDepartments();
+  const { timezone: policyTz } = useWorkSettings();
 
   return (
     <>
@@ -68,7 +70,8 @@ export function ActivityFiltersBar({
                   {session.userName} · {session.task?.title || "Active task"}
                 </strong>
                 <small>
-                  {session.projectName} · Started {formatPKTTimeHM(session.startAt)} PKT
+                  {session.projectName} · Started{" "}
+                  {formatTimeInZone12hMs(session.startAt, session.ianaTimezone || policyTz)}
                 </small>
               </div>
               <span className="ac-live-label">Running</span>

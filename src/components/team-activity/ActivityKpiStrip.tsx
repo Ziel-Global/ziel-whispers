@@ -56,8 +56,68 @@ export function ActivityKpiStrip({
     ? EXCEPTION_META.find((e) => e.key === activeFlag)
     : null;
 
+  const live = computed.liveStats;
+
   return (
     <>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mb-3">
+        <div className="ac-stat" style={{ padding: "10px 14px" }}>
+          <div className="ac-stat-top">
+            <span className="ac-stat-label">Active sessions</span>
+          </div>
+          <div className="ac-stat-value" style={{ fontSize: 20 }}>
+            {live.activeCount}
+          </div>
+          <div className="ac-stat-bottom">
+            <span>{live.runningTimersCount} running {live.runningTimersCount === 1 ? "timer" : "timers"}</span>
+          </div>
+        </div>
+        <div className="ac-stat" style={{ padding: "10px 14px" }}>
+          <div className="ac-stat-top">
+            <span className="ac-stat-label">On break</span>
+          </div>
+          <div className="ac-stat-value" style={{ fontSize: 20 }}>
+            {live.onBreakCount}
+          </div>
+          <div className="ac-stat-bottom">
+            <span>Paused attendance</span>
+          </div>
+        </div>
+        <div className="ac-stat" style={{ padding: "10px 14px" }}>
+          <div className="ac-stat-top">
+            <span className="ac-stat-label">Wrap-up</span>
+          </div>
+          <div className="ac-stat-value" style={{ fontSize: 20 }}>
+            {live.closingCount}
+          </div>
+          <div className="ac-stat-bottom">
+            <span>Closing grace window</span>
+          </div>
+        </div>
+        <div className="ac-stat" style={{ padding: "10px 14px" }}>
+          <div className="ac-stat-top">
+            <span className="ac-stat-label">Pending logs</span>
+          </div>
+          <div className="ac-stat-value" style={{ fontSize: 20 }}>
+            {live.pendingObligationsCount}
+          </div>
+          <div className="ac-stat-bottom">
+            <span>Awaiting quick log</span>
+          </div>
+        </div>
+        <div className="ac-stat" style={{ padding: "10px 14px" }}>
+          <div className="ac-stat-top">
+            <span className="ac-stat-label">Missed logs</span>
+          </div>
+          <div className="ac-stat-value" style={{ fontSize: 20 }}>
+            {live.missedObligationsCount}
+          </div>
+          <div className="ac-stat-bottom">
+            <span>In review backlog</span>
+          </div>
+        </div>
+      </div>
+
       <div className="ac-stats">
         <button
           type="button"

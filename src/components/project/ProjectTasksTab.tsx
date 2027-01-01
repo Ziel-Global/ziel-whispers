@@ -392,7 +392,7 @@ function ClientTasksPanel({
                             className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold capitalize ${PRIORITY_PILL_CLASS[t.priority] || "bg-[#F0F0F2] text-[#55555B]"
                               }`}
                           >
-                            {t.priority ? tr(`common:priorities.${t.priority}`, t.priority) : "—"}
+                            {t.priority ? tr(`common:priorities.${t.priority}`, { defaultValue: String(t.priority) }) : "—"}
                           </span>
                         </div>
                         <div>
@@ -556,7 +556,7 @@ function ClientTasksPanel({
                               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[8.5px] font-semibold capitalize ${PRIORITY_PILL_CLASS[t.priority] || "bg-[#F0F0F2] text-[#55555B]"
                                 }`}
                             >
-                              {t.priority ? tr(`common:priorities.${t.priority}`, t.priority) : "—"}
+                              {t.priority ? tr(`common:priorities.${t.priority}`, { defaultValue: String(t.priority) }) : "—"}
                             </span>
                           </td>
                           <td className="px-3 py-[13px] align-middle">

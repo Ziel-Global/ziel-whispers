@@ -47,7 +47,7 @@ export default function LogSubmitPage() {
         stripHtml(formData.description || ""),
         stripHtml(descTranslated || ""),
         language,
-        { required: true, minLength: 20 }
+        { required: true, minLength: 10 }
       );
       if (!check.valid) {
         toast.error(check.error);

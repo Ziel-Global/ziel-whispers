@@ -17,7 +17,8 @@
     "title": "Congés et demandes",
     "tabs": {
       "leave": "Congés",
-      "wfh": "Télétravail"
+      "wfh": "Télétravail",
+      "corrections": "Journaux manqués et corrections"
     },
     "myLeaveTitle": "Mes congés",
     "applyForLeave": "Demander un congé",
@@ -222,7 +223,15 @@
       "reviewedByAt": "Examinée le {{date}} par {{name}}"
     },
     "calendar": {
-      "weekdays": ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"],
+      "weekdays": [
+        "Dim",
+        "Lun",
+        "Mar",
+        "Mer",
+        "Jeu",
+        "Ven",
+        "Sam"
+      ],
       "more": "+{{count}} de plus",
       "employeesOn": "Employés le {{date}}",
       "noEmployeesOnLeave": "Aucun employé en congé",

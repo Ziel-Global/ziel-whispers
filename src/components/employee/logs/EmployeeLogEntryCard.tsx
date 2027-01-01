@@ -554,14 +554,14 @@ export function EmployeeLogEntryCard({
                       <FormMessage />
                       <span
                         className={`text-[11px] tabular-nums ${
-                          getPlainTextLength(descValue) > 0 && getPlainTextLength(descValue) < 20
+                          getPlainTextLength(descValue) > 0 && getPlainTextLength(descValue) < 10
                             ? "text-destructive"
                             : "text-[#66666d] dark:text-muted-foreground"
                         }`}
                       >
                         {t("logs:submit.form.charsMin", {
                           count: formatNumber(getPlainTextLength(descValue)),
-                          min: formatNumber(20),
+                          min: formatNumber(10),
                         })}
                       </span>
                     </div>

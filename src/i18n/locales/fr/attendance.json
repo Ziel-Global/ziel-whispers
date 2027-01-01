@@ -47,7 +47,15 @@
       "confirm": "Confirmer le pointage en retard"
     },
     "calendar": {
-      "weekdays": ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"],
+      "weekdays": [
+        "Dim",
+        "Lun",
+        "Mar",
+        "Mer",
+        "Jeu",
+        "Ven",
+        "Sam"
+      ],
       "noSessionsWithLeave": "Aucune session de présence ni demande de congé pour le {{date}}.",
       "noSessions": "Aucune session de présence pour le {{date}}.",
       "detailsFor": "Détails pour le {{date}}",
@@ -150,7 +158,8 @@
       "saving": "Enregistrement…",
       "clockOutBeforeIn": "L'heure de sortie ({{time}}) doit être postérieure à l'heure d'entrée. Vérifiez AM/PM.",
       "updated": "Présence mise à jour"
-    }
+    },
+    "noRecordsToExport": "Aucun enregistrement de présence à exporter pour la période sélectionnée."
   },
   "waive": {
     "waiveTitle": "Exempter l'arrivée tardive",
@@ -178,5 +187,21 @@
       "work_related": "Retard lié au travail",
       "other": "Autre"
     }
+  },
+  "breakdown": {
+    "title": "Répartition du travail du jour",
+    "subtitle": "Le travail confirmé est strictement séparé des brouillons et des captures non vérifiées.",
+    "breaksDeducted": "Pauses déduites : {{duration}}",
+    "netAttendance": "Présence nette",
+    "confirmedWork": "Travail confirmé",
+    "draftsCount": "Brouillons ({{count}})",
+    "pendingMissed": "En attente / Manqué",
+    "unverified": "Non vérifié",
+    "unallocated": "Non alloué"
+  },
+  "detail": {
+    "grossBreaks": "Brut / Pauses",
+    "recordedBreaksCount": "Pauses enregistrées ({{count}})",
+    "noBreaks": "Aucune pause enregistrée pendant cette session."
   }
 }

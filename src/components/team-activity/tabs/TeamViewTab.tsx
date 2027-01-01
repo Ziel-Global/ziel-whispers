@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { ChevronRight } from "lucide-react";
 import { formatTimerDuration } from "@/lib/taskTimer";
+import { formatTimeInZone12h } from "@/components/employee/attendance/attendanceFormatting";
 import type { ActivitySort, TeamActivityComputed } from "../types";
 import { formatMinutesHM, getLatestSession } from "../utils";
 import {
@@ -58,7 +59,7 @@ export function TeamViewTab({
               <th>Project / task</th>
               <th>Period time</th>
               <th>Task total / estimate</th>
-              <th>Latest session (PKT)</th>
+              <th>Latest session</th>
               <th>Status</th>
               <th />
             </tr>
@@ -151,6 +152,19 @@ export function TeamViewTab({
                             <small>
                               {g.user.department} · {g.user.designation}
                             </small>
+                            {(g.user.sessionState === "ACTIVE" ||
+                              g.user.sessionState === "ON_BREAK" ||
+                              g.user.sessionState === "CLOSING") && (
+                              <small className="block text-[11px] text-[#5c5f66] mt-0.5">
+                                {g.user.attendanceStatus}
+                                {g.user.confirmedEndAt
+                                  ? ` · Expected end ${formatTimeInZone12h(
+                                      g.user.confirmedEndAt,
+                                      g.user.ianaTimezone || computed.policyTimezone
+                                    )}`
+                                  : ""}
+                              </small>
+                            )}
                           </span>
                         </button>
                       </div>
@@ -218,6 +232,7 @@ export function TeamViewTab({
                     <td>
                       {primaryTask ? (
                         <LatestSessionCell
+                          timeZone={g.user.ianaTimezone || computed.policyTimezone}
                           sessions={
                             primaryTaskAll.length > 0
                               ? primaryTaskAll
@@ -225,17 +240,40 @@ export function TeamViewTab({
                           }
                         />
                       ) : g.allRecords.length > 0 ? (
-                        <LatestSessionCell sessions={g.allRecords} />
+                        <LatestSessionCell
+                          timeZone={g.user.ianaTimezone || computed.policyTimezone}
+                          sessions={g.allRecords}
+                        />
                       ) : (
                         "—"
                       )}
                     </td>
 
                     <td>
-                      <StatusPill label={statusLabel} tone={statusTone} />
-                      {primaryTask && (
-                        <small className="ac-muted">{primaryTask.statusName}</small>
-                      )}
+                      <div className="flex flex-col items-start gap-1">
+                        <StatusPill label={statusLabel} tone={statusTone} />
+                        {g.user.sessionState === "ON_BREAK" && (
+                          <StatusPill label="On break" tone="amber" />
+                        )}
+                        {g.user.sessionState === "CLOSING" && (
+                          <StatusPill label="Wrap-up window" tone="amber" />
+                        )}
+                        {(g.user.pendingLogsCount ?? 0) > 0 && (
+                          <small className="ac-muted">
+                            {g.user.pendingLogsCount} pending{" "}
+                            {g.user.pendingLogsCount === 1 ? "log" : "logs"}
+                          </small>
+                        )}
+                        {(g.user.missedLogsCount ?? 0) > 0 && (
+                          <small className="text-amber-700 font-medium">
+                            {g.user.missedLogsCount} missed{" "}
+                            {g.user.missedLogsCount === 1 ? "log" : "logs"}
+                          </small>
+                        )}
+                        {primaryTask && (
+                          <small className="ac-muted">{primaryTask.statusName}</small>
+                        )}
+                      </div>
                     </td>
 
                     <td>

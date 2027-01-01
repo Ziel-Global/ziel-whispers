@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { CaseList } from "@/components/exceptions/CaseList";
 import { MissedLogDetailDrawer } from "@/components/exceptions/MissedLogDetailDrawer";
 import { RequestCorrectionDialog } from "@/components/exceptions/RequestCorrectionDialog";
-import { reconciliationApi } from "@/lib/api/reconciliation";
+import { reconciliationApi, type ReconciliationCase } from "@/lib/api/reconciliation";
 
 export function useCases(scope: "mine" | "assigned" | "all", state: "open" | "resolved", enabled = true) {
   return useQuery({
@@ -17,31 +17,42 @@ export function useCases(scope: "mine" | "assigned" | "all", state: "open" | "re
   });
 }
 
-/** Opens a request from the link (?case=...) as well as from a click. */
-export function useCaseParam() {
+/** Opens a request from the link (?case=... or legacy ?obligation=...) as well as from a click. */
+export function useCaseParam(cases?: ReconciliationCase[]) {
   const [params, setParams] = useSearchParams();
+  const explicitCase = params.get("case");
+  const obligationId = params.get("obligation");
+  const resolvedCase =
+    explicitCase ||
+    (obligationId ? cases?.find((c) => c.obligation_id === obligationId)?.id ?? null : null);
+
   const set = (id: string | null) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         if (id) next.set("case", id);
         else next.delete("case");
+        next.delete("obligation");
         return next;
       },
       { replace: true }
     );
-  return [params.get("case"), set] as const;
+  return [resolvedCase, set] as const;
 }
 
 /** The employee's own missed logs and corrections, plus any request they were asked to review. */
 export function CorrectionsTab() {
   const { t } = useTranslation("common");
   const queryClient = useQueryClient();
-  const [caseId, setCaseId] = useCaseParam();
   const [asking, setAsking] = useState(false);
   const open = useCases("mine", "open");
   const resolved = useCases("mine", "resolved");
   const assigned = useCases("assigned", "open");
+  const [caseId, setCaseId] = useCaseParam([
+    ...(open.data ?? []),
+    ...(assigned.data ?? []),
+    ...(resolved.data ?? []),
+  ]);
 
   return (
     <div className="space-y-6">

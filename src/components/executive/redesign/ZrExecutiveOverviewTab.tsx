@@ -289,7 +289,7 @@ export function ZrExecutiveOverviewTab({
                     key={item.id}
                     type="button"
                     className="zr-list-row w-full text-left cursor-pointer"
-                    onClick={() => item.link && navigate(item.link)}
+                    onClick={() => item.linkUrl && navigate(item.linkUrl)}
                   >
                     <span className={`zr-ico-box ${isHigh ? "red" : "orange"}`}>
                       <AlertTriangle className="h-3.5 w-3.5" />

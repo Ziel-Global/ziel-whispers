@@ -7,10 +7,12 @@ import type { DateRangePreset } from "@/lib/analytics-filter-utils";
 import { useTenantFeatures } from "@/lib/tenantFeatures";
 
 const REPORT_PERIODS: { value: DateRangePreset; label: string }[] = [
+  { value: "this_week", label: "This week" },
   { value: "mtd", label: "This month" },
   { value: "last_month", label: "Last month" },
   { value: "qtd", label: "This quarter" },
   { value: "last_30_days", label: "Last 30 days" },
+  { value: "custom", label: "Custom range" },
 ];
 
 // Sub-report tab components
@@ -33,7 +35,19 @@ export default function ReportsPage() {
   const { t } = useTranslation(["reports", "common"]);
   const { profile } = useAuth();
   const features = useTenantFeatures();
-  const { filters, setPreset } = useAnalyticsFilters();
+  const {
+    filters,
+    resolvedRange,
+    departments,
+    employees,
+    projects,
+    setPreset,
+    setDepartment,
+    setUserId,
+    setProjectId,
+    clearNonDateFilters,
+  } = useAnalyticsFilters();
+  const hasScopedFilters = Boolean(filters.department || filters.userId || filters.projectId);
   const canViewOps = profile?.role === "admin" || profile?.role === "hr_manager";
 
   const visibleTabs = features.attendanceReportsOnly
@@ -101,7 +115,14 @@ export default function ReportsPage() {
                 ? filters.preset
                 : "mtd"
             }
-            onChange={(e) => setPreset(e.target.value as DateRangePreset)}
+            onChange={(e) => {
+              const next = e.target.value as DateRangePreset;
+              if (next === "custom") {
+                setPreset("custom", resolvedRange.startDate, resolvedRange.endDate);
+              } else {
+                setPreset(next);
+              }
+            }}
           >
             {REPORT_PERIODS.map((p) => (
               <option key={p.value} value={p.value}>
@@ -109,6 +130,37 @@ export default function ReportsPage() {
               </option>
             ))}
           </select>
+
+          {filters.preset === "custom" && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                aria-label="From date"
+                className="zr-select"
+                value={filters.customStartDate || resolvedRange.startDate}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  const end = filters.customEndDate || resolvedRange.endDate;
+                  setPreset("custom", v, v > end ? v : end);
+                }}
+              />
+              <span className="text-xs text-[#737579]">to</span>
+              <input
+                type="date"
+                aria-label="To date"
+                className="zr-select"
+                min={filters.customStartDate || resolvedRange.startDate}
+                value={filters.customEndDate || resolvedRange.endDate}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  const start = filters.customStartDate || resolvedRange.startDate;
+                  setPreset("custom", v < start ? v : start, v);
+                }}
+              />
+            </div>
+          )}
 
           <button
             type="button"
@@ -119,6 +171,63 @@ export default function ReportsPage() {
             Generate report
           </button>
         </div>
+      </div>
+
+      {/* Filter Bar: Department, Employee, Project */}
+      <div className="flex flex-wrap items-center gap-2 mb-3.5">
+        <select
+          aria-label="Department"
+          className="zr-select"
+          value={filters.department || ""}
+          onChange={(e) => setDepartment(e.target.value || null)}
+        >
+          <option value="">All departments</option>
+          {departments.map((dept) => (
+            <option key={dept} value={dept}>
+              {dept}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Employee"
+          className="zr-select"
+          value={filters.userId || ""}
+          onChange={(e) => setUserId(e.target.value || null)}
+        >
+          <option value="">All employees</option>
+          {employees.map((emp) => (
+            <option key={emp.id} value={emp.id}>
+              {emp.full_name}
+            </option>
+          ))}
+        </select>
+
+        {!features.attendanceReportsOnly && (
+          <select
+            aria-label="Project"
+            className="zr-select"
+            value={filters.projectId || ""}
+            onChange={(e) => setProjectId(e.target.value || null)}
+          >
+            <option value="">All projects</option>
+            {projects.map((proj) => (
+              <option key={proj.id} value={proj.id}>
+                {proj.name}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {hasScopedFilters && (
+          <button
+            type="button"
+            className="zr-btn"
+            onClick={clearNonDateFilters}
+          >
+            Reset filters
+          </button>
+        )}
       </div>
 
       {/* 2. Dark Charcoal 8-Tab Rail */}

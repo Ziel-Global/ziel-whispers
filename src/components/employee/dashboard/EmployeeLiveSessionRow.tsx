@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
   ArrowRight,
@@ -46,6 +47,7 @@ export function EmployeeLiveSessionRow({
   attendanceOnly = false,
 }: EmployeeLiveSessionRowProps) {
   const navigate = useNavigate();
+  const { t } = useTranslation(["attendance", "common"]);
   const {
     state,
     serverNowMs,
@@ -159,7 +161,7 @@ export function EmployeeLiveSessionRow({
         <section className="rounded-[14px] border border-[#ebebeb] dark:border-border bg-white dark:bg-card p-4 sm:px-[18px] flex flex-col justify-between gap-3 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <PortalFeatureIcon tone={runningTimer ? "positive" : activeBreak ? "neutral" : "brand"}>
+              <PortalFeatureIcon tone={runningTimer ? "success" : activeBreak ? "neutral" : "brand"}>
                 {activeBreak ? (
                   <Coffee className="h-[18px] w-[18px]" />
                 ) : (
@@ -270,29 +272,38 @@ export function EmployeeLiveSessionRow({
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h2 className="text-[14.5px] font-semibold tracking-[-0.016em]">
-                Today&apos;s Work Breakdown
+                {t("attendance:breakdown.title", { defaultValue: "Today's Work Breakdown" })}
               </h2>
               <p className="text-[11.5px] text-muted-foreground">
-                Confirmed work is kept strictly separate from drafts and unverified captures.
+                {t("attendance:breakdown.subtitle", {
+                  defaultValue: "Confirmed work is kept strictly separate from drafts and unverified captures.",
+                })}
               </p>
             </div>
             {stats.breakSeconds > 0 && (
               <span className="text-[11px] font-medium text-sky-700 bg-sky-50 dark:bg-sky-950/40 dark:text-sky-300 px-2.5 py-1 rounded-full">
-                Breaks deducted: {formatCompactDuration(stats.breakSeconds)}
+                {t("attendance:breakdown.breaksDeducted", {
+                  duration: formatCompactDuration(stats.breakSeconds),
+                  defaultValue: `Breaks deducted: ${formatCompactDuration(stats.breakSeconds)}`,
+                })}
               </span>
             )}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             <div className="rounded-[10px] border border-border/70 bg-[#f9f9f8] dark:bg-muted/40 p-2.5">
-              <div className="text-[10.5px] text-muted-foreground">Net Attendance</div>
+              <div className="text-[10.5px] text-muted-foreground">
+                {t("attendance:breakdown.netAttendance", { defaultValue: "Net Attendance" })}
+              </div>
               <div className="text-[16px] font-semibold tabular-nums mt-0.5 text-foreground">
                 {formatCompactDuration(stats.netAttendanceSeconds)}
               </div>
             </div>
 
             <div className="rounded-[10px] border border-emerald-200/80 bg-emerald-50/60 dark:bg-emerald-950/20 p-2.5">
-              <div className="text-[10.5px] text-emerald-800 dark:text-emerald-300">Confirmed Work</div>
+              <div className="text-[10.5px] text-emerald-800 dark:text-emerald-300">
+                {t("attendance:breakdown.confirmedWork", { defaultValue: "Confirmed Work" })}
+              </div>
               <div className="text-[16px] font-semibold tabular-nums mt-0.5 text-emerald-700 dark:text-emerald-300">
                 {formatCompactDuration(stats.confirmedSeconds)}
               </div>
@@ -300,7 +311,10 @@ export function EmployeeLiveSessionRow({
 
             <div className="rounded-[10px] border border-blue-200/80 bg-blue-50/60 dark:bg-blue-950/20 p-2.5">
               <div className="text-[10.5px] text-blue-800 dark:text-blue-300">
-                Drafts ({stats.draftCount})
+                {t("attendance:breakdown.draftsCount", {
+                  count: stats.draftCount,
+                  defaultValue: `Drafts (${stats.draftCount})`,
+                })}
               </div>
               <div className="text-[16px] font-semibold tabular-nums mt-0.5 text-blue-700 dark:text-blue-300">
                 {formatCompactDuration(stats.draftSeconds)}
@@ -309,20 +323,22 @@ export function EmployeeLiveSessionRow({
 
             <div className="rounded-[10px] border border-amber-200/80 bg-amber-50/60 dark:bg-amber-950/20 p-2.5">
               <div className="text-[10.5px] text-amber-800 dark:text-amber-300">
-                Pending / Missed
+                {t("attendance:breakdown.pendingMissed", { defaultValue: "Pending / Missed" })}
               </div>
               <div className="text-[16px] font-semibold tabular-nums mt-0.5 text-amber-800 dark:text-amber-300">
                 {formatCompactDuration(stats.pendingSeconds + stats.missedSeconds)}
               </div>
               {(stats.pendingCount > 0 || stats.missedCount > 0) && (
                 <div className="text-[10px] text-amber-700/90 mt-0.5">
-                  Unverified
+                  {t("attendance:breakdown.unverified", { defaultValue: "Unverified" })}
                 </div>
               )}
             </div>
 
             <div className="rounded-[10px] border border-border/70 bg-[#f9f9f8] dark:bg-muted/40 p-2.5 col-span-2 sm:col-span-1">
-              <div className="text-[10.5px] text-muted-foreground">Unallocated</div>
+              <div className="text-[10.5px] text-muted-foreground">
+                {t("attendance:breakdown.unallocated", { defaultValue: "Unallocated" })}
+              </div>
               <div className="text-[16px] font-semibold tabular-nums mt-0.5 text-foreground">
                 {formatCompactDuration(stats.unallocatedSeconds)}
               </div>

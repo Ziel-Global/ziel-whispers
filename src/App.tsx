@@ -168,7 +168,7 @@ const App = () => (
               <Route path="/announcements" element={<ProtectedRoute requiredFeature="announcements"><AnnouncementsPage /></ProtectedRoute>} />
               <Route path="/reports" element={<ProtectedRoute allowedRoles={["admin", "hr_manager", "project_manager"]} attendanceOnlyRoles={["admin", "hr_manager"]}><ReportsPage /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute allowedRoles={["admin"]}><SettingsPage /></ProtectedRoute>} />
-              <Route path="/audit" element={<ProtectedRoute requiredFeature="audit" allowedRoles={["admin"]}><AuditLogPage /></ProtectedRoute>} />
+              <Route path="/audit" element={<ProtectedRoute requiredFeature="audit" allowedRoles={["admin", "hr_manager"]}><AuditLogPage /></ProtectedRoute>} />
               <Route path="/workflow-templates" element={<ProtectedRoute requiredFeature="workflow" allowedRoles={["admin", "project_manager"]}><WorkflowTemplatesPage /></ProtectedRoute>} />
               <Route path="/notifications" element={<ProtectedRoute requiredFeature="notifications"><NotificationsPage /></ProtectedRoute>} />
               <Route path="/my-projects" element={<ProtectedRoute requiredFeature="projects"><ProjectsPage /></ProtectedRoute>} />

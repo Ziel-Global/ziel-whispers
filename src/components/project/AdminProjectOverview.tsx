@@ -423,7 +423,7 @@ export function AdminProjectOverview({
                 className="text-[11px] font-bold px-[9px] py-[3px] rounded-full capitalize"
                 style={{ background: sprintStatusStyle.bg, color: sprintStatusStyle.color }}
               >
-                {t(`sprints.statuses.${activeSprint.status || "planned"}`, activeSprint.status || "planned")}
+                {t(`sprints.statuses.${activeSprint.status || "planned"}`, { defaultValue: String(activeSprint.status || "planned") })}
               </span>
             )}
           </div>

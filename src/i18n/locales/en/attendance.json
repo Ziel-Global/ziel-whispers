@@ -47,7 +47,15 @@
       "confirm": "Confirm Late Clock-in"
     },
     "calendar": {
-      "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      "weekdays": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+      ],
       "noSessionsWithLeave": "No attendance sessions or leave requests for {{date}}.",
       "noSessions": "No attendance sessions for {{date}}.",
       "detailsFor": "Details for {{date}}",
@@ -150,7 +158,8 @@
       "saving": "Saving…",
       "clockOutBeforeIn": "Clock out ({{time}}) must be after clock in. Check AM/PM.",
       "updated": "Attendance updated"
-    }
+    },
+    "noRecordsToExport": "No attendance records to export for the selected range."
   },
   "waive": {
     "waiveTitle": "Waive Late Arrival",
@@ -178,5 +187,21 @@
       "work_related": "Work-related Delay",
       "other": "Other"
     }
+  },
+  "breakdown": {
+    "title": "Today's Work Breakdown",
+    "subtitle": "Confirmed work is kept strictly separate from drafts and unverified captures.",
+    "breaksDeducted": "Breaks deducted: {{duration}}",
+    "netAttendance": "Net Attendance",
+    "confirmedWork": "Confirmed Work",
+    "draftsCount": "Drafts ({{count}})",
+    "pendingMissed": "Pending / Missed",
+    "unverified": "Unverified",
+    "unallocated": "Unallocated"
+  },
+  "detail": {
+    "grossBreaks": "Gross / Breaks",
+    "recordedBreaksCount": "Recorded Breaks ({{count}})",
+    "noBreaks": "No breaks recorded during this session."
   }
 }

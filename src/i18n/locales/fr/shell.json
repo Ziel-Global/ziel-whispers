@@ -47,7 +47,10 @@
       "submitLog": "Soumettre un journal",
       "myLogs": "Mes journaux",
       "myAttendance": "Ma présence",
-      "leaveAndRequests": "Congés et demandes"
+      "leaveAndRequests": "Congés et demandes",
+      "exceptions": "Exceptions",
+      "logWork": "Saisir le travail",
+      "requests": "Demandes"
     },
     "clientGroups": {
       "project": "Projet",

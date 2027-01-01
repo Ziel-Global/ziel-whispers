@@ -40,6 +40,12 @@ export function PendingDraftLogsList({
   const tCategory = (c: string) =>
     t(`categories.${c}`, { defaultValue: c.replace(/_/g, " ") });
 
+  const selectedTimerDraftCount = pendingLogs.filter(
+    (log: any) =>
+      selectedDraftIds.has(log.id) && (Boolean(log.timer_session_id) || log.source === "TIMER")
+  ).length;
+  const bulkTimerDeleteBlocked = selectedTimerDraftCount > 1;
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between px-1 pt-2">
@@ -97,16 +103,33 @@ export function PendingDraftLogsList({
                 { count: formatNumber(selectedDraftIds.size) }
               )}
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {bulkTimerDeleteBlocked && (
+                <span className="text-xs text-amber-700">
+                  {t("submit.pending.deleteOneTimerHint", {
+                    defaultValue: "Delete timer drafts one at a time.",
+                  })}
+                </span>
+              )}
               <button
+                type="button"
                 onClick={() => setSelectedDraftIds(new Set())}
                 className="px-3 py-1 text-xs text-gray-600 hover:text-gray-800 border border-gray-300 rounded-lg bg-white"
               >
                 {t("submit.pending.clearSelection")}
               </button>
               <button
+                type="button"
+                disabled={bulkTimerDeleteBlocked}
                 onClick={() => setBulkDeleteDraftOpen(true)}
-                className="px-3 py-1 text-xs bg-red-600 text-white rounded-lg hover:bg-red-700 flex items-center gap-1"
+                title={
+                  bulkTimerDeleteBlocked
+                    ? t("submit.pending.deleteOneTimerHint", {
+                        defaultValue: "Delete timer drafts one at a time.",
+                      })
+                    : undefined
+                }
+                className="px-3 py-1 text-xs bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
               >
                 <Trash2 className="h-3.5 w-3.5" /> {t("submit.pending.deleteSelected")}
               </button>

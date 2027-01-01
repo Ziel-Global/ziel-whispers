@@ -2,6 +2,7 @@ import React from "react";
 import { cn } from "@/lib/utils";
 
 export type PortalBadgeTone = "positive" | "pending" | "negative" | "neutral" | "dark";
+export type PortalStatusTone = PortalBadgeTone;
 
 export interface PortalStatusBadgeProps {
   tone?: PortalBadgeTone;

@@ -58,11 +58,7 @@ export function CaseDecisionForm({
   const before = day ? day.credited_seconds + day.current_seconds : 0;
   const after = day && accepts ? day.credited_seconds + Math.max(0, acceptedSeconds) : before;
   const problem =
-    !reason.trim()
-      ? t("exceptions.needReason", { defaultValue: "Give a reason." })
-      : !evidence.trim()
-      ? t("exceptions.needEvidence", { defaultValue: "Add a link or proof." })
-      : decision === "REDUCE" && (lessSeconds < 60 || lessSeconds >= c.captured_seconds)
+    decision === "REDUCE" && (lessSeconds < 60 || lessSeconds >= c.captured_seconds)
       ? t("exceptions.needLess", { defaultValue: "Enter less time than was recorded." })
       : day && accepts && after > day.attendance_seconds
       ? t("exceptions.overAttendance", { defaultValue: "This is more than the attendance for that day." })
@@ -97,8 +93,8 @@ export function CaseDecisionForm({
           {
             decision,
             version: c.version,
-            reason: reason.trim(),
-            evidence: evidence.trim(),
+            reason: reason.trim() || undefined,
+            evidence: evidence.trim() || undefined,
             accepted_seconds: decision === "REDUCE" && !timer ? lessSeconds : undefined,
             accepted_start: decision === "REDUCE" && timer ? fromZonedInput(from, timeZone) : undefined,
             accepted_end: decision === "REDUCE" && timer ? fromZonedInput(to, timeZone) : undefined,
@@ -245,12 +241,12 @@ export function CaseDecisionForm({
       )}
       <div className="space-y-1.5">
         <Label htmlFor="case-reason">
-          {t("exceptions.reason", { defaultValue: "Reason (the employee sees this)" })}
+          {t("exceptions.reason", { defaultValue: "Reason (optional — the employee sees this)" })}
         </Label>
         <Textarea id="case-reason" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="case-proof">{t("exceptions.decisionEvidence", { defaultValue: "Link or proof (required)" })}</Label>
+        <Label htmlFor="case-proof">{t("exceptions.decisionEvidence", { defaultValue: "Link or proof (optional)" })}</Label>
         <Input id="case-proof" maxLength={2000} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3">

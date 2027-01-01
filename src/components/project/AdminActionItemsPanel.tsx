@@ -321,7 +321,7 @@ export function AdminActionItemsPanel({
                                   {m.sender?.full_name || t("common.unknown")}
                                 </span>
                                 <Badge className="text-[9px] bg-blue-100 text-blue-800">
-                                  {m.sender?.role ? t(`common:roles.${m.sender.role}`, m.sender.role) : t("common.member")}
+                                  {m.sender?.role ? t(`common:roles.${m.sender.role}`, { defaultValue: String(m.sender.role) }) : t("common.member")}
                                 </Badge>
                                 <span className="text-[10px] text-[#8B8B92]">
                                   {formatDate(new Date(m.created_at), "MMM d, h:mm a")}

@@ -59,7 +59,7 @@ export function getWorkingDays(
   end: Date,
   workWeekOrDays: number | readonly number[] = 5
 ) {
-  if (Array.isArray(workWeekOrDays)) {
+  if (typeof workWeekOrDays !== "number") {
     return countWorkingDaysInRange(start, end, workWeekOrDays);
   }
   return countWorkingDaysInRange(start, end, null, { fallbackCount: workWeekOrDays });

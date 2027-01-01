@@ -48,6 +48,11 @@ export interface ActivityUser {
   working_days_of_week: number[];
   translations?: Record<string, any> | null;
   attendanceStatus: string;
+  sessionState?: "ACTIVE" | "ON_BREAK" | "CLOSING" | "CLOSED" | "NONE";
+  confirmedEndAt?: string | null;
+  ianaTimezone?: string | null;
+  pendingLogsCount?: number;
+  missedLogsCount?: number;
 }
 
 export interface ActivityProject {
@@ -91,7 +96,8 @@ export interface ActivitySession {
   projectName: string;
   taskId: string | null;
   task: ActivityTask | null;
-  date: string; // YYYY-MM-DD in PKT
+  date: string; // YYYY-MM-DD in session/policy IANA timezone
+  ianaTimezone?: string | null;
   startAt: number | null; // epoch ms
   endAt: number | null; // epoch ms
   durationMinutes: number;
@@ -133,9 +139,20 @@ export interface ProjectActivityGroup {
   isRunning: boolean;
 }
 
+export interface TeamActivityLiveStats {
+  activeCount: number;
+  onBreakCount: number;
+  closingCount: number;
+  runningTimersCount: number;
+  pendingObligationsCount: number;
+  missedObligationsCount: number;
+}
+
 export interface TeamActivityComputed {
   range: [string, string];
   todayPKT: string;
+  policyTimezone: string;
+  liveStats: TeamActivityLiveStats;
   groups: EmployeeActivityGroup[];
   records: ActivitySession[];
   tasks: ActivityTask[];

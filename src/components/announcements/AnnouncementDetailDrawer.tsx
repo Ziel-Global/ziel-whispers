@@ -82,7 +82,7 @@ export function AnnouncementDetailDrawer({
           </div>
 
           <div className="text-[13px] text-[#2c2d31] leading-relaxed">
-            <RichTextDisplay html={record.body} />
+            <RichTextDisplay content={record.body} />
           </div>
 
           <div className="flex items-center gap-2 rounded-lg border border-[#e9e8e5] bg-[#f8f7f5] px-3 py-2.5 text-[11.8px] text-[#5c5f66]">

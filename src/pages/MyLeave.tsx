@@ -552,8 +552,7 @@ export default function MyLeavePage() {
               wfhRequests={wfhRequests}
               countWorkingDays={countWorkingDays}
               isDateDisabled={isNonWorking}
-              fullDates={remoteFullDates}
-              fullDateLabel={remoteDateFullLabel}
+              remoteFullDates={remoteFullDates}
             />
           )}
         </>

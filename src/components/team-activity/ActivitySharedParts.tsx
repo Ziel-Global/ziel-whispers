@@ -19,9 +19,9 @@ import type {
 } from "./types";
 import {
   formatMinutesHM,
-  formatPKTTimeHM,
   formatSessionRangeHM,
   formatShortDate,
+  formatTimeInZone12hMs,
   getLatestSession,
 } from "./utils";
 
@@ -108,7 +108,13 @@ export function EffortBar({
   );
 }
 
-export function LatestSessionCell({ sessions }: { sessions: ActivitySession[] }) {
+export function LatestSessionCell({
+  sessions,
+  timeZone,
+}: {
+  sessions: ActivitySession[];
+  timeZone?: string | null;
+}) {
   const recent = getLatestSession(sessions);
   if (!recent) {
     return <span className="ac-muted">No session recorded</span>;
@@ -118,7 +124,7 @@ export function LatestSessionCell({ sessions }: { sessions: ActivitySession[] })
     <div>
       <div className="ac-session-time">
         {formatShortDate(recent.date)}{" "}
-        <span className="ac-session-range">{formatSessionRangeHM(recent)}</span>
+        <span className="ac-session-range">{formatSessionRangeHM(recent, timeZone)}</span>
       </div>
       <small className="ac-muted">
         {recent.running ? (
@@ -270,7 +276,13 @@ export function TaskLinkCell({
   );
 }
 
-export function SessionTable({ sessions }: { sessions: ActivitySession[] }) {
+export function SessionTable({
+  sessions,
+  timeZone,
+}: {
+  sessions: ActivitySession[];
+  timeZone?: string | null;
+}) {
   const sorted = sessions.slice().sort((a, b) => {
     const runDiff = Number(b.running) - Number(a.running);
     if (runDiff !== 0) return runDiff;
@@ -295,8 +307,8 @@ export function SessionTable({ sessions }: { sessions: ActivitySession[] }) {
         <thead>
           <tr>
             <th>Task / work session</th>
-            <th>Start · PKT</th>
-            <th>End · PKT</th>
+            <th>Start</th>
+            <th>End</th>
             <th>Time spent</th>
           </tr>
         </thead>
@@ -319,7 +331,11 @@ export function SessionTable({ sessions }: { sessions: ActivitySession[] }) {
                 </td>
                 <td>
                   {formatShortDate(r.date)}
-                  <small>{r.startAt != null ? formatPKTTimeHM(r.startAt) : "Manual log"}</small>
+                  <small>
+                    {r.startAt != null
+                      ? formatTimeInZone12hMs(r.startAt, r.ianaTimezone || timeZone)
+                      : "Manual log"}
+                  </small>
                 </td>
                 <td>
                   {r.running ? (
@@ -330,7 +346,11 @@ export function SessionTable({ sessions }: { sessions: ActivitySession[] }) {
                   ) : (
                     <>
                       {formatShortDate(r.date)}
-                      <small>{r.endAt != null ? formatPKTTimeHM(r.endAt) : "—"}</small>
+                      <small>
+                        {r.endAt != null
+                          ? formatTimeInZone12hMs(r.endAt, r.ianaTimezone || timeZone)
+                          : "—"}
+                      </small>
                     </>
                   )}
                 </td>

@@ -67,17 +67,21 @@ export function AnnouncementFormDrawer({
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          <LocalizedInput
-            label={t("communication:announcements.dialog.titleLabel")}
-            required
-            value={form.title}
-            translatedValue={form.titleTranslated}
-            onChange={(val) => onChange((prev) => ({ ...prev, title: val }))}
-            onTranslatedChange={(val) =>
-              onChange((prev) => ({ ...prev, titleTranslated: val }))
-            }
-            placeholder={t("communication:announcements.dialog.titlePlaceholder")}
-          />
+          <div className="space-y-1.5">
+            <label className="block text-[11.5px] font-medium text-[#5c5f66]">
+              {t("communication:announcements.dialog.titleLabel")} *
+            </label>
+            <LocalizedInput
+              required
+              value={form.title}
+              translatedValue={form.titleTranslated}
+              onChange={(val) => onChange((prev) => ({ ...prev, title: val }))}
+              onTranslatedChange={(val) =>
+                onChange((prev) => ({ ...prev, titleTranslated: val }))
+              }
+              placeholder={t("communication:announcements.dialog.titlePlaceholder")}
+            />
+          </div>
 
           <div className="space-y-1.5">
             <label className="block text-[11.5px] font-medium text-[#5c5f66]">

@@ -17,7 +17,7 @@ import { buildTranslationsPayload, validateLocalizedField } from "@/lib/localize
 import { getLeaveTypeName, getLeaveYearOptions, getLeaveYearRange } from "@/lib/utils";
 import { countWorkingDaysInRange } from "@/lib/workingDays";
 import { Avt, Btn, Card, Drawer, Head, IconBtn, Person, Pill, Stats, Table, Tabs, cap, loc, num, tx, type Col, type Filter } from "./kit";
-import { fetchAll, usePeople } from "./useAdminData";
+import { usePeople } from "./useAdminData";
 
 export const LEAVE_TABS = [{ k: "requests", l: "Leave requests", i: "calendar" }, { k: "wfh", l: "Remote requests", i: "monitor" }, { k: "calendar", l: "Calendar", i: "calendar" }, { k: "balances", l: "Leave balances", i: "clock" }, { k: "late", l: "Late deductions", i: "clock" }, { k: "settings", l: "Leave settings", i: "settings" }];
 const STATUS: Filter = { all: "All statuses", opts: [["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"]], f: (r) => r.status };

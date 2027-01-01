@@ -62,7 +62,7 @@ export function KanbanTaskCard({ task: t, sprints, showProgressBar, isDoneStatus
           className="text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 capitalize"
           style={{ background: pri.bg, color: pri.color }}
         >
-          {t.priority ? tr(`common:priorities.${t.priority}`, t.priority) : "—"}
+          {t.priority ? tr(`common:priorities.${t.priority}`, { defaultValue: String(t.priority) }) : "—"}
         </span>
       </div>
       {sprintName && (

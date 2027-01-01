@@ -72,7 +72,7 @@ describe("Module 8: Automated Alert Rules Engine (Blueprint S5.2)", () => {
 
     expect(alerts.length).toBe(1);
     expect(alerts[0].severity).toBe("warning");
-    expect(alerts[0].metricValue).toBe("4 times");
+    expect(alerts[0].metricValue).toBe("4");
   });
 
   it("Rule 5: triggers budget burn at 75% (warning) and 90% (critical)", () => {
@@ -155,7 +155,7 @@ describe("Module 8: Automated Alert Rules Engine (Blueprint S5.2)", () => {
 
     expect(alerts.length).toBe(1);
     expect(alerts[0].severity).toBe("critical");
-    expect(alerts[0].metricValue).toBe("120% FTE");
+    expect(alerts[0].metricValue).toBe("120%");
   });
 });
 

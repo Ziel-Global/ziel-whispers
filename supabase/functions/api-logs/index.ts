@@ -973,7 +973,7 @@ app.get(
     const today = c.req.query("today");
     if (!today) return fail(c, 400, "today parameter is required", "INVALID_INPUT");
 
-    const [usersRes, projectsRes, tasksRes, logsRes, timersRes, attRes] = await Promise.all([
+    const [usersRes, projectsRes, tasksRes, logsRes, timersRes, attRes, breaksRes, obligationsRes] = await Promise.all([
       db
         .from("users")
         .select(
@@ -993,20 +993,32 @@ app.get(
       db
         .from("daily_logs")
         .select(
-          "id, user_id, project_id, task_id, hours, log_date, status, description, submitted_at, created_at, translations"
+          "id, user_id, project_id, task_id, hours, exact_seconds, source, approval_status, log_date, status, description, submitted_at, created_at, translations"
         )
-        .eq("status", "submitted")
+        .in("status", ["submitted", "approved"])
+        .is("voided_at", null)
+        .or("approval_status.is.null,approval_status.neq.REJECTED")
         .order("log_date", { ascending: false }),
       db
         .from("task_timer_sessions")
         .select(
-          "id, user_id, project_id, task_id, work_date, status, started_at, last_resumed_at, ended_at, accumulated_seconds, daily_log_id, logged_hours, logged_at, pause_reason"
+          "id, user_id, project_id, task_id, work_date, status, started_at, last_resumed_at, ended_at, effective_end_at, accumulated_seconds, daily_log_id, logged_hours, logged_at, pause_reason"
         )
         .order("started_at", { ascending: false }),
       db
         .from("attendance")
-        .select("user_id, clock_in, clock_out, work_mode, is_late")
-        .eq("date", today),
+        .select(
+          "id, user_id, date, clock_in, clock_out, status, work_mode, is_late, confirmed_end_at, max_end_at, effective_end_at, logging_deadline_at, iana_timezone, closure_reason"
+        )
+        .or(`date.eq.${today},status.in.(ACTIVE,CLOSING)`),
+      db
+        .from("attendance_breaks")
+        .select("id, attendance_id, user_id, start_at")
+        .is("end_at", null),
+      db
+        .from("logging_obligations")
+        .select("id, user_id, attendance_id, timer_session_id, project_id, task_id, status, captured_seconds, deadline_at, original_work_date")
+        .in("status", ["PENDING_LOG", "MISSED_LOG"]),
     ]);
 
     if (usersRes.error) return handleDbError(c, usersRes.error, "Failed to load team activity");
@@ -1018,6 +1030,8 @@ app.get(
       logs: logsRes.data ?? [],
       timers: timersRes.data ?? [],
       attendance: attRes.data ?? [],
+      openBreaks: breaksRes.data ?? [],
+      obligations: obligationsRes.data ?? [],
     });
   }
 );

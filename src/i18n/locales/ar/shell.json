@@ -47,7 +47,10 @@
       "submitLog": "إرسال السجل اليومي",
       "myLogs": "سجلاتي",
       "myAttendance": "حضوري",
-      "leaveAndRequests": "الإجازات والطلبات"
+      "leaveAndRequests": "الإجازات والطلبات",
+      "exceptions": "الاستثناءات",
+      "logWork": "تسجيل العمل",
+      "requests": "الطلبات"
     },
     "clientGroups": {
       "project": "المشروع",

@@ -26,7 +26,7 @@ import {
   getLatestSession,
   getPeriodRange,
   splitSessionAcrossPKTDays,
-  toPKTDateString,
+  toDateStringInZone,
 } from "@/components/team-activity/utils";
 
 const INTERNAL_EXCLUDED_ROLES = new Set(["client", "client member"]);
@@ -52,7 +52,9 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
   const { user, tenant } = useAuth();
   const { language } = useLanguage();
   const workSettings = useWorkSettings();
-  const todayPKT = getPKTDateString();
+  const policyTimezone =
+    workSettings.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Karachi";
+  const todayPKT = toDateStringInZone(Date.now(), policyTimezone) || getPKTDateString();
 
   // Fetch all team activity datasets in a single aggregated API call
   const activityQuery = useQuery({
@@ -90,22 +92,61 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
     const rawLogs = activityQuery.data?.logs ?? [];
     const rawTimers = activityQuery.data?.timers ?? [];
     const rawAttendance = activityQuery.data?.attendance ?? [];
+    const rawBreaks = activityQuery.data?.openBreaks ?? [];
+    const rawObligations = activityQuery.data?.obligations ?? [];
+
+    const openBreakUsers = new Set<string>(
+      rawBreaks.map((b: any) => b.user_id).filter(Boolean)
+    );
+    const pendingByUser = new Map<string, number>();
+    const missedByUser = new Map<string, number>();
+    rawObligations.forEach((ob: any) => {
+      if (!ob?.user_id) return;
+      if (ob.status === "PENDING_LOG") {
+        pendingByUser.set(ob.user_id, (pendingByUser.get(ob.user_id) ?? 0) + 1);
+      } else if (ob.status === "MISSED_LOG") {
+        missedByUser.set(ob.user_id, (missedByUser.get(ob.user_id) ?? 0) + 1);
+      }
+    });
 
     const attendanceByUser = new Map<string, string>();
+    const sessionStateByUser = new Map<string, ActivityUser["sessionState"]>();
+    const confirmedEndByUser = new Map<string, string>();
+    const tzByUser = new Map<string, string>();
     const cutoffByUserMs = new Map<string, number>();
+
     rawAttendance.forEach((a: any) => {
-      const existing = attendanceByUser.get(a.user_id);
+      const uid = a.user_id;
+      if (!uid) return;
+      if (a.iana_timezone) tzByUser.set(uid, a.iana_timezone);
+
+      const isOpen =
+        a.status === "ACTIVE" ||
+        a.status === "CLOSING" ||
+        (!a.clock_out && a.status !== "CLOSED");
+      const currentState = sessionStateByUser.get(uid);
+
       if (a.status === "CLOSING") {
-        attendanceByUser.set(a.user_id, "Wrap-up window");
-      } else if (!a.clock_out || a.status === "ACTIVE") {
-        attendanceByUser.set(a.user_id, a.work_mode === "remote" ? "Remote · In" : "Clocked in");
-      } else if (!existing) {
-        attendanceByUser.set(a.user_id, "Clocked out");
+        attendanceByUser.set(uid, "Wrap-up window");
+        sessionStateByUser.set(uid, "CLOSING");
+      } else if (isOpen && openBreakUsers.has(uid)) {
+        attendanceByUser.set(uid, "On break");
+        sessionStateByUser.set(uid, "ON_BREAK");
+      } else if (isOpen) {
+        attendanceByUser.set(uid, a.work_mode === "remote" ? "Remote · In" : "Clocked in");
+        sessionStateByUser.set(uid, "ACTIVE");
+      } else if (!currentState) {
+        attendanceByUser.set(uid, "Clocked out");
+        sessionStateByUser.set(uid, "CLOSED");
       }
-      const cutoffIso = a.effective_end_at || a.confirmed_end_at || a.max_end_at;
-      if (cutoffIso && (!a.clock_out || a.status === "ACTIVE" || a.status === "CLOSING")) {
-        const ms = Date.parse(cutoffIso);
-        if (Number.isFinite(ms)) cutoffByUserMs.set(a.user_id, ms);
+
+      if (isOpen) {
+        if (a.confirmed_end_at) confirmedEndByUser.set(uid, a.confirmed_end_at);
+        const cutoffIso = a.effective_end_at || a.confirmed_end_at || a.max_end_at;
+        if (cutoffIso) {
+          const ms = Date.parse(cutoffIso);
+          if (Number.isFinite(ms)) cutoffByUserMs.set(uid, ms);
+        }
       }
     });
 
@@ -140,6 +181,11 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
         ),
         translations: u.translations,
         attendanceStatus: attendanceByUser.get(u.id) ?? "Not clocked in",
+        sessionState: sessionStateByUser.get(u.id) ?? "NONE",
+        confirmedEndAt: confirmedEndByUser.get(u.id) ?? null,
+        ianaTimezone: tzByUser.get(u.id) ?? policyTimezone,
+        pendingLogsCount: pendingByUser.get(u.id) ?? 0,
+        missedLogsCount: missedByUser.get(u.id) ?? 0,
       }));
 
     const userMap = new Map(internalUsers.map((u) => [u.id, u]));
@@ -233,7 +279,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
           : null;
       } else if (log.submitted_at) {
         const subMs = Date.parse(log.submitted_at);
-        if (Number.isFinite(subMs) && toPKTDateString(subMs) === log.log_date) {
+        if (Number.isFinite(subMs) && toDateStringInZone(subMs, u.ianaTimezone || policyTimezone) === log.log_date) {
           endAt = subMs;
           startAt = subMs - durationMinutes * 60000;
         }
@@ -256,6 +302,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
         taskId: task?.id ?? null,
         task,
         date: log.log_date,
+        ianaTimezone: u.ianaTimezone || policyTimezone,
         startAt,
         endAt,
         durationMinutes,
@@ -266,7 +313,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
         description: desc,
       };
 
-      allSessions.push(...splitSessionAcrossPKTDays(session, nowMs));
+      allSessions.push(...splitSessionAcrossPKTDays(session, nowMs, u.ianaTimezone || policyTimezone));
     });
 
     // 2. Add unlogged and draft-logged timer sessions (running, paused, completed, or linked to an unsubmitted draft)
@@ -333,7 +380,8 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
         projectName: proj?.name ?? task?.projectName ?? "General",
         taskId: task?.id ?? null,
         task,
-        date: ts.work_date || (startMs != null ? toPKTDateString(startMs) : todayPKT),
+        date: ts.work_date || (startMs != null ? toDateStringInZone(startMs, u.ianaTimezone || policyTimezone) : todayPKT),
+        ianaTimezone: u.ianaTimezone || policyTimezone,
         startAt: startMs,
         endAt: endMs,
         durationMinutes,
@@ -374,6 +422,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
     language,
     nowMs,
     todayPKT,
+    policyTimezone,
   ]);
 
   // Compute filtered view, KPIs, groups, exceptions
@@ -403,8 +452,8 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       const lifetimeMins = taskTotalMinutes.get(t.id) ?? 0;
       const lastDate = rs.reduce((acc, r) => (r.date > acc ? r.date : acc), "");
       const startDate = t.started_at
-        ? toPKTDateString(Date.parse(t.started_at))
-        : toPKTDateString(Date.parse(t.created_at));
+        ? toDateStringInZone(Date.parse(t.started_at), policyTimezone)
+        : toDateStringInZone(Date.parse(t.created_at), policyTimezone);
       const age = countWeekdaysInclusive(startDate, todayPKT);
       taskAgeDaysMap.set(t.id, age);
 
@@ -621,9 +670,21 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       .filter((s) => s.running)
       .sort((a, b) => (a.startAt ?? 0) - (b.startAt ?? 0));
 
+    // Live operational summary across filtered team members
+    const liveStats = {
+      activeCount: groups.filter((g) => g.user.sessionState === "ACTIVE").length,
+      onBreakCount: groups.filter((g) => g.user.sessionState === "ON_BREAK").length,
+      closingCount: groups.filter((g) => g.user.sessionState === "CLOSING").length,
+      runningTimersCount: records.filter((r) => r.running).length,
+      pendingObligationsCount: groups.reduce((s, g) => s + (g.user.pendingLogsCount ?? 0), 0),
+      missedObligationsCount: groups.reduce((s, g) => s + (g.user.missedLogsCount ?? 0), 0),
+    };
+
     return {
       range,
       todayPKT,
+      policyTimezone,
+      liveStats,
       groups,
       records,
       tasks: filteredTasks,
@@ -642,7 +703,7 @@ export function useTeamActivityData(filters: TeamActivityFilters) {
       taskFlagsMap,
       taskAgeDaysMap,
     };
-  }, [normalized, range, filters, todayPKT, workSettings.expectedDailyHours]);
+  }, [normalized, range, filters, todayPKT, policyTimezone, workSettings.expectedDailyHours]);
 
   // Helper for drawer lookups
   const getUserSessions = (userId: string) =>

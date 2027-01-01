@@ -12,11 +12,11 @@ import {
 import type { ActivitySession, ActivityTask } from "../types";
 import {
   formatMinutesHM,
-  formatPKTStampHM,
   formatShortDate,
+  formatStampInZone12hMs,
   getLatestSession,
   getPeriodRange,
-  toPKTDateString,
+  toDateStringInZone,
 } from "../utils";
 import {
   EffortBar,
@@ -100,8 +100,8 @@ export function TaskActivityDrawer({
   });
 
   const startDateStr = task.started_at
-    ? toPKTDateString(Date.parse(task.started_at))
-    : toPKTDateString(Date.parse(task.created_at));
+    ? toDateStringInZone(Date.parse(task.started_at), policyTz)
+    : toDateStringInZone(Date.parse(task.created_at), policyTz);
 
   const detailItems = [
     { label: "Assignee", value: task.assigneeName },
@@ -125,7 +125,10 @@ export function TaskActivityDrawer({
     { label: "Working days since start", value: String(ageWorkingDays) },
     {
       label: "Latest session started",
-      value: latest?.startAt != null ? formatPKTStampHM(latest.startAt) : "—",
+      value:
+        latest?.startAt != null
+          ? formatStampInZone12hMs(latest.startAt, latest.ianaTimezone || policyTz)
+          : "—",
     },
   ];
 
@@ -247,7 +250,7 @@ export function TaskActivityDrawer({
             </strong>
           </div>
 
-          <SessionTable sessions={selectedSessions} />
+          <SessionTable sessions={selectedSessions} timeZone={policyTz} />
         </div>
 
         <div className="px-5 py-3 border-t flex items-center justify-end gap-2 bg-white">

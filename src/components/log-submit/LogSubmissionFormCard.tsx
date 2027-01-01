@@ -599,12 +599,12 @@ export function LogSubmissionFormCard({
                                 </span>
                               </div>
                               <span
-                                className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 20 ? "text-destructive" : "text-muted-foreground"
+                                className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 10 ? "text-destructive" : "text-muted-foreground"
                                   }`}
                               >
                                 {t("logs:submit.form.charsMin", {
                                   count: formatNumber(getPlainTextLength(descValue)),
-                                  min: formatNumber(20),
+                                  min: formatNumber(10),
                                 })}
                               </span>
                             </div>
@@ -631,12 +631,12 @@ export function LogSubmissionFormCard({
                                 </span>
                               </div>
                               <span
-                                className={`text-[10px] font-mono ${getPlainTextLength(descTranslated) < 20 ? "text-destructive" : "text-muted-foreground"
+                                className={`text-[10px] font-mono ${getPlainTextLength(descTranslated) < 10 ? "text-destructive" : "text-muted-foreground"
                                   }`}
                               >
                                 {t("logs:submit.form.charsMin", {
                                   count: formatNumber(getPlainTextLength(descTranslated)),
-                                  min: formatNumber(20),
+                                  min: formatNumber(10),
                                 })}
                               </span>
                             </div>
@@ -658,12 +658,12 @@ export function LogSubmissionFormCard({
                       <FormMessage />
                       {(language === "en" || !setDescTranslated) && (
                         <span
-                          className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 20 ? "text-destructive" : "text-muted-foreground"
+                          className={`text-[10px] font-mono ${getPlainTextLength(descValue) < 10 ? "text-destructive" : "text-muted-foreground"
                             }`}
                         >
                           {t("logs:submit.form.charsMin", {
                             count: formatNumber(getPlainTextLength(descValue)),
-                            min: formatNumber(20),
+                            min: formatNumber(10),
                           })}
                         </span>
                       )}

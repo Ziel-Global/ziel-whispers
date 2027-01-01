@@ -80,7 +80,11 @@ describe("3. Task-based daily burndown progression", () => {
 describe("5. Attendance filter label", () => {
   it('says "All Status", not "All Statuses"', () => {
     const src = fs.readFileSync(path.resolve(__dirname, "../../pages/AttendanceAdmin.tsx"), "utf8");
-    expect(src).toContain(">All Status<");
+    const enAttendance = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, "../../i18n/locales/en/attendance.json"), "utf8")
+    );
+    expect(src).toContain('attendance:admin.allStatus');
+    expect(enAttendance.admin.allStatus).toBe("All Status");
     expect(src).not.toContain("All Statuses");
   });
 });

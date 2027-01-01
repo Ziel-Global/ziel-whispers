@@ -32,7 +32,6 @@ export default function ExceptionsAdminPage() {
   const { t } = useTranslation("common");
   const { user, profile } = useAuth();
   const queryClient = useQueryClient();
-  const [caseId, setCaseId] = useCaseParam();
   const [onlyMine, setOnlyMine] = useState(profile?.role !== "admin");
   const [search, setSearch] = useState("");
   const [ending, setEnding] = useState<{ id: string; name: string } | null>(null);
@@ -41,6 +40,7 @@ export default function ExceptionsAdminPage() {
 
   const open = useCases("all", "open");
   const resolved = useCases("all", "resolved");
+  const [caseId, setCaseId] = useCaseParam([...(open.data ?? []), ...(resolved.data ?? [])]);
   const monitor = useQuery({
     queryKey: ["exception-pending"],
     queryFn: () => reconciliationApi.getPending(),

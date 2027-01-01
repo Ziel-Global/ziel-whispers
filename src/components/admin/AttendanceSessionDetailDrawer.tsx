@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -81,6 +82,7 @@ export function AttendanceSessionDetailDrawer({
   canManage,
   onOpenCorrection,
 }: AttendanceSessionDetailDrawerProps) {
+  const { t } = useTranslation("attendance");
   const queryClient = useQueryClient();
   const [terminateOpen, setTerminateOpen] = useState(false);
   const [terminateReason, setTerminateReason] = useState("");
@@ -229,14 +231,18 @@ export function AttendanceSessionDetailDrawer({
                   </div>
                 </div>
                 <div>
-                  <div className="text-muted-foreground">Gross / Breaks</div>
+                  <div className="text-muted-foreground">
+                    {t("detail.grossBreaks", { defaultValue: "Gross / Breaks" })}
+                  </div>
                   <div className="font-semibold mt-0.5 tabular-nums">
                     {formatCompactDuration(grossSeconds)}
                     {totalBreakSeconds > 0 ? ` / ${formatCompactDuration(totalBreakSeconds)}` : " / 0m"}
                   </div>
                 </div>
                 <div>
-                  <div className="text-muted-foreground">Net Attendance</div>
+                  <div className="text-muted-foreground">
+                    {t("breakdown.netAttendance", { defaultValue: "Net Attendance" })}
+                  </div>
                   <div className="font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
                     {formatCompactDuration(netSeconds)}
                   </div>
@@ -427,10 +433,15 @@ export function AttendanceSessionDetailDrawer({
               <div className="space-y-2">
                 <div className="font-semibold flex items-center gap-1.5 text-foreground">
                   <Coffee className="h-3.5 w-3.5 text-sky-600" />
-                  Recorded Breaks ({detail?.breaks.length ?? 0})
+                  {t("detail.recordedBreaksCount", {
+                    count: detail?.breaks.length ?? 0,
+                    defaultValue: `Recorded Breaks (${detail?.breaks.length ?? 0})`,
+                  })}
                 </div>
                 {!detail?.breaks.length ? (
-                  <p className="text-muted-foreground">No breaks recorded during this session.</p>
+                  <p className="text-muted-foreground">
+                    {t("detail.noBreaks", { defaultValue: "No breaks recorded during this session." })}
+                  </p>
                 ) : (
                   <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
                     {detail.breaks.map((brk) => {

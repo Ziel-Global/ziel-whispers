@@ -93,7 +93,9 @@
       "deleteSelected": "Supprimer la sélection",
       "willMoveNextStage": "· passera à l'étape suivante",
       "editTitle": "Modifier",
-      "removeTitle": "Retirer"
+      "removeTitle": "Retirer",
+      "submitAndClockOut": "Soumettre et pointer la sortie",
+      "deleteOneTimerHint": "Supprimez les brouillons du chronomètre un par un."
     },
     "history": {
       "title": "Journaux soumis pour le {{date}}",
@@ -280,6 +282,41 @@
       "logDeleted": "Journal supprimé",
       "bulkDeleted": "{{count}} journal supprimé",
       "bulkDeletedPlural": "{{count}} journaux supprimés"
+    },
+    "view": {
+      "label": "Afficher les journaux",
+      "submitted": "Soumis",
+      "draft": "Brouillons",
+      "reconciled": "Ajoutés après examen",
+      "voided": "Supprimés",
+      "empty": "Aucun journal de ce type pour cette journée."
+    },
+    "detail": {
+      "approvedToast": "Journal approuvé",
+      "rejectedToast": "Journal rejeté",
+      "reason": "Motif (requis pour rejeter)",
+      "reject": "Rejeter",
+      "approve": "Approuver",
+      "history": "Historique",
+      "noHistory": "Aucune modification depuis la soumission.",
+      "field": {
+        "hours": "Heures",
+        "category": "Catégorie",
+        "description": "Description",
+        "admin_comment": "Commentaire"
+      }
     }
-  }
+  },
+  "badges": {
+    "voided": "Supprimé",
+    "auto": "Soumis automatiquement",
+    "reconciled": "Ajouté après examen",
+    "pending": "En attente d'approbation",
+    "approved": "Approuvé",
+    "rejected": "Rejeté"
+  },
+  "admin.detail.action.log.revised": "Modifié",
+  "admin.detail.action.log.voided": "Supprimé",
+  "admin.detail.action.log.approved": "Approuvé",
+  "admin.detail.action.log.rejected": "Rejeté"
 }

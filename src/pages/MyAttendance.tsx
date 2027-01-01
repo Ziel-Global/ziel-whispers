@@ -753,7 +753,7 @@ export default function MyAttendancePage() {
               serverNowMs={effectiveNowMs}
               closingCountdownSeconds={closingCountdownSeconds}
               resolvedPolicy={resolvedPolicy}
-              policyConflict={policyConflict}
+              policyConflict={Boolean(policyConflict)}
               policyConflictMessage={policyResolution?.message ?? null}
               policyTimezone={effectiveTimezone}
               workMode={workMode}
@@ -1027,7 +1027,7 @@ export default function MyAttendancePage() {
                         rows={2}
                       />
                     </div>
-                    <Button onClick={handleClockIn} disabled={loading || isOffline || policyConflict} size="lg" className="w-full rounded-button">
+                    <Button onClick={handleClockIn} disabled={loading || isOffline || Boolean(policyConflict)} size="lg" className="w-full rounded-button">
                       <LogIn className="h-5 w-5 me-2" />
                       {todayRecords.length > 0 ? "Start Split Session" : t("my.clockIn")}
                     </Button>

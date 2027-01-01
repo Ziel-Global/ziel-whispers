@@ -16,7 +16,7 @@ export function getMinDateStr(days: number): string {
 // Supports both custom workingDaysOfWeek (number[]) and legacy workingDays count (5 or 6).
 export function getPreviousWorkingDay(workingDaysOrSchedule: number | readonly number[]) {
   const todayPKTStr = getPKTDateString();
-  const schedule = Array.isArray(workingDaysOrSchedule)
+  const schedule = typeof workingDaysOrSchedule !== "number"
     ? workingDaysOrSchedule
     : normalizeWorkingDaysOfWeek(null, workingDaysOrSchedule);
   return getPreviousWorkingDayForSchedule(todayPKTStr, schedule);
@@ -28,7 +28,7 @@ export function isWithinLogEditWindow(
   windowDays: number,
   workingDaysOrSchedule: number | readonly number[]
 ): boolean {
-  const schedule = Array.isArray(workingDaysOrSchedule)
+  const schedule = typeof workingDaysOrSchedule !== "number"
     ? workingDaysOrSchedule
     : normalizeWorkingDaysOfWeek(null, workingDaysOrSchedule);
   return isWithinLogEditWindowForSchedule(dateStr, todayStr, windowDays, schedule);

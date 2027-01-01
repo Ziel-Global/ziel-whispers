@@ -511,7 +511,7 @@ export function useDepartmentAnalyticsData() {
         todayLoggedHours: Math.round(todayLogged * 10) / 10,
         netCapacity: Math.round(netCap),
         utilizationRate: utilRate,
-        status: utilRate > 100 ? "over" : utilRate < 70 ? "under" : "balanced",
+        status: (utilRate > 100 ? "over" : utilRate < 70 ? "under" : "balanced") as DepartmentMemberRow["status"],
         activeTaskTitle: activeTask?.title,
         clockInTime: todayAtt?.clock_in || undefined,
         workMode: todayAtt?.work_mode || undefined,
@@ -642,7 +642,7 @@ export function useDepartmentAnalyticsData() {
 
       const workDays = calculateWorkingDaysInPeriod(
         { start: bStart, end: bEnd },
-        { workingDaysPerWeek: defaultWorkingDays || 5, holidayDates: holidays }
+        { workingDaysPerWeek: defaultWorkingDays || 5, holidays }
       );
       const available = Math.round(memberCount * calculateGrossCapacity(workDays, shiftHours));
       const allocated = Math.round(

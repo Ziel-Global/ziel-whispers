@@ -118,7 +118,7 @@ function WorkingPolicyOverrideCard({ employeeId, isAdmin }: { employeeId: string
 
   const { data: resolved, isLoading } = useQuery({
     queryKey: ["working-policy-resolve", employeeId],
-    queryFn: () => settingsApi.resolveWorkingPolicyForUser(employeeId),
+    queryFn: () => settingsApi.resolveEmployeePolicy(employeeId),
     enabled: Boolean(employeeId),
   });
 
@@ -127,7 +127,7 @@ function WorkingPolicyOverrideCard({ employeeId, isAdmin }: { employeeId: string
     (a) => a.target_type === "employee" && a.target_user_id === employeeId
   );
   const dropdownValue = selectedOverrideId ?? currentOverride?.policy_id ?? "__inherit__";
-  const resolution = resolved?.resolution;
+  const resolution = resolved?.resolved;
   const resolvedPolicy = resolution?.policy;
 
   const handleSaveOverride = async () => {

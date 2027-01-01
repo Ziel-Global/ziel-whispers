@@ -1,4 +1,6 @@
 import { ChevronRight, ExternalLink } from "lucide-react";
+import { useWorkSettings } from "@/hooks/useWorkSettings";
+import { formatTimeInZone12h } from "@/components/employee/attendance/attendanceFormatting";
 import {
   Sheet,
   SheetContent,
@@ -44,7 +46,10 @@ export function EmployeeActivityDrawer({
   onOpenTask,
   onOpenEmployeeProfile,
 }: EmployeeActivityDrawerProps) {
+  const { timezone: policyTz } = useWorkSettings();
   if (!user) return null;
+
+  const userTz = user.ianaTimezone || policyTz || "Asia/Karachi";
 
   const selectedSessions = allUserSessions.filter(
     (s) => s.date >= rangeFrom && s.date <= rangeTo
@@ -69,7 +74,11 @@ export function EmployeeActivityDrawer({
   );
 
   const attendanceTone: "green" | "amber" | "neutral" =
-    user.attendanceStatus.includes("In") || user.attendanceStatus.includes("in")
+    user.sessionState === "ON_BREAK" || user.sessionState === "CLOSING"
+      ? "amber"
+      : user.sessionState === "ACTIVE"
+      ? "green"
+      : user.attendanceStatus.includes("In") || user.attendanceStatus.includes("in")
       ? user.attendanceStatus === "Not clocked in"
         ? "neutral"
         : "green"
@@ -85,7 +94,7 @@ export function EmployeeActivityDrawer({
         <SheetHeader className="px-5 py-4 border-b">
           <SheetTitle className="text-base font-semibold">Employee activity</SheetTitle>
           <SheetDescription className="text-xs">
-            Task-level activity · PKT (UTC+05:00)
+            Task-level activity · {userTz}
           </SheetDescription>
         </SheetHeader>
 
@@ -97,9 +106,34 @@ export function EmployeeActivityDrawer({
               <small>
                 {user.designation} · {user.department}
               </small>
+              {user.confirmedEndAt &&
+                (user.sessionState === "ACTIVE" ||
+                  user.sessionState === "ON_BREAK" ||
+                  user.sessionState === "CLOSING") && (
+                  <small className="block text-[11.5px] text-[#5c5f66] mt-0.5">
+                    Expected end: {formatTimeInZone12h(user.confirmedEndAt, userTz)} ({userTz})
+                  </small>
+                )}
             </div>
             <StatusPill label={user.attendanceStatus} tone={attendanceTone} />
           </div>
+
+          {((user.pendingLogsCount ?? 0) > 0 || (user.missedLogsCount ?? 0) > 0) && (
+            <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
+              {(user.pendingLogsCount ?? 0) > 0 && (
+                <StatusPill
+                  label={`${user.pendingLogsCount} pending ${user.pendingLogsCount === 1 ? "log" : "logs"}`}
+                  tone="amber"
+                />
+              )}
+              {(user.missedLogsCount ?? 0) > 0 && (
+                <StatusPill
+                  label={`${user.missedLogsCount} missed ${user.missedLogsCount === 1 ? "log" : "logs"}`}
+                  tone="amber"
+                />
+              )}
+            </div>
+          )}
 
           <div className="ac-drawer-stats">
             {periodSummaries.map((item) => (
@@ -161,7 +195,7 @@ export function EmployeeActivityDrawer({
             </strong>
           </div>
 
-          <SessionTable sessions={selectedSessions} />
+          <SessionTable sessions={selectedSessions} timeZone={userTz} />
         </div>
 
         <div className="px-5 py-3 border-t flex items-center justify-end gap-2 bg-white">

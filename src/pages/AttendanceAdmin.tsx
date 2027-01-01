@@ -1,18 +1,20 @@
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { attendanceApi } from "@/lib/api/attendance";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
 import { formatDate, formatNumber, toArabicDigits } from "@/lib/formatters";
+import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataRow, RowPrimary, RowSecondary, RowDataGrid, RowDataItem, RowBadgeItem, RowActions, TableHeader } from "@/components/ui/data-row";
 import { Download, Pencil, AlertTriangle } from "lucide-react";
-import { formatLateness, getPKTDateString, formatPKTTime } from "@/hooks/useWorkSettings";
+import { getPKTDateString, useWorkSettings } from "@/hooks/useWorkSettings";
 import { sortPresentFirst } from "@/lib/attendance";
 import { LateWaiveDialog, LateWaiveTarget } from "@/components/LateWaiveDialog";
 import { waiveReasonLabel, fetchLateDeductionPeriods, isDateInLateDeductionPeriods } from "@/lib/lateDeductions";
@@ -26,6 +28,7 @@ export default function AttendanceAdminPage() {
   const { user, profile } = useAuth();
   const { language } = useLanguage();
   const { t } = useTranslation(["attendance", "common"]);
+  const { timezone: policyTz } = useWorkSettings();
   const isAdmin = profile?.role === "admin";
   const adminUi = useAdminUi();
   const isPrivileged = profile?.role === "admin" || profile?.role === "hr_manager";
@@ -141,21 +144,19 @@ export default function AttendanceAdminPage() {
     return `${h}h ${m}m${!clockOut ? " (so far)" : ""}`;
   };
 
-  // Format time to 12-hour for edit fields
-  const to12Hour = (time24: string) => {
-    const [h, m] = time24.split(":").map(Number);
-    const suffix = h >= 12 ? "PM" : "AM";
-    const hour12 = h % 12 || 12;
-    return `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
-  };
-
-  const pktHM = (iso: string | null) => (iso ? msToPKTHHMM(new Date(iso).getTime()) : "");
-
   const openEdit = (rec: any) => {
     setEditRecord(rec);
   };
 
   const exportCSV = (list: any[] = filtered) => {
+    if (!list || list.length === 0) {
+      toast.info(
+        t("attendance:admin.noRecordsToExport", {
+          defaultValue: "No attendance records to export for the selected range.",
+        })
+      );
+      return;
+    }
     const header =
       "Date,Session ID,Employee,Department,Time Zone,Work Mode,Clock In,Effective End,Duration,Status,Closure Reason,Late,Minutes Late,Late Waived,Corrected,Correction Reason,Notes\n";
     const rows = list
@@ -242,7 +243,7 @@ export default function AttendanceAdminPage() {
             {staleOpenSessions.map((s: any) => (
               <p key={s.id} className="text-xs text-[#B45309] py-2 first:pt-0 last:pb-0">
                 <strong>{s.users?.full_name}</strong> — {t("attendance:admin.openSessionSince", {
-                  time: toArabicDigits(formatPKTTime(s.clock_in)),
+                  time: toArabicDigits(formatTimeInZone12h(s.clock_in, s.iana_timezone || policyTz)),
                   date: formatDate(new Date(s.clock_in), "MMM d"),
                 })}
               </p>
@@ -351,8 +352,8 @@ export default function AttendanceAdminPage() {
                     </p>
                   )}
                 </div>
-                <RowDataItem label={t("attendance:admin.columns.clockIn")} className="text-[13px] text-[#4B4B52]">{r.clock_in ? toArabicDigits(formatPKTTime(r.clock_in)) : "—"}</RowDataItem>
-                <RowDataItem label={t("attendance:admin.columns.clockOut")} className="text-[13px] text-[#4B4B52]">{r.clock_out ? toArabicDigits(formatPKTTime(r.clock_out)) : "—"}</RowDataItem>
+                <RowDataItem label={t("attendance:admin.columns.clockIn")} className="text-[13px] text-[#4B4B52]">{r.clock_in ? toArabicDigits(formatTimeInZone12h(r.clock_in, r.iana_timezone || policyTz)) : "—"}</RowDataItem>
+                <RowDataItem label={t("attendance:admin.columns.clockOut")} className="text-[13px] text-[#4B4B52]">{(r.effective_end_at || r.clock_out) ? toArabicDigits(formatTimeInZone12h(r.effective_end_at || r.clock_out, r.iana_timezone || policyTz)) : "—"}</RowDataItem>
                 <RowDataItem label={t("attendance:admin.columns.hours")} className="text-[13px] text-[#4B4B52] whitespace-nowrap">{r.clock_in ? formatDurationDisplay(r.clock_in, r.clock_out) : "—"}</RowDataItem>
                 <RowBadgeItem label={t("attendance:admin.columns.workMode")}>
                   <span className="inline-block border border-black/10 text-[#4B4B52] text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full capitalize">

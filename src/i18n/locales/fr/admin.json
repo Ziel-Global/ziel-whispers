@@ -941,5 +941,18 @@
   "Post comment": "Publier",
   "Drag cards between stages, or open a task to change its status.": "Faites glisser les cartes entre les étapes, ou ouvrez une tâche pour changer son statut.",
   "Contact email": "E-mail du contact",
-  "Primary contact is required": "Le contact principal est obligatoire"
+  "Primary contact is required": "Le contact principal est obligatoire",
+  "Exceptions": "Exceptions",
+  "Split / Overnight": "Fractionnées / De nuit",
+  "Multi-block or overnight": "Multi-blocs ou de nuit",
+  "Net Attendance": "Présence nette",
+  "Work Breakdown": "Répartition du travail",
+  "Active sessions": "Sessions actives",
+  "On break": "En pause",
+  "Wrap-up": "Clôture",
+  "Wrap-up window": "Fenêtre de clôture",
+  "Pending logs": "Journaux en attente",
+  "Missed logs": "Journaux manqués",
+  "Expected end": "Fin prévue",
+  "Working arrangement policy": "Politique d'horaires de travail"
 }

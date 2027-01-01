@@ -27,6 +27,7 @@ export interface ReconciliationCase {
   employee_explanation: string | null;
   employee_evidence: string | null;
   attendance_id: string | null;
+  obligation_id?: string | null;
   project_id: string | null;
   task_id: string | null;
   created_at: string;
@@ -103,8 +104,8 @@ export const reconciliationApi = {
     payload: {
       decision: CaseDecision;
       version: number;
-      reason: string;
-      evidence: string;
+      reason?: string;
+      evidence?: string;
       accepted_seconds?: number;
       /** The part of a recorded timer to accept */
       accepted_start?: string;

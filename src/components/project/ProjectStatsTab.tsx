@@ -62,7 +62,7 @@ export function ProjectStatsTab({
                   latestHealth.health_status === "at_risk" ? "bg-yellow-100 text-yellow-800 mt-1" :
                     "bg-red-100 text-red-800 mt-1"
               }>
-                {t(`health.${latestHealth.health_status}`, latestHealth.health_status.replace(/_/g, " "))}
+                {t(`health.${latestHealth.health_status}`, { defaultValue: String(latestHealth.health_status).replace(/_/g, " ") })}
               </Badge>
             </div>
             <div><span className="text-muted-foreground block text-xs">{t("insights.planned")}</span><span className="font-medium mt-1 block">{formatHours(Number(latestHealth.planned_hours || 0), 1)}</span></div>
@@ -218,7 +218,7 @@ export function ProjectStatsTab({
                         </span>
                       </div>
                       <Badge className={PRIORITY_COLORS[task.priority] || ""}>
-                        {task.priority ? t(`common:priorities.${task.priority}`, task.priority) : "—"}
+                        {task.priority ? t(`common:priorities.${task.priority}`, { defaultValue: String(task.priority) }) : "—"}
                       </Badge>
                     </div>
                   ))}

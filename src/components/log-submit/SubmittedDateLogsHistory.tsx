@@ -6,7 +6,8 @@ import { History } from "lucide-react";
 import { parseISO } from "date-fns";
 import { formatDate, formatHours, toArabicDigits } from "@/lib/formatters";
 import { RichTextDisplay } from "@/components/ui/rich-text-display";
-import { formatPKTTime, isLogSubmissionLate } from "@/hooks/useWorkSettings";
+import { isLogSubmissionLate, useWorkSettings } from "@/hooks/useWorkSettings";
+import { formatTimeInZone12h } from "@/components/employee/attendance/attendanceFormatting";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedText } from "@/lib/localizedContent";
 
@@ -23,6 +24,7 @@ export function SubmittedDateLogsHistory({
 }: SubmittedDateLogsHistoryProps) {
   const { t } = useTranslation("logs");
   const { language } = useLanguage();
+  const { timezone: policyTz } = useWorkSettings();
   if (dateLogs.length === 0) return null;
 
   const tCategory = (c: string) => t(`categories.${c}`, { defaultValue: c });
@@ -73,7 +75,7 @@ export function SubmittedDateLogsHistory({
 
               <div className="flex flex-col items-end gap-1">
                 <span className="text-[12px] text-muted-foreground font-mono">
-                  {toArabicDigits(formatPKTTime(log.submitted_at))}
+                  {log.submitted_at ? toArabicDigits(formatTimeInZone12h(log.submitted_at, policyTz)) : "—"}
                 </span>
                 <Badge variant="secondary" className="text-[12px] bg-primary">
                   {t("submit.history.submitted")}

@@ -8,6 +8,7 @@ import { parseISO } from "date-fns";
 import { formatDecimal } from "@/lib/utils";
 import { formatDate, formatHours, toArabicDigits } from "@/lib/formatters";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useWorkSettings } from "@/hooks/useWorkSettings";
 
 export interface LogProgressHeaderProps {
   selectedDate: string;
@@ -30,10 +31,12 @@ export function LogProgressHeader({
 }: LogProgressHeaderProps) {
   const { t } = useTranslation("logs");
   const { isArabic, isFrench } = useLanguage();
+  const { timezone: policyTz } = useWorkSettings();
+  const activeTz = policyTz || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
   const todayFormatted = toArabicDigits(
     new Intl.DateTimeFormat(isArabic ? "ar-EG" : isFrench ? "fr-FR" : "en-US", {
-      timeZone: "Asia/Karachi",
+      timeZone: activeTz,
       weekday: "long",
       month: "long",
       day: "numeric",
@@ -50,7 +53,7 @@ export function LogProgressHeader({
         </div>
         <div className="text-end">
           <Badge variant="outline" className="text-xs font-mono">
-            {t("submit.pktTime")}
+            {activeTz}
           </Badge>
         </div>
       </div>

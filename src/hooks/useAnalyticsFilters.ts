@@ -14,6 +14,8 @@ import {
   countActiveFilters,
 } from "@/lib/analytics-filter-utils";
 
+export type { ResolvedDateRange } from "@/lib/analytics-filter-utils";
+
 export interface AnalyticsFilterOption {
   id: string;
   name: string;

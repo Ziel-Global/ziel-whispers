@@ -941,5 +941,19 @@
   "Post comment": "نشر التعليق",
   "Drag cards between stages, or open a task to change its status.": "اسحب البطاقات بين المراحل، أو افتح مهمة لتغيير حالتها.",
   "Contact email": "البريد الإلكتروني لجهة الاتصال",
-  "Primary contact is required": "جهة الاتصال الرئيسية مطلوبة"
+  "Primary contact is required": "جهة الاتصال الرئيسية مطلوبة",
+  "Exceptions": "الاستثناءات",
+  "Split / Overnight": "مقسمة / ليلية",
+  "Multi-block or overnight": "متعددة الفترات أو ليلية",
+  "Net Attendance": "صافي الحضور",
+  "Work Breakdown": "تفاصيل العمل",
+  "Active sessions": "الجلسات النشطة",
+  "On break": "في استراحة",
+  "Wrap-up": "نافذة الإغلاق",
+  "Wrap-up window": "نافذة الإغلاق",
+  "Pending logs": "سجلات معلقة",
+  "Missed logs": "سجلات فائتة",
+  "Expected end": "الانتهاء المتوقع",
+  "Working arrangement policy": "سياسة نظام العمل",
+  "2 splits": "فترتان"
 }

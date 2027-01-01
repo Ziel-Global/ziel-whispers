@@ -93,7 +93,9 @@
       "deleteSelected": "Delete selected",
       "willMoveNextStage": "· will move to next stage",
       "editTitle": "Edit",
-      "removeTitle": "Remove"
+      "removeTitle": "Remove",
+      "submitAndClockOut": "Submit & Clock Out",
+      "deleteOneTimerHint": "Delete timer drafts one at a time."
     },
     "history": {
       "title": "Submitted Logs for {{date}}",
@@ -280,6 +282,41 @@
       "logDeleted": "Log deleted",
       "bulkDeleted": "{{count}} log deleted",
       "bulkDeletedPlural": "{{count}} logs deleted"
+    },
+    "view": {
+      "label": "Show logs",
+      "submitted": "Submitted",
+      "draft": "Drafts",
+      "reconciled": "Added after review",
+      "voided": "Removed",
+      "empty": "No logs of this kind on this day."
+    },
+    "detail": {
+      "approvedToast": "Log approved",
+      "rejectedToast": "Log rejected",
+      "reason": "Reason (needed to reject)",
+      "reject": "Reject",
+      "approve": "Approve",
+      "history": "History",
+      "noHistory": "No changes since it was submitted.",
+      "field": {
+        "hours": "Hours",
+        "category": "Category",
+        "description": "Description",
+        "admin_comment": "Comment"
+      }
     }
-  }
+  },
+  "badges": {
+    "voided": "Removed",
+    "auto": "Auto-submitted",
+    "reconciled": "Added after review",
+    "pending": "Waiting for approval",
+    "approved": "Approved",
+    "rejected": "Rejected"
+  },
+  "admin.detail.action.log.revised": "Changed",
+  "admin.detail.action.log.voided": "Removed",
+  "admin.detail.action.log.approved": "Approved",
+  "admin.detail.action.log.rejected": "Rejected"
 }

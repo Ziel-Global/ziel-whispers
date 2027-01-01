@@ -42,10 +42,10 @@ export function ProjectAutomationTab({
                   <div className="flex items-center gap-2 flex-wrap">
                     <h4 className="text-sm font-semibold">{rule.name}</h4>
                     <Badge variant="outline">
-                      {t(`automation.triggers.${rule.trigger_type}`, rule.trigger_type.replace(/_/g, " "))}
+                      {t(`automation.triggers.${rule.trigger_type}`, { defaultValue: String(rule.trigger_type).replace(/_/g, " ") })}
                     </Badge>
                     <Badge variant={rule.status === "enabled" ? "default" : "secondary"}>
-                      {t(`automation.${rule.status}`, rule.status)}
+                      {t(`automation.${rule.status}`, { defaultValue: String(rule.status) })}
                     </Badge>
                   </div>
                   {rule.description && (

@@ -112,7 +112,11 @@ export function ExecutiveKpiGrid({ items }: ExecutiveKpiGridProps) {
           typeof kpi.value === "number" ? formatNumber(kpi.value) : toArabicDigits(kpi.value);
         const localizedUnit = localizeUnit(kpi.unit);
         const localizedSub = localizeSubValue(kpi);
-        const meta = KPI_ICON_META[kpi.id] ?? { icon: Activity, tone: "orange" };
+        const meta: {
+          icon: React.ComponentType<{ className?: string }>;
+          tone: string;
+          accentValue?: boolean;
+        } = KPI_ICON_META[kpi.id] ?? { icon: Activity, tone: "orange" };
         const IconComp = meta.icon;
 
         return (
